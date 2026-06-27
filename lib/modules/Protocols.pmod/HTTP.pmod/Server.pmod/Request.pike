@@ -202,8 +202,19 @@ protected int keep_alive=0;
 // request on the connection.
 protected int(0..1) close_after_response;
 
-protected void flatten_headers()
+protected int flatten_headers()
 {
+  int bad;
+
+  array|string ct = request_headers["content-length"];
+  if ( arrayp(ct) && sizeof(ct) > 1 )
+  {
+    string value = ct[0];
+    foreach(ct, string v)
+      if( v != value )
+        bad = 1;
+  }
+
   // Several Transfer-Encoding headers make one list of codings.
   if( arrayp(request_headers["transfer-encoding"]) )
     request_headers["transfer-encoding"] *= ", ";
@@ -215,6 +226,14 @@ protected void flatten_headers()
   foreach( singular_use_headers, string x )
     if( arrayp(request_headers[x]) )
       request_headers[x] = request_headers[x]*";";
+
+
+  ct = request_headers["content-length"];
+  if( !bad && ct && !sizeof(array_sscanf(String.trim(ct), "%d")) ) {
+    return 1;
+  }
+
+  return bad;
 }
 
 // Returns 1 if the request line and headers in head can't be framed
@@ -500,7 +519,13 @@ protected int parse_variables()
   if (query!="")
     .http_decode_urlencoded_query(query,variables);
 
-  flatten_headers();
+  if (flatten_headers())
+  {
+    // RFC 9110 §8.6: multiple Content-Length headers
+    my_fd->write(protocol + " 400 Bad Request\r\n\r\n");
+    finish(0);
+    return 0;
+  }
 
   if ( request_headers->expect )
   {
