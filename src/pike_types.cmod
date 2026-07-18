@@ -15151,6 +15151,7 @@ int pike_type_allow_premature_toss(struct pike_type *type)
 
     case T_OBJECT:
     case T_MIXED:
+    case PIKE_T_AUTO:	/* Treated as mixed; cf low_type_binop(). */
     case T_FUNCTION:
     case T_MANY:
     case PIKE_T_OPERATOR:
@@ -15727,6 +15728,12 @@ PMOD_EXPORT void visit_type (struct pike_type *t, int action, void *extra)
 	visit_type_ref(t->cdr, REF_TYPE_INTERNAL, extra);
       }
       visit_type_ref(t->car, REF_TYPE_INTERNAL, extra);
+      break;
+
+    case PIKE_T_AUTO:
+      if (t->car) {
+        visit_type_ref(t->car, REF_TYPE_INTERNAL, extra);
+      }
       break;
 
 #ifdef PIKE_DEBUG
