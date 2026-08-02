@@ -444,6 +444,9 @@ void low_zlibmod_pack(struct memobj data, struct byte_buffer *buf,
   z.gz.zalloc = Z_NULL;
   z.gz.zfree = Z_NULL;
 
+  if (data.len > (size_t)(unsigned INT32)~0u)
+    Pike_error("Input too large for pack.\n");
+
   z.gz.next_in = (Bytef *)data.ptr;
   z.gz.avail_in = (unsigned INT32)(data.len);
 
@@ -720,6 +723,9 @@ static void gz_deflate(INT32 args)
     flush=Z_FINISH;
   }
 
+  if (data.len > (size_t)(unsigned INT32)~0u)
+    Pike_error("Input too large for gz_deflate->deflate().\n");
+
   if (TYPEOF(Pike_sp[-args]) == PIKE_T_OBJECT) {
     copy = gz_copy_data(&data);
     SET_ONERROR(copy_err, free, copy);
@@ -981,6 +987,9 @@ void low_zlibmod_unpack(struct memobj data, struct byte_buffer *buf, int raw)
   z.gz.zalloc = Z_NULL;
   z.gz.zfree = Z_NULL;
 
+  if (data.len > (size_t)(unsigned INT32)~0u)
+    Pike_error("Input too large for unpack.\n");
+
   z.gz.next_in=(Bytef *)data.ptr;
   z.gz.avail_in = (unsigned INT32)(data.len);
 
@@ -1161,6 +1170,9 @@ static void gz_inflate(INT32 args)
 
   if (data.shift)
     Pike_error("Cannot input wide string to gz_inflate->inflate()\n");
+
+  if (data.len > (size_t)(unsigned INT32)~0u)
+    Pike_error("Input too large for gz_inflate->inflate().\n");
 
   if (TYPEOF(Pike_sp[-args]) == PIKE_T_OBJECT) {
     copy = gz_copy_data(&data);
