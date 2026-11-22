@@ -1985,6 +1985,38 @@ test_any_equal([[
 ]], ({ 1, 0, 0 }))
 ]])
 
+dnl TLS 1.2 with a client that only lists RSASSA-PSS, and a certificate
+dnl signed with RSASSA-PKCS1-v1_5.
+test_any([[
+  Crypto.Sign key = Crypto.RSA()->generate_key(1024);
+  object server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({
+    Standards.X509.make_selfsigned_certificate(key, 3600,
+                                               ([ "commonName": "*" ])) }));
+  object client_ctx = SSL.Context();
+  client_ctx->max_version = SSL.Constants.PROTOCOL_TLS_1_2;
+  client_ctx->signature_algorithms =
+    ({ SSL.Constants.SIGNATURE_rsa_pss_sha256 });
+  object a = Stdio.File();
+  object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+  SSL.File server = SSL.File(a, server_ctx);
+  SSL.File client = SSL.File(b, client_ctx);
+  server->set_nonblocking(0, 0, 0);
+  client->set_nonblocking(0, 0, 0);
+  server->accept();
+  client->connect();
+  function handshaking = lambda(SSL.File f) {
+    object c = f->query_connection();
+    return !c || (c->state & SSL.Constants.CONNECTION_handshaking);
+  };
+  for (int i = 0; (handshaking(client) || handshaking(server)) && (i < 100);
+       i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  if (handshaking(client) || handshaking(server)) return "Handshake failed";
+  return server->query_connection()->session->cipher_spec->signature_alg;
+]], SSL.Constants.SIGNATURE_rsa_pss_256)
+
 dnl TLS 1.2 servers with EdDSA certificates sign with EdDSA.
 cond_resolv(Crypto.ECC.Curve448, [[
 test_any_equal([[

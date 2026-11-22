@@ -357,6 +357,34 @@ class CipherSpec {
       }
     }
 
+    if ((hash_id == -1) && (signature_alg == SIGNATURE_rsa)) {
+      // The peer only lists RSASSA-PSS for RSA keys (RFC 8446 4.2.3),
+      // so use the largest of those hashes that fits. RFC 8017 9.1.1
+      // needs emLen >= 2*hLen + 2 for a salt as long as the digest,
+      // and emLen is at least max_hash_size + 25, since max_hash_size
+      // is the RSA block size (the key size less 3 bytes) less 23.
+      int pss_alg = -1;
+      foreach(signature_algorithms, int pair) {
+        object(Crypto.Hash)|zero h = PSS_SIG_HASH[pair & SIGNATURE_MASK];
+        if (!h || ((pair & HASH_MASK) != HASH_intrinsic) ||
+            (2 * h->digest_size() + 2 > max_hash_size + 25)) {
+          continue;
+        }
+        if ((pss_alg == -1) ||
+            (h->digest_size() > PSS_SIG_HASH[pss_alg]->digest_size())) {
+          pss_alg = pair & SIGNATURE_MASK;
+        }
+      }
+      if (pss_alg != -1) {
+        signature_alg = pss_alg;
+        signature_hash = HASH_intrinsic;
+        SSL3_DEBUG_MSG("Selected <%s, %s>\n",
+                       fmt_constant(signature_hash, "HASH"),
+                       fmt_constant(signature_alg, "SIGNATURE"));
+        return;
+      }
+    }
+
     if (hash_id == -1)
       error("No acceptable hash algorithm.\n");
     signature_hash = hash_id;

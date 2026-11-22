@@ -74,6 +74,9 @@ o SSL
   since TLS 1.3 key exchange currently requires elliptic curve support.
   Fix strict-type warnings in the DH/DSA fallbacks and 32-bit ticket ages.
 
+  TLS 1.2 servers with RSA certificates now also work with clients that
+  only list RSASSA-PSS signature algorithms.
+
 o Gmp.mpf
 
   Preserve the sign of negative Gmp.mpz exponents in pow() without MPFR.

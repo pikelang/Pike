@@ -221,11 +221,16 @@ protected SignatureAlgorithm|zero eddsa_signature_alg(Crypto.Sign.State key)
 //!
 //! @param ecc_curves
 //!   The set of ecc_curves supported by the peer.
+//!
+//! @param any_chain_signature
+//!   Accept certificates whose chain is signed with algorithms that
+//!   the peer has not listed as supported.
 protected int(0..1) is_supported_cert(CertificatePair cp,
 				      int ke_mask,
 				      int h_max,
 				      ProtocolVersion version,
-				      array(int) ecc_curves)
+                                      array(int) ecc_curves,
+                                      int(0..1)|void any_chain_signature)
 {
   // Check if the certificate is useful for any of the
   // key exchange algorithms that the peer supports.
@@ -244,12 +249,14 @@ protected int(0..1) is_supported_cert(CertificatePair cp,
       return 0;
 
     // Check that all sign_algs in the cert chain are supported by the peer.
-    foreach([array(SignatureScheme)]cp->sign_algs, int sign_alg) {
-      int found;
-      foreach(signature_algorithms, int sup_alg) {
-	if (found = (sign_alg == sup_alg)) break;
+    if (!any_chain_signature) {
+      foreach([array(SignatureScheme)]cp->sign_algs, int sign_alg) {
+        int found;
+        foreach(signature_algorithms, int sup_alg) {
+          if (found = (sign_alg == sup_alg)) break;
+        }
+        if (!found) return 0;
       }
-      if (!found) return 0;
     }
   } else if (!(ke_mask & cp->ke_mask))
     return 0;
@@ -366,8 +373,21 @@ private array(CertificatePair)
 #endif
 
   // Filter any certs that the client doesn't support.
-  certs = [array(CertificatePair)]
+  array(CertificatePair) supported = [array(CertificatePair)]
     filter(certs, is_supported_cert, ke_mask, h_max, version, ecc_curves);
+  if (!sizeof(supported) && (version >= PROTOCOL_TLS_1_2)) {
+    // If no certificate chain is signed only with algorithms that the
+    // client listed, continue with a chain of our choice and let the
+    // client decide, as RFC 8446 4.4.2.2 asks for in TLS 1.3. RFC 5246
+    // 7.4.2 is stricter for TLS 1.2, but other implementations do the
+    // same there. Clients that only list RSASSA-PSS, for instance,
+    // would otherwise never get the common certificates signed with
+    // RSASSA-PKCS1-v1_5.
+    supported = [array(CertificatePair)]
+      filter(certs, is_supported_cert, ke_mask, h_max, version,
+             ecc_curves, 1);
+  }
+  certs = supported;
 
   if( version<PROTOCOL_TLS_1_2 && sizeof(certs)>1 )
   {
