@@ -1987,12 +1987,13 @@ protected int(0..1) pss_verify(Crypto.Sign.State key, Crypto.Hash hash,
 //! marker, not a claim of anonymity) instead.
 //!
 //! @note
-//!   Only RSASSA-PSS and ECDSA schemes are supported -- EdDSA
-//!   (Ed25519/Ed448) would need a different @[Crypto.Sign.State]
-//!   calling convention (no hash parameter) and isn't implemented.
+//!   Only RSASSA-PSS, ECDSA and EdDSA schemes are supported. EdDSA
+//!   (Ed25519 and Ed448) signs @[data] itself, without a hash.
 string(8bit) sign_1_3(Crypto.Sign.State key, int scheme, string(8bit) data)
 {
   int sig_id = scheme & SIGNATURE_MASK;
+  if (EDDSA_SIG_CURVE[sig_id] && ((scheme & HASH_MASK) == HASH_intrinsic))
+    return key->raw_sign(data);
   Crypto.Hash hash = PSS_SIG_HASH[sig_id] || HASH_lookup[scheme & HASH_MASK];
   if (PSS_SIG_HASH[sig_id]) return pss_sign(key, hash, data);
   return key->pkcs_sign(data, hash);
@@ -2003,6 +2004,13 @@ int(0..1) verify_1_3(Crypto.Sign.State key, int scheme, string(8bit) data,
                     string(8bit) sign)
 {
   int sig_id = scheme & SIGNATURE_MASK;
+  if (EDDSA_SIG_CURVE[sig_id]) {
+    // RFC 8446 4.2.3: The scheme gives the curve of the key.
+    if (((scheme & HASH_MASK) != HASH_intrinsic) || (key->name() != "EdDSA") ||
+        (key->get_curve()->name() != EDDSA_SIG_CURVE[sig_id]))
+      return 0;
+    return key->raw_verify(data, sign);
+  }
   Crypto.Hash hash = PSS_SIG_HASH[sig_id] || HASH_lookup[scheme & HASH_MASK];
   if (!hash) return 0;
   if (PSS_SIG_HASH[sig_id]) return pss_verify(key, hash, data, sign);

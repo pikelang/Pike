@@ -2066,8 +2066,6 @@ test_any_equal([[
   foreach(({ ({ ecdsa, rsa }), ({ rsa, ecdsa }), ({ ed25519, rsa }),
              ({ rsa, ed25519 }) }), array(object) pair) {
     object key = pair[0], ca = pair[1];
-    array(int) versions = ({ SSL.Constants.PROTOCOL_TLS_1_2 });
-    if (key != ed25519) versions += ({ SSL.Constants.PROTOCOL_TLS_1_3 });
     mapping ca_name = ([ "commonName": "CA" ]);
     object tbs = Standards.X509.make_tbs(
       Standards.PKCS.Certificate.build_distinguished_name(ca_name),
@@ -2078,7 +2076,8 @@ test_any_equal([[
     array(string) certs = ({
       Standards.X509.sign_tbs(tbs, ca, Crypto.SHA256)->get_der(),
       Standards.X509.make_selfsigned_certificate(ca, 3600, ca_name) });
-    foreach(versions, int version) {
+    foreach(({ SSL.Constants.PROTOCOL_TLS_1_2,
+               SSL.Constants.PROTOCOL_TLS_1_3 }), int version) {
       object server_ctx = SSL.Context();
       server_ctx->add_cert(key, certs);
       object client_ctx = SSL.Context();
@@ -2113,7 +2112,47 @@ test_any_equal([[
   }
   return res;
 ]], ({ SSL.Constants.KE_ecdhe_ecdsa, 1, SSL.Constants.KE_ecdhe_rsa, 1,
-       SSL.Constants.KE_ecdhe_ecdsa, SSL.Constants.KE_ecdhe_rsa, 1 }))
+       SSL.Constants.KE_ecdhe_ecdsa, 1, SSL.Constants.KE_ecdhe_rsa, 1 }))
+]])
+
+dnl TLS 1.3 servers with EdDSA certificates sign CertificateVerify with
+dnl EdDSA, and the client verifies it.
+cond_resolv(Crypto.ECC.Curve448, [[
+test_any_equal([[
+  array res = ({});
+  foreach(({ Crypto.ECC.Curve25519, Crypto.ECC.Curve448 }), object curve) {
+    Crypto.Sign key = curve->EdDSA()->generate_key();
+    object server_ctx = SSL.Context();
+    server_ctx->add_cert(key, ({
+      Standards.X509.make_selfsigned_certificate(key, 3600,
+                                                 ([ "commonName": "*" ])) }));
+    object client_ctx = SSL.Context();
+    object a = Stdio.File();
+    object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+    SSL.File server = SSL.File(a, server_ctx);
+    SSL.File client = SSL.File(b, client_ctx);
+    server->set_nonblocking(0, 0, 0);
+    client->set_nonblocking(0, 0, 0);
+    server->accept();
+    client->connect();
+    function handshaking = lambda(SSL.File f) {
+      object c = f->query_connection();
+      return !c || (c->state & SSL.Constants.CONNECTION_handshaking);
+    };
+    for (int i = 0; (handshaking(client) || handshaking(server)) && (i < 100);
+         i++) {
+      Pike.DefaultBackend(0.1);
+    }
+    if (handshaking(client) || handshaking(server)) {
+      res += ({ "Handshake failed" });
+    } else {
+      object c = client->query_connection();
+      res += ({ ({ c->version, c->session->peer_public_key->get_curve() }) });
+    }
+  }
+  return res;
+]], ({ ({ SSL.Constants.PROTOCOL_TLS_1_3, Crypto.ECC.Curve25519 }),
+       ({ SSL.Constants.PROTOCOL_TLS_1_3, Crypto.ECC.Curve448 }) }))
 ]])
 
 dnl Certificates signed with sha512WithRSAEncryption are recognized as

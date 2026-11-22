@@ -559,14 +559,20 @@ protected object(Session)|zero try_resume_psk_1_3(string(8bit) psk_identity,
 //! RFC 8446 4.2.3: pick a signature scheme for @[cp] that @[peer_schemes]
 //! (the peer's offered @[EXTENSION_signature_algorithms]) also accepts,
 //! restricted to the schemes TLS 1.3 actually allows for a live
-//! CertificateVerify (RSASSA-PSS or ECDSA; EdDSA isn't implemented,
-//! see @[Cipher.sign_1_3()]'s note).
+//! CertificateVerify (RSASSA-PSS, ECDSA or EdDSA, see
+//! @[Cipher.sign_1_3()]).
 //!
 //! @returns
 //!   The chosen @[SignatureScheme], or @expr{-1@} if none fit.
 protected int select_signature_scheme_1_3(CertificatePair cp,
                                          array(int) peer_schemes)
 {
+  // An EdDSA key can only sign with the scheme of its curve.
+  if ((< SIGNATURE_ed25519, SIGNATURE_ed448 >)[cp->key_alg]) {
+    int scheme = HASH_intrinsic | cp->key_alg;
+    return has_value(peer_schemes, scheme) ? scheme : -1;
+  }
+
   if (cp->key_alg == SIGNATURE_rsa) {
     // cp->sign_algs reflects whatever algorithm the certificate
     // itself happens to be signed with (typically plain
