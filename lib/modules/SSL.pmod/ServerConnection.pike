@@ -567,9 +567,7 @@ protected object(Session)|zero try_resume_psk_1_3(string(8bit) psk_identity,
 protected int select_signature_scheme_1_3(CertificatePair cp,
                                          array(int) peer_schemes)
 {
-  int family = [int]cp->sign_algs[0] & SIGNATURE_MASK;
-
-  if (family == SIGNATURE_rsa) {
+  if (cp->key_alg == SIGNATURE_rsa) {
     // cp->sign_algs reflects whatever algorithm the certificate
     // itself happens to be signed with (typically plain
     // RSASSA-PKCS1-v1_5, eg from a default self-signed test cert) --
@@ -602,6 +600,7 @@ protected int select_signature_scheme_1_3(CertificatePair cp,
   // algorithm and can legitimately use a different curve (eg Let's
   // Encrypt's ECDSA intermediates are secp384r1 while commonly
   // issuing secp256r1 leaf certificates).
+  if (cp->key_alg != SIGNATURE_ecdsa) return -1;
   object curve = [object]cp->key->get_curve();
   if (!curve) return -1;
   int scheme;
