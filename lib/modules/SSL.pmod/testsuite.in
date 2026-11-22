@@ -1923,6 +1923,45 @@ test_any([[
 
 cond_end
 
+dnl RFC 8446 4.2.3: The RSASSA-PSS salt is as long as the digest.
+test_any([[
+  object key = Crypto.RSA()->generate_key(1024);
+  string data = "Signed data";
+  foreach(({ ({ SSL.Constants.SIGNATURE_rsa_pss_sha256, Crypto.SHA256 }),
+             ({ SSL.Constants.SIGNATURE_rsa_pss_sha384, Crypto.SHA384 }) }),
+          [int scheme, object hash]) {
+    string sig = SSL.Cipher.sign_1_3(key, scheme, data);
+    if (!key->PSS->pkcs_verify(data, hash, sig, hash->digest_size()))
+      return "sign_1_3";
+    if (!SSL.Cipher.verify_1_3(key, scheme, data, sig))
+      return "verify_1_3";
+    if (SSL.Cipher.verify_1_3(key, scheme, data,
+                              key->PSS->pkcs_sign(data, hash, 20)))
+      return "verify_1_3 with a 20 byte salt";
+  }
+  // The default of the key is left alone.
+  return key->PSS->salt_size();
+]], 20)
+
+dnl TLS 1.2 ServerKeyExchange signed with RSASSA-PSS by an RSA key.
+test_any_equal([[
+  object key = Crypto.RSA()->generate_key(1024);
+  object session = SSL.Session();
+  session->version = SSL.Constants.PROTOCOL_TLS_1_2;
+  session->peer_public_key = key;
+  object cs = SSL.Cipher.CipherSpec();
+  cs->signature_alg = SSL.Constants.SIGNATURE_rsa;
+  string data = "Signed data";
+  array res = ({});
+  foreach(({ 32, 20 }), int salt) {
+    Stdio.Buffer input = Stdio.Buffer();
+    input->add_int(SSL.Constants.SIGNATURE_rsa_pss_sha256, 2);
+    input->add_hstring(key->PSS->pkcs_sign(data, Crypto.SHA256, salt), 2);
+    res += ({ cs->verify(session, data, input) });
+  }
+  return res;
+]], ({ 1, 0 }))
+
 dnl TLS 1.2 ServerKeyExchange signed with EdDSA for an ECDSA suite.
 cond_resolv(Crypto.ECC.Curve25519, [[
 test_any_equal([[

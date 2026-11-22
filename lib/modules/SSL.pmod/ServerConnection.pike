@@ -579,10 +579,10 @@ protected int select_signature_scheme_1_3(CertificatePair cp,
     // how its certificate was itself signed, so build that candidate
     // list directly here rather than trusting cp->sign_algs.
     //
-    // RFC 8017 9.1.1: emLen >= hLen + sLen + 2; this implementation's
-    // (and Nettle's) PSS uses sLen == hLen, so emLen >= 2*hLen + 2 --
-    // skip any hash that wouldn't fit the key's modulus (eg SHA-512
-    // doesn't fit a 1024-bit RSA key).
+    // RFC 8017 9.1.1: emLen >= hLen + sLen + 2; Cipher.sign_1_3()
+    // uses sLen == hLen, so emLen >= 2*hLen + 2. Skip any hash that
+    // wouldn't fit the key's modulus (eg SHA-512 doesn't fit a
+    // 1024-bit RSA key).
     int key_bits = [int]cp->key->key_size();
     int em_len = (key_bits - 1 + 7) / 8;
     foreach(({ SIGNATURE_rsa_pss_sha512, SIGNATURE_rsa_pss_sha384,

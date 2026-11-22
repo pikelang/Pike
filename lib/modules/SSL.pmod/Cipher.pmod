@@ -210,13 +210,12 @@ class CipherSpec {
       if (EDDSA_SIG_CURVE[signature_alg]) {
         // RFC 8422 5.4: EdDSA signs the data itself, without a hash.
         sign = key->raw_sign(data);
+      } else if (PSS_SIG_HASH[signature_alg]) {
+        // RFC 8446 4.2.3: RSASSA-PSS, not RSASSA-PKCS1-v1_5.
+        sign = pss_sign(key, [object(Crypto.Hash)]PSS_SIG_HASH[signature_alg],
+                        data);
       } else {
-        Crypto.Hash pss_hash = PSS_SIG_HASH[signature_alg];
-        if (pss_hash) {
-          // RFC 8446 4.2.3: Use the RSASSA-PSS signing state.
-          key = [object(Crypto.Sign.State)]key->PSS;
-        }
-        sign = key->pkcs_sign(data, pss_hash || HASH_lookup[signature_hash]);
+        sign = key->pkcs_sign(data, HASH_lookup[signature_hash]);
       }
       struct->add_int(signature_hash|signature_alg, 2);
       struct->add_hstring(sign, 2);
@@ -285,13 +284,15 @@ class CipherSpec {
         return pkc->raw_verify(data, sign);
       }
 
-      Crypto.Hash hash = PSS_SIG_HASH[sign_id] || HASH_lookup[hash_id];
-      if (!hash) return 0;
-
+      // RFC 8446 4.2.3: RSASSA-PSS, not RSASSA-PKCS1-v1_5.
       if (PSS_SIG_HASH[sign_id]) {
-        // RFC 8446 4.2.3: RSASSA-PSS, not RSASSA-PKCS1-v1_5.
-        pkc = [object(Crypto.Sign.State)]pkc->PSS;
+        if (hash_id != HASH_intrinsic || !pkc->PSS) return 0;
+        return pss_verify(pkc, [object(Crypto.Hash)]PSS_SIG_HASH[sign_id],
+                          data, sign);
       }
+
+      Crypto.Hash hash = HASH_lookup[hash_id];
+      if (!hash) return 0;
       return pkc->pkcs_verify(data, hash, sign);
     }
 
@@ -1927,6 +1928,24 @@ string(8bit)|zero compute_key_share_secret(int group,
 #endif
 }
 
+// RFC 8446 4.2.3, which also applies to TLS 1.2: the length of the
+// RSASSA-PSS salt MUST equal the length of the digest. The PSS states
+// of Crypto.RSA default to a fixed 20 byte salt, so pass it explicitly,
+// and leave the key's default alone since the key may be shared.
+protected string(8bit) pss_sign(Crypto.Sign.State key, Crypto.Hash hash,
+                                string(8bit) data)
+{
+  object(Crypto.RSA.PSSState) pss = [object(Crypto.RSA.PSSState)]key->PSS;
+  return pss->pkcs_sign(data, hash, hash->digest_size());
+}
+
+protected int(0..1) pss_verify(Crypto.Sign.State key, Crypto.Hash hash,
+                               string(8bit) data, string(8bit) sign)
+{
+  object(Crypto.RSA.PSSState) pss = [object(Crypto.RSA.PSSState)]key->PSS;
+  return pss->pkcs_verify(data, hash, sign, hash->digest_size());
+}
+
 //! RFC 8446 4.2.3/4.4.3: sign @[data] under @[key] using the 16-bit
 //! @[SignatureScheme] @[scheme] (eg @[SIGNATURE_ecdsa_secp256r1_sha256]
 //! or @[SIGNATURE_rsa_pss_sha256]).
@@ -1947,14 +1966,7 @@ string(8bit) sign_1_3(Crypto.Sign.State key, int scheme, string(8bit) data)
 {
   int sig_id = scheme & SIGNATURE_MASK;
   Crypto.Hash hash = PSS_SIG_HASH[sig_id] || HASH_lookup[scheme & HASH_MASK];
-  if (PSS_SIG_HASH[sig_id]) {
-    key = [object(Crypto.Sign.State)]key->PSS;
-    // RFC 8446 4.2.3: the salt length MUST equal the digest's output
-    // length -- Nettle's PSS defaults to a fixed 20-byte (SHA-1 era)
-    // salt regardless of the hash in use, which other TLS 1.3
-    // implementations (correctly) reject.
-    key->set_salt_size(hash->digest_size());
-  }
+  if (PSS_SIG_HASH[sig_id]) return pss_sign(key, hash, data);
   return key->pkcs_sign(data, hash);
 }
 
@@ -1965,19 +1977,18 @@ int(0..1) verify_1_3(Crypto.Sign.State key, int scheme, string(8bit) data,
   int sig_id = scheme & SIGNATURE_MASK;
   Crypto.Hash hash = PSS_SIG_HASH[sig_id] || HASH_lookup[scheme & HASH_MASK];
   if (!hash) return 0;
-  if (PSS_SIG_HASH[sig_id]) {
-    key = [object(Crypto.Sign.State)]key->PSS;
-    key->set_salt_size(hash->digest_size());
-  }
+  if (PSS_SIG_HASH[sig_id]) return pss_verify(key, hash, data, sign);
   return key->pkcs_verify(data, hash, sign);
 }
 
 // The type of key that a signature algorithm needs. In TLS 1.2 the
 // suite only gives the type of the server's key, and the server may
 // sign with any offered scheme for that key (RFC 5246 7.4.1.4.1), so
-// EdDSA with an ECDSA suite (RFC 8422 2.1).
+// RSASSA-PSS with an RSA key (RFC 8446 4.2.3) and EdDSA with an ECDSA
+// suite (RFC 8422 2.1).
 protected int signature_key_type(int sig_id)
 {
+  if (PSS_SIG_HASH[sig_id]) return SIGNATURE_rsa;
   if (EDDSA_SIG_CURVE[sig_id]) return SIGNATURE_ecdsa;
   return sig_id;
 }
