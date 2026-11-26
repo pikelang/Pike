@@ -1370,6 +1370,35 @@ class Access {
   return 1;
 ]],1)
 
+// A warmed inherited cache must still resolve shadowed fields and hooks.
+test_any([[
+  class Prefix { mixed prefix = "prefix"; }
+  class Base {
+    int a, b;
+    void boundary() {}
+    void step() { b=a+b; boundary(); }
+  }
+  class Child { inherit Prefix; inherit Base; }
+  class Shadow { inherit Child; int b; }
+  class Access {
+    inherit Child;
+    int reads, writes, saved=7;
+    mixed `->b() { reads++; return saved; }
+    void `->b=(mixed value) { writes++; saved=value; }
+  }
+  foreach (({Child, Shadow, Access}), program p) {
+    object o=p();
+    o->a=3;
+    if (p!=Access) o->b=7;
+    for (int i=0; i<16; i++) o->step();
+    if (o->prefix!="prefix" || o->a!=3) return 0;
+    if (p==Access) {
+      if (o->reads!=16 || o->writes!=16 || o->saved!=55) return 0;
+    } else if (o->b!=55) return 0;
+  }
+  return 1;
+]], 1)
+
 // Shared cold stubs retain a distinct original PC for every throwing stage.
 test_any([[
 string source = #"class Base {

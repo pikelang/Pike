@@ -62,6 +62,11 @@
  * Only a fresh argument or PC store may fill a call delay slot; adjacent
  * no-argument calls still need their own NOP slots.
  *
+ * PIKE_SSA_SPARC_INHERITED_GLOBAL_PAIR=1 checks warmed inherited
+ * storage references in a shared leaf fragment. Its callers supply
+ * four words after the relative CALL and delay slot. The fragment
+ * returns to the first instruction after those words.
+ *
  * Pointer width follows the ABI; integer loads, stores and condition
  * codes follow Pike's native integer width. Word arithmetic needs only V7
  * instructions. Doubleword values currently require the SPARC64 backend. */
@@ -69,7 +74,19 @@ static struct {
   int program_id;
   INT32 offsets[16], ends[16];
   INT32 producer, producer_end;
-} sparc_integer_pair_cache = { -1, {0}, {0}, -1, 0 };
+  INT32 inherited, inherited_end;
+} sparc_integer_pair_cache = { -1, {0}, {0}, -1, 0, -1, 0 };
+
+static void sparc_integer_pair_set_program(const struct program *program)
+{
+  unsigned int i;
+  if (sparc_integer_pair_cache.program_id == program->id) return;
+  sparc_integer_pair_cache.program_id = program->id;
+  sparc_integer_pair_cache.producer = -1;
+  sparc_integer_pair_cache.inherited = -1;
+  for (i = 0; i < NELEM(sparc_integer_pair_cache.offsets); i++)
+    sparc_integer_pair_cache.offsets[i] = -1;
+}
 
 /* eval_low discards temporary code. Invalidate before the next function
  * can overwrite it and grow past the discarded fragment's old end. */
@@ -83,6 +100,8 @@ static void sparc_integer_pair_start_function(void)
       sparc_integer_pair_cache.offsets[i] = -1;
   if ((size_t)sparc_integer_pair_cache.producer_end > program->num_program)
     sparc_integer_pair_cache.producer = -1;
+  if ((size_t)sparc_integer_pair_cache.inherited_end > program->num_program)
+    sparc_integer_pair_cache.inherited = -1;
 }
 
 #if SIZEOF_INT_TYPE == 4
@@ -687,13 +706,7 @@ static INT32 sparc_integer_pair_native(int flags)
   INT32 start, producer = -1;
   int shared;
   int publish_pc = !(flags & SPARC_PAIR_SAME_PC);
-  unsigned int i;
-  if (sparc_integer_pair_cache.program_id != program->id) {
-    sparc_integer_pair_cache.program_id = program->id;
-    sparc_integer_pair_cache.producer = -1;
-    for (i = 0; i < NELEM(sparc_integer_pair_cache.offsets); i++)
-      offsets[i] = -1;
-  }
+  sparc_integer_pair_set_program(program);
   sparc_integer_pair_start_function();
   start = offsets[flags];
   /* Offsets, rather than code pointers, survive reallocations. Regenerate
@@ -825,6 +838,145 @@ static void sparc_integer_pair_cold(
   sparc_flush_codegen_state();
 }
 
+enum {
+  SPARC_PAIR_INHERITED_FIRST = 8,
+  SPARC_PAIR_INHERITED_SECOND = 12,
+  SPARC_PAIR_INHERITED_LAST_ID = 16,
+  SPARC_PAIR_INHERITED_DISPLACEMENT = 20,
+  SPARC_PAIR_INHERITED_RETURN = 24
+};
+
+#ifdef PIKE_BYTECODE_SPARC64
+#define SPARC_PAIR_POINTER_BZ  0x02600000 /* %xcc */
+#define SPARC_PAIR_POINTER_BNZ 0x12600000
+#else
+#define SPARC_PAIR_POINTER_BZ  0x02800000 /* %icc */
+#define SPARC_PAIR_POINTER_BNZ 0x12800000
+#endif
+
+/* O1 holds the larger reference ID, O3 the receiver program, O4 the
+ * object and O5 the inherit context. The leaf preserves O4/O5 and
+ * returns the resolved address in O0 with condition codes set.
+ * Keep the already published Pike PC and the local registers intact. */
+static void sparc_integer_pair_inherited_leaf(void)
+{
+  struct sparc_integer_label miss = {0};
+
+  SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, 0, 1);
+  sparc_integer_branch(&miss, SPARC_PAIR_POINTER_BZ);
+  SPARC_LDUH(SPARC_REG_O0, SPARC_REG_O3, OFFSETOF(program, flags), 1);
+  SPARC_ANDcc(SPARC_REG_G0, SPARC_REG_O0, PROGRAM_FINISHED, 1);
+  sparc_integer_branch_start(&miss, 0x02800000);
+  SPARC_LDUH(SPARC_REG_O0, SPARC_REG_O5,
+             OFFSETOF(inherit, identifier_level), 1);
+  SPARC_ADD(SPARC_REG_O1, SPARC_REG_O1, SPARC_REG_O0, 0);
+  SPARC_LDUH(SPARC_REG_O2, SPARC_REG_O3,
+             OFFSETOF(program, num_identifier_references), 1);
+  SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O1, SPARC_REG_O2, 0);
+  sparc_integer_branch_start(&miss, 0x1a800000); /* bgeu %icc */
+  PIKE_LDPTR(SPARC_REG_O2, SPARC_REG_O3,
+             OFFSETOF(program, identifier_references), 1);
+
+  if (sizeof(struct reference) == 12) {
+    SPARC_SLL(SPARC_REG_O1, SPARC_REG_O0, 1, 1);
+    SPARC_ADD(SPARC_REG_O0, SPARC_REG_O0, SPARC_REG_O1, 0);
+    SPARC_SLL(SPARC_REG_O0, SPARC_REG_O0, 2, 1);
+  } else {
+    assert(sizeof(struct reference) == 16);
+    SPARC_SLL(SPARC_REG_O0, SPARC_REG_O0, 4, 1);
+  }
+  SPARC_ADD(SPARC_REG_O2, SPARC_REG_O2, SPARC_REG_O0, 0);
+  SPARC_LDUW(SPARC_REG_O0, SPARC_REG_O7, SPARC_PAIR_INHERITED_FIRST, 1);
+  SPARC_ADD(SPARC_REG_O0, SPARC_REG_O2, SPARC_REG_O0, 0);
+  SPARC_LDUH(SPARC_REG_O3, SPARC_REG_O0,
+             OFFSETOF(reference, run_time_type), 1);
+  SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, PIKE_T_MIXED, 1);
+  sparc_integer_branch_start(&miss, 0x12800000);
+  SPARC_LDUW(SPARC_REG_O1, SPARC_REG_O7, SPARC_PAIR_INHERITED_SECOND, 1);
+  PIKE_LDPTR(SPARC_REG_O0, SPARC_REG_O0,
+             OFFSETOF(reference, func.offset), 1);
+  SPARC_ADD(SPARC_REG_O1, SPARC_REG_O2, SPARC_REG_O1, 0);
+  SPARC_LDUH(SPARC_REG_O3, SPARC_REG_O1,
+             OFFSETOF(reference, run_time_type), 1);
+  SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, PIKE_T_MIXED, 1);
+  sparc_integer_branch_start(&miss, 0x12800000);
+#ifdef PIKE_BYTECODE_SPARC64
+  SPARC_MEM_OP(SPARC_OP3_LDSW, SPARC_REG_O2, SPARC_REG_O7,
+               SPARC_PAIR_INHERITED_DISPLACEMENT, 1);
+#else
+  SPARC_LDUW(SPARC_REG_O2, SPARC_REG_O7, SPARC_PAIR_INHERITED_DISPLACEMENT, 1);
+#endif
+  PIKE_LDPTR(SPARC_REG_O3, SPARC_REG_O1,
+             OFFSETOF(reference, func.offset), 1);
+  SPARC_ALU_OP(SPARC_OP3_SUB, SPARC_REG_O3, SPARC_REG_O3, SPARC_REG_O0, 0);
+  SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, SPARC_REG_O2, 0);
+  sparc_integer_branch_start(&miss, SPARC_PAIR_POINTER_BNZ);
+  PIKE_LDPTR(SPARC_REG_O2, SPARC_REG_O4, OFFSETOF(object, storage), 1);
+  SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O2, 0, 1);
+  sparc_integer_branch(&miss, SPARC_PAIR_POINTER_BZ);
+  SPARC_JMPL(SPARC_REG_G0, SPARC_REG_O7, SPARC_PAIR_INHERITED_RETURN, 1);
+  SPARC_ALU_OP(SPARC_OP3_ADDcc, SPARC_REG_O0, SPARC_REG_O2, SPARC_REG_O0, 0);
+  sparc_integer_bind(&miss);
+  SPARC_JMPL(SPARC_REG_G0, SPARC_REG_O7, SPARC_PAIR_INHERITED_RETURN, 1);
+  SPARC_SUBcc(SPARC_REG_O0, SPARC_REG_G0, SPARC_REG_G0, 0);
+}
+
+/* The inherited opcode uses context->identifier_level + id. Give DUP
+ * both copies of the same ID, with zero displacement. A failed check
+ * leaves O4/O5 available to replay getters and setters. On success,
+ * the normal tag checks still protect both reads and any store. */
+static void sparc_integer_pair_inherited(
+    const struct p_instr_s *code,
+    const struct pikecode_ssa_integer_stack_plan *p, INT32 tag_pc,
+    struct sparc_integer_label *indirect)
+{
+  struct program *program = Pike_compiler->new_program;
+  INT32 first_id = code[0].arg2;
+  INT32 second_id = code[1].opcode == F_DUP ? first_id : code[1].arg2;
+  INT32 call = program->num_program;
+  INT32 leaf, delta;
+
+  sparc_integer_pair_set_program(program);
+  sparc_integer_pair_start_function();
+  leaf = sparc_integer_pair_cache.inherited;
+  if (leaf < 0 || (size_t)leaf >= program->num_program ||
+      program->num_program - leaf >= 0x10000000)
+    leaf = -1;
+  /* A new leaf follows the site's terminating replay branch. Patch
+   * that site's forward CALL once its target is known. */
+  SPARC_CALL(leaf < 0 ? 0 : ((ptrdiff_t)leaf - call) * 4);
+  SPARC_LDUW(SPARC_REG_O1, SPARC_REG_O7, SPARC_PAIR_INHERITED_LAST_ID, 1);
+  add_to_program(first_id * sizeof(struct reference));
+  add_to_program(second_id * sizeof(struct reference));
+  add_to_program(MAXIMUM(first_id, second_id));
+  add_to_program(p->global_second_offset - p->global_offset);
+  delta = tag_pc - program->num_program;
+#ifdef PIKE_BYTECODE_SPARC64
+  if (delta < -0x40000)
+    Pike_fatal("SPARC inherited integer branch is out of range.\n");
+  add_to_program((SPARC_PAIR_POINTER_BNZ | 0x20000000) |
+                 ((unsigned INT32)delta & 0x7ffff));
+#else
+  if (delta < -0x200000)
+    Pike_fatal("SPARC inherited integer branch is out of range.\n");
+  add_to_program((SPARC_PAIR_POINTER_BNZ | 0x20000000) |
+                 ((unsigned INT32)delta & 0x3fffff));
+#endif
+  /* Annul the move on a miss to preserve the original receiver. */
+  SPARC_OR(SPARC_REG_O4, SPARC_REG_O0, SPARC_REG_G0, 0);
+  sparc_integer_branch(indirect, 0x10800000);
+  if (leaf < 0) {
+    leaf = program->num_program;
+    program->program[call] |= leaf - call;
+    sparc_integer_pair_inherited_leaf();
+    sparc_integer_pair_cache.inherited = leaf;
+    sparc_integer_pair_cache.inherited_end = program->num_program;
+  }
+}
+
+#undef SPARC_PAIR_POINTER_BZ
+#undef SPARC_PAIR_POINTER_BNZ
+
 static int sparc_integer_stack_run(const struct p_instr_s *code,
                                    ptrdiff_t available, int store_lines,
                                    struct pikecode_ssa_integer_stop *stop)
@@ -836,8 +988,10 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
   struct sparc_integer_label done = {0}, guard = {0}, indirect = {0};
   struct sparc_integer_label prepared = {0}, replay = {0};
   struct sparc_integer_label initialize = {0};
-  INT32 entry_pc;
-  int constant_entry, compact_pair = 0;
+  struct sparc_integer_label inherited = {0};
+  INT32 entry_pc, tag_pc = -1;
+  int constant_entry, compact_pair = 0, try_inherited;
+  static int inherited_enabled = -1;
   unsigned int i, stores = 0, write_only = 0;
   static int compact_enabled = -1, native_enabled = -1;
   if (compact_enabled < 0) {
@@ -850,6 +1004,10 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
         !sparc_ssa_no_integer_stack_exits, !sparc_ssa_no_integer_subtract,
         !sparc_ssa_no_integer_bitwise, stop))
     return 0;
+  if (inherited_enabled < 0)
+    inherited_enabled = getenv("PIKE_SSA_SPARC_INHERITED_GLOBAL_PAIR") != NULL;
+  try_inherited = inherited_enabled && p.global_input == 2 &&
+    (sizeof(struct reference) == 12 || sizeof(struct reference) == 16);
   compact_pair = p.global_input == 2 ?
     (native_enabled ? 2 : compact_enabled) : 0;
   memset(overflow, 0, sizeof(overflow));
@@ -877,10 +1035,10 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
      * when native integer arithmetic uses narrower condition codes. */
     SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, reg, 0);
 #ifdef PIKE_BYTECODE_SPARC64
-    sparc_integer_branch(&indirect,
+    sparc_integer_branch(try_inherited ? &inherited : &indirect,
                          0x12600000);
 #else
-    sparc_integer_branch(&indirect,
+    sparc_integer_branch(try_inherited ? &inherited : &indirect,
                          0x12800000);
 #endif
     PIKE_LDPTR(SPARC_REG_O4, SPARC_REG_O4, OFFSETOF(object, storage), 1);
@@ -891,6 +1049,7 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
       SET_REG(SPARC_REG_O5, p.global_offset);
       SPARC_ADD(SPARC_REG_O4, SPARC_REG_O4, SPARC_REG_O5, 0);
     }
+    tag_pc = Pike_compiler->new_program->num_program;
     SPARC_LDUW(SPARC_REG_O3, SPARC_REG_O4, OFFSETOF(svalue, tu.t.type), 1);
     SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, PIKE_T_INT, 1);
     /* On a tag failure the whole producer prefix is replayed, so reading
@@ -1016,6 +1175,10 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
   sparc_integer_count(profile, PIKE_SSA_INTEGER_FAST);
   sparc_integer_branch(&done, 0x10800000);
  overflow_exits:
+  if (try_inherited) {
+    sparc_integer_bind(&inherited);
+    sparc_integer_pair_inherited(code, &p, tag_pc, &indirect);
+  }
   for (i = 0; i < p.count; i++) {
     if (p.value[p.step[i].result].kind == PIKE_SSA_INTEGER_CONSTANT) continue;
     if (integer_stack_bitwise(p.value[p.step[i].result].kind)) continue;

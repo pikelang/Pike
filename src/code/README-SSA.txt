@@ -585,6 +585,16 @@ changes only the payload of its entry-guarded ordinary integer. No callback
 or write can invalidate either input's storage before commit. This extension
 is opt-in while its generated size and runtime benefit are evaluated.
 
+On SPARC32 and SPARC64, PIKE_SSA_SPARC_INHERITED_GLOBAL_PAIR=1 extends
+these pairs to warmed inherited fields. When the receiver program differs
+from the frame context, a shared leaf fragment checks the live receiver's
+cached references, storage displacement, and storage pointer before
+entering the existing integer tag checks. A cache miss or an accessor
+uses ordinary inherited lookup and replay. The fragment preserves the
+published Pike PC, receiver, and inherit context. It is shared within one
+generated program and invalidated when that program's code is rewound
+past the fragment.
+
 Runtime profiling
 -----------------
 
