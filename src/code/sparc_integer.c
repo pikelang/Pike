@@ -215,6 +215,92 @@ static int sparc_integer_value(
   return scratch;
 }
 
+/* Load a nonnegative native integer bound. I0 and O5 are scratch here;
+ * O4 and the operand banks can still be needed by side-exit snapshots. */
+static void sparc_integer_multiply_bound(unsigned INT_TYPE bound)
+{
+#if SIZEOF_INT_TYPE == 8
+  if (bound > MAX_INT32) {
+    SPARC_SETHI(SPARC_REG_O5, bound >> 32);
+    if ((bound >> 32) & 0x3ff)
+      SPARC_OR(SPARC_REG_O5, SPARC_REG_O5, (bound >> 32) & 0x3ff, 1);
+    SPARC_SLL(SPARC_REG_O5, SPARC_REG_O5, 0x1020, 1); /* sllx */
+    SPARC_SETHI(SPARC_REG_I0, (unsigned INT32)bound);
+    SPARC_OR(SPARC_REG_O5, SPARC_REG_O5, SPARC_REG_I0, 0);
+    if (bound & 0x3ff)
+      SPARC_OR(SPARC_REG_O5, SPARC_REG_O5, bound & 0x3ff, 1);
+    return;
+  }
+#endif
+  SET_REG(SPARC_REG_O5, bound);
+}
+
+static void sparc_integer_multiply(
+    const struct pikecode_ssa_integer_value *operand, INT32 factor,
+    struct sparc_integer_label *overflow)
+{
+  unsigned INT32 magnitude = factor < 0 ?
+    -(unsigned INT32)factor : (unsigned INT32)factor;
+  unsigned INT_TYPE positive = (unsigned INT_TYPE)MAX_INT_TYPE / magnitude;
+  unsigned INT_TYPE negative =
+    ((unsigned INT_TYPE)MAX_INT_TYPE + 1) / magnitude;
+  int left;
+
+  /* For |factor| >= 2 the valid input interval is [-negative, positive],
+   * with the bounds exchanged for negative factors. Bias it to zero so a
+   * single unsigned comparison checks both ends, even if the add wraps. */
+  sparc_integer_multiply_bound(factor < 0 ? positive : negative);
+  left = sparc_integer_value(operand, SPARC_REG_O3);
+  SPARC_ADD(SPARC_REG_O3, left, SPARC_REG_O5, 0);
+  /* The two bound magnitudes differ by at most one. Reuse the loaded
+   * bias to form the interval width, including the extra negative value
+   * allowed by powers of two. */
+#if SIZEOF_INT_TYPE == 8
+  SPARC_SLL(SPARC_REG_O5, SPARC_REG_O5, 0x1001, 1); /* sllx by 1 */
+#else
+  SPARC_SLL(SPARC_REG_O5, SPARC_REG_O5, 1, 1);
+#endif
+  if (positive != negative)
+    SPARC_ADD(SPARC_REG_O5, SPARC_REG_O5, factor < 0 ? 1 : -1, 1);
+  SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, SPARC_REG_O5, 0);
+#if SIZEOF_INT_TYPE == 8
+  {
+    int immediate = factor >= -4096 && factor <= 4095;
+    left = sparc_integer_value(operand, SPARC_REG_O3);
+    if (!immediate) SET_REG(SPARC_REG_O5, factor);
+    sparc_integer_branch_start(overflow, 0x18600000); /* bgu,pn %xcc */
+    SPARC_ALU_OP(SPARC_OP3_MULX, SPARC_REG_O3, left,
+                 immediate ? factor : SPARC_REG_O5, immediate);
+  }
+#else
+  left = sparc_integer_value(operand, SPARC_REG_I0);
+  /* SPARC V7 lacks smul. Use the constant's set bits to emit shifts
+   * and additions, with a single shift over each run of zero bits.
+   * The first shift fills the delay slot and clobbers only scratch O3. */
+  {
+    unsigned INT32 bit = (unsigned INT32)1 << 31;
+    unsigned int shift = 0;
+    int product = left;
+    while (!(magnitude & bit)) bit >>= 1;
+    sparc_integer_branch_start(overflow, 0x18800000); /* bgu %icc */
+    for (bit >>= 1; bit; bit >>= 1) {
+      shift++;
+      if (!(magnitude & bit)) continue;
+      SPARC_SLL(SPARC_REG_O3, product, shift, 1);
+      SPARC_ADD(SPARC_REG_O3, SPARC_REG_O3, left, 0);
+      product = SPARC_REG_O3;
+      shift = 0;
+    }
+    if (shift) {
+      SPARC_SLL(SPARC_REG_O3, product, shift, 1);
+      product = SPARC_REG_O3;
+    }
+    if (factor < 0)
+      SPARC_ALU_OP(SPARC_OP3_SUB, SPARC_REG_O3, SPARC_REG_G0, product, 0);
+  }
+#endif
+}
+
 static void sparc_integer_snapshot(
     const struct pikecode_ssa_integer_stack_plan *p,
     const struct pikecode_ssa_integer_snapshot *s)
@@ -870,7 +956,9 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
     int right;
     if (v->kind == PIKE_SSA_INTEGER_CONSTANT) continue;
     pikecode_ssa_integer_source(&code[p.step[i].first], store_lines);
-    if (v->kind == PIKE_SSA_INTEGER_NEGATE) {
+    if (v->kind == PIKE_SSA_INTEGER_MULTIPLY) {
+      sparc_integer_multiply(&p.value[v->left], v->imm, &overflow[i]);
+    } else if (v->kind == PIKE_SSA_INTEGER_NEGATE) {
       int left = sparc_integer_value(&p.value[v->left], SPARC_REG_O5);
       SPARC_ALU_OP(SPARC_OP3_SUBcc, SPARC_REG_O3, SPARC_REG_G0, left, 0);
       sparc_integer_branch(&overflow[i], SPARC_INTEGER_BVS);

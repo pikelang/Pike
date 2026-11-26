@@ -122,6 +122,7 @@
 #define SPARC_OP3_ADDcc		0x10
 #define SPARC_OP3_ADDC		0x08
 #define SPARC_OP3_ADDCcc	0x18
+#define SPARC_OP3_MULX		0x09
 #define SPARC_OP3_SUB		0x04
 #define SPARC_OP3_SUBcc		0x14
 #define SPARC_OP3_SUBC		0x0c
@@ -1344,6 +1345,7 @@ void sparc_disassemble_code(void *addr, size_t bytes)
 	  case SPARC_OP3_ORN:	mnemonic = "orn"; break;	/* 6 */
 	  case SPARC_OP3_XNOR:	mnemonic = "xnor"; break;	/* 7 */
 	  case SPARC_OP3_ADDC:	mnemonic = "addc"; break;	/* 8 */
+          case SPARC_OP3_MULX:  mnemonic = "mulx"; break;       /* 9 */
 
 	  case SPARC_OP3_SUBC:	mnemonic = "subc"; break;	/* c */
 	  default:

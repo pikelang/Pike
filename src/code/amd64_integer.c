@@ -265,8 +265,23 @@ static int amd64_integer_stack_run(const struct p_instr_s *code,
     const struct pikecode_ssa_integer_value *v = &p.value[p.step[i].result];
     if (v->kind == PIKE_SSA_INTEGER_CONSTANT) continue;
     pikecode_ssa_integer_source(&code[p.step[i].first], store_lines);
-    amd64_integer_value(&p.value[v->left], P_REG_RAX);
-    if (v->kind == PIKE_SSA_INTEGER_NEGATE) {
+    if (v->kind != PIKE_SSA_INTEGER_MULTIPLY)
+      amd64_integer_value(&p.value[v->left], P_REG_RAX);
+    if (v->kind == PIKE_SSA_INTEGER_MULTIPLY) {
+      const struct pikecode_ssa_integer_value *left = &p.value[v->left];
+      enum amd64_reg reg;
+      int small = v->imm >= -128 && v->imm <= 127;
+      if (left->kind == PIKE_SSA_INTEGER_CONSTANT) {
+        amd64_integer_value(left, P_REG_RAX);
+        reg = P_REG_RAX;
+      } else reg = amd64_integer_reg(left);
+      rex(1, P_REG_RAX, 0, reg);
+      opcode(small ? 0x6b : 0x69); /* imul imm, reg, %rax */
+      modrm(3, P_REG_RAX, reg);
+      if (small) ib(v->imm);
+      else id(v->imm);
+      jo(&overflow[i]);
+    } else if (v->kind == PIKE_SSA_INTEGER_NEGATE) {
       rex(1, 0, 0, P_REG_RAX);
       opcode(0xf7);
       modrm(3, 3, P_REG_RAX); /* negq %rax */

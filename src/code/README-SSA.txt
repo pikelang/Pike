@@ -398,6 +398,21 @@ Set PIKE_SSA_NO_INTEGER_EXPRESSIONS=1 to disable these expression forms.
 Fixed-arity builtin call selection is a separate backend capability and is
 unchanged by integer-region comparison controls.
 
+Immediate multiplication
+------------------------
+
+Set PIKE_SSA_INTEGER_MULTIPLY=1 to extend stack-aware regions on AMD64
+and SPARC with F_MULTIPLY_INT after an earlier arithmetic operation.
+The usual region limits and profitability checks still apply. Factors
+zero and one use ordinary opcode emission.
+Factor -1 uses checked negation. Results have ordinary integer tags.
+A noninteger input or signed overflow replays the source opcodes with
+their original operands and source locations.
+
+AMD64 checks the overflow flag from IMUL. SPARC checks the input range
+with one unsigned comparison before computing the product. SPARC64 uses
+MULX, while SPARC32 uses shifts and additions available on SPARC V7.
+
 Constant-local assignments
 --------------------------
 

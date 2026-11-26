@@ -285,6 +285,14 @@ static int integer_stack_expressions(void)
   return enabled;
 }
 
+static int integer_stack_multiply(void)
+{
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("PIKE_SSA_INTEGER_MULTIPLY") != NULL;
+  return enabled;
+}
+
 /* Integer destinations are guarded at entry, including write-only locals.
  * Replacing them cannot release a reference or invoke a destructor. */
 static int integer_stack_constant_assign(void)
@@ -368,6 +376,9 @@ static void integer_stack_fold(struct pikecode_ssa_integer_stack_plan *p)
         if (INT32_SUB_OVERFLOW(a, b)) continue;
         result = a - b;
         break;
+      case PIKE_SSA_INTEGER_MULTIPLY:
+        if (DO_INT32_MUL_OVERFLOW(a, b, &result)) continue;
+        break;
       case PIKE_SSA_INTEGER_AND: result = a & b; break;
       case PIKE_SSA_INTEGER_OR: result = a | b; break;
       case PIKE_SSA_INTEGER_XOR: result = a ^ b; break;
@@ -435,6 +446,8 @@ static int integer_stack_refs(const struct p_instr_s *op,
     return integer_stack_constant_assign() && *a >= 0;
   case F_ADD_INTS: case F_ADD_INT: case F_POP_VALUE:
     return 1;
+  case F_MULTIPLY_INT:
+    return integer_stack_multiply() && op->arg != 0 && op->arg != 1;
   case F_AND: case F_OR: case F_XOR:
   case F_AND_INT: case F_OR_INT: case F_XOR_INT:
     return bitwise;
@@ -486,7 +499,10 @@ static int integer_stack_plan(
       integer_stop(stop, "file-boundary", n);
       break;
     }
-    if (!integer_stack_refs(op, &a, &b, subtract, bitwise)) {
+    /* Extend an arithmetic region without letting an earlier multiply
+     * take a bank that its existing arithmetic would otherwise reuse. */
+    if ((op->opcode == F_MULTIPLY_INT && !arithmetic) ||
+        !integer_stack_refs(op, &a, &b, subtract, bitwise)) {
       if (stop) {
         const char *reason = "unsupported-opcode";
         if (op->opcode >= F_OFFSET && op->opcode < F_MAX_INSTR) {
@@ -715,6 +731,17 @@ static int integer_stack_plan(
       left = state.stack[--state.depth];
       push = 1;
       break;
+    case F_MULTIPLY_INT:
+      if (!state.depth) {
+        integer_stop(stop, "stack-underflow", e);
+        goto finished;
+      }
+      left = state.stack[--state.depth];
+      kind = op->arg == -1 ? PIKE_SSA_INTEGER_NEGATE :
+        PIKE_SSA_INTEGER_MULTIPLY;
+      imm = op->arg;
+      push = 1;
+      break;
     case F_AND_INT: case F_OR_INT: case F_XOR_INT:
       kind = op->opcode == F_AND_INT ? PIKE_SSA_INTEGER_AND :
         op->opcode == F_OR_INT ? PIKE_SSA_INTEGER_OR : PIKE_SSA_INTEGER_XOR;
@@ -796,7 +823,7 @@ static int integer_stack_plan(
       p->loads += args ? args : right ? 2 : 1;
       p->bitwise += integer_stack_bitwise(kind);
       p->expressions += kind == PIKE_SSA_INTEGER_NEGATE ||
-        kind == PIKE_SSA_INTEGER_SUM;
+        kind == PIKE_SSA_INTEGER_SUM || kind == PIKE_SSA_INTEGER_MULTIPLY;
     }
   accepted:
     if (dst >= 0) used |= 1U << dst;

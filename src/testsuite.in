@@ -2282,6 +2282,41 @@ test_any([[
   return 1;
 ]], 1)
 
+// Immediate multiplication replays with the original stack and dirty locals.
+test_any([[
+  foreach (({ -1, 2, -2, 365, -365, 4096, -4097, 2147483647,
+               -2147483647 - 1 }), int factor) {
+    function f = compile_string(sprintf(
+      "array f(int a, int b) {\n"
+      "  b++; a = a * %d + b;\n"
+      "  return ({ a, b, zero_type(a) });\n"
+      "}\n", factor), "ssa-integer-multiply-region.pike")()->f;
+    int magnitude = abs(factor);
+    int lo = Int.NATIVE_MIN / magnitude, hi = Int.NATIVE_MAX / magnitude;
+    array(int) values = ({ UNDEFINED, 0, 1, -1, Int.NATIVE_MIN,
+                           Int.NATIVE_MAX, 1 << 90 });
+    foreach (({ lo, hi, -lo, -hi }), int boundary)
+      values += ({ boundary - 1, boundary, boundary + 1 });
+    foreach (values, int a)
+      foreach (({ -1, 1, Int.NATIVE_MAX }), int b) {
+        int updated = (int)(Gmp.mpz(b) + 1);
+        int expected = (int)(Gmp.mpz(a) * Gmp.mpz(factor) + updated);
+        if (!equal(f(a, b), ({ expected, updated, 0 }))) return 0;
+      }
+  }
+  function constant_operand = compile_string(
+    "array f(int a, int b) {\n"
+    "  b++; a = -234; a = a * -365 + b;\n"
+    "  return ({ a, b });\n"
+    "}\n", "ssa-integer-multiply-constant.pike")()->f;
+  foreach (({ 0, Int.NATIVE_MIN, Int.NATIVE_MAX - 1, Int.NATIVE_MAX }), int b) {
+    int updated = (int)(Gmp.mpz(b) + 1);
+    if (!equal(constant_operand(UNDEFINED, b),
+               ({ (int)(Gmp.mpz(updated) + 85410), updated }))) return 0;
+  }
+  return 1;
+]], 1)
+
 // A genuine n-ary addition preserves all-UNDEFINED results and source tags.
 test_any([[
   array(mixed) f(int a, int b) {
