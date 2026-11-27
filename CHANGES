@@ -121,6 +121,10 @@ o Compiler
 
   - SPARC32 now also supports integer regions with 32-bit Pike integers.
 
+  - SPARC64 release builds can set PIKE_XML_GETTER_FAST=1 to experiment
+    with skipping frame setup and teardown for simple zero-argument
+    field getters and array-size getters.
+
   - Integer regions now track retained local-assignment results on a virtual
     Pike stack by default. Overflow exits publish the completed local and
     stack state before resuming the failed operation. Set the environment

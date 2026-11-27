@@ -889,5 +889,44 @@ test_any([[
   return error;
 ]], "XML header must be at the first byte in the document.")
 
+dnl Exercise scalar calls to inherited XML getters and the return path.
+test_any([[
+  array(int) finalized = ({ 0 });
+  class Element {
+    inherit Parser.XML.Tree.SimpleElementNode;
+    array(int) finalizations;
+    protected void _destruct() {
+      if (finalizations) finalizations[0]++;
+    }
+  }
+  class Override {
+    inherit Parser.XML.Tree.SimpleTextNode;
+    int get_node_type() { return 91; }
+  }
+  object temporary(array(int) count) {
+    object element = Element("temporary", ([]));
+    element->finalizations = count;
+    return element;
+  }
+  array read_node(object node) {
+    return ({ node->get_node_type(), node->count_children(),
+              sizeof(node->get_children()) });
+  }
+
+  object element = Element("test", ([]));
+  object text = Override("child");
+  element->add_child(text);
+  for (int i = 0; i < 3; i++) {
+    if (!equal(read_node(element), ({ Parser.XML.Tree.XML_ELEMENT, 1, 1 })))
+      return 0;
+    if (!equal(read_node(text), ({ 91, 0, 0 }))) return 0;
+  }
+  mapping info = Pike.get_runtime_info();
+  int sparc64 = info->bytecode_method == "sparc" && info->abi == 64;
+  int type = temporary(finalized)->get_node_type();
+  return type == Parser.XML.Tree.XML_ELEMENT &&
+    (!sparc64 || finalized[0] == 1);
+]], 1)
+
 // Validating
 END_MARKER

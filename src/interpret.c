@@ -2032,6 +2032,143 @@ GLOBAL_DEF_PROG_COUNTER;
 #pragma optimize("y", off)
 #endif
 
+/* The SPARC64 CALL_OTHER getter experiment is disabled by default.
+ * PIKE_XML_GETTER_FAST=1 enables it for release builds without profiling. */
+#if defined(PIKE_BYTECODE_SPARC64) && !defined(PROFILING) && !defined(PIKE_DEBUG)
+#define TRY_CALL_OTHER_GETTERS
+
+struct getter_plan {
+  INT32 program_id;
+  int fun;
+  int field;
+  int array_size;
+};
+static struct getter_plan getter_plans[4096];
+static int getter_fast_mode = -1;
+
+static inline int call_other_getters_enabled(void)
+{
+  if (UNLIKELY(getter_fast_mode < 0))
+    getter_fast_mode = getenv("PIKE_XML_GETTER_FAST") != NULL;
+  return getter_fast_mode;
+}
+
+static void classify_call_other_getter(struct getter_plan *plan,
+                                       struct program *program, int fun)
+{
+  static const int prefix[] = {
+    F_LABEL, F_ENTRY, F_START_FUNCTION, F_MARK_AT, F_POP_TO_MARK, F_INIT_FRAME
+  };
+  struct reference *ref = PTR_FROM_INT(program, fun);
+  struct identifier *id = ID_FROM_PTR(program, ref);
+  struct inherit *context = INHERIT_FROM_PTR(program, ref);
+  struct program *owner = context->prog;
+  struct pike_string *body;
+  size_t offset, step = 0;
+  ptrdiff_t i;
+  int field = -1, array_size = 0;
+
+  plan->program_id = program->id;
+  plan->fun = fun;
+  plan->field = -1;
+
+  if ((id->identifier_flags & (IDENTIFIER_TYPE_MASK | IDENTIFIER_ALIAS)) !=
+      IDENTIFIER_PIKE_FUNCTION ||
+      id->func.offset <= 0 || (size_t)id->func.offset >= owner->num_program)
+    return;
+  /* The word before a function entry references its portable opcode
+   * triples, including source directives and the original frame setup. */
+  offset = owner->program[id->func.offset - 1];
+  if (offset >= (size_t)owner->num_strings) return;
+  body = owner->strings[offset];
+  if (body->len > 64 || body->len % 3 != 0) return;
+
+  for (i = 0; i < body->len; i += 3) {
+    int op = index_shared_string(body, i);
+    int arg = index_shared_string(body, i + 1);
+    int arg2 = index_shared_string(body, i + 2);
+    if (op == F_FILENAME || op == F_LINE) continue;
+    if (step < sizeof(prefix) / sizeof(prefix[0])) {
+      if (op != prefix[step++] || arg || arg2) return;
+      continue;
+    }
+    if (field < 0) {
+      if (op != F_GLOBAL || arg < 0 ||
+          (unsigned int)arg >= owner->num_identifier_references)
+        return;
+      field = context->identifier_level + arg;
+      if ((unsigned)field >= program->num_identifier_references) return;
+      id = ID_FROM_INT(program, field);
+      if ((id->identifier_flags & (IDENTIFIER_TYPE_MASK | IDENTIFIER_ALIAS)) !=
+          IDENTIFIER_VARIABLE || id->run_time_type == PIKE_T_GET_SET ||
+          id->run_time_type == PIKE_T_FREE)
+        return;
+    } else if (op == F_SIZEOF && !array_size) {
+      array_size = 1;
+    } else {
+      if (op == F_RETURN) {
+        plan->field = field;
+        plan->array_size = array_size;
+      }
+      return;
+    }
+  }
+}
+
+/* A negative result asks the caller to bypass the already completed stack
+ * and scheduler checks when falling back to ordinary application. */
+static int try_call_other_getter(struct svalue *slot, int fun)
+{
+  struct object *object = slot->u.object;
+  struct program *program = object->prog;
+  struct getter_plan *plan;
+  struct svalue result;
+  int field, array_size;
+
+  if (UNLIKELY(program->id <= PROG_DYNAMIC_ID_START ||
+               !(program->flags & PROGRAM_FINISHED) ||
+               !PIKE_OBJ_STORAGE(object) ||
+               Pike_interpreter.trace_level || PIKE_FN_START_ENABLED() ||
+               PIKE_FN_DONE_ENABLED()))
+    return 0;
+
+  plan = &getter_plans[((unsigned)program->id * 31 + (unsigned)fun) & 4095];
+  if (UNLIKELY(plan->program_id != program->id || plan->fun != fun))
+    classify_call_other_getter(plan, program, fun);
+  field = plan->field;
+  if (field < 0) return 0;
+  array_size = plan->array_size;
+
+  /* Retain the interpreter's thread and pending-destructor check. Recheck
+   * the receiver afterwards since callbacks can destruct it. */
+  check_stack(256);
+  check_mark_stack(256);
+  call_check_threads_etc();
+  if (UNLIKELY(object->prog != program || Pike_interpreter.trace_level ||
+               PIKE_FN_START_ENABLED() || PIKE_FN_DONE_ENABLED()))
+    return -1;
+
+  low_object_index_no_free(&result, object, field);
+  if (array_size) {
+    INT_TYPE size;
+    if (TYPEOF(result) != T_ARRAY) {
+      free_svalue(&result);
+      return -1;
+    }
+    size = result.u.array->size;
+    free_svalue(&result);
+    SET_SVAL(result, T_INT, NUMBER_NUMBER, integer, size);
+  }
+  free_svalue(slot);
+  move_svalue(slot, &result);
+  destruct_objects_to_destruct();
+  return 1;
+}
+
+static void *lower_mega_apply_after_checks(INT32 args, struct object *o,
+                                           ptrdiff_t fun);
+#endif
+
 #define ADVERTISE_FALLTHROUGH
 #include "interpret_functions_fixed.h"
 #undef ADVERTISE_FALLTHROUGH
@@ -2645,7 +2782,9 @@ void really_free_pike_scope(struct pike_frame *scope)
 
 void *lower_mega_apply( INT32 args, struct object *o, ptrdiff_t fun )
 {
+#ifndef TRY_CALL_OTHER_GETTERS
   struct program *p;
+#endif
   check_stack(256);
   check_mark_stack(256);
 
@@ -2653,6 +2792,16 @@ void *lower_mega_apply( INT32 args, struct object *o, ptrdiff_t fun )
   call_check_threads_etc();
 #else
   FAST_CHECK_THREADS_ON_CALL();
+#endif
+
+#ifdef TRY_CALL_OTHER_GETTERS
+  return lower_mega_apply_after_checks(args, o, fun);
+}
+
+static void *lower_mega_apply_after_checks(INT32 args, struct object *o,
+                                           ptrdiff_t fun)
+{
+  struct program *p;
 #endif
 
   if( (p = o->prog) )

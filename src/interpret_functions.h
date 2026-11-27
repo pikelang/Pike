@@ -2512,7 +2512,18 @@ OPCODE1_JUMP(F_CALL_OTHER,"call other", I_UPDATE_ALL|I_ARG_T_STRING, {
 	if(fun >= 0)
 	{
 	  fun += o->prog->inherits[SUBTYPEOF(*s)].identifier_level;
-	  if((addr = lower_mega_apply(args-1, o, fun)))
+#ifdef TRY_CALL_OTHER_GETTERS
+          int getter = args == 1 && call_other_getters_enabled() ?
+            try_call_other_getter(s, fun) : 0;
+          if (getter > 0) {
+            DO_JUMP_TO_NEXT;
+          }
+          addr = getter < 0 ? lower_mega_apply_after_checks(0, o, fun) :
+            lower_mega_apply(args - 1, o, fun);
+#else
+          addr = lower_mega_apply(args - 1, o, fun);
+#endif
+          if (addr)
 	  {
 	    Pike_fp->save_sp--;
 	    Pike_fp->flags |= PIKE_FRAME_RETURN_INTERNAL;
