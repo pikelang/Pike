@@ -303,41 +303,85 @@ void f_symlink(INT32 args)
  *! @seealso
  *!   @[symlink()]
  */
+/* Max buffer size for readlink() and resolvepath(). */
+#define MAX_PATH_BUF_SIZE        (1024 * 1024)
+
+typedef ptrdiff_t (*path_buf_fun)(const char *path, char *buf, size_t bufsiz);
+
+/* Call fun() with a growing buffer until the result fits, and return
+ * it as a string. Returns NULL with errno set on failure.
+ *
+ * NB: Some systems fail with ENAMETOOLONG if the buffer is too short.
+ *     Most fail with it if path itself is too long, though, so the
+ *     buffer size is limited.
+ */
+static struct pike_string *call_with_path_buf(path_buf_fun fun,
+                                              const char *path)
+{
+  size_t buflen = 256;
+
+  while (1) {
+    struct pike_string *res = begin_shared_string(buflen);
+    ptrdiff_t len;
+    int e;
+    ONERROR uwp;
+
+    SET_ONERROR(uwp, do_free_unlinked_pike_string, res);
+    do {
+      THREADS_ALLOW_UID();
+      len = fun(path, res->str, buflen);
+      e = errno;
+      THREADS_DISALLOW_UID();
+      if (len >= 0 || e != EINTR) break;
+      check_threads_etc();
+    } while (1);
+    UNSET_ONERROR(uwp);
+
+    /* NB: len == buflen indicates that the result may be truncated. */
+    if ((len >= 0) && ((size_t)len < buflen - 1))
+      return end_and_resize_shared_string(res, len);
+
+    do_free_unlinked_pike_string(res);
+
+    if (len < 0) {
+#ifdef ENAMETOOLONG
+      if (e != ENAMETOOLONG)
+#endif
+      {
+        errno = e;
+        return NULL;
+      }
+    }
+
+    if (buflen >= MAX_PATH_BUF_SIZE) {
+#ifdef ENAMETOOLONG
+      errno = ENAMETOOLONG;
+#else
+      errno = ERANGE;
+#endif
+      return NULL;
+    }
+    buflen *= 2;
+  }
+}
+
+static ptrdiff_t readlink_buf(const char *path, char *buf, size_t bufsiz)
+{
+  return fd_readlink(path, buf, bufsiz);
+}
+
 void f_readlink(INT32 args)
 {
   char *path;
-  int buflen;
-  char *buf;
-  int err;
+  struct pike_string *res;
 
-  get_all_args("readlink",args, "%c", &path);
+  get_all_args("readlink", args, "%c", &path);
 
-  buflen = 100;
-
-  do {
-    buflen *= 2;
-    if (!(buf = alloca(buflen))) {
-      Pike_error("Out of memory.\n");
-    }
-
-    do {
-      THREADS_ALLOW_UID();
-      err = fd_readlink(path, buf, buflen);
-      THREADS_DISALLOW_UID();
-      if (err >= 0 || errno != EINTR) break;
-      check_threads_etc();
-    } while (1);
-  } while(
-#ifdef ENAMETOOLONG
-          ((err < 0) && (errno == ENAMETOOLONG)) ||
-#endif /* ENAMETOOLONG */
-          (err >= buflen - 1));
-
-  if (err < 0) {
+  if (!(res = call_with_path_buf(readlink_buf, path))) {
     report_os_error("readlink");
   }
   pop_n_elems(args);
-  push_string(make_shared_binary_string(buf, err));
+  push_string(res);
 }
 #endif /* HAVE_READLINK || __NT__ */
 
@@ -379,6 +423,13 @@ void f_readlink(INT32 args)
  *! @seealso
  *!   @[readlink()], @[symlink()]
  */
+#ifdef HAVE_RESOLVEPATH
+static ptrdiff_t resolvepath_buf(const char *path, char *buf, size_t bufsiz)
+{
+  return resolvepath(path, buf, bufsiz);
+}
+#endif
+
 void f_resolvepath(INT32 args)
 {
   char *path;
@@ -390,26 +441,15 @@ void f_resolvepath(INT32 args)
   get_all_args("resolvepath", args, "%c", &path);
 
 #ifdef HAVE_RESOLVEPATH
-  buflen = 100;
-
-  do {
-    buflen *= 2;
-    if (!(buf = alloca(buflen))) {
-      Pike_error("Out of memory.\n");
+  {
+    struct pike_string *res = call_with_path_buf(resolvepath_buf, path);
+    if (!res) {
+      report_os_error("resolvepath");
     }
-
-    do {
-      THREADS_ALLOW_UID();
-      len = resolvepath(path, buf, buflen);
-      THREADS_DISALLOW_UID();
-      if (len >= 0 || errno != EINTR) break;
-      check_threads_etc();
-    } while (1);
-  } while(
-#ifdef ENAMETOOLONG
-          ((len < 0) && (errno == ENAMETOOLONG)) ||
-#endif /* ENAMETOOLONG */
-          (len >= buflen - 1));
+    pop_n_elems(args);
+    push_string(res);
+    return;
+  }
 #elif defined(HAVE_REALPATH)
   THREADS_ALLOW_UID();
   do {
