@@ -71,6 +71,25 @@ ifefun(getuid, [[ test_true(intp(getuid())) ]])
 // hardlink		HAVE_LINK
 // initgroups		HAVE_INITGROUPS
 // readlink		HAVE_READLINK
+ifefun(readlink, [[
+cond([[ all_constants()->symlink && has_value(cpp("__NT__"), "__NT__") ]], [[
+  test_any([[
+    // Targets longer than the initial buffer.
+    string link = "readlink_test_" + getpid();
+    int ok = 1;
+    foreach (({ "a", "b" * 255, "c" * 256, "d/" * 1500 }), string target) {
+      rm(link);
+      symlink(target, link);
+      if (readlink(link) != target) ok = 0;
+    }
+    rm(link);
+    return ok;
+  ]], 1)
+  // Paths that are too long must not make readlink() retry forever.
+  test_eval_error(return readlink("x" * 100000))
+  test_eval_error(return readlink("readlink_test_does_not_exist"))
+]])
+]])
 // resolvepath		HAVE_RESOLVEPATH (|| HAVE_READLINK)
 // setegid		HAVE_SETEGID || HAVE_SETRESGID
 // seteuid		HAVE_SETEUID || HAVE_SETRESUID
