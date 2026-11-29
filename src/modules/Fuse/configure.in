@@ -51,6 +51,21 @@ else
 
       AC_CHECK_HEADERS(fuse.h)
       if test x$ac_cv_header_fuse_h = xyes ; then
+        AC_MSG_CHECKING([for FUSE 2.6 or later])
+        AC_CACHE_VAL(pike_cv_fuse_2_6, [
+          AC_TRY_COMPILE([
+#include <fuse.h>
+#if FUSE_VERSION < 26
+#error Too old.
+#endif
+          ], [], [ pike_cv_fuse_2_6=yes ], [ pike_cv_fuse_2_6=no ])
+        ])
+        AC_MSG_RESULT($pike_cv_fuse_2_6)
+        if test "x$pike_cv_fuse_2_6" = xno; then
+          ac_cv_header_fuse_h=no
+        fi
+      fi
+      if test x$ac_cv_header_fuse_h = xyes ; then
         AC_SEARCH_LIBS(fuse_read_cmd, fuse, [
           LIBS="${LIBS-} -lfuse"
           AC_DEFINE(HAVE_LIBFUSE, 1)
@@ -60,7 +75,8 @@ else
     ])
 
     if test x$ac_cv_header_fuse_h = xyes ; then
-        AC_CHECK_HEADERS(sys/statfs.h sys/statvfs.h sys/mount.h sys/param.h)
+        AC_CHECK_HEADERS(sys/statfs.h sys/statvfs.h sys/mount.h sys/param.h \
+                         sys/xattr.h)
     fi
   else
     AC_MSG_RESULT(no)

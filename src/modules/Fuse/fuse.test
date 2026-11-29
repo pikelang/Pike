@@ -1,0 +1,1126 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// Tests for the Fuse module.
+//
+// Most tests mount a small filesystem served by a thread in this
+// process, and access it with ordinary file operations. They need
+// threads, /dev/fuse and a fusermount helper, and are skipped if the
+// mount isn't permitted (eg in a container).
+//
+// NB: A thread blocked on the mount can hold the interpreter lock
+//     (as mv() used to), which stops all Pike threads. Every mount
+//     is therefore guarded by a watchdog process that aborts the
+//     FUSE connection if the filesystem stops responding.
+
+#pike __REAL_VERSION__
+
+constant timeout = 30;  // Seconds per mount.
+
+int passed, failed, skipped;
+
+// Thrown by tests that can't be run here.
+constant SKIP = "skip";
+
+// Runs the test @[f], which returns @expr{1@} on success, and
+// otherwise a description of the failure.
+void test(string name, function(:mixed) f)
+{
+  mixed res;
+  mixed err = catch { res = f(); };
+  if (err == SKIP) {
+    skipped++;
+  } else if (!err && res == 1) {
+    passed++;
+  } else {
+    failed++;
+    werror("Fuse: Test %O failed: %s\n", name,
+           err ? describe_backtrace(err) : stringp(res) ? res : describe(res));
+  }
+}
+
+// Like %O, but on one line.
+string describe(mixed x)
+{
+  return String.normalize_space(Regexp.replace("/\\* [0-9]+ elements? \\*/",
+                                               sprintf("%O", x), ""));
+}
+
+// Returns @expr{1@} if @[got] equals @[expected], and otherwise a
+// description of both.
+mixed expect(mixed got, mixed expected)
+{
+  return equal(got, expected) ||
+    sprintf("\n  Got      %s\n  Expected %s",
+            describe(got), describe(expected));
+}
+
+//
+// Test filesystems.
+//
+
+// Tiny filesystem with a regular file "/f". Other files can be created
+// with creat(), and @[extra] more names are listed by readdir() (to
+// fill the kernel's readdir buffer).
+//
+// NB: Many callbacks are left out on purpose; unimplemented callbacks
+//     must not cause errors. See FullFS for the rest.
+class MinimalFS
+{
+  inherit Fuse.Operations;
+
+  array(array) calls = ({});    // Log of calls made to the fs.
+  multiset(string) files = (< "/f" >);
+  mapping(string:int) nodes = ([]);       // Other nodes and their modes.
+  mapping(string:string) targets = ([]);  // Symlink targets.
+  string contents = "";
+  int extra;
+  // Result of write() for the data.
+  function(string:int) write_cb = sizeof;
+
+  protected void log(mixed ... args) { calls += ({ args }); }
+
+  // The logged calls to @[name], without the name.
+  array(array) calls_to(string name)
+  {
+    return map(filter(calls, lambda(array c) { return c[0] == name; }),
+               lambda(array c) { return c[1..]; });
+  }
+
+  Stdio.Stat|int getattr(string path, mixed|void h)
+  {
+    Stdio.Stat st = Stdio.Stat();
+    st->nlink = 1;
+    st->uid = getuid();
+    st->gid = getgid();
+    if (path == "/") {
+      st->mode = 040755;
+    } else if (files[path]) {
+      st->mode = 0100666;
+      st->size = sizeof(contents);
+    } else if (nodes[path]) {
+      st->mode = nodes[path];
+      st->size = sizeof(targets[path] || "");
+    } else {
+      return System.ENOENT;
+    }
+    return st;
+  }
+
+  // NB: opendir() is implemented on purpose. If the fix for a missing
+  //     opendir() regresses, libfuse 3 crashes in a way that wedges
+  //     the test process (see fuse.cmod:low_pf_opendir).
+  mixed opendir(string path) { return 0; }
+
+  int readdir(string path, function cb, int|void off, mixed|void h)
+  {
+    array(string) names = ({ ".", ".." }) +
+      map(sort(indices(files)), lambda(string f) { return f[1..]; }) +
+      map(indices(allocate(extra)),
+          lambda(int i) { return sprintf("%04d%s", i, "x"*60); });
+    for (int i = off; i < sizeof(names); i++) {
+      // No Stat for "." and "..", to check that 0 is accepted.
+      if (cb(names[i], i + 1, i > 1 && getattr("/f"))) {
+        log("readdir_full", i);
+        return 0;
+      }
+    }
+    return 0;
+  }
+
+  string|int read(string path, int len, int off, mixed|void h)
+  {
+    return contents[off..off+len-1];
+  }
+
+  int write(string path, string data, int off, mixed|void h)
+  {
+    return write_cb(data);
+  }
+
+  int truncate(string path, int len, mixed|void h)
+  {
+    contents = contents[..len-1];
+    return 0;
+  }
+
+  int access(string path, int mode)
+  {
+    log("access", path, mode);
+    return 0;
+  }
+
+  int flush_result;     // Result of flush().
+  int flush(string path, mixed|void h)
+  {
+    log("flush", path);
+    return flush_result;
+  }
+
+  mixed open(string path, int flags) { return 0; }
+
+  mixed creat(string path, int mode, int flags)
+  {
+    log("creat", path, mode, flags);
+    files[path] = 1;
+    return 0;
+  }
+
+  void release(string path, mixed|void h) {}
+}
+
+// MinimalFS with all the other callbacks, which log their arguments.
+class FullFS
+{
+  inherit MinimalFS;
+
+  mapping(string:string) xattrs = ([]);   // Only for "/f".
+  constant statfs_result = ([ "blocksize": 4096, "blocks": 1000,
+                              "bfree": 500, "bavail": 400,
+                              "files": 100, "ffree": 50 ]);
+
+  // Handles from opendir() and open(). Only their ids are logged, so
+  // that the log doesn't keep them alive.
+  multiset(object) handles = set_weak_flag((<>), Pike.WEAK);
+  int handle_count;
+  class Handle {
+    int id = ++handle_count;
+  }
+  protected Handle new_handle()
+  {
+    Handle h = Handle();
+    handles[h] = 1;
+    return h;
+  }
+  protected int|zero id(mixed h) { return objectp(h) && h->id; }
+
+  Stdio.Stat|int getattr(string path, mixed|void h)
+  {
+    if (h) log("getattr", path, id(h));
+    return ::getattr(path, h);
+  }
+
+  int truncate(string path, int len, mixed|void h)
+  {
+    log("truncate", path, len, id(h));
+    return ::truncate(path, len, h);
+  }
+
+  mixed opendir(string path)
+  {
+    Handle h = new_handle();
+    log("opendir", path, h->id);
+    return h;
+  }
+  int readdir(string path, function cb, int|void off, mixed|void h)
+  {
+    log("readdir", path, id(h));
+    return ::readdir(path, cb, off, h);
+  }
+  int fsyncdir(string path, int datasync, mixed h)
+  {
+    log("fsyncdir", path, datasync, id(h));
+    return 0;
+  }
+  void releasedir(string path, mixed|void h)
+  {
+    log("releasedir", path, id(h));
+  }
+
+  mixed open(string path, int flags)
+  {
+    Handle h = new_handle();
+    log("open", path, h->id);
+    return h;
+  }
+  void release(string path, mixed|void h)
+  {
+    log("release", path, id(h));
+  }
+  int fsync(string path, int datasync, mixed|void h)
+  {
+    log("fsync", path, datasync);
+    return 0;
+  }
+
+  int mknod(string path, int mode, int rdev)
+  {
+    log("mknod", path, mode, rdev);
+    nodes[path] = mode;
+    return 0;
+  }
+  int mkdir(string path, int mode)
+  {
+    log("mkdir", path, mode);
+    nodes[path] = 040000 | (mode & 07777);
+    return 0;
+  }
+  int unlink(string path)
+  {
+    log("unlink", path);
+    if (files[path]) files[path] = 0;
+    else if (!m_delete(nodes, path)) return System.ENOENT;
+    return 0;
+  }
+  int rmdir(string path)
+  {
+    log("rmdir", path);
+    return m_delete(nodes, path) ? 0 : System.ENOENT;
+  }
+  int symlink(string source, string destination)
+  {
+    log("symlink", source, destination);
+    nodes[destination] = 0120777;
+    targets[destination] = source;
+    return 0;
+  }
+  string|int readlink(string path)
+  {
+    return targets[path] || System.EINVAL;
+  }
+  int link(string source, string destination)
+  {
+    log("link", source, destination);
+    files[destination] = 1;
+    return 0;
+  }
+  int rename(string source, string destination, int|void flags)
+  {
+    log("rename", source, destination, flags);
+    if (!files[source]) return System.ENOENT;
+#if constant(Fuse.RENAME_NOREPLACE)
+    if (flags & ~RENAME_NOREPLACE) return System.EINVAL;
+    if ((flags & RENAME_NOREPLACE) && files[destination])
+      return System.EEXIST;
+#endif
+    files[source] = 0;
+    files[destination] = 1;
+    return 0;
+  }
+  int chmod(string path, int mode, mixed|void h)
+  {
+    log("chmod", path, mode);
+    return 0;
+  }
+  int chown(string path, int uid, int gid, mixed|void h)
+  {
+    log("chown", path, uid, gid);
+    return 0;
+  }
+  int utimens(string path, int|zero atime, int|zero mtime, mixed|void h)
+  {
+    log("utimens", path, atime, mtime, undefinedp(atime), undefinedp(mtime));
+    return 0;
+  }
+
+  mapping(string:int)|int statfs(string path) { return statfs_result; }
+
+  int setxattr(string path, string name, string value, int flags)
+  {
+    log("setxattr", path, name, value, flags);
+    if (path != "/f") return System.ENOTSUP;
+#if constant(Fuse.XATTR_CREATE)
+    if ((flags & XATTR_CREATE) && xattrs[name]) return System.EEXIST;
+    if ((flags & XATTR_REPLACE) && !xattrs[name]) return System.ENODATA;
+#endif
+    xattrs[name] = value;
+    return 0;
+  }
+  string|int getxattr(string path, string name)
+  {
+    // NB: Not logged, since the kernel looks up eg security.capability
+    //     on its own.
+    return xattrs[name] || System.ENODATA;
+  }
+  array(string)|int listxattr(string path)
+  {
+    log("listxattr", path);
+    return indices(xattrs);
+  }
+  int removexattr(string path, string name)
+  {
+    log("removexattr", path, name);
+    return m_delete(xattrs, name) ? 0 : System.ENODATA;
+  }
+
+  int access(string path, int mode)
+  {
+    log("access", path, mode);
+    return (mode & 1) ? System.EACCES : 0;  // No X_OK.
+  }
+
+  mapping(string:int)|int lock(string path, int mode,
+                               mapping(string:int) how, mixed|void h)
+  {
+    log("lock", path, mode, how + ([]));
+    if (mode == F_GETLK) {
+      // Report a conflicting write lock on the first 100 bytes.
+      return how + ([ "type": F_WRLCK, "whence": 0, "start": 0,
+                      "len": 100, "pid": getpid() ]);
+    }
+    return 0;
+  }
+}
+
+//
+// Mounting.
+//
+
+string fusermount;
+string|zero cant_mount;  // Why mounting isn't possible, if it isn't.
+
+// Aborts the FUSE connection of the mount at @[mnt], so that all
+// pending and future requests fail with ENOTCONN. Linux only.
+void abort_mount(string mnt)
+{
+  foreach ((Stdio.read_file("/proc/self/mountinfo") || "") / "\n",
+           string line) {
+    // Fields: id parent major:minor root mountpoint ...
+    array(string) f = line / " ";
+    if (sizeof(f) < 5 || f[4] != mnt) continue;
+    string conn = "/sys/fs/fuse/connections/" + (f[2] / ":")[-1];
+    if (!Stdio.write_file(conn + "/abort", "1"))
+      werror("Fuse: Failed to abort %s.\n", conn);
+  }
+}
+
+// Starts a process that does the same as abort_mount() after
+// @[seconds], and creates the file @[mnt].timeout, unless it is killed
+// before that. Returns 0 if not supported.
+Process.Process|zero start_watchdog(string mnt, int seconds)
+{
+  if (!file_stat("/sys/fs/fuse/connections") || !Process.search_path("awk"))
+    return 0;
+  constant script = #"
+    sleep \"$2\"
+    echo \"Fuse: Timeout, aborting $1.\" >&2
+    : > \"$1.timeout\"
+    dev=$(awk -v m=\"$1\" '$5 == m { print $3 }' /proc/self/mountinfo)
+    [ -n \"$dev\" ] && echo 1 > /sys/fs/fuse/connections/${dev#*:}/abort
+  ";
+  return Process.Process(({ "sh", "-c", script, "sh", mnt, (string)seconds }),
+                         ([ "setsid": 1 ]));
+}
+
+// Waits at most @[seconds] for @[t] to finish. Returns 1 if it did.
+int(0..1) wait_for(Thread.Thread t, int|float seconds)
+{
+  for (int i = 0; i < seconds * 20; i++) {
+    if (t->status() != Thread.THREAD_RUNNING) return 1;
+    sleep(0.05);
+  }
+  return t->status() != Thread.THREAD_RUNNING;
+}
+
+// Mounts @[fs], and returns the result of calling @[action] with the
+// mount point. Throws SKIP if mounting isn't possible. With
+// @[force_foreground], that is used instead of @tt{-f@}.
+mixed mount(object fs, function(string:mixed) action,
+            int|void force_foreground)
+{
+  if (cant_mount) throw(SKIP);
+
+  string mnt = combine_path(getcwd(), sprintf("pike_fuse_test_%d", getpid()));
+  mkdir(mnt);
+  mixed run_err;
+  Process.Process watchdog = start_watchdog(mnt, timeout);
+  Thread.Thread t = Thread.Thread(lambda() {
+      run_err = catch {
+          if (force_foreground)
+            Fuse.run(fs, ({ "pike_fuse_test", mnt }), 1);
+          else
+            Fuse.run(fs, ({ "pike_fuse_test", "-f", mnt }));
+        };
+    });
+
+  // Wait for the mount to appear.
+  int mounted;
+  for (int i = 0; i < 100 && !mounted; i++) {
+    if (file_stat(mnt + "/f")) mounted = 1;
+    else if (t->status() != Thread.THREAD_RUNNING) break;
+    else sleep(0.05);
+  }
+
+  mixed res, err;
+  if (mounted) err = catch { res = action(mnt); };
+
+  if (watchdog) {
+    kill(-watchdog->pid(), signum("SIGKILL"));
+    watchdog->wait();
+    // NB: Not watchdog->status(), which may lag behind.
+    if (rm(mnt + ".timeout"))
+      err = "Timeout; the filesystem stopped responding.\n";
+  }
+
+  Process.run(({ fusermount, "-u", mnt }));
+  if (!wait_for(t, 10)) {
+    werror("Fuse: Unmounting failed, aborting %s.\n", mnt);
+    abort_mount(mnt);
+    Process.run(({ fusermount, "-u", mnt }));
+    wait_for(t, 5);
+  }
+  rm(mnt);
+
+  if (!mounted && !err) {
+    cant_mount = run_err ? String.trim(describe_error(run_err)) : "timeout";
+    werror("Fuse: Mounting not permitted (%s), skipping tests.\n", cant_mount);
+    throw(SKIP);
+  }
+  if (err) throw(err);
+  return res;
+}
+
+// Writes "hello" to @[path] (opened with @[mode]), and returns the
+// result and the errno.
+array(int) write_hello(string path, string|void mode)
+{
+  Stdio.File f = Stdio.File(path, mode || "w");
+  array(int) res = ({ f->write("hello"), f->errno() });
+  f->close();
+  return res;
+}
+
+//
+// The tests.
+//
+
+void test_run_codes()
+{
+  // run() reports setup problems with the documented return codes.
+  test("run() return codes", lambda() {
+      if (Fuse.FUSE_MAJOR_VERSION < 3) throw(SKIP);
+      array(string) pike = ({
+        combine_path(getcwd(), master()->_pike_file_name),
+        "-m" + master()->_master_file_name,
+      });
+      return expect(map(({ ({}), ({ "-h" }), ({ "-V" }), ({ "-o" }),
+                           ({ "--bogus", "/" }) }),
+                        lambda(array(string) a) {
+                          string code =
+                            sprintf("exit(Fuse.run(Fuse.Operations(), %O));",
+                                    ({ "pike_fuse_test" }) + a);
+                          return Process.run(pike + ({ "-e", code }))->exitcode;
+                        }),
+                    ({ 2, 0, 0, 1, 3 }));
+    });
+}
+
+void test_constants()
+{
+  // The constants are integers with distinct values, and the ones in
+  // Operations are the same as the ones in the module.
+  test("constants", lambda() {
+      array(array(string)) groups = ({
+        ({ "O_RDONLY", "O_WRONLY", "O_RDWR" }),
+        ({ "F_GETLK", "F_SETLK", "F_SETLKW" }),
+        ({ "F_RDLCK", "F_WRLCK", "F_UNLCK" }),
+        ({ "O_ACCMODE", "O_APPEND" }),
+      });
+      if (Fuse["DT_UNKNOWN"])
+        groups += ({ ({ "DT_UNKNOWN", "DT_FIFO", "DT_CHR", "DT_DIR",
+                        "DT_BLK", "DT_REG", "DT_LNK", "DT_SOCK" }) });
+      if (Fuse["XATTR_CREATE"])
+        groups += ({ ({ "XATTR_CREATE", "XATTR_REPLACE" }) });
+      foreach (groups, array(string) group) {
+        array values = map(group, lambda(string n) { return Fuse[n]; });
+        foreach (group; int i; string n) {
+          if (!intp(values[i])) return n + " is not an integer.";
+          if (Fuse.Operations[n] != values[i])
+            return n + " differs in Operations.";
+        }
+        if (sizeof((multiset)values) != sizeof(group))
+          return sprintf("Not distinct: %O", mkmapping(group, values));
+      }
+      foreach (({ "O_RDONLY", "O_WRONLY", "O_RDWR" }), string n)
+        if ((Fuse[n] & Fuse.O_ACCMODE) != Fuse[n])
+          return n + " is not covered by O_ACCMODE.";
+      if (!(Fuse.O_APPEND & ~Fuse.O_ACCMODE)) return "Bad O_APPEND.";
+      if (Fuse["XATTR_CREATE"] && !(Fuse.XATTR_CREATE && Fuse.XATTR_REPLACE))
+        return "XATTR_* are zero.";
+      return (Fuse.FUSE_MAJOR_VERSION * 100 + Fuse.FUSE_MINOR_VERSION >= 206) ||
+        sprintf("FUSE %d.%d", Fuse.FUSE_MAJOR_VERSION, Fuse.FUSE_MINOR_VERSION);
+    });
+}
+
+void test_minimal()
+{
+  test("handler without Operations, and force_foreground", lambda() {
+      object fs = class {
+          Stdio.Stat|int getattr(string path)
+          {
+            Stdio.Stat st = Stdio.Stat();
+            st->mode = (path == "/") ? 040755 : 0100666;
+            return (< "/", "/f" >)[path] ? st : System.ENOENT;
+          }
+        }();
+      // NB: If the process daemonized, the test process would exit
+      //     here, and the testsuite would fail.
+      return expect(mount(fs, lambda(string mnt) {
+                        return ({ getpid(), file_stat(mnt + "/f")->isreg });
+                      }, 1),
+                    ({ getpid(), 1 }));
+    });
+
+  test("write() returning the byte count succeeds", lambda() {
+      MinimalFS fs = MinimalFS();
+      string got;
+      fs->write_cb = lambda(string d) { got = d; return sizeof(d); };
+      return expect(({ mount(fs, lambda(string mnt) {
+                         return write_hello(mnt + "/f");
+                       }), got }),
+                    ({ ({ 5, 0 }), "hello" }));
+    });
+
+  test("write() returning a negated errno fails with it", lambda() {
+      MinimalFS fs = MinimalFS();
+      fs->write_cb = lambda(string d) { return -System.ENOSPC; };
+      array(int) res = mount(fs, lambda(string mnt) {
+          return write_hello(mnt + "/f");
+        });
+      return expect(({ res[0] < 0, res[1] }), ({ 1, System.ENOSPC }));
+    });
+
+  test("close() calls flush() and not access()", lambda() {
+      MinimalFS fs = MinimalFS();
+      mount(fs, lambda(string mnt) { write_hello(mnt + "/f"); });
+      return expect(({ fs->calls_to("flush")[..0], fs->calls_to("access") }),
+                    ({ ({ ({ "/f" }) }), ({}) }));
+    });
+
+  test("flush() is called on each close(), and its errno reaches close()",
+       lambda() {
+         MinimalFS fs = MinimalFS();
+         fs->flush_result = System.EIO;
+         array res = mount(fs, lambda(string mnt) {
+             Stdio.File f = Stdio.File(mnt + "/f", "r");
+             Stdio.Fd d = f->dup();
+             mixed e1 = catch { d->close(); };
+             mixed e2 = catch { f->close(); };
+             return ({ !!e1, !!e2, f->errno() });
+           });
+         return expect(({ res, sizeof(fs->calls_to("flush")) }),
+                       ({ ({ 1, 1, System.EIO }), 2 }));
+       });
+
+  test("O_CREAT calls creat(path, mode, flags)", lambda() {
+      MinimalFS fs = MinimalFS();
+      array(int) res = mount(fs, lambda(string mnt) {
+          return write_hello(mnt + "/g", "wc");
+        });
+      array(array) c = fs->calls_to("creat");
+      return expect(({ res, map(c, lambda(array c) {
+                          return ({ c[0], c[1] & 0170000,
+                                    c[2] & Fuse.O_ACCMODE });
+                        }) }),
+                    ({ ({ 5, 0 }),
+                       ({ ({ "/g", 0100000, Fuse.O_WRONLY }) }) }));
+    });
+
+  test("readdir() resumes when the buffer is full", lambda() {
+      MinimalFS fs = MinimalFS();
+      fs->extra = 200;
+      array(string) dir = mount(fs, lambda(string mnt) {
+          return sort(get_dir(mnt));
+        });
+      return expect(({ sizeof(dir), dir[0], dir[-1],
+                       sizeof(fs->calls_to("readdir_full")) > 0 }),
+                    ({ 201, "0000" + "x"*60, "f", 1 }));
+    });
+
+  test("errors from callbacks", lambda() {
+      class ErrorFS {
+        inherit MinimalFS;
+        mixed mkdir(string path, int mode)
+        {
+          switch (path) {
+          case "/errno": return System.EPERM;
+          case "/type": return "not an int";
+          case "/throw": error("Deliberate error.\n");
+          }
+        }
+        Stdio.Stat|int getattr(string path, mixed|void h)
+        {
+          return (path != "/zero") && ::getattr(path, h);
+        }
+      };
+      // NB: The error thrown by mkdir("/throw") is written to stderr.
+      return expect(mount(ErrorFS(), lambda(string mnt) {
+                        return map(({ "errno", "type", "throw" }),
+                                   lambda(string n) {
+                                     mkdir(mnt + "/" + n);
+                                     return errno();
+                                   }) +
+                          ({ (file_stat(mnt + "/zero"), errno()) });
+                      }),
+                    ({ System.EPERM, System.ENOENT, System.EIO,
+                       System.ENOENT }));
+    });
+
+  test("a short read() ends the file", lambda() {
+      class ShortreadFS {
+        inherit MinimalFS;
+        string contents = "0123456789" * 1000;
+        string read(string path, int len, int off, mixed|void h)
+        {
+          return contents[off..off + min(len, 100) - 1];
+        }
+      };
+      return expect(mount(ShortreadFS(), lambda(string mnt) {
+                        return Stdio.read_file(mnt + "/f");
+                      }),
+                    "0123456789" * 10);
+    });
+
+  test("read() returning too much data gives EIO", lambda() {
+      class OverreadFS {
+        inherit MinimalFS;
+        string contents = "hello";  // So that the file isn't empty.
+        string read(string path, int len, int off, mixed|void h)
+        {
+          return "x" * (len + 1);
+        }
+      };
+      return expect(mount(OverreadFS(), lambda(string mnt) {
+                        Stdio.File f = Stdio.File(mnt + "/f", "r");
+                        return ({ f->read(), f->errno() });
+                      }),
+                    ({ 0, System.EIO }));
+    });
+}
+
+// Calls renameat2(2) for each ({ from, to, flags }) in @[calls], and
+// returns the errnos (0 for success). Pike has no renameat2(), so
+// Python is used. Throws SKIP if that isn't possible.
+array(int) renameat2(array ... calls)
+{
+  if (!Process.search_path("python3") || uname()->sysname != "Linux" ||
+      !Fuse["RENAME_NOREPLACE"])
+    throw(SKIP);
+  constant script = #"
+import ctypes, sys
+libc = ctypes.CDLL(None, use_errno=True)
+args = sys.argv[1:]
+for i in range(0, len(args), 3):
+    ctypes.set_errno(0)
+    r = libc.renameat2(-100, args[i].encode(), -100, args[i + 1].encode(),
+                       int(args[i + 2]))
+    print(ctypes.get_errno() if r else 0)
+";
+  mapping r = Process.run(({ "python3", "-c", script }) +
+                          (array(string))(calls * ({})));
+  if (r->exitcode) error("python3 failed: %s", r->stderr);
+  return (array(int))(String.trim(r->stdout) / "\n");
+}
+
+// Sets the times on "/f" with utimes(2), with utimensat(2) and only
+// the mtime (atime UTIME_OMIT), and to the current time (UTIME_NOW).
+void touch(string mnt)
+{
+  System.utime(mnt + "/f", 1000, 2000);
+  Process.run(({ "touch", "-m", "-d", "@3000", mnt + "/f" }));
+  Process.run(({ "touch", mnt + "/f" }));
+}
+
+void test_utime()
+{
+  test("utimens() gets nanoseconds, UNDEFINED and the current time",
+       lambda() {
+         if (!Process.search_path("touch")) throw(SKIP);
+         FullFS fs = FullFS();
+         mount(fs, touch);
+         array(array) c = fs->calls_to("utimens");
+         int now = time() * 1000000000;
+         if (sizeof(c) == 3)
+           c[2] = ({ abs(c[2][1] - now) < 60000000000,
+                     abs(c[2][2] - now) < 60000000000 });
+         return expect(c, ({ ({ "/f", 1000000000000, 2000000000000, 0, 0 }),
+                             ({ "/f", 0, 3000000000000, 1, 0 }),
+                             ({ 1, 1 }) }));
+       });
+
+  test("utime() gets seconds, and omitted times from getattr()", lambda() {
+      if (!Process.search_path("touch")) throw(SKIP);
+      class UtimeFS {
+        inherit MinimalFS;
+#pragma no_deprecation_warnings
+        int utime(string path, int atime, int mtime)
+        {
+          log("utime", path, atime, mtime);
+          return 0;
+        }
+#pragma deprecation_warnings
+      };
+      UtimeFS fs = UtimeFS();
+      mount(fs, touch);
+      array(array) c = fs->calls_to("utime");
+      if (sizeof(c) == 3)
+        c[2] = ({ abs(c[2][1] - time()) < 60, abs(c[2][2] - time()) < 60 });
+      return expect(c, ({ ({ "/f", 1000, 2000 }), ({ "/f", 0, 3000 }),
+                          ({ 1, 1 }) }));
+    });
+}
+
+void test_full()
+{
+  test("opendir() handle is passed on and freed", lambda() {
+      FullFS fs = FullFS();
+      mount(fs, get_dir);
+      array(array) o = fs->calls_to("opendir");
+      int id = sizeof(o) && o[-1][1];
+      gc();
+      return expect(({ o[<0..], fs->calls_to("readdir")[<0..],
+                       fs->calls_to("releasedir")[<0..], sizeof(fs->handles) }),
+                    ({ ({ ({ "/", id }) }), ({ ({ "/", id }) }),
+                       ({ ({ "/", id }) }), 0 }));
+    });
+
+  test("open() handle is passed to release() and freed", lambda() {
+      FullFS fs = FullFS();
+      mount(fs, lambda(string mnt) { write_hello(mnt + "/f"); });
+      array(array) o = fs->calls_to("open");
+      gc();
+      return expect(({ sizeof(o), fs->calls_to("release"),
+                       sizeof(fs->handles) }),
+                    ({ 1, ({ ({ "/f", sizeof(o) && o[0][1] }) }), 0 }));
+    });
+
+  test("getattr() gets the open() handle on FUSE 3", lambda() {
+      FullFS fs = FullFS();
+      // The write invalidates the cached attributes, so seeking to
+      // the end gets the size from the filesystem. On Linux, the
+      // handle is not passed for fstat(2).
+      int ok = mount(fs, lambda(string mnt) {
+          Stdio.File f = Stdio.File(mnt + "/f", "rw");
+          f->write("hello");
+          // The size is from getattr(), which is 0 here.
+          int ok = !f->seek(0, Stdio.SEEK_END);
+          f->close();
+          return ok;
+        });
+      array(array) o = fs->calls_to("open");
+      return expect(({ ok, Array.uniq(fs->calls_to("getattr")) }),
+                    ({ 1, (Fuse.FUSE_MAJOR_VERSION >= 3) ?
+                          ({ ({ "/f", sizeof(o) && o[0][1] }) }) : ({}) }));
+    });
+
+  test("truncate() gets the open() handle for ftruncate on FUSE 3",
+       lambda() {
+         FullFS fs = FullFS();
+         mount(fs, lambda(string mnt) {
+             Stdio.File f = Stdio.File(mnt + "/f", "rw");
+             f->truncate(2);
+             f->close();
+             file_truncate(mnt + "/f", 1);
+           });
+         array(array) o = fs->calls_to("open");
+         int h = (Fuse.FUSE_MAJOR_VERSION >= 3) && sizeof(o) && o[0][1];
+         return expect(fs->calls_to("truncate"),
+                       ({ ({ "/f", 2, h }), ({ "/f", 1, 0 }) }));
+       });
+
+  test("fsyncdir() gets the opendir() handle", lambda() {
+      FullFS fs = FullFS();
+      int ok = mount(fs, lambda(string mnt) {
+          Stdio.File d = Stdio.File(mnt, "r");
+          int ok = d->sync();
+          d->close();
+          return ok;
+        });
+      array(array) o = fs->calls_to("opendir");
+      return expect(({ ok, fs->calls_to("fsyncdir") }),
+                    ({ 1, ({ ({ "/", 0, sizeof(o) && o[-1][1] }) }) }));
+    });
+
+  test("fsync()", lambda() {
+      FullFS fs = FullFS();
+      int ok = mount(fs, lambda(string mnt) {
+          Stdio.File f = Stdio.File(mnt + "/f", "w");
+          int ok = f->sync();
+          f->close();
+          return ok;
+        });
+      return expect(({ ok, fs->calls_to("fsync") }),
+                    ({ 1, ({ ({ "/f", 0 }) }) }));
+    });
+
+  test("mkdir() and rmdir()", lambda() {
+      FullFS fs = FullFS();
+      array res = mount(fs, lambda(string mnt) {
+          int made = mkdir(mnt + "/d", 0750);
+          Stdio.Stat st = file_stat(mnt + "/d");
+          return ({ made, st && st->isdir, rm(mnt + "/d"),
+                    !file_stat(mnt + "/d") });
+        });
+      array(array) m = fs->calls_to("mkdir");
+      return expect(({ res, map(m, lambda(array c) {
+                                  return ({ c[0], c[1] & 0700 });
+                                }), fs->calls_to("rmdir") }),
+                    ({ ({ 1, 1, 1, 1 }), ({ ({ "/d", 0700 }) }),
+                       ({ ({ "/d" }) }) }));
+    });
+
+  test("unlink()", lambda() {
+      FullFS fs = FullFS();
+      array res = mount(fs, lambda(string mnt) {
+          return ({ rm(mnt + "/f"), !file_stat(mnt + "/f") });
+        });
+      return expect(({ res, fs->calls_to("unlink") }),
+                    ({ ({ 1, 1 }), ({ ({ "/f" }) }) }));
+    });
+
+  test("symlink() and readlink()", lambda() {
+      FullFS fs = FullFS();
+      array res = mount(fs, lambda(string mnt) {
+          symlink("some/target", mnt + "/s");
+          return ({ predef::readlink(mnt + "/s"),
+                    file_stat(mnt + "/s", 1)->islnk });
+        });
+      return expect(({ res, fs->calls_to("symlink") }),
+                    ({ ({ "some/target", 1 }),
+                       ({ ({ "some/target", "/s" }) }) }));
+    });
+
+  test("readlink() truncates targets that are too long", lambda() {
+      FullFS fs = FullFS();
+      string long = "x" * 5000;
+      fs->nodes["/l"] = 0120777;
+      fs->targets["/l"] = long;
+      string got = mount(fs, lambda(string mnt) {
+          return predef::readlink(mnt + "/l");
+        });
+      return (sizeof(got) && sizeof(got) < sizeof(long) &&
+              has_prefix(long, got)) || sprintf("Got %d bytes.", sizeof(got));
+    });
+
+  test("link()", lambda() {
+      FullFS fs = FullFS();
+      int res = mount(fs, lambda(string mnt) {
+          hardlink(mnt + "/f", mnt + "/h");
+          return !!file_stat(mnt + "/h");
+        });
+      return expect(({ res, fs->calls_to("link") }),
+                    ({ 1, ({ ({ "/f", "/h" }) }) }));
+    });
+
+  test("rename()", lambda() {
+      FullFS fs = FullFS();
+      array res = mount(fs, lambda(string mnt) {
+          return ({ mv(mnt + "/f", mnt + "/g"), !file_stat(mnt + "/f"),
+                    !!file_stat(mnt + "/g") });
+        });
+      return expect(({ res, fs->calls_to("rename") }),
+                    ({ ({ 1, 1, 1 }), ({ ({ "/f", "/g", 0 }) }) }));
+    });
+
+  // NB: The kernel checks whether the destination exists for
+  //     RENAME_NOREPLACE and RENAME_EXCHANGE itself.
+  test("rename() gets the renameat2() flags", lambda() {
+      FullFS fs = FullFS();
+      fs->files["/h"] = 1;
+      array(int) res = mount(fs, lambda(string mnt) {
+          return renameat2(({ mnt + "/f", mnt + "/g", Fuse.RENAME_NOREPLACE }),
+                           ({ mnt + "/g", mnt + "/h", Fuse.RENAME_EXCHANGE }));
+        });
+      // FullFS doesn't support RENAME_EXCHANGE.
+      return expect(({ res, fs->calls_to("rename") }),
+                    ({ ({ 0, System.EINVAL }),
+                       ({ ({ "/f", "/g", Fuse.RENAME_NOREPLACE }),
+                          ({ "/g", "/h", Fuse.RENAME_EXCHANGE }) }) }));
+    });
+
+  test("rename() without a flags argument gets no flags", lambda() {
+      class OldRenameFS {
+        inherit MinimalFS;
+        int rename(string source, string destination)
+        {
+          log("rename", source, destination);
+          files[source] = 0;
+          files[destination] = 1;
+          return 0;
+        }
+      };
+      OldRenameFS fs = OldRenameFS();
+      array(int) res = mount(fs, lambda(string mnt) {
+          return renameat2(({ mnt + "/f", mnt + "/g", Fuse.RENAME_NOREPLACE }),
+                           ({ mnt + "/f", mnt + "/g", 0 }));
+        });
+      // NB: Fails without calling rename() for the flags, and the
+      //     rename without flags works.
+      return expect(({ res, fs->calls_to("rename") }),
+                    ({ ({ System.EINVAL, 0 }), ({ ({ "/f", "/g" }) }) }));
+    });
+
+  test("chmod() and chown()", lambda() {
+      FullFS fs = FullFS();
+      mount(fs, lambda(string mnt) {
+          chmod(mnt + "/f", 0640);
+          chown(mnt + "/f", getuid(), getgid());
+        });
+      return expect(({ map(fs->calls_to("chmod"), lambda(array c) {
+                             return ({ c[0], c[1] & 07777 });
+                           }), fs->calls_to("chown") }),
+                    ({ ({ ({ "/f", 0640 }) }),
+                       ({ ({ "/f", getuid(), getgid() }) }) }));
+    });
+
+  test("access() gets the mode, and its result is passed on", lambda() {
+      FullFS fs = FullFS();
+      array res = mount(fs, lambda(string mnt) {
+          return ({ access(mnt + "/f", "rw"), access(mnt + "/f", "x") });
+        });
+      return expect(({ res, fs->calls_to("access") }),
+                    ({ ({ 1, 0 }), ({ ({ "/f", 6 }), ({ "/f", 1 }) }) }));
+    });
+
+  test("statfs() result is returned by filesystem_stat()", lambda() {
+      FullFS fs = FullFS();
+      mapping st = mount(fs, filesystem_stat);
+      return expect(st & indices(fs->statfs_result), fs->statfs_result);
+    });
+
+  test("mknod() is called for UNIX sockets", lambda() {
+      if (!Stdio.Port()->bind_unix) throw(SKIP);
+      FullFS fs = FullFS();
+      array res = mount(fs, lambda(string mnt) {
+          Stdio.Port p = Stdio.Port();
+          int ok = p->bind_unix(mnt + "/sock");
+          p->close();
+          Stdio.Stat st = file_stat(mnt + "/sock");
+          return ({ ok, st && st->type });
+        });
+      return expect(({ res, map(fs->calls_to("mknod"), lambda(array c) {
+                                  return ({ c[0], c[1] & 0170000 });
+                                }) }),
+                    ({ ({ 1, "sock" }), ({ ({ "/sock", 0140000 }) }) }));
+    });
+
+  test("setxattr(), getxattr(), listxattr() and removexattr()", lambda() {
+      if (!all_constants()->setxattr || !Fuse["XATTR_CREATE"]) throw(SKIP);
+      FullFS fs = FullFS();
+      array res = mount(fs, lambda(string mnt) {
+          string f = mnt + "/f";
+          return ({
+            setxattr(f, "user.pike", "value", 0),
+            setxattr(f, "user.pike", "other", Fuse.XATTR_CREATE),
+            getxattr(f, "user.pike"),
+            listxattr(f),
+            removexattr(f, "user.pike"),
+            getxattr(f, "user.pike"),
+            listxattr(f),
+          });
+        });
+      return expect(({ res, fs->calls_to("setxattr"),
+                       fs->calls_to("removexattr"),
+                       sizeof(fs->calls_to("listxattr")) > 0 }),
+                    ({ ({ 1, 0, "value", ({ "user.pike" }), 1, 0, ({}) }),
+                       ({ ({ "/f", "user.pike", "value", 0 }),
+                          ({ "/f", "user.pike", "other",
+                             Fuse.XATTR_CREATE }) }),
+                       ({ ({ "/f", "user.pike" }) }),
+                       1 }));
+    });
+
+  test("wide strings from callbacks are errors", lambda() {
+      class WideFS {
+        inherit FullFS;
+        constant wide = "\x263a";
+        string contents = "hello";  // So that read() is called.
+        string read(string path, int len, int off, mixed|void h)
+        {
+          return wide;
+        }
+        string readlink(string path) { return wide; }
+        string getxattr(string path, string name) { return wide; }
+        array(string) listxattr(string path) { return ({ "user." + wide }); }
+        int readdir(string path, function cb, int|void off, mixed|void h)
+        {
+          cb(wide, 1);  // Throws.
+          return 0;
+        }
+      };
+      WideFS fs = WideFS();
+      fs->nodes["/l"] = 0120777;
+      // NB: The error thrown by the readdir() callback is written to
+      //     stderr.
+      return expect(mount(fs, lambda(string mnt) {
+                        string f = mnt + "/f";
+                        Stdio.File file = Stdio.File(f, "r");
+                        array res = ({ ({ file->read(), file->errno() }) });
+                        file->close();
+                        catch { predef::readlink(mnt + "/l"); };
+                        return res + ({
+                          errno(),
+                          ({ getxattr(f, "user.pike"), errno() }),
+                          ({ listxattr(f), errno() }),
+                          ({ get_dir(mnt), errno() }),
+                        });
+                      }),
+                    ({ ({ 0, System.EIO }), System.EIO,
+                       ({ 0, System.ENOENT }), ({ 0, System.ENOENT }),
+                       ({ 0, System.EIO }) }));
+    });
+
+  // Pike has no fcntl() locking (Stdio.File()->lock() uses flock(),
+  // which the kernel handles locally), so Python is used. The struct
+  // flock layout is the Linux one.
+  test("lock() gets POSIX record locks", lambda() {
+      if (!Process.search_path("python3") || uname()->sysname != "Linux")
+        throw(SKIP);
+      constant script = #"
+import fcntl, os, struct, sys
+fd = os.open(sys.argv[1], os.O_RDWR)
+fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 10, 5)
+fcntl.lockf(fd, fcntl.LOCK_UN, 10, 5)
+fmt = 'hhqqi'
+fl = struct.pack(fmt, fcntl.F_RDLCK, 0, 0, 0, 0) + bytes(16)
+fl = fcntl.fcntl(fd, fcntl.F_GETLK, fl)
+print(*struct.unpack(fmt, fl[:struct.calcsize(fmt)]))
+os.close(fd)
+";
+      FullFS fs = FullFS();
+      mapping r = mount(fs, lambda(string mnt) {
+          return Process.run(({ "python3", "-c", script, mnt + "/f" }));
+        });
+      if (r->exitcode) return r->stderr;
+      // Lock calls other than the unlocking ones, as
+      // ({ mode, type, start, len, owner is an int }).
+      array(array) c = map(filter(fs->calls_to("lock"), lambda(array c) {
+                               return c[2]->type != Fuse.F_UNLCK;
+                             }),
+                           lambda(array c) {
+                             mapping how = c[2];
+                             return ({ c[0], c[1], how->type, how->start,
+                                       how->len, intp(how->owner) });
+                           });
+      // The F_GETLK reply: type, whence, start and len.
+      return expect(({ ((array(int))(String.trim(r->stdout) / " "))[..3], c }),
+                    ({ ({ Fuse.F_WRLCK, 0, 0, 100 }),
+                       ({ ({ "/f", Fuse.F_SETLK, Fuse.F_WRLCK, 5, 10, 1 }),
+                          ({ "/f", Fuse.F_GETLK, Fuse.F_RDLCK, 0, 0, 1 }),
+                       }) }));
+    });
+}
+
+int main()
+{
+  if (!master()->resolv("Fuse.run")) {
+    write("Fuse: The module is not available.\n");
+    Tools.Testsuite.report_result(0, 0, 1);
+    return 0;
+  }
+
+  test_run_codes();
+  test_constants();
+
+  fusermount = Fuse.FUSE_MAJOR_VERSION >= 3 ? "fusermount3" : "fusermount";
+  if (!master()->resolv("Thread.Thread")) cant_mount = "no threads";
+  else if (!file_stat("/dev/fuse")) cant_mount = "no /dev/fuse";
+  else if (!Process.search_path(fusermount)) cant_mount = "no " + fusermount;
+  if (cant_mount) write("Fuse: Mounting not possible (%s).\n", cant_mount);
+
+  test_minimal();
+  test_utime();
+  test_full();
+
+  Tools.Testsuite.report_result(passed, failed, skipped);
+  return 0;
+}

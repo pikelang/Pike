@@ -1,1 +1,5 @@
+START_MARKER
 
+dnl The Fuse tests are in fuse.test.
+
+END_MARKER
