@@ -724,7 +724,9 @@ PMOD_EXPORT struct array *array_remove(struct array *v,INT32 index)
     return array_set_flags(v, v->flags);
   } else if(v->size*4 + 4 < v->malloced_size ) /* Should we realloc it? */
   {
-    a = array_set_flags(allocate_array_no_init(v->size-1, 0), v->flags);
+    /* Removing the last element is handled above. This array is nonempty. */
+    a = allocate_array_no_init(v->size - 1, 0);
+    a->flags = v->flags;
     a->type_field = v->type_field;
 
     if(index>0)
