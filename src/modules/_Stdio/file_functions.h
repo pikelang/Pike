@@ -66,7 +66,7 @@ FILE_FUNC("unlinkat", file_unlinkat, tFunc(tStr, tInt01));
 #endif /* HAVE_UNLINKAT */
 #endif /* HAVE_FSTATAT */
 #if defined(HAVE_FDOPENDIR) && defined(HAVE_OPENAT)
-FILE_FUNC("get_dir", file_get_dir, tFunc(tOr(tStr,tVoid),tArr(tStr8)));
+FILE_FUNC("get_dir", file_get_dir, tFunc(tOr(tStr,tVoid),tOr(tArr(tStr8),tZero)));
 #endif /* HAVE_FDOPENDIR && HAVE_OPENAT */
 /* function(:int) */
 FILE_FUNC("errno", file_errno, tFunc(tNone, tName("Errno", tInt)))

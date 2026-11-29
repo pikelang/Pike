@@ -4313,7 +4313,7 @@ PIKEFUN string(8bit) readlinkat(string(8bit) path)
 #endif /* HAVE_READLINKAT */
 
 #if defined(HAVE_FDOPENDIR) && defined(HAVE_OPENAT)
-/*! @decl array(string) get_dir(string|void path)
+/*! @decl array(string)|zero get_dir(string|void path)
  *!
  *! Get directory contents relative to an open directory.
  *!
@@ -4322,7 +4322,8 @@ PIKEFUN string(8bit) readlinkat(string(8bit) path)
  *!   directory itself.
  *!
  *! @returns
- *!   Returns an array of filenames.
+ *!   Returns an array of filenames, or @expr{0@} (zero) on failure
+ *!   (see @[errno()]).
  *!
  *! @note
  *!   Not available on all architectures.
@@ -4402,6 +4403,10 @@ static void file_get_dir(INT32 args)
    */
 
   low_get_dir(dir, name_max);
+  if (TYPEOF(Pike_sp[-1]) == PIKE_T_INT) {
+    /* Reading the directory failed. */
+    ERRNO = errno;
+  }
 }
 #endif /* HAVE_FDOPENDIR && HAVE_OPENAT */
 
