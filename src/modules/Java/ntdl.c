@@ -33,9 +33,10 @@ static WCHAR *read_jvm_registry_string(HKEY key, const WCHAR *name,
          (*type == REG_SZ || *type == REG_EXPAND_SZ)) {
     DWORD length = size;
     WCHAR *value;
+    size_t bytes = size;
 
-    if (size > (size_t)-1 - sizeof(WCHAR) ||
-        !(value = malloc((size_t)size + sizeof(WCHAR))))
+    if (bytes > (size_t)-1 - sizeof(WCHAR) ||
+        !(value = malloc(bytes + sizeof(WCHAR))))
       return NULL;
     result = RegQueryValueExW(key, name, NULL, type, (LPBYTE)value, &length);
     if (result == ERROR_SUCCESS &&
@@ -63,9 +64,10 @@ static WCHAR *find_jvm(void)
   while (size) {
     WCHAR *path;
     DWORD length;
+    size_t units = size;
 
-    if (size > (size_t)-1 / sizeof(WCHAR) ||
-        !(path = malloc((size_t)size * sizeof(WCHAR))))
+    if (units > (size_t)-1 / sizeof(WCHAR) ||
+        !(path = malloc(units * sizeof(WCHAR))))
       return NULL;
     length = GetEnvironmentVariableW(env_name, path, size);
     if (length && length < size) return path;
@@ -101,9 +103,10 @@ static WCHAR *find_jvm(void)
     while (size) {
       WCHAR *expanded;
       DWORD length;
+      size_t units = size;
 
-      if (size > (size_t)-1 / sizeof(WCHAR) ||
-          !(expanded = malloc((size_t)size * sizeof(WCHAR))))
+      if (units > (size_t)-1 / sizeof(WCHAR) ||
+          !(expanded = malloc(units * sizeof(WCHAR))))
         break;
       length = ExpandEnvironmentStringsW(path, expanded, size);
       if (length && length <= size) {
@@ -129,9 +132,10 @@ static WCHAR *save_dll_directory(DWORD (WINAPI *getdir)(DWORD, WCHAR *),
   while (size) {
     WCHAR *path;
     DWORD length;
+    size_t units = size;
 
-    if (size > (size_t)-1 / sizeof(WCHAR) ||
-        !(path = malloc((size_t)size * sizeof(WCHAR))))
+    if (units > (size_t)-1 / sizeof(WCHAR) ||
+        !(path = malloc(units * sizeof(WCHAR))))
       return NULL;
     SetLastError(ERROR_SUCCESS);
     length = getdir(size, path);

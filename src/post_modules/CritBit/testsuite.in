@@ -5,6 +5,15 @@ test_true(programp(ADT.CritBit.IntTree))
 test_true(programp(ADT.CritBit.FloatTree))
 test_true(programp(ADT.CritBit.IPv4Tree))
 
+test_any([[
+    object tree = ADT.CritBit.StringTree(([ "key": ({ 42 }) ]));
+    object iterator = get_iterator(tree);
+    if (undefinedp(iterator_next(iterator))) return 0;
+    if (!undefinedp(iterator_next(iterator))) return 0;
+    gc();
+    return undefinedp(iterator_value(iterator));
+]], 1)
+
 define(test_const_loop,[[
    test_any([[
 	mapping m = GET_SAMPLE();

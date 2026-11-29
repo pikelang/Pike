@@ -428,6 +428,8 @@ pike@EXEEXT@ pike.lib: main.o $(OBJ) master-stamp pike.syms \
 	  `cat modules/linker_options @STATIC_POST_MODULES_LINKOPTS@` \
 	  $(LIBS) @PIKE_ICON_RES@ -o pike
 # Preserve the CRT and other settings supplied by the linker.
+# Older SDKs warn about unrecognized long-path manifest elements but
+# retain them in the executable. Filter that warning after a successful merge.
 	@if test -n "$(PIKE_EXE_MANIFEST)" && test -n "$(MTEXE)"; then \
 	  linker_manifest=; \
 	  if test -f pike.exe.manifest; then \
@@ -436,8 +438,15 @@ pike@EXEEXT@ pike.lib: main.o $(OBJ) master-stamp pike.syms \
 	         -out:pike_embedded.manifest > /dev/null 2>&1; then \
 	    linker_manifest=pike_embedded.manifest; \
 	  fi; \
-	  $(MTEXE) -nologo -manifest $$linker_manifest $(PIKE_EXE_MANIFEST) \
-	    '-outputresource:pike.exe;1'; \
+	  if mt_output=`$(MTEXE) -nologo -manifest $$linker_manifest \
+	          $(PIKE_EXE_MANIFEST) '-outputresource:pike.exe;1' 2>&1`; then \
+	    if test -n "$$mt_output"; then \
+	      printf '%s\n' "$$mt_output" | sed \
+	        '/pike_long_paths\.manifest : manifest authoring warning 81010002:/d'; \
+	    fi; \
+	  else \
+	    status=$$?; printf '%s\n' "$$mt_output" >&2; exit $$status; \
+	  fi; \
 	fi
 # Turn off PaX mprotect inhibition on NetBSD and others.
 	@$(PAXCTL_ALLOW_MPROTECT) pike
