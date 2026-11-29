@@ -9,7 +9,7 @@ constant Iterator = __builtin.mapping_iterator;
 //! A mapping look-alike that overrides (ie shadows) another @[parent] mapping.
 //!
 //! The class implements most of the usual mapping operations, including
-//! @[sizeof()] and @tt{foreach}. Iteration uses a snapshot of the merged
+//! @[sizeof()] and @tt{foreach@}. Iteration uses a snapshot of the merged
 //! entries.
 //!
 //! @[m_delete()] removes a shadow entry if present, or the parent entry
