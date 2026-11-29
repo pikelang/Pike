@@ -559,17 +559,21 @@ protected object(Session)|zero try_resume_psk_1_3(string(8bit) psk_identity,
 //! RFC 8446 4.2.3: pick a signature scheme for @[cp] that @[peer_schemes]
 //! (the peer's offered @[EXTENSION_signature_algorithms]) also accepts,
 //! restricted to the schemes TLS 1.3 actually allows for a live
-//! CertificateVerify (RSASSA-PSS or ECDSA; EdDSA isn't implemented,
-//! see @[Cipher.sign_1_3()]'s note).
+//! CertificateVerify (RSASSA-PSS, ECDSA or EdDSA, see
+//! @[Cipher.sign_1_3()]).
 //!
 //! @returns
 //!   The chosen @[SignatureScheme], or @expr{-1@} if none fit.
 protected int select_signature_scheme_1_3(CertificatePair cp,
                                          array(int) peer_schemes)
 {
-  int family = [int]cp->sign_algs[0] & SIGNATURE_MASK;
+  // An EdDSA key can only sign with the scheme of its curve.
+  if ((< SIGNATURE_ed25519, SIGNATURE_ed448 >)[cp->key_alg]) {
+    int scheme = HASH_intrinsic | cp->key_alg;
+    return has_value(peer_schemes, scheme) ? scheme : -1;
+  }
 
-  if (family == SIGNATURE_rsa) {
+  if (cp->key_alg == SIGNATURE_rsa) {
     // cp->sign_algs reflects whatever algorithm the certificate
     // itself happens to be signed with (typically plain
     // RSASSA-PKCS1-v1_5, eg from a default self-signed test cert) --
@@ -579,10 +583,10 @@ protected int select_signature_scheme_1_3(CertificatePair cp,
     // how its certificate was itself signed, so build that candidate
     // list directly here rather than trusting cp->sign_algs.
     //
-    // RFC 8017 9.1.1: emLen >= hLen + sLen + 2; this implementation's
-    // (and Nettle's) PSS uses sLen == hLen, so emLen >= 2*hLen + 2 --
-    // skip any hash that wouldn't fit the key's modulus (eg SHA-512
-    // doesn't fit a 1024-bit RSA key).
+    // RFC 8017 9.1.1: emLen >= hLen + sLen + 2; Cipher.sign_1_3()
+    // uses sLen == hLen, so emLen >= 2*hLen + 2. Skip any hash that
+    // wouldn't fit the key's modulus (eg SHA-512 doesn't fit a
+    // 1024-bit RSA key).
     int key_bits = [int]cp->key->key_size();
     int em_len = (key_bits - 1 + 7) / 8;
     foreach(({ SIGNATURE_rsa_pss_sha512, SIGNATURE_rsa_pss_sha384,
@@ -602,6 +606,7 @@ protected int select_signature_scheme_1_3(CertificatePair cp,
   // algorithm and can legitimately use a different curve (eg Let's
   // Encrypt's ECDSA intermediates are secp384r1 while commonly
   // issuing secp256r1 leaf certificates).
+  if (cp->key_alg != SIGNATURE_ecdsa) return -1;
   object curve = [object]cp->key->get_curve();
   if (!curve) return -1;
   int scheme;
