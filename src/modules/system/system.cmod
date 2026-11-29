@@ -431,6 +431,7 @@ void f_readlink(INT32 args)
  *! @seealso
  *!   @[readlink()], @[symlink()]
  */
+
 #ifdef HAVE_RESOLVEPATH
 static ptrdiff_t resolvepath_buf(const char *path, char *buf, size_t bufsiz)
 {
