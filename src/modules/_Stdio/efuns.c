@@ -473,7 +473,11 @@ void f_file_truncate(INT32 args)
     return;
   }
 
-  res = fd_truncate(str->str, len);
+  THREADS_ALLOW_UID();
+  do {
+    res = fd_truncate(str->str, len);
+  } while ((res < 0) && (errno == EINTR));
+  THREADS_DISALLOW_UID();
 
   pop_n_elems(args);
 

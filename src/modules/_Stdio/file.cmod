@@ -2188,34 +2188,41 @@ PIKEFUN int(0..1) cd(string(8bit)|void relpath)
   int fd = FD;
   int close_fd = -1;
   int ret = 0;
+  int e;
 
   if(fd < 0) {
     Pike_error("File not open.\n");
   }
 
+  THREADS_ALLOW_UID();
 #ifdef HAVE_OPENAT
   /* NB: Several OSes (eg Solaris 8, MacOS X 10.5, Linux/glibc 2.3.x)
    *     have fchdir(2) but not openat(2).
    */
   if (relpath) {
     close_fd = fd = openat(fd, relpath->str, O_RDONLY, 0);
-
-    if (fd < 0) goto fail;
   }
+
+  if (fd >= 0)
 #endif /* HAVE_OPENAT */
-
-  ret = !fchdir(fd);
-
-  if (!ret) goto fail;
-
-  if (relpath) {
-#ifdef HAVE_OPENAT
-    close(fd);
-#else
-    ret = !chdir(relpath->str);
-
-    if (!ret) goto fail;
+  {
+    ret = !fchdir(fd);
+#ifndef HAVE_OPENAT
+    if (ret && relpath) {
+      ret = !chdir(relpath->str);
+    }
 #endif
+  }
+  e = errno;
+
+  if (close_fd >= 0) {
+    close(close_fd);
+  }
+  THREADS_DISALLOW_UID();
+
+  if (!ret) {
+    ERRNO = errno = e;
+    RETURN 0;
   }
 
   if (pike_current_path) {
@@ -2224,19 +2231,6 @@ PIKEFUN int(0..1) cd(string(8bit)|void relpath)
   }
 
   RETURN 1;
-
- fail:
-  {
-    int e = errno;
-
-    if (close_fd >= 0) {
-      close(close_fd);
-    }
-
-    ERRNO = errno = e;
-
-    RETURN 0;
-  }
 }
 #endif /* HAVE_FCHDIR */
 
@@ -3855,6 +3849,7 @@ static void file_seek(INT32 args)
   off_t to = 0;
 #endif
   int how = SEEK_SET;
+  int fd;
 
   if( args < 1)
     SIMPLE_WRONG_NUM_ARGS_ERROR("seek", 1);
@@ -3898,12 +3893,18 @@ static void file_seek(INT32 args)
       how = SEEK_END;
   }
   ERRNO=0;
+  fd = FD;
 
+  /* SEEK_END and SEEK_DATA/SEEK_HOLE may have to ask the
+   * filesystem for the size.
+   */
+  THREADS_ALLOW();
 #if defined(HAVE_LSEEK64) && !defined(__NT__)
-  to = lseek64(FD,to,how);
+  to = lseek64(fd,to,how);
 #else
-  to = fd_lseek(FD,to,how);
+  to = fd_lseek(fd,to,how);
 #endif
+  THREADS_DISALLOW();
   if(to<0) ERRNO=errno;
 
   pop_n_elems(args);
@@ -4348,6 +4349,7 @@ static void file_get_dir(INT32 args)
   struct pike_string *path = NULL;
   ptrdiff_t name_max = -1;
   DIR *dir = NULL;
+  int e = 0;
 
   if(FD < 0)
     Pike_error("File not open.\n");
@@ -4396,13 +4398,20 @@ static void file_get_dir(INT32 args)
     return;
   }
 
+  /* Both of these may have to ask the filesystem. */
+  THREADS_ALLOW_UID();
 #ifdef HAVE_FPATHCONF
   name_max = fpathconf(dfd, _PC_NAME_MAX);
 #endif /* HAVE_FPATHCONF */
 
   if (!(dir = fdopendir(dfd))) {
-    ERRNO = errno;
+    e = errno;
     close(dfd);
+  }
+  THREADS_DISALLOW_UID();
+
+  if (!dir) {
+    ERRNO = e;
     pop_n_elems(args);
     push_int(0);
     return;
