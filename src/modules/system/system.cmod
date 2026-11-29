@@ -42,6 +42,8 @@
 #include "operators.h"
 #include "fdlib.h"
 #include "signal_handler.h"
+#include "modules/_Stdio/file_machine.h"
+#include "modules/_Stdio/file.h"
 
 #include <errno.h>
 
@@ -1898,9 +1900,6 @@ void f_chroot(INT32 args)
         ;
     }
     THREADS_DISALLOW_UID();
-    pop_n_elems(args);
-    push_int(!res);
-    return;
 #ifdef HAVE_FCHROOT
   } else {
     int fd;
@@ -1916,11 +1915,16 @@ void f_chroot(INT32 args)
         ;
     }
     THREADS_DISALLOW_UID();
-    pop_n_elems(args);
-    push_int(!res);
-    return;
   }
 #endif /* HAVE_FCHROOT */
+
+  if (!res && pike_current_path) {
+    /* The current directory is now the new root. */
+    free_string(pike_current_path);
+    pike_current_path = NULL;
+  }
+  pop_n_elems(args);
+  push_int(!res);
 }
 #endif /* HAVE_CHROOT */
 
