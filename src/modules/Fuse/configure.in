@@ -9,6 +9,10 @@ if test x$with_fuse = xno; then
   :
 else
   PIKE_FEATURE_NODEP(Fuse)
+
+  dnl NB: global.h defines this for the module itself, but the fuse
+  dnl     headers require a 64-bit off_t, so it is also needed for the
+  dnl     configure tests below on 32-bit systems.
   AC_DEFINE(_FILE_OFFSET_BITS,64,[Needed for FUSE])
 
   AC_MSG_CHECKING([if we can compile C9x code])
@@ -67,7 +71,6 @@ else
       fi
       if test x$ac_cv_header_fuse_h = xyes ; then
         AC_SEARCH_LIBS(fuse_read_cmd, fuse, [
-          LIBS="${LIBS-} -lfuse"
           AC_DEFINE(HAVE_LIBFUSE, 1)
           PIKE_FEATURE_OK(Fuse)
         ])

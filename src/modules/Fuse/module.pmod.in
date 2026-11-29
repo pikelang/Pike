@@ -55,9 +55,9 @@ class Operations
 //! A result of the wrong type (including @expr{0@} where eg a
 //! @[Stdio.Stat] or a string is expected, and wide strings) makes the
 //! operation fail with @[System.ENOENT], except for @[read()] and
-//! @[readlink()] where it is @[System.EIO]. A negative errno from any
-//! callback other than @[write()] is rejected by libfuse, which
-//! reports @tt{ERANGE@} instead.
+//! @[readlink()] where it is @[System.EIO]. An integer that isn't an
+//! errno (eg a negated errno from a callback other than @[write()])
+//! makes the operation fail with @[System.EIO].
 //!
 //! You do not have to implement all functions. Unimplemented
 //! functions are not registered with FUSE, which then uses its default
@@ -216,6 +216,9 @@ class Operations
     //!   buffer being full), at which time @[readdir()] should return
     //!   @expr{0@}. The kernel will then call @[readdir()] again with
     //!   the latest reported @[off].
+    //!
+    //!   The callback can only be used during this call of
+    //!   @[readdir()]. Calling it later throws an error.
     //!
     //! @param off
     //!   Directory offset to start at. The first call after @[opendir()]
@@ -537,7 +540,7 @@ class Operations
     //!       Maximum filename length. Defaults to @expr{4096@}.
     //!       @expr{"namelen"@} is accepted for compatibility.
     //!   @endmapping
-    //!   Other fields are ignored.
+    //!   Other fields, and negative values, are ignored.
     //!
     //! @note
     //!   If not implemented, FUSE reports a filesystem with no blocks
@@ -879,8 +882,8 @@ class Operations
 //!   @endint
 //!
 //! @throws
-//!   Throws an error if an element of @[args] is not a string, or
-//!   contains a NUL character.
+//!   Throws an error if an element of @[args] is not an 8-bit string,
+//!   or contains a NUL character.
 //!
 //! @note
 //!   Prior to Pike 9.0 this function called @[exit()] with the return code.

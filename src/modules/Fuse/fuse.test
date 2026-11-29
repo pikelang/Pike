@@ -367,6 +367,7 @@ class FullFS
 
 string fusermount;
 string|zero cant_mount;  // Why mounting isn't possible, if it isn't.
+int mount_count;         // For unique mount points.
 
 // Aborts the FUSE connection of the mount at @[mnt], so that all
 // pending and future requests fail with ENOTCONN. Linux only.
@@ -413,22 +414,25 @@ int(0..1) wait_for(Thread.Thread t, int|float seconds)
 
 // Mounts @[fs], and returns the result of calling @[action] with the
 // mount point. Throws SKIP if mounting isn't possible. With
-// @[force_foreground], that is used instead of @tt{-f@}.
+// @[force_foreground], that is used instead of @tt{-f@}. @[options]
+// are added to the arguments of Fuse.run().
 mixed mount(object fs, function(string:mixed) action,
-            int|void force_foreground)
+            int|void force_foreground, array(string)|void options)
 {
+  options = options || ({});
   if (cant_mount) throw(SKIP);
 
-  string mnt = combine_path(getcwd(), sprintf("pike_fuse_test_%d", getpid()));
+  string mnt = combine_path(getcwd(), sprintf("pike_fuse_test_%d_%d", getpid(),
+                                              ++mount_count));
   mkdir(mnt);
   mixed run_err;
   Process.Process watchdog = start_watchdog(mnt, timeout);
   Thread.Thread t = Thread.Thread(lambda() {
       run_err = catch {
           if (force_foreground)
-            Fuse.run(fs, ({ "pike_fuse_test", mnt }), 1);
+            Fuse.run(fs, ({ "pike_fuse_test" }) + options + ({ mnt }), 1);
           else
-            Fuse.run(fs, ({ "pike_fuse_test", "-f", mnt }));
+            Fuse.run(fs, ({ "pike_fuse_test", "-f" }) + options + ({ mnt }));
         };
     });
 
@@ -486,6 +490,16 @@ array(int) write_hello(string path, string|void mode)
 void test_run_codes()
 {
   // run() reports setup problems with the documented return codes.
+  test("run() rejects wide strings and NULs in args", lambda() {
+      // NB: With -h, run() returns without mounting even if the
+      //     arguments are accepted.
+      return expect(map(({ ({ "\x263a", "-h" }), ({ "a\0b", "-h" }) }),
+                        lambda(array(string) a) {
+                          return !!catch { Fuse.run(Fuse.Operations(), a); };
+                        }),
+                    ({ 1, 1 }));
+    });
+
   test("run() return codes", lambda() {
       if (Fuse.FUSE_MAJOR_VERSION < 3) throw(SKIP);
       array(string) pike = ({
@@ -543,6 +557,19 @@ void test_constants()
 
 void test_minimal()
 {
+  test("two filesystems can be mounted at the same time", lambda() {
+      MinimalFS fs1 = MinimalFS(), fs2 = MinimalFS();
+      fs1->contents = "one";
+      fs2->contents = "two";
+      return expect(mount(fs1, lambda(string mnt1) {
+                        return mount(fs2, lambda(string mnt2) {
+                            return ({ Stdio.read_file(mnt1 + "/f"),
+                                      Stdio.read_file(mnt2 + "/f") });
+                          });
+                      }),
+                    ({ "one", "two" }));
+    });
+
   test("handler without Operations, and force_foreground", lambda() {
       object fs = class {
           Stdio.Stat|int getattr(string path)
@@ -668,6 +695,98 @@ void test_minimal()
                         return Stdio.read_file(mnt + "/f");
                       }),
                     "0123456789" * 10);
+    });
+
+  test("integers that aren't errnos give EIO", lambda() {
+      class BadErrnoFS {
+        inherit MinimalFS;
+        string contents = "hello";  // So that read() is called.
+        int read(string path, int len, int off, mixed|void h)
+        {
+          return -System.EIO;
+        }
+        int getxattr(string path, string name) { return -61; }
+        int listxattr(string path) { return -1; }
+        int mkdir(string path, int mode)
+        {
+          return (path == "/neg") ? -System.EPERM : 5000;
+        }
+      };
+      // NB: libfuse took eg a negated errno from read() as a byte
+      //     count, and passed on that much uninitialized memory.
+      return expect(mount(BadErrnoFS(), lambda(string mnt) {
+                        string f = mnt + "/f";
+                        Stdio.File file = Stdio.File(f, "r");
+                        array res = ({ ({ file->read(), file->errno() }) });
+                        file->close();
+                        if (all_constants()->getxattr) {
+                          res += ({ ({ getxattr(f, "user.a"), errno() }),
+                                    ({ listxattr(f), errno() }) });
+                        } else {
+                          res += ({ ({ 0, System.EIO }), ({ 0, System.EIO }) });
+                        }
+                        foreach (({ "neg", "big" }), string n) {
+                          mkdir(mnt + "/" + n);
+                          res += ({ errno() });
+                        }
+                        return res;
+                      }),
+                    ({ ({ 0, System.EIO }), ({ 0, System.EIO }),
+                       ({ 0, System.EIO }), System.EIO, System.EIO }));
+    });
+
+  test("the readdir() filler can't be used after readdir()", lambda() {
+      class SaveFillerFS {
+        inherit MinimalFS;
+        function saved;
+        mixed late;
+        int readdir(string path, function cb, int|void off, mixed|void h)
+        {
+          saved = cb;
+          return ::readdir(path, cb, off, h);
+        }
+        Stdio.Stat|int getattr(string path, mixed|void h)
+        {
+          if ((path == "/late") && saved) {
+            late = catch { saved("ghost", 0); };
+            saved = 0;
+          }
+          return ::getattr(path, h);
+        }
+      };
+      SaveFillerFS fs = SaveFillerFS();
+      mount(fs, lambda(string mnt) {
+          get_dir(mnt);
+          file_stat(mnt + "/late");
+        });
+      return expect(fs->late &&
+                    has_value(describe_error(fs->late), "during readdir()"),
+                    1);
+    });
+
+  test("callback results are freed with -s", lambda() {
+      class CountFS {
+        inherit MinimalFS;
+        multiset(object) alive = set_weak_flag((<>), Pike.WEAK);
+        Stdio.Stat|int getattr(string path, mixed|void h)
+        {
+          mixed st = ::getattr(path, h);
+          if (objectp(st)) alive[st] = 1;
+          return st;
+        }
+      };
+      CountFS fs = CountFS();
+      fs->files |= (multiset)map(indices(allocate(100)),
+                                 lambda(int i) { return "/n" + i; });
+      // NB: The results used to stay on the run() thread's stack until
+      //     the filesystem was unmounted.
+      return expect(mount(fs, lambda(string mnt) {
+                        for (int i = 0; i < 100; i++)
+                          file_stat(mnt + "/n" + i);
+                        gc();
+                        return sizeof(fs->alive) < 5;
+                      }, 0, ({ "-s" })),
+                    1);
     });
 
   test("read() returning too much data gives EIO", lambda() {
@@ -977,6 +1096,23 @@ void test_full()
       return expect(st & indices(fs->statfs_result), fs->statfs_result);
     });
 
+  test("negative statfs() values are ignored", lambda() {
+      class NegativeStatfsFS {
+        inherit FullFS;
+        mapping(string:int) statfs(string path)
+        {
+          return ([ "blocksize": -4096, "blocks": -1, "bfree": -5,
+                    "bavail": 7, "files": -1 ]);
+        }
+      };
+      mapping st = mount(NegativeStatfsFS(), filesystem_stat);
+      // NB: The default block size is 1024.
+      return expect(st && st & ({ "blocksize", "blocks", "bfree", "bavail",
+                                  "files" }),
+                    ([ "blocksize": 1024, "blocks": 0, "bfree": 0,
+                       "bavail": 7, "files": 0 ]));
+    });
+
   test("mknod() is called for UNIX sockets", lambda() {
       if (!Stdio.Port()->bind_unix) throw(SKIP);
       FullFS fs = FullFS();
@@ -1097,6 +1233,34 @@ os.close(fd)
                        ({ ({ "/f", Fuse.F_SETLK, Fuse.F_WRLCK, 5, 10, 1 }),
                           ({ "/f", Fuse.F_GETLK, Fuse.F_RDLCK, 0, 0, 1 }),
                        }) }));
+    });
+
+  test("lock() returning a mapping for F_SETLK is an error", lambda() {
+      if (!Process.search_path("python3") || uname()->sysname != "Linux")
+        throw(SKIP);
+      class MappingLockFS {
+        inherit FullFS;
+        mapping(string:int)|int lock(string path, int mode,
+                                     mapping(string:int) how, mixed|void h)
+        {
+          return how;
+        }
+      };
+      constant script = #"
+import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDWR)
+try:
+    fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 10, 5)
+    print(0)
+except OSError as e:
+    print(e.errno)
+";
+      mapping r = mount(MappingLockFS(), lambda(string mnt) {
+          return Process.run(({ "python3", "-c", script, mnt + "/f" }));
+        });
+      if (r->exitcode) return r->stderr;
+      // NB: As for other results of the wrong type.
+      return expect((int)r->stdout, System.ENOENT);
     });
 }
 
