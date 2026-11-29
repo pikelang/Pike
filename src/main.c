@@ -178,9 +178,10 @@ static void get_master_key(HKEY cat)
   while (error == ERROR_SUCCESS && type == REG_SZ) {
     WCHAR *path;
     DWORD length = size;
+    size_t bytes = size;
 
-    if (size > (size_t)-1 - sizeof(WCHAR) ||
-        !(path = startup_malloc((size_t)size + sizeof(WCHAR))))
+    if (bytes > (size_t)-1 - sizeof(WCHAR) ||
+        !(path = startup_malloc(bytes + sizeof(WCHAR))))
       break;
     error = RegQueryValueExW(key, L"PIKE_MASTER", NULL, &type,
                              (LPBYTE)path, &length);

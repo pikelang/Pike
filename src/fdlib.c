@@ -1285,9 +1285,10 @@ static WCHAR *get_absolute_path(const WCHAR *path)
   while (size) {
     WCHAR *result;
     DWORD length;
+    size_t units = size;
 
-    if (size > (size_t)-1 / sizeof(WCHAR) - 1 ||
-        !(result = malloc(((size_t)size + 1) * sizeof(WCHAR)))) {
+    if (units > (size_t)-1 / sizeof(WCHAR) - 1 ||
+        !(result = malloc((units + 1) * sizeof(WCHAR)))) {
       SetLastError(ERROR_OUTOFMEMORY);
       return NULL;
     }
@@ -2063,9 +2064,10 @@ PMOD_EXPORT char *debug_fd_normalize_path(const char *path)
 
     while (size) {
       DWORD length;
+      size_t units = size;
 
-      if (size > (size_t)-1 / sizeof(WCHAR) ||
-          !(buffer = malloc((size_t)size * sizeof(WCHAR)))) {
+      if (units > (size_t)-1 / sizeof(WCHAR) ||
+          !(buffer = malloc(units * sizeof(WCHAR)))) {
         SetLastError(ERROR_OUTOFMEMORY);
         break;
       }
