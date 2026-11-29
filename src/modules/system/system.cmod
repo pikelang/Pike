@@ -1889,13 +1889,15 @@ void f_chroot(INT32 args)
   if(TYPEOF(sp[-args]) == T_STRING)
   {
 #endif /* HAVE_FCHROOT */
-    while (((res = chroot((char *)sp[-args].u.string->str)) == -1) &&
-           (errno == EINTR))
+    char *newroot = sp[-args].u.string->str;
+    THREADS_ALLOW_UID();
+    while (((res = chroot(newroot)) == -1) && (errno == EINTR))
       ;
     if (!res) {
       while ((chdir("/") == -1) && (errno == EINTR))
         ;
     }
+    THREADS_DISALLOW_UID();
     pop_n_elems(args);
     push_int(!res);
     return;
@@ -1906,12 +1908,14 @@ void f_chroot(INT32 args)
     apply(sp[-args].u.object, "query_fd", 0);
     fd=sp[-1].u.integer;
     pop_stack();
+    THREADS_ALLOW_UID();
     while (((res = fchroot(fd)) == -1) && (errno == EINTR))
       ;
     if (!res) {
       while ((fchdir(fd) == -1) && (errno == EINTR))
         ;
     }
+    THREADS_DISALLOW_UID();
     pop_n_elems(args);
     push_int(!res);
     return;

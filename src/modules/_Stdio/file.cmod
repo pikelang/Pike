@@ -3962,6 +3962,7 @@ static void file_truncate(INT32 args)
 {
   INT64 len = 0;
   int res;
+  int fd;
 
   if(args!=1)
     SIMPLE_WRONG_NUM_ARGS_ERROR("truncate", 1);
@@ -3982,8 +3983,17 @@ static void file_truncate(INT32 args)
     Pike_error("File not open.\n");
 
   ERRNO=0;
+  fd = FD;
 
-  res=fd_ftruncate(FD, len);
+ retry:
+  THREADS_ALLOW();
+  res=fd_ftruncate(fd, len);
+  THREADS_DISALLOW();
+
+  if ((res < 0) && (errno == EINTR)) {
+    check_threads_etc();
+    goto retry;
+  }
 
   pop_n_elems(args);
 

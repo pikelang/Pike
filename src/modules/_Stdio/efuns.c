@@ -1314,7 +1314,12 @@ void f_cd(INT32 args)
     return;
   }
 
-  i = fd_chdir(str->str) != -1;
+  THREADS_ALLOW_UID();
+  do {
+    i = fd_chdir(str->str);
+  } while ((i < 0) && (errno == EINTR));
+  THREADS_DISALLOW_UID();
+  i = (i != -1);
   pop_n_elems(args);
   push_int(i);
   if (i && pike_current_path) {
