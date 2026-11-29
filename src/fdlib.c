@@ -1999,10 +1999,6 @@ PMOD_EXPORT char *debug_fd_get_current_dir_name(void)
 
 PMOD_EXPORT char *debug_fd_normalize_path(const char *path)
 {
-  /* Use DWORD for SIGDN to support SDKs predating Vista. */
-  typedef HRESULT (WINAPI *get_name_fn)(LPCITEMIDLIST, DWORD, WCHAR **);
-  get_name_fn get_name = (get_name_fn)(void *)
-    GetProcAddress(GetModuleHandleW(L"shell32.dll"), "SHGetNameFromIDList");
   WCHAR *input = pike_dwim_utf8_to_utf16((const p_wchar0 *)path);
   WCHAR *absolute, *buffer = NULL;
   WCHAR *shell_path = NULL;
@@ -2029,12 +2025,10 @@ PMOD_EXPORT char *debug_fd_normalize_path(const char *path)
   hres = isf->lpVtbl->ParseDisplayName(isf, NULL, NULL, absolute,
                                       NULL, &idl, NULL);
   if (hres == S_OK) {
-    if (get_name) {
-      /* SIGDN_FILESYSPATH. The shell allocates the result. */
-      if (get_name(idl, 0x80058000UL, &shell_path) == S_OK)
-        buffer = shell_path;
-    } else {
-      /* On pre-Vista systems the shell API uses a MAX_PATH buffer. */
+    if (wcslen(absolute) < MAX_PATH) {
+      /* Prefer the legacy Shell API for short paths. The allocating
+       * API can fail even for ordinary files on some Windows versions.
+       */
       buffer = malloc(MAX_PATH * sizeof(WCHAR));
       if (!buffer) {
         CoTaskMemFree(idl);
@@ -2046,6 +2040,16 @@ PMOD_EXPORT char *debug_fd_normalize_path(const char *path)
         free(buffer);
         buffer = NULL;
       }
+    }
+    if (!buffer) {
+      /* Use DWORD for SIGDN to support SDKs predating Vista. */
+      typedef HRESULT (WINAPI *get_name_fn)(LPCITEMIDLIST, DWORD, WCHAR **);
+      get_name_fn get_name = (get_name_fn)(void *)
+        GetProcAddress(GetModuleHandleW(L"shell32.dll"), "SHGetNameFromIDList");
+
+      /* SIGDN_FILESYSPATH. The shell allocates the result. */
+      if (get_name && get_name(idl, 0x80058000UL, &shell_path) == S_OK)
+        buffer = shell_path;
     }
     CoTaskMemFree(idl);
   }
