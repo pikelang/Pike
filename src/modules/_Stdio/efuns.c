@@ -1521,7 +1521,11 @@ void f_mv(INT32 args)
     return;
   }
 
-  i = fd_rename(str1->str, str2->str);
+  THREADS_ALLOW_UID();
+  do {
+    i = fd_rename(str1->str, str2->str);
+  } while ((i < 0) && (errno == EINTR));
+  THREADS_DISALLOW_UID();
 
   pop_n_elems(args);
   push_int(!i);
