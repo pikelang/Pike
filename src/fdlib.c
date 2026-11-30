@@ -1792,10 +1792,15 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
                   FILE_FLAG_OPEN_REPARSE_POINT|
                   FILE_FLAG_BACKUP_SEMANTICS, 0);
 
+  free(fname);
+
   if (h != INVALID_HANDLE_VALUE) {
     struct Pike_NT_REPARSE_DATA_BUFFER_struct *reparse;
-    size_t sz = sizeof(struct Pike_NT_REPARSE_DATA_BUFFER_struct) +
-      bufsiz * 2 + 2;
+    /* NB: Reparse data is at most MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+     *     (16 KB), and contains both the substitute name and the
+     *     print name, so the size can't be derived from bufsiz.
+     */
+    size_t sz = 0x10000;
 
     e = ENOMEM;
     if ((reparse = malloc(sz))) {
@@ -1835,9 +1840,13 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
           utf8_buf = pike_utf16_to_utf8(dest);
 
           if (utf8_buf) {
-            strncpy(buf, (const char *) utf8_buf, bufsiz);
-            ret = strlen((const char *) utf8_buf) + 1;	/* Include NUL. */
-            if ((size_t)ret > bufsiz) ret = bufsiz;
+            /* NB: Like readlink(2), the result is truncated to bufsiz
+             *     and not NUL terminated.
+             */
+            size_t len = strlen((const char *) utf8_buf);
+            if (len > bufsiz) len = bufsiz;
+            memcpy(buf, utf8_buf, len);
+            ret = len;
             e = 0;
 
             free(utf8_buf);
@@ -1846,9 +1855,8 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
       }
       free(reparse);
     }
+    CloseHandle(h);
   }
-
-  CloseHandle(h);
 
   if (e) {
     errno = e;
