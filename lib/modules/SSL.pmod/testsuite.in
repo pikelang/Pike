@@ -2014,6 +2014,56 @@ test_any_equal([[
   return res;
 ]], ({ ({ SSL.Constants.SIGNATURE_rsa_pkcs1_sha512 }), 256, 256, 512, 512 }))
 
+dnl The server side of the RSA key exchange follows RFC 5246 7.4.7.1:
+dnl a bad message gives a random premaster secret, and the version
+dnl always comes from the ClientHello, without message_was_bad.
+test_any_equal([[
+  Crypto.RSA.State rsa = Crypto.RSA()->generate_key(1024);
+  SSL.Context ctx = class {
+      inherit SSL.Context;
+      string get_psk(string id) { return "psk"; }
+    }();
+  SSL.Session session = SSL.Session();
+  session->private_key = rsa;
+  object conn = class { mixed ke; }();
+  string kex(string(8bit) ciphertext, int psk) {
+    object ke;
+    Stdio.Buffer buf = Stdio.Buffer();
+    if (psk) {
+      ke = SSL.Cipher.KeyExchangeRSAPSK(ctx, session, conn, 0x0303);
+      buf->add_hstring("id", 2);
+      buf->add(ciphertext);
+    } else {
+      ke = SSL.Cipher.KeyExchangeRSA(ctx, session, conn, 0x0303);
+      ke->init_server();
+      buf->add_hstring(ciphertext, 2);
+    }
+    conn->ke = 0;
+    string res = ke->got_client_key_exchange(buf, 0x0303);
+    if (ke->message_was_bad || (conn->ke != ke)) return "message_was_bad";
+    if (psk) {
+      Stdio.Buffer b = Stdio.Buffer(res);
+      res = b->read_hstring(2);
+      if (b->read_hstring(2) != "psk") return "psk";
+    }
+    return res;
+  };
+  array(string) res = ({});
+  foreach(({ 0, 1 }), int psk) {
+    string r = random_string(46);
+    string good = kex(rsa->encrypt("\3\3" + r), psk);
+    string version = kex(rsa->encrypt("\3\1" + r), psk);
+    string short = kex(rsa->encrypt("\3\3" + r[1..]), psk);
+    string bad = kex(rsa->encrypt("\3\3" + r)[1..], psk);
+    res += ({ good == "\3\3" + r, version == "\3\3" + r,
+              sizeof(short) == 48, has_prefix(short, "\3\3"),
+              short != "\3\3" + r,
+              sizeof(bad) == 48, has_prefix(bad, "\3\3"),
+              bad != "\3\3" + r });
+  }
+  return res;
+]], ({ 1 }) * 16)
+
 test_do( add_constant("S") )
 
 END_MARKER
