@@ -719,8 +719,10 @@ array(State) new_server_states(.Connection con,
 				string(8bit) server_random,
 				ProtocolVersion version)
 {
-  State write_state = State(con);
-  State read_state = State(con);
+  // A State holds a Session. During circular type resolution,
+  // State's create() signature can still be incomplete.
+  State write_state = ([function(.Connection:State)]State)(con);
+  State read_state = ([function(.Connection:State)]State)(con);
   array(string) keys = generate_keys(client_random, server_random, version);
 
   if (cipher_spec->mac_algorithm)
@@ -789,8 +791,9 @@ array(State) new_client_states(.Connection con,
 				string(8bit) server_random,
 				ProtocolVersion version)
 {
-  State write_state = State(con);
-  State read_state = State(con);
+  // See new_server_states() for the constructor type.
+  State write_state = ([function(.Connection:State)]State)(con);
+  State read_state = ([function(.Connection:State)]State)(con);
   array(string) keys = generate_keys(client_random, server_random, version);
 
   if (cipher_spec->mac_algorithm)
