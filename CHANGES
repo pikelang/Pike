@@ -31,6 +31,12 @@ o Nettle
   instead of throwing an error. PAD_ZERO no longer throws an error
   when the last byte is larger than the data.
 
+o SSL
+
+  - Invalid padding in CBC records now always gives a bad_record_mac
+    alert, as RFC 5246 6.2.3.2 requires. A padding length larger
+    than the record gave unexpected_message.
+
 o Runtime
 
   - Fixed issue where the return value for a function could get lost
