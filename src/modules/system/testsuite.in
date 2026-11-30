@@ -74,12 +74,16 @@ ifefun(getuid, [[ test_true(intp(getuid())) ]])
 ifefun(readlink, [[
 cond([[ all_constants()->symlink && has_value(cpp("__NT__"), "__NT__") ]], [[
   test_any([[
-    // Targets longer than the initial buffer.
+    // Exercise the initial buffer boundary and growth where supported.
     string link = "readlink_test_" + getpid();
     int ok = 1;
     foreach (({ "a", "b" * 255, "c" * 256, "d/" * 1500 }), string target) {
       rm(link);
-      symlink(target, link);
+      if (mixed err = catch { symlink(target, link); }) {
+        // The filesystem may limit the length of the link target.
+        if (errno() == System.ENAMETOOLONG && sizeof(target) > 1) continue;
+        throw(err);
+      }
       if (readlink(link) != target) ok = 0;
     }
     rm(link);
