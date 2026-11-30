@@ -30,6 +30,9 @@
  * regions in an SSA build. The frame and stack caches are invalidated
  * at the join with ordinary opcode replay. See README-SSA.txt.
  *
+ * PIKE_ARM64_MULTIPLY_INT=1 enables checked immediate multiplication
+ * with the ordinary opcode helper as its fallback.
+ *
  * naming conventions:
  *
  *  <op>_reg_reg(dst, a, b)
@@ -157,6 +160,12 @@ enum arith_instr {
     ARM_ARITH_ADDS = 1 << 29,
     ARM_ARITH_SUB  = 2 << 29,
     ARM_ARITH_SUBS = 3 << 29,
+};
+
+enum arm64_multiply_instr {
+  ARM_MUL64  = 0x9b007c00,
+  ARM_SMULL  = 0x9b207c00,
+  ARM_SMULH  = 0x9b407c00,
 };
 
 enum logic_instr {
@@ -471,6 +480,14 @@ OPCODE_FUN gen_cmp_reg_reg(enum arm64_register a, enum arm64_register b) {
 
 MACRO void cmp_reg_reg(enum arm64_register a, enum arm64_register b) {
     arm64_add_to_program(set_64bit(gen_cmp_reg_reg(a, b)));
+}
+
+OPCODE_FUN gen_multiply_reg(enum arm64_multiply_instr op,
+                             enum arm64_register dst,
+                             enum arm64_register left,
+                             enum arm64_register right)
+{
+  return set_rm_reg(set_rn_reg(set_rt_reg(op, dst), left), right);
 }
 
 OPCODE_FUN gen_cmn_reg_reg(enum arm64_register a, enum arm64_register b) {
@@ -2554,6 +2571,52 @@ void ins_f_byte(unsigned int opcode)
   low_ins_f_byte(opcode);
 }
 
+static void arm64_multiply_int(INT32 factor)
+{
+  const INT32 offset = -(INT32)sizeof(struct svalue);
+  struct label fallback, done;
+  enum arm64_register value = ra_alloc_any(), rhs = ra_alloc_any();
+
+  label_init(&fallback);
+  label_init(&done);
+  arm64_load_sp_reg();
+  load32_reg_imm(value, ARM_REG_PIKE_SP,
+                 offset + (INT32)OFFSETOF(svalue, tu));
+  ARM_ASSERT(TYPE_SUBTYPE(PIKE_T_INT, NUMBER_NUMBER) == 0);
+  cbnz32_imm(value, label_dist(&fallback));
+
+  load_svalue_int(value, ARM_REG_PIKE_SP, offset);
+  arm64_mov_int(rhs, (INT64)factor);
+  /* A signed product fits when its upper bits are the sign extension
+   * of the low native-width result. */
+#if SIZEOF_INT_TYPE == 4
+  arm64_add_to_program(gen_multiply_reg(ARM_SMULL, value, value, rhs));
+  arm64_add_to_program(gen_bitfield_reg_imm(ARM_BITFIELD_SBFM,
+                                          rhs, value, 0, 31, 1));
+  cmp_reg_reg(value, rhs);
+#else
+  {
+    enum arm64_register high = ra_alloc_any();
+    arm64_add_to_program(gen_multiply_reg(ARM_SMULH, high, value, rhs));
+    arm64_add_to_program(gen_multiply_reg(ARM_MUL64, value, value, rhs));
+    arm64_add_to_program(set_64bit(gen_arith_reg_reg(ARM_ARITH_SUBS,
+      ARM_REG_ZERO, high, value, 63)) | ARM_SHIFT_ASR);
+    ra_free(high);
+  }
+#endif
+  b_imm_cond(label_dist(&fallback), ARM_COND_NE);
+  store_svalue_int(value, ARM_REG_PIKE_SP, offset);
+  ra_free(rhs);
+  ra_free(value);
+  b_imm(label_dist(&done));
+
+  label_generate(&fallback);
+  arm64_mov_int(ra_alloc(ARM_REG_ARG1), (INT64)factor);
+  arm64_call_c_opcode_slowpath(F_MULTIPLY_INT);
+  ra_free(ARM_REG_ARG1);
+  label_generate(&done);
+}
+
 void ins_f_byte_with_arg(unsigned int opcode, INT32 arg1)
 {
   switch (opcode) {
@@ -2594,6 +2657,14 @@ void ins_f_byte_with_arg(unsigned int opcode, INT32 arg1)
       arm64_debug_instr_prologue_1(opcode, arg1);
       arm64_push_int(-(INT64)arg1, 0);
       return;
+  case F_MULTIPLY_INT: {
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv("PIKE_ARM64_MULTIPLY_INT") != NULL;
+    if (!enabled) break;
+    arm64_debug_instr_prologue_1(opcode, arg1);
+    arm64_multiply_int(arg1);
+    return;
+  }
   case F_SUBTRACT_INT:
   case F_ADD_INT:
   case F_OR_INT:
