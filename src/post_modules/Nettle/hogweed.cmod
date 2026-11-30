@@ -191,6 +191,205 @@ PIKEFUN array(object(Gmp.mpz))
   stack_pop_n_elems_keep_top(args); /* Remove bits, e and rnd. */
 }
 
+/*! @class RSA_Key
+ *!
+ *! An RSA private key, for PKCS#1 v1.5 decryption with RSA blinding
+ *! and the Chinese remainder theorem. Neither the computation nor the
+ *! padding check depends on the key or the message in its timing.
+ *!
+ *! @seealso
+ *!   @[Crypto.RSA]
+ */
+PIKECLASS RSA_Key
+program_flags PROGRAM_CLEAR_STORAGE;
+{
+  CVAR struct rsa_public_key pub;
+  CVAR struct rsa_private_key key;
+
+  INIT {
+    rsa_public_key_init(&THIS->pub);
+    rsa_private_key_init(&THIS->key);
+  }
+
+  EXIT {
+    rsa_private_key_clear(&THIS->key);
+    rsa_public_key_clear(&THIS->pub);
+  }
+
+  /*! @decl void create(Gmp.mpz|int n, Gmp.mpz|int e, Gmp.mpz|int d, @
+   *!                   Gmp.mpz|int p, Gmp.mpz|int q)
+   *!
+   *! Sets the key from the modulus @[n], the public exponent @[e],
+   *! the private exponent @[d] and the primes @[p] and @[q].
+   *!
+   *! @throws
+   *!   Throws an error if @[n] isn't @expr{p*q@}, or if Nettle
+   *!   doesn't accept the key.
+   */
+  PIKEFUN void create(Gmp_mpz|int n, Gmp_mpz|int e, Gmp_mpz|int d,
+                      Gmp_mpz|int p, Gmp_mpz|int q)
+    flags ID_PROTECTED;
+  {
+    struct rsa_public_key *pub = &THIS->pub;
+    struct rsa_private_key *key = &THIS->key;
+    mpz_t t;
+
+    convert_svalue_to_bignum(n);
+    convert_svalue_to_bignum(e);
+    convert_svalue_to_bignum(d);
+    convert_svalue_to_bignum(p);
+    convert_svalue_to_bignum(q);
+
+    mpz_from_svalue((MP_INT *)pub->n, n);
+    mpz_from_svalue((MP_INT *)pub->e, e);
+    mpz_from_svalue((MP_INT *)key->d, d);
+    mpz_from_svalue((MP_INT *)key->p, p);
+    mpz_from_svalue((MP_INT *)key->q, q);
+
+    if ((mpz_cmp_ui(key->p, 3) < 0) || (mpz_cmp_ui(key->q, 3) < 0) ||
+        !mpz_odd_p(key->p) || !mpz_odd_p(key->q))
+      Pike_error("Invalid primes.\n");
+
+    mpz_init(t);
+    mpz_mul(t, key->p, key->q);
+    if (mpz_cmp(t, pub->n)) {
+      mpz_clear(t);
+      Pike_error("The modulus isn't the product of the primes.\n");
+    }
+
+    /* a = d mod (p-1), b = d mod (q-1) and c = q^-1 mod p, which is
+     * q^(p-2) mod p as p is prime. mpz_powm_sec keeps the inverse
+     * from depending on the primes in its timing.
+     */
+    mpz_sub_ui(t, key->p, 1);
+    mpz_fdiv_r(key->a, key->d, t);
+    mpz_sub_ui(t, key->q, 1);
+    mpz_fdiv_r(key->b, key->d, t);
+    mpz_sub_ui(t, key->p, 2);
+    mpz_powm_sec(key->c, key->q, t, key->p);
+    mpz_clear(t);
+
+    if (!rsa_public_key_prepare(pub) || !rsa_private_key_prepare(key) ||
+        (pub->size != key->size))
+      Pike_error("Invalid key.\n");
+  }
+
+  static void import_ciphertext(mpz_t c, struct pike_string *ciphertext)
+  {
+    mpz_import(c, ciphertext->len, 1, 1, 0, 0, ciphertext->str);
+  }
+
+  /* Nettle before 3.7.3 crashed on a zero ciphertext, and could
+   * reduce one that is too large. Both are public properties of the
+   * ciphertext, so checking them here leaks nothing.
+   */
+  static int ciphertext_in_range(const mpz_t c,
+                                 const struct rsa_public_key *pub)
+  {
+    return (mpz_sgn(c) > 0) && (mpz_cmp(c, pub->n) < 0);
+  }
+
+  /*! @decl string(8bit)|zero decrypt(string(8bit) ciphertext, @
+   *!                                 function(int(0..):string(8bit)) rnd)
+   *!
+   *! Decrypts the PKCS#1 v1.5 encrypted @[ciphertext], using random
+   *! data from @[rnd] for the blinding.
+   *!
+   *! @returns
+   *!   Returns the message, or @expr{0@} (zero) if the decryption
+   *!   failed. Both the result and its length can show through the
+   *!   caller's timing; use @[sec_decrypt] where that matters.
+   */
+  PIKEFUN string(8bit)|zero decrypt(string(8bit) ciphertext,
+                                    function(int(0..):string(8bit)) rnd)
+  {
+    size_t length = THIS->key.size;
+    uint8_t *message;
+    mpz_t c;
+    int ok = 0;
+    ONERROR uwp_message, uwp_c;
+
+    NO_WIDE_STRING(ciphertext);
+    if (!length)
+      Pike_error("No key set.\n");
+
+    message = xalloc(length);
+    SET_ONERROR(uwp_message, free, message);
+    mpz_init(c);
+    SET_ONERROR(uwp_c, mpz_clear, c);
+
+    import_ciphertext(c, ciphertext);
+    if (ciphertext_in_range(c, &THIS->pub))
+      ok = rsa_decrypt_tr(&THIS->pub, &THIS->key, rnd, random_func_wrapper,
+                          &length, message, c);
+
+    CALL_AND_UNSET_ONERROR(uwp_c);
+    pop_n_elems(args);
+    if (ok)
+      push_string(make_shared_binary_string((char *)message, length));
+    else
+      push_int(0);
+    CALL_AND_UNSET_ONERROR(uwp_message);
+  }
+
+  /*! @decl string(8bit) sec_decrypt(string(8bit) ciphertext, @
+   *!                                int(0..) length, @
+   *!                                function(int(0..):string(8bit)) rnd)
+   *!
+   *! Decrypts the PKCS#1 v1.5 encrypted @[ciphertext], which should
+   *! hold a message of @[length] bytes, using random data from @[rnd]
+   *! for the blinding.
+   *!
+   *! @returns
+   *!   Returns the message, or @[length] random bytes from @[rnd] if
+   *!   the decryption failed or gave a message of another length.
+   *!   Which of them it returns doesn't show in the timing.
+   */
+  PIKEFUN string(8bit) sec_decrypt(string(8bit) ciphertext,
+                                   int(0..) length,
+                                   function(int(0..):string(8bit)) rnd)
+  {
+    uint8_t *message;
+    mpz_t c;
+    ONERROR uwp_message, uwp_c;
+
+    NO_WIDE_STRING(ciphertext);
+    if (length < 0)
+      SIMPLE_ARG_ERROR("sec_decrypt", 2, "Negative length.");
+    if (!THIS->key.size)
+      Pike_error("No key set.\n");
+
+    message = xalloc(length + 1);
+    SET_ONERROR(uwp_message, free, message);
+    /* The result if decryption fails, as rsa_sec_decrypt leaves the
+     * buffer alone then. It is made here and its string dropped,
+     * rather than passed in, so that no live string has the bytes of
+     * the result: Pike shares equal strings, and the result string
+     * would otherwise be made in another way when decryption fails.
+     */
+    random_func_wrapper(rnd, length, message);
+    mpz_init(c);
+    SET_ONERROR(uwp_c, mpz_clear, c);
+
+    import_ciphertext(c, ciphertext);
+    /* The message length is public, and older Nettle versions
+     * mishandled lengths that don't fit the key.
+     */
+    if (ciphertext_in_range(c, &THIS->pub) &&
+        ((size_t)length + 11 <= THIS->key.size))
+      rsa_sec_decrypt(&THIS->pub, &THIS->key, rnd, random_func_wrapper,
+                      length, message, c);
+
+    CALL_AND_UNSET_ONERROR(uwp_c);
+    pop_n_elems(args);
+    push_string(make_shared_binary_string((char *)message, length));
+    CALL_AND_UNSET_ONERROR(uwp_message);
+  }
+}
+
+/*! @endclass
+ */
+
 #ifdef dsa_params_init
 
 /*! @class DH_Params

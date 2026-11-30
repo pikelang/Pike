@@ -2127,6 +2127,12 @@ o Require GMP 4.1 or later.
   Support for compiling Pike without bignums or with older GMP versions
   has been removed.
 
+o Require Nettle 3.4.1 or later.
+
+  The Nettle module now needs Nettle 3.4.1 or later, including its
+  public key library libhogweed. Use --without-nettle to build Pike
+  without cryptographic functions.
+
 o Nettle 3.5 and 4.0 are now supported.
 
   Nettle 4.0 support covers the changed digest and HMAC interfaces,
