@@ -1054,8 +1054,28 @@ test_equal( DSA->raw_sign(DSA->hash("abc", Crypto.SHA1),
          ({ "8bac1ab66410435cb7181f95b16ab97c92b341c0",
             "41e2345f1f56df2458f426d155b4ba2db6dcd8c8" }) )
 test_true(DSA->raw_verify(DSA->hash("abc", Crypto.SHA1), @DSA->raw_sign(DSA->hash("abc", Crypto.SHA1))))
+dnl raw_sign() gives the same signatures as the textbook formula with
+dnl Gmp.mpz powm() and invert(), also for the smallest and largest k.
+test_any([[
+  Gmp.mpz p = DSA->get_p(), q = DSA->get_q(), g = DSA->get_g();
+  Gmp.mpz x = DSA->get_x();
+  array(Gmp.mpz) ks = ({ Gmp.mpz(1), Gmp.mpz(2), q - 1 });
+  for (int i = 0; i < 20; i++)
+    ks += ({ Gmp.mpz(random_string(24), 256) % (q - 1) + 1 });
+  foreach (ks, Gmp.mpz k) {
+    Gmp.mpz h = DSA->hash(random_string(8), Crypto.SHA1);
+    Gmp.mpz r = g->powm(k, p) % q;
+    Gmp.mpz s = (k->invert(q) * (h + x*r)) % q;
+    if (!equal(DSA->raw_sign(h, k), ({ r, s }))) return k;
+  }
+  return 0;
+]], 0)
+test_eval_error( DSA->raw_sign(DSA->hash("abc", Crypto.SHA1), Gmp.mpz(-1)) )
 dnl test_true( DSA->verify_rsaref("abc", DSA->sign_rsaref("abc")) )
 test_true( DSA->pkcs_verify("abc", Crypto.SHA1, DSA->pkcs_sign("abc", Crypto.SHA1)) )
+]])
+
+cond_resolv(Crypto.SHA1.name, [[
 test_do( add_constant("DSB", Crypto.DSA()) )
 test_do( DSB->set_public_key( DSA->get_p(), DSA->get_q(),
                               DSA->get_g(), DSA->get_y() ) )

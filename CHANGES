@@ -1647,6 +1647,10 @@ o Crypto & Nettle
     padding, instead of throwing an error. PAD_ZERO no longer throws
     an error when the last byte is larger than the data.
 
+  - Crypto.DSA signing now uses Gmp.smpz for the computations with
+    the nonce, and key generation for the public key. Signatures are
+    unchanged, but signing takes about 15% longer.
+
 o Debug.size_object()
 
   Fixed a leaked node reference when traversing a nonempty multiset.
