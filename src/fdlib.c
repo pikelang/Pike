@@ -1792,6 +1792,22 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
           /* NUL terminate. */
           dest[destlen] = 0;
 
+          /* Translate the NT DOS-device prefix into a Win32 path. */
+          if (destlen >= 4 && !wcsncmp(dest, L"\\??\\", 4)) {
+            if (destlen >= 8 && !_wcsnicmp(dest + 4, L"UNC\\", 4)) {
+              /* Replace the prefix through "UNC" with one backslash. */
+              dest += 6;
+              dest[0] = '\\';
+            } else if (destlen >= 7 && dest[5] == ':' && dest[6] == '\\' &&
+                       ((dest[4] >= 'A' && dest[4] <= 'Z') ||
+                        (dest[4] >= 'a' && dest[4] <= 'z'))) {
+              dest += 4;
+            } else {
+              /* Keep the Win32 namespace prefix for targets such as volumes. */
+              dest[1] = '\\';
+            }
+          }
+
           e = ENOMEM;
           utf8_buf = pike_utf16_to_utf8(dest);
 

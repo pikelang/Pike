@@ -107,7 +107,10 @@ cond([[!has_value(cpp("__NT__"), "__NT__")]], [[
     test_any([[
       string link = "readlink_test_" + getpid();
       string short_target = "target";
-      foreach (({ short_target, "abcd\\" * 50 + short_target }), string target) {
+      string absolute_target =
+        replace(combine_path_nt(getcwd(), short_target), "/", "\\");
+      foreach (({ short_target, "abcd\\" * 50 + short_target, absolute_target }),
+               string target) {
         if (mixed err = catch { symlink(target, link); }) {
           int code = errno();
           // Creating symlinks may require privileges or filesystem support.
