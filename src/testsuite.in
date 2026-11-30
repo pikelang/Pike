@@ -14059,6 +14059,23 @@ test_eq(-1 - 0x7fffffff, -0x80000000)
 test_eq(Int.NATIVE_MIN % -1, 0)
 test_eq(Int.NATIVE_MAX % Int.NATIVE_MIN, -1)
 
+// Division by positive immediates rounds toward negative infinity.
+test_any([[
+  array divide(mixed x) { return ({ x / 1, x / 4, x / 7, x / 2147483647 }); }
+  foreach (({ UNDEFINED, 0, 1, -1, 12, -12, 13, -13, Int.NATIVE_MIN,
+              Int.NATIVE_MAX, 1 << 90, -(1 << 90) }), mixed x) {
+    array quotients = divide(x);
+    foreach (({ 1, 4, 7, 2147483647 }); int i; int divisor) {
+      mixed expected = x / divisor;
+      if (quotients[i] != expected ||
+          zero_type(quotients[i]) != zero_type(expected))
+        return 0;
+    }
+  }
+  return equal(divide(-13), ({ -13, -4, -2, -1 })) &&
+         equal(divide("abc")[0], ({ "a", "b", "c" }));
+]], 1)
+
 // testing indexing
 test_eq("foo"[0],'f')
 test_eq("foo"[1],'o')

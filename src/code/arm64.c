@@ -33,6 +33,9 @@
  * PIKE_ARM64_MULTIPLY_INT=1 enables checked immediate multiplication
  * with the ordinary opcode helper as its fallback.
  *
+ * PIKE_ARM64_DIVIDE_INT=1 enables integer division by positive
+ * immediate divisors, rounded toward negative infinity.
+ *
  * naming conventions:
  *
  *  <op>_reg_reg(dst, a, b)
@@ -166,6 +169,7 @@ enum arm64_multiply_instr {
   ARM_MUL64  = 0x9b007c00,
   ARM_SMULL  = 0x9b207c00,
   ARM_SMULH  = 0x9b407c00,
+  ARM_MSUB64 = 0x9b008000,
 };
 
 enum logic_instr {
@@ -198,6 +202,7 @@ ARM_INSTR_BITFIELD_IMM      = 0x13000000,
 ARM_INSTR_UNCOND_BRANCH_IMM = 0x14000000,
 ARM_INSTR_COND_SELECT       = 0x1a800000,
 ARM_INSTR_SHIFT_REG         = 0x1ac02000,
+ARM_INSTR_SDIV64            = 0x9ac00c00,
 ARM_INSTR_LOADSTORE_PAIR    = 0x28000000,
 ARM_INSTR_COMPARE_N_BRANCH  = 0x34000000,
 ARM_INSTR_TEST_N_BRANCH     = 0x36000000,
@@ -518,16 +523,21 @@ OPCODE_FUN gen_ccmp_reg_reg(enum arm64_register a, enum arm64_register b,
     return instr;
 }
 
-OPCODE_FUN gen_csinc(enum arm64_register dst, enum arm64_register a, enum arm64_register b,
-		     enum arm64_condition cond)
+OPCODE_FUN gen_csel(enum arm64_register dst, enum arm64_register a,
+                    enum arm64_register b, enum arm64_condition cond)
 {
     unsigned INT32 instr = ARM_INSTR_COND_SELECT;
-    instr |= 1<<10; /* CSINC */
     instr = set_rt_reg(instr, dst);
     instr = set_rn_reg(instr, a);
     instr = set_rm_reg(instr, b);
     instr |= cond << 12;
     return instr;
+}
+
+OPCODE_FUN gen_csinc(enum arm64_register dst, enum arm64_register a,
+                     enum arm64_register b, enum arm64_condition cond)
+{
+  return gen_csel(dst, a, b, cond) | (1U << 10);
 }
 
 OPCODE_FUN gen_cbz(enum arm64_register reg, INT32 dist)
@@ -2571,6 +2581,52 @@ void ins_f_byte(unsigned int opcode)
   low_ins_f_byte(opcode);
 }
 
+static void arm64_divide_int(INT32 divisor)
+{
+  const INT32 offset = -(INT32)sizeof(struct svalue);
+  struct label fallback, done;
+  enum arm64_register value = ra_alloc_any();
+
+  label_init(&fallback);
+  label_init(&done);
+  arm64_load_sp_reg();
+  load32_reg_imm(value, ARM_REG_PIKE_SP,
+                 offset + (INT32)OFFSETOF(svalue, tu));
+  ARM_ASSERT(TYPE_SUBTYPE(PIKE_T_INT, NUMBER_NUMBER) == 0);
+  cbnz32_imm(value, label_dist(&fallback));
+
+  if (divisor != 1) {
+    /* The load also sign-extends when Pike's integer width is 32 bits. */
+    load_svalue_int(value, ARM_REG_PIKE_SP, offset);
+    if (!(divisor & (divisor - 1))) {
+      asr64_reg_imm(value, value, ctz32(divisor));
+    } else {
+      enum arm64_register rhs = ra_alloc_any(), quotient = ra_alloc_any();
+      arm64_mov_int(rhs, divisor);
+      arm64_add_to_program(set_rm_reg(
+        set_rn_reg(set_rt_reg(ARM_INSTR_SDIV64, quotient), value), rhs));
+      /* A negative remainder means the truncated quotient is one too high. */
+      arm64_add_to_program(set_rt2_reg(
+        gen_multiply_reg(ARM_MSUB64, value, quotient, rhs), value));
+      cmp_reg_imm(value, 0, 0);
+      sub64_reg_imm(rhs, quotient, 1, 0);
+      arm64_add_to_program(set_64bit(
+        gen_csel(value, rhs, quotient, ARM_COND_MI)));
+      ra_free(quotient);
+      ra_free(rhs);
+    }
+    store_svalue_int(value, ARM_REG_PIKE_SP, offset);
+  }
+  ra_free(value);
+  b_imm(label_dist(&done));
+
+  label_generate(&fallback);
+  arm64_mov_int(ra_alloc(ARM_REG_ARG1), (INT64)divisor);
+  arm64_call_c_opcode_slowpath(F_DIVIDE_INT);
+  ra_free(ARM_REG_ARG1);
+  label_generate(&done);
+}
+
 static void arm64_multiply_int(INT32 factor)
 {
   const INT32 offset = -(INT32)sizeof(struct svalue);
@@ -2657,6 +2713,14 @@ void ins_f_byte_with_arg(unsigned int opcode, INT32 arg1)
       arm64_debug_instr_prologue_1(opcode, arg1);
       arm64_push_int(-(INT64)arg1, 0);
       return;
+  case F_DIVIDE_INT: {
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv("PIKE_ARM64_DIVIDE_INT") != NULL;
+    if (!enabled || arg1 <= 0) break;
+    arm64_debug_instr_prologue_1(opcode, arg1);
+    arm64_divide_int(arg1);
+    return;
+  }
   case F_MULTIPLY_INT: {
     static int enabled = -1;
     if (enabled < 0) enabled = getenv("PIKE_ARM64_MULTIPLY_INT") != NULL;
