@@ -110,6 +110,8 @@ PMOD_EXPORT JMP_BUF *init_recovery(JMP_BUF *r, size_t stack_pop_levels DEBUG_INI
   r->previous=Pike_interpreter.recoveries;
   r->onerror=0;
   r->severity=THROW_ERROR;
+  r->signal_context =
+    Pike_interpreter.flags & INTERPRETER_HAS_SIGNAL_CONTEXT;
   Pike_interpreter.recoveries=r;
   check_recovery_context();
   return r;
@@ -227,6 +229,9 @@ PMOD_EXPORT DECLSPEC(noreturn) void pike_throw(void) ATTRIBUTE((noreturn))
     pop_stack();
   }
   Pike_mark_sp = Pike_interpreter.mark_stack + Pike_interpreter.recoveries->mark_sp;
+  Pike_interpreter.flags =
+    (Pike_interpreter.flags & ~INTERPRETER_HAS_SIGNAL_CONTEXT) |
+    Pike_interpreter.recoveries->signal_context;
 
   /* Move the value to be thrown back so that it can be caught. */
   free_svalue(&throw_value);
