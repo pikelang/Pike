@@ -93,6 +93,41 @@ cond([[ all_constants()->symlink && has_value(cpp("__NT__"), "__NT__") ]], [[
   test_eval_error(return readlink("x" * 100000))
   test_eval_error(return readlink("readlink_test_does_not_exist"))
 ]])
+cond([[!has_value(cpp("__NT__"), "__NT__")]], [[
+  test_any([[
+    string link = "readlink_missing_" + getpid();
+    if (!catch { readlink(link); }) return 0;
+    return errno() == System.ENOENT;
+  ]], 1)
+  test_any([[
+    if (!catch { readlink("."); }) return 0;
+    return errno() == System.EINVAL;
+  ]], 1)
+  ifefun(symlink, [[
+    test_any([[
+      string link = "readlink_test_" + getpid();
+      string short_target = "target";
+      foreach (({ short_target, "abcd\\" * 50 + short_target }), string target) {
+        if (mixed err = catch { symlink(target, link); }) {
+          int code = errno();
+          // Creating symlinks may require privileges or filesystem support.
+          // ERROR_PRIVILEGE_NOT_HELD (1314) is returned as a Win32 code.
+          if (target == short_target &&
+              (code == 1314 || code == System.EACCES ||
+               code == System.EPERM || code == System.EOPNOTSUPP)) return 1;
+          throw(err);
+        }
+
+        string actual;
+        mixed err = catch { actual = readlink(link); };
+        rm(link);
+        if (err) throw(err);
+        if (actual != target) return ({ target, actual });
+      }
+      return 1;
+    ]], 1)
+  ]])
+]])
 ]])
 // resolvepath		HAVE_RESOLVEPATH (|| HAVE_READLINK)
 // setegid		HAVE_SETEGID || HAVE_SETRESGID

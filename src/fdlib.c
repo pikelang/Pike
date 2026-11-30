@@ -93,6 +93,10 @@
 #define FSCTL_GET_REPARSE_POINT				0x0900a8
 #endif
 
+#ifndef MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+#define MAXIMUM_REPARSE_DATA_BUFFER_SIZE (16 * 1024)
+#endif
+
 #include "pike_threads.h"
 #include "signal_handler.h"
 
@@ -1726,8 +1730,8 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
   p_wchar1 *fname = pike_dwim_utf8_to_utf16((const p_wchar0 *) file);
   HANDLE h;
   DWORD bytes = 0;
-  int ret = -1;
-  int e = EINVAL; /* Not a symlink. */
+  ptrdiff_t ret = -1;
+  int e;
 
   if (!fname) {
     errno = ENOMEM;
@@ -1738,15 +1742,21 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
                   FILE_FLAG_OPEN_REPARSE_POINT|
                   FILE_FLAG_BACKUP_SEMANTICS, 0);
 
+  if (h == INVALID_HANDLE_VALUE) {
+    DWORD error = GetLastError();
+    free(fname);
+    set_errno_from_win32_error(error);
+    return -1;
+  }
   free(fname);
 
-  if (h != INVALID_HANDLE_VALUE) {
+  {
     struct Pike_NT_REPARSE_DATA_BUFFER_struct *reparse;
     /* NB: Reparse data is at most MAXIMUM_REPARSE_DATA_BUFFER_SIZE
      *     (16 KB), and contains both the substitute name and the
      *     print name, so the size can't be derived from bufsiz.
      */
-    size_t sz = 0x10000;
+    DWORD sz = MAXIMUM_REPARSE_DATA_BUFFER_SIZE;
 
     e = ENOMEM;
     if ((reparse = malloc(sz))) {
@@ -1798,11 +1808,14 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
             free(utf8_buf);
           }
         }
+      } else {
+        DWORD error = GetLastError();
+        e = error == ERROR_NOT_A_REPARSE_POINT ? EINVAL : pike_dosmaperr(error);
       }
       free(reparse);
     }
-    CloseHandle(h);
   }
+  CloseHandle(h);
 
   if (e) {
     errno = e;
