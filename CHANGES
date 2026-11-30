@@ -1889,6 +1889,10 @@ o SSL
     alert, as RFC 5246 6.2.3.2 requires. A padding length larger
     than the record gave unexpected_message.
 
+  - Fatal alerts for bad records received after the handshake, eg
+    bad_record_mac, are now sent to the peer. They were queued but
+    not sent.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
