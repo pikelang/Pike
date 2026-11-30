@@ -24,6 +24,12 @@
 #define FUSE_USE_VERSION 29
 #endif
 #include <fuse.h>
+#if FUSE_VERSION < 26
+/* NB: configure only enables the module for FUSE 2.6 and later
+ *     (released 2006), which is needed for fuse_new() with user data.
+ */
+#error FUSE 2.6 or later is required.
+#endif
 #if FUSE_VERSION >= 30
 #include <fuse_lowlevel.h>
 #endif
@@ -44,7 +50,7 @@
 #include <sys/param.h>
 #endif
 #endif
-#ifdef HAVE_SETXATTR
+#ifdef HAVE_SYS_XATTR_H
 #include <sys/xattr.h>
 #endif
 
@@ -53,20 +59,38 @@
 /*! @module ___Fuse
  */
 
-#define DEFAULT_ERRNO() do{if((TYPEOF(Pike_sp[-1]) == T_INT) && Pike_sp[-1].u.integer) return -Pike_sp[-1].u.integer;return -ENOENT;}while(0)
+/* Converts the integer returned by a callback (on the top of the
+ * stack) to the result for libfuse: 0 for success, or a negated errno.
+ * Anything that isn't a (positive) errno gives EIO.
+ *
+ * NB: libfuse takes a positive result from eg read() and getxattr() as
+ *     a byte count, so eg a negated errno must not be passed on.
+ */
+static inline int errno_result(void)
+{
+    INT_TYPE e = Pike_sp[-1].u.integer;
+    if (!e) return 0;
+    if ((e > 0) && (e <= 4095)) return (int)-e;
+    return -EIO;
+}
+
+/* Returns from a callback wrapper that got an unexpected result: the
+ * errno for a non-zero integer, and otherwise ENOENT.
+ */
+#define DEFAULT_ERRNO() do {                                            \
+        if ((TYPEOF(Pike_sp[-1]) == T_INT) && Pike_sp[-1].u.integer)    \
+            return errno_result();                                      \
+        return -ENOENT;                                                 \
+    } while(0)
 
 enum dispatch_id {
     PF_GETATTR,
     PF_READLINK,
-#if FUSE_VERSION < 23
-    PF_GETDIR,
-#else
     /* opendir was introduced in Fuse 2.3. */
     PF_OPENDIR,
     PF_READDIR,
     PF_FSYNCDIR,
     PF_RELEASEDIR,
-#endif
     PF_MKNOD,
     PF_MKDIR,
     PF_UNLINK,
@@ -77,11 +101,7 @@ enum dispatch_id {
     PF_CHMOD,
     PF_CHOWN,
     PF_TRUNCATE,
-#if FUSE_VERSION < 26
-    PF_UTIME,
-#else
     PF_UTIMENS,
-#endif
     PF_OPEN,
     PF_READ,
     PF_WRITE,
@@ -114,13 +134,6 @@ struct dispatch_struct {
             char *buf;
             size_t size;
         } pf_readlink;
-#if FUSE_VERSION < 23
-        struct {
-            const char *path;
-            fuse_dirh_t h;
-            fuse_dirfil_t filler;
-        } pf_getdir;
-#else
         struct {
             const char *path;
             struct fuse_file_info *fi;
@@ -144,7 +157,6 @@ struct dispatch_struct {
             const char *path;
             struct fuse_file_info *fi;
         } pf_releasedir;
-#endif
         struct {
             const char *path;
             mode_t mode;
@@ -165,7 +177,12 @@ struct dispatch_struct {
         struct {
             const char *from;
             const char *to;
-        } pf_symlink, pf_rename, pf_link;
+        } pf_symlink, pf_link;
+        struct {
+            const char *from;
+            const char *to;
+            unsigned int flags;
+        } pf_rename;
         struct {
             const char *path;
             uid_t uid;
@@ -177,18 +194,11 @@ struct dispatch_struct {
             off_t size;
             struct fuse_file_info *fi;
         } pf_truncate;
-#if FUSE_VERSION < 26
-        struct {
-            const char *path;
-            struct utimbuf *buf;
-        } pf_utime;
-#else
         struct {
             const char *path;
             const struct timespec *tv;
             struct fuse_file_info *fi;
         } pf_utimens;
-#endif
         struct {
             const char *path;
             struct fuse_file_info *fi;
@@ -228,6 +238,7 @@ struct dispatch_struct {
             const char *name;
             char *value;
             size_t size;
+            size_t position;
         } pf_getxattr;
         struct {
             const char *path;
@@ -274,7 +285,42 @@ static inline void push_open_handle(struct fuse_file_info *fi)
     }
 }
 
+/* Free the value returned by open(), creat() or opendir(). */
+static void free_open_handle(struct fuse_file_info *fi)
+{
+    if (fi && fi->fh) {
+        struct svalue *sval = (void *)(size_t)fi->fh;
+        fi->fh = 0;
+        free_svalue(sval);
+        free(sval);
+    }
+}
+
 static void low_dispatch(void*);
+
+#ifdef _REENTRANT
+/* Serializes fuse_mount(), which is called without the interpreter
+ * lock, but isn't thread-safe (eg with -o auto_unmount).
+ */
+static PIKE_MUTEX_T fuse_mount_mutex;
+#endif
+
+/* Returns 1 if @[o] has an implementation of the callback @[name],
+ * and 0 if it is missing or only an (optional) prototype.
+ */
+static int has_callback(struct object *o, const char *name)
+{
+    struct identifier *id;
+    int f;
+    if (!o->prog) return 0;
+    f = find_identifier(name, o->prog);
+    if (f < 0) return 0;
+    id = ID_FROM_INT(o->prog, f);
+    if (IDENTIFIER_IS_PIKE_FUNCTION(id->identifier_flags) &&
+        (id->func.offset == -1))
+        return 0;
+    return 1;
+}
 
 static int low_pf_getattr(struct object *op_obj,
                           const char *path, struct stat *stbuf,
@@ -318,15 +364,31 @@ static int pf_getattr(const char *path, struct stat *stbuf
 static int low_pf_readlink(struct object *op_obj,
                            const char *path, char *buf, size_t size)
 {
-    int res;
+    size_t len;
     maybe_push_text( path );
     apply( op_obj, "readlink", 1 );
-    if( (TYPEOF(Pike_sp[-1]) != PIKE_T_STRING) ||
-        (Pike_sp[-1].u.string->size_shift) )
+    if (TYPEOF(Pike_sp[-1]) != PIKE_T_STRING)
         DEFAULT_ERRNO();
-    if( Pike_sp[-1].u.string->len >= (int)size )
-        return -ENAMETOOLONG;
-    memcpy( buf, Pike_sp[-1].u.string->str, Pike_sp[-1].u.string->len+1);
+    if (Pike_sp[-1].u.string->size_shift)
+        return -EIO;
+    if (!size)
+        return -EINVAL;
+    /* NB: size includes the terminating NUL. As required by FUSE,
+     *     a too long target is truncated.
+     */
+    len = Pike_sp[-1].u.string->len;
+    if (len >= size)
+        len = size - 1;
+#ifdef PATH_MAX
+    /* NB: libfuse passes a buffer of PATH_MAX + 1 bytes, but the Linux
+     *     kernel fails with EIO for targets of PATH_MAX (ie PAGE_SIZE)
+     *     bytes or more.
+     */
+    if (len > PATH_MAX - 1)
+        len = PATH_MAX - 1;
+#endif
+    memcpy( buf, Pike_sp[-1].u.string->str, len );
+    buf[len] = 0;
     return 0;
 }
 
@@ -345,58 +407,20 @@ static int pf_readlink(const char *path, char *buf, size_t size)
 }
 
 static struct program *getdir_program;
-#if FUSE_VERSION < 23
-struct getdir_storage
-{
-    fuse_dirh_t h;
-    fuse_dirfil_t filler;
-};
-#define THISGD ((struct getdir_storage *)Pike_fp->current_storage)
-static void f_getdir_callback( INT32 args )
-{
-    char *name;
-    get_all_args( NULL, args, "%c", &name );
-    push_int(THISGD->filler( THISGD->h, name, 0, 0 ));
-}
-
-static void push_getdir_callback( fuse_dirh_t h, fuse_dirfil_t filler )
-{
-    struct object *o=clone_object( getdir_program, 0 );
-    ((struct getdir_storage*)o->storage)->h = h;
-    ((struct getdir_storage*)o->storage)->filler = filler;
-    push_object( o );
-}
-
-static int low_pf_getdir(struct object *op_obj,
-                         const char *path, fuse_dirh_t h, fuse_dirfil_t filler)
-{
-    maybe_push_text( path );
-    push_getdir_callback( h, filler );
-    /* NOTE: Calls readdir() (and NOT getdir()) in the Operations object! */
-    apply( op_obj, "readdir", 2 );
-    if (TYPEOF(Pike_sp[-1]) != T_INT)
-        DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
-}
-
-static int pf_getdir(const char *path, fuse_dirh_t h, fuse_dirfil_t filler)
-{
-    struct dispatch_struct dinfo;
-
-    dinfo.id = PF_GETDIR;
-    dinfo.operations_obj = fuse_get_context()->private_data;
-    dinfo.sig.pf_getdir.path = path;
-    dinfo.sig.pf_getdir.h = h;
-    dinfo.sig.pf_getdir.filler = filler;
-    call_with_interpreter(low_dispatch, &dinfo);
-
-    return dinfo.ret;
-}
-#else
 static int low_pf_opendir(struct object *op_obj,
                           const char *path, struct fuse_file_info *fi)
 {
     struct svalue *sval = NULL;
+
+    if (!has_callback(op_obj, "opendir")) {
+        /* NB: Must not fail with ENOSYS here, since the kernel then
+         *     sends READDIR without a directory handle, which crashes
+         *     the high-level libfuse API.
+         */
+        fi->fh = 0;
+        return 0;
+    }
+
     maybe_push_text( path );
     apply( op_obj, "opendir", 1 );
 
@@ -405,7 +429,7 @@ static int low_pf_opendir(struct object *op_obj,
             /* Failure. */
             fi->fh = 0;
 
-            return -Pike_sp[-1].u.integer;
+            return errno_result();
         }
     } else {
         sval = xalloc(sizeof(struct svalue));
@@ -440,23 +464,30 @@ static void f_getdir_callback( INT32 args )
 {
     extern struct program *stat_program;
     char *name;
-    int off = 0;
+    INT64 off = 0;
     struct object *stat_obj = NULL;
     struct stat *st = NULL;
+    int full;
 #if FUSE_VERSION >= 30
     enum fuse_fill_dir_flags flags = 0;
 #endif
-    get_all_args( NULL, args, "%c.%d%o", &name, &off, &stat_obj );
+    get_all_args( NULL, args, "%c.%l%O", &name, &off, &stat_obj );
+    if (!THISGD->fill_dir_cb)
+        Pike_error("The readdir() filler can only be called during "
+                   "readdir().\n");
     if (stat_obj && (st = get_storage(stat_obj, stat_program))) {
 #if FUSE_VERSION >= 30
         flags |= FUSE_FILL_DIR_PLUS;
 #endif
     }
-    THISGD->fill_dir_cb(THISGD->buf, name, st, off
+    /* Returns 1 if the buffer is full. */
+    full = THISGD->fill_dir_cb(THISGD->buf, name, st, (off_t)off
 #if FUSE_VERSION >= 30
-                        , flags
+                               , flags
 #endif
-                        );
+                               );
+    pop_n_elems(args);
+    push_int(!!full);
 }
 
 static void push_getdir_callback( void *buf, fuse_fill_dir_t fill_dir_cb )
@@ -465,6 +496,17 @@ static void push_getdir_callback( void *buf, fuse_fill_dir_t fill_dir_cb )
     ((struct getdir_storage*)o->storage)->buf = buf;
     ((struct getdir_storage*)o->storage)->fill_dir_cb = fill_dir_cb;
     push_object( o );
+}
+
+/* Invalidates and frees the filler object, since libfuse's buffer
+ * is only valid during the readdir() call.
+ */
+static void invalidate_getdir_callback(struct object *o)
+{
+    struct getdir_storage *gd = (struct getdir_storage *)o->storage;
+    gd->buf = NULL;
+    gd->fill_dir_cb = NULL;
+    free_object(o);
 }
 
 static int low_pf_readdir(struct object *op_obj,
@@ -478,14 +520,20 @@ static int low_pf_readdir(struct object *op_obj,
 #endif
                           )
 {
+    struct object *filler;
+    ONERROR uwp;
     maybe_push_text(path);
     push_getdir_callback(buf, fill_dir_cb);
+    filler = Pike_sp[-1].u.object;
+    add_ref(filler);
+    SET_ONERROR(uwp, invalidate_getdir_callback, filler);
     push_int64(offset);
     push_open_handle(fi);
     apply(op_obj, "readdir", 4);
+    CALL_AND_UNSET_ONERROR(uwp);
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_readdir(const char *path, void *buf,
@@ -525,7 +573,7 @@ static int low_pf_fsyncdir(struct object *op_obj,
     apply(op_obj, "fsyncdir", 3);
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_fsyncdir(const char *path, int datasync,
@@ -546,16 +594,13 @@ static int pf_fsyncdir(const char *path, int datasync,
 static int low_pf_releasedir(struct object *op_obj,
                              const char *path, struct fuse_file_info *fi)
 {
-    maybe_push_text(path);
-    push_open_handle(fi);
-    safe_apply(op_obj, "releasedir", 2);
-
-    if (fi->fh) {
-        struct svalue *sval = (void *)(size_t)fi->fh;
-        free_svalue(sval);
-        free(sval);
-        fi->fh = 0;
+    if (has_callback(op_obj, "releasedir")) {
+        maybe_push_text(path);
+        push_open_handle(fi);
+        safe_apply(op_obj, "releasedir", 2);
     }
+
+    free_open_handle(fi);
     return 0;
 }
 
@@ -571,7 +616,6 @@ static int pf_releasedir(const char *path, struct fuse_file_info *fi)
 
     return dinfo.ret;
 }
-#endif
 
 static int low_pf_mknod(struct object *op_obj,
                         const char *path, mode_t mode, dev_t rdev)
@@ -582,7 +626,7 @@ static int low_pf_mknod(struct object *op_obj,
     apply( op_obj, "mknod", 3 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_mknod(const char *path, mode_t mode, dev_t rdev)
@@ -607,7 +651,7 @@ static int low_pf_mkdir(struct object *op_obj,
     apply( op_obj, "mkdir", 2 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_mkdir(const char *path, mode_t mode)
@@ -630,7 +674,7 @@ static int low_pf_unlink(struct object *op_obj,
     apply( op_obj, "unlink", 1 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_unlink(const char *path)
@@ -652,7 +696,7 @@ static int low_pf_rmdir(struct object *op_obj,
     apply( op_obj, "rmdir", 1 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_rmdir(const char *path)
@@ -675,7 +719,7 @@ static int low_pf_symlink(struct object *op_obj,
     apply( op_obj, "symlink", 2 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_symlink(const char *from, const char *to)
@@ -692,19 +736,37 @@ static int pf_symlink(const char *from, const char *to)
 }
 
 static int low_pf_rename(struct object *op_obj,
-                         const char *from, const char *to)
+                         const char *from, const char *to,
+                         unsigned int flags)
 {
+    if (flags) {
+        /* NB: A rename() without a flags argument would silently ignore
+         *     them (eg overwrite despite RENAME_NOREPLACE), so fail with
+         *     EINVAL, as for unsupported flags, unless it takes three
+         *     arguments (or varargs).
+         */
+        int f = find_identifier("rename", op_obj->prog);
+        int n = (f < 0) ? 0 :
+            count_arguments(ID_FROM_INT(op_obj->prog, f)->type);
+        if ((n >= 0) && (n < 3))
+            return -EINVAL;
+    }
     push_text( from );
     push_text( to );
-    apply( op_obj, "rename", 2 );
+    if (flags) {
+        push_int( flags );
+        apply( op_obj, "rename", 3 );
+    } else {
+        apply( op_obj, "rename", 2 );
+    }
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_rename(const char *from, const char *to
 #if FUSE_VERSION >= 30
-                     , unsigned int PIKE_UNUSED(flags)
+                     , unsigned int flags
 #endif
                      )
 {
@@ -714,6 +776,11 @@ static int pf_rename(const char *from, const char *to
     dinfo.operations_obj = fuse_get_context()->private_data;
     dinfo.sig.pf_rename.from = from;
     dinfo.sig.pf_rename.to = to;
+#if FUSE_VERSION >= 30
+    dinfo.sig.pf_rename.flags = flags;
+#else
+    dinfo.sig.pf_rename.flags = 0;
+#endif
     call_with_interpreter(low_dispatch, &dinfo);
 
     return dinfo.ret;
@@ -727,7 +794,7 @@ static int low_pf_link(struct object *op_obj,
     apply( op_obj, "link", 2 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_link(const char *from, const char *to)
@@ -753,7 +820,7 @@ static int low_pf_chmod(struct object *op_obj,
     apply( op_obj, "chmod", 3 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_chmod(const char *path, mode_t mode
@@ -791,7 +858,7 @@ static int low_pf_chown(struct object *op_obj,
     apply( op_obj, "chown", 4 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_chown(const char *path, uid_t uid, gid_t gid
@@ -829,7 +896,7 @@ static int low_pf_truncate(struct object *op_obj,
     apply( op_obj, "truncate", 3 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_truncate(const char *path, off_t size
@@ -856,43 +923,75 @@ static int pf_truncate(const char *path, off_t size
     return dinfo.ret;
 }
 
-#if FUSE_VERSION < 26
-static int low_pf_utime(struct object *op_obj,
-                        const char *path, struct utimbuf *buf)
+/* Push a time given to utimens() as nanoseconds since the epoch.
+ * UTIME_NOW is replaced by the current time, and UTIME_OMIT is
+ * pushed as UNDEFINED.
+ */
+static void push_utimens_time(const struct timespec *ts)
 {
-    push_text( path );
-    push_int( buf->actime );
-    push_int( buf->modtime );
-    apply( op_obj, "utime", 3 );
-    if (TYPEOF(Pike_sp[-1]) != T_INT)
-        DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    struct timespec now;
+#ifdef UTIME_OMIT
+    if (ts->tv_nsec == UTIME_OMIT) {
+        push_undefined();
+        return;
+    }
+#endif
+#ifdef UTIME_NOW
+    if (ts->tv_nsec == UTIME_NOW) {
+        clock_gettime(CLOCK_REALTIME, &now);
+        ts = &now;
+    }
+#endif
+    /* NB: Not Y2K262 safe. INT64 nanoseconds overflow in the year 2262. */
+    push_int64( (INT64)ts->tv_sec*(INT64)1000000000 + (INT64)ts->tv_nsec );
 }
-static int pf_utime(const char *path, struct utimbuf *buf)
-{
-    struct dispatch_struct dinfo;
 
-    dinfo.id = PF_UTIME;
-    dinfo.operations_obj = fuse_get_context()->private_data;
-    dinfo.sig.pf_utime.path = path;
-    dinfo.sig.pf_utime.utimbuf = buf;
-    call_with_interpreter(low_dispatch, &dinfo);
-
-    return dinfo.ret;
-}
-#else
 static int low_pf_utimens(struct object *op_obj,
                           const char *path, const struct timespec tv[2],
                           struct fuse_file_info *fi)
 {
-    maybe_push_text( path );
-    push_int64( (INT64)tv[0].tv_sec*(INT64)1000000000 + (INT64)tv[0].tv_nsec );
-    push_int64( (INT64)tv[1].tv_sec*(INT64)1000000000 + (INT64)tv[1].tv_nsec );
-    push_open_handle(fi);
-    apply( op_obj, "utimens", 4 );
+    if (has_callback(op_obj, "utimens")) {
+        maybe_push_text( path );
+        push_utimens_time( tv );
+        push_utimens_time( tv + 1 );
+        push_open_handle(fi);
+        apply( op_obj, "utimens", 4 );
+    } else {
+        /* Fall back to the deprecated utime(), which takes both times
+         * in seconds. NB: Only registered if utime() is implemented.
+         */
+        INT64 t[2];
+        struct stat st;
+        int have_st = 0;
+        int i;
+        for (i = 0; i < 2; i++) {
+            t[i] = tv[i].tv_sec;
+#ifdef UTIME_OMIT
+            if (tv[i].tv_nsec == UTIME_OMIT) {
+                /* Keep the current value. */
+                if (!have_st) {
+                    int err = low_pf_getattr(op_obj, path, &st, fi);
+                    pop_stack();
+                    if (err) return err;
+                    have_st = 1;
+                }
+                t[i] = i ? st.st_mtime : st.st_atime;
+            }
+#endif
+#ifdef UTIME_NOW
+            if (tv[i].tv_nsec == UTIME_NOW) {
+                t[i] = time(NULL);
+            }
+#endif
+        }
+        maybe_push_text( path );
+        push_int64( t[0] );
+        push_int64( t[1] );
+        apply( op_obj, "utime", 3 );
+    }
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_utimens(const char *path, const struct timespec tv[2]
@@ -918,7 +1017,6 @@ static int pf_utimens(const char *path, const struct timespec tv[2]
 
     return dinfo.ret;
 }
-#endif
 
 static int low_pf_open(struct object *op_obj,
                        const char *path, struct fuse_file_info *fi)
@@ -933,7 +1031,7 @@ static int low_pf_open(struct object *op_obj,
             /* Failure. */
             fi->fh = 0;
 
-            return -Pike_sp[-1].u.integer;
+            return errno_result();
         }
     } else {
         sval = xalloc(sizeof(struct svalue));
@@ -968,11 +1066,12 @@ static int low_pf_read(struct object *op_obj,
     push_open_handle(fi);
     apply( op_obj, "read", 4 );
 
-    if( (TYPEOF(Pike_sp[-1]) != PIKE_T_STRING) ||
-        (Pike_sp[-1].u.string->size_shift) )
+    if (TYPEOF(Pike_sp[-1]) != PIKE_T_STRING)
         DEFAULT_ERRNO();
-    if (((size_t)Pike_sp[-1].u.string->len) > size) {
-        return -ENAMETOOLONG;
+    if (Pike_sp[-1].u.string->size_shift ||
+        (((size_t)Pike_sp[-1].u.string->len) > size)) {
+        /* Wide string, or more data than requested. */
+        return -EIO;
     }
     memcpy( buf, Pike_sp[-1].u.string->str, Pike_sp[-1].u.string->len );
     return Pike_sp[-1].u.string->len;
@@ -1005,7 +1104,18 @@ static int low_pf_write(struct object *op_obj,
     apply( op_obj, "write", 4 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    /* Unlike most other callbacks, a non-negative return value is a
+     * byte count (as for write(2)), and errors are signalled with a
+     * negated errno.
+     */
+    if (Pike_sp[-1].u.integer < 0) {
+        if (Pike_sp[-1].u.integer < -4095)
+            return -EIO;
+        return (int)Pike_sp[-1].u.integer;
+    }
+    if ((size_t)Pike_sp[-1].u.integer > size)
+        return -EIO;
+    return (int)Pike_sp[-1].u.integer;
 }
 
 static int pf_write(const char *path, const char *buf, size_t size,
@@ -1025,11 +1135,26 @@ static int pf_write(const char *path, const char *buf, size_t size,
     return dinfo.ret;
 }
 
+/* Look up the non-negative integer @[key] in @[m]. Returns 1 and
+ * sets @[res] if found.
+ *
+ * NB: Negative values would wrap in the unsigned statvfs fields, so
+ *     they are ignored.
+ */
+static int lookup_int(struct mapping *m, const char *key, INT64 *res)
+{
+    struct svalue *val = simple_mapping_string_lookup(m, key);
+    if (!val || (TYPEOF(*val) != T_INT) || (val->u.integer < 0)) return 0;
+    *res = val->u.integer;
+    return 1;
+}
+
 static int low_pf_statfs(struct object *op_obj,
                          const char *path, struct statvfs *stbuf)
 {
     struct mapping *m;
-    struct svalue *val;
+    INT64 v, bsize = 1024, frsize = 1024;
+    int have_bsize, have_frsize;
 
     push_text( path );
     apply( op_obj, "statfs", 1 );
@@ -1037,27 +1162,33 @@ static int low_pf_statfs(struct object *op_obj,
         DEFAULT_ERRNO();
     m = Pike_sp[-1].u.mapping;
     memset( stbuf, 0, sizeof(*stbuf) );
-    stbuf->f_namemax = 4096;
-    stbuf->f_bsize = 1024;
-#define STSET(X)    do {				\
-      if ((val=simple_mapping_string_lookup( m,#X )) &&	\
-          (TYPEOF(*val) == T_INT))			\
-          stbuf->f_##X=val->u.integer;			\
+
+    /* NB: "blocksize" is the name used by filesystem_stat(), and is the
+     *     unit for "blocks", "bfree" and "bavail" (ie f_frsize).
+     */
+    have_frsize = lookup_int(m, "frsize", &frsize) ||
+        lookup_int(m, "blocksize", &frsize);
+    have_bsize = lookup_int(m, "bsize", &bsize) ||
+        lookup_int(m, "blocksize", &bsize);
+    if (!have_bsize && have_frsize) bsize = frsize;
+    if (!have_frsize) frsize = bsize;
+    stbuf->f_bsize = bsize;
+    stbuf->f_frsize = frsize;
+
+#define STSET(X) do {                                   \
+        if (lookup_int(m, #X, &v)) stbuf->f_##X = v;    \
     } while(0)
-    STSET(bsize);
     STSET(blocks);
     STSET(bfree);
     STSET(bavail);
     STSET(files);
     STSET(ffree);
-    if (((val=simple_mapping_string_lookup( m,"namemax" )) &&
-         (TYPEOF(*val) == T_INT)) ||
-        /* namelen is compat. */
-        ((val=simple_mapping_string_lookup( m,"namelen" )) &&
-         (TYPEOF(*val) == T_INT))) {
-      stbuf->f_namemax = val->u.integer;
-    }
 #undef STSET
+
+    stbuf->f_namemax = 4096;
+    /* NB: "namelen" is compat. */
+    if (lookup_int(m, "namemax", &v) || lookup_int(m, "namelen", &v))
+        stbuf->f_namemax = v;
     return 0;
 }
 
@@ -1083,28 +1214,17 @@ static int low_pf_flush( struct object *op_obj,
     apply( op_obj, "flush", 2 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
-static int pf_flush( const char *path
-#if FUSE_VERSION >= 22
-                     ,
-                     struct fuse_file_info *fi
-#endif
-                     )
+static int pf_flush( const char *path, struct fuse_file_info *fi )
 {
     struct dispatch_struct dinfo;
 
-    dinfo.id = PF_ACCESS;
+    dinfo.id = PF_FLUSH;
     dinfo.operations_obj = fuse_get_context()->private_data;
     dinfo.sig.pf_flush.path = path;
-    dinfo.sig.pf_flush.fi =
-#if FUSE_VERSION >= 22
-        fi
-#else
-        NULL
-#endif
-        ;
+    dinfo.sig.pf_flush.fi = fi;
     call_with_interpreter(low_dispatch, &dinfo);
 
     return dinfo.ret;
@@ -1113,12 +1233,17 @@ static int pf_flush( const char *path
 static int low_pf_release(struct object *op_obj,
                           const char *path, struct fuse_file_info *fi)
 {
-    maybe_push_text( path );
-    push_open_handle(fi);
-    safe_apply( op_obj, "release", 2 );
-    if (TYPEOF(Pike_sp[-1]) != T_INT)
-        DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    /* NB: Registered if open() or creat() is implemented.
+     *     The return value is ignored by FUSE.
+     */
+    if (has_callback(op_obj, "release")) {
+        maybe_push_text( path );
+        push_open_handle(fi);
+        safe_apply( op_obj, "release", 2 );
+    }
+
+    free_open_handle(fi);
+    return 0;
 }
 
 static int pf_release(const char *path, struct fuse_file_info *fi)
@@ -1144,7 +1269,7 @@ static int low_pf_fsync(struct object *op_obj,
     apply( op_obj, "fsync", 3 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_fsync(const char *path, int isdatasync,
@@ -1173,13 +1298,25 @@ static int low_pf_setxattr(struct object *op_obj,
     apply( op_obj, "setxattr", 4 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_setxattr(const char *path, const char *name, const char *value,
-                       size_t size, int flags)
+                       size_t size, int flags
+#ifdef __APPLE__
+                       , uint32_t position
+#endif
+                       )
 {
     struct dispatch_struct dinfo;
+
+#ifdef __APPLE__
+    /* NB: macFUSE uses position for writing resource forks in chunks.
+     *     The Pike API has no position, so fail rather than letting
+     *     the chunk overwrite the start of the value.
+     */
+    if (position) return -ENOTSUP;
+#endif
 
     dinfo.id = PF_SETXATTR;
     dinfo.operations_obj = fuse_get_context()->private_data;
@@ -1195,26 +1332,35 @@ static int pf_setxattr(const char *path, const char *name, const char *value,
 
 static int low_pf_getxattr(struct object *op_obj,
                            const char *path, const char *name, char *value,
-                           size_t size)
+                           size_t size, size_t position)
 {
-    unsigned int ds;
+    struct pike_string *str;
+    size_t ds;
     push_text( path );
     push_text( name );
     apply( op_obj, "getxattr", 2 );
     if( TYPEOF(Pike_sp[-1]) != PIKE_T_STRING ||
         (Pike_sp[-1].u.string->size_shift) )
         DEFAULT_ERRNO();
-    ds = Pike_sp[-1].u.string->len <<Pike_sp[-1].u.string->size_shift;
+    str = Pike_sp[-1].u.string;
+    /* NB: position is only non-zero on macOS (resource forks). */
+    if (position > (size_t)str->len)
+        position = str->len;
+    ds = str->len - position;
     if( !size )
         return ds;
     if( size < ds )
         return -ERANGE;
-    memcpy( value, Pike_sp[-1].u.string->str, ds );
+    memcpy( value, str->str + position, ds );
     return ds;
 }
 
 static int pf_getxattr(const char *path, const char *name, char *value,
-                       size_t size)
+                       size_t size
+#ifdef __APPLE__
+                       , uint32_t position
+#endif
+                       )
 {
     struct dispatch_struct dinfo;
 
@@ -1224,6 +1370,13 @@ static int pf_getxattr(const char *path, const char *name, char *value,
     dinfo.sig.pf_getxattr.name = name;
     dinfo.sig.pf_getxattr.value = value;
     dinfo.sig.pf_getxattr.size = size;
+    dinfo.sig.pf_getxattr.position =
+#ifdef __APPLE__
+        position
+#else
+        0
+#endif
+        ;
     call_with_interpreter(low_dispatch, &dinfo);
 
     return dinfo.ret;
@@ -1238,6 +1391,11 @@ static int low_pf_listxattr(struct object *op_obj,
     apply( op_obj, "listxattr", 1 );
     if( TYPEOF(Pike_sp[-1]) != PIKE_T_ARRAY )
         DEFAULT_ERRNO();
+    /* NB: The list is the names with a NUL after each, so an
+     *     empty array is an empty list (and not a single NUL).
+     */
+    if( !Pike_sp[-1].u.array->size )
+        return 0;
     push_string( make_shared_binary_string( "\0", 1 ) );
     o_multiply();
     if( TYPEOF(Pike_sp[-1]) != PIKE_T_STRING ||
@@ -1275,7 +1433,7 @@ static int low_pf_removexattr(struct object *op_obj,
     apply( op_obj, "removexattr", 2 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_removexattr(const char *path, const char *name)
@@ -1299,14 +1457,14 @@ static int low_pf_creat( struct object *op_obj,
     push_text( path );
     push_int( mode );
     push_int( fi->flags );
-    apply( op_obj, "creat", 4 );
+    apply( op_obj, "creat", 3 );
 
     if (TYPEOF(Pike_sp[-1]) == PIKE_T_INT) {
         if (Pike_sp[-1].u.integer) {
             /* Failure. */
             fi->fh = 0;
 
-            return -Pike_sp[-1].u.integer;
+            return errno_result();
         }
     } else {
         sval = xalloc(sizeof(struct svalue));
@@ -1318,7 +1476,7 @@ static int low_pf_creat( struct object *op_obj,
     return 0;
 }
 
-static int pf_creat( const char *path, mode_t mode, struct fuse_file_info *fi)
+static int pf_create( const char *path, mode_t mode, struct fuse_file_info *fi)
 {
     struct dispatch_struct dinfo;
 
@@ -1340,7 +1498,7 @@ static int low_pf_access( struct object *op_obj,
     apply( op_obj, "access", 2 );
     if (TYPEOF(Pike_sp[-1]) != T_INT)
         DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    return errno_result();
 }
 
 static int pf_access( const char *path, int mode)
@@ -1363,7 +1521,7 @@ static int low_pf_lock( struct object *op_obj,
   maybe_push_text( path );
   push_int( cmd );
 
-  push_static_text("owner"); push_int( fi->lock_owner );
+  push_static_text("owner"); push_ulongest( fi->lock_owner );
   ref_push_string(literal_type_string);  push_int( lck->l_type );
   push_static_text("whence");push_int( lck->l_whence );
   push_static_text("start");   push_int( lck->l_start );
@@ -1373,7 +1531,10 @@ static int low_pf_lock( struct object *op_obj,
   push_open_handle(fi);
   apply( op_obj, "lock", 4 );
 
-  if( TYPEOF(Pike_sp[-1]) == PIKE_T_MAPPING )
+  /* NB: A mapping is only a valid result for F_GETLK. For F_SETLK and
+   *     F_SETLKW it is a result of the wrong type.
+   */
+  if( (TYPEOF(Pike_sp[-1]) == PIKE_T_MAPPING) && (cmd == F_GETLK) )
   {
     struct svalue *tmp;
 #define COUT(X)                                                         \
@@ -1389,7 +1550,11 @@ static int low_pf_lock( struct object *op_obj,
   {
     if (TYPEOF(Pike_sp[-1]) != T_INT)
       DEFAULT_ERRNO();
-    return -Pike_sp[-1].u.integer;
+    if (!Pike_sp[-1].u.integer && (cmd == F_GETLK)) {
+      /* No conflicting lock. */
+      lck->l_type = F_UNLCK;
+    }
+    return errno_result();
   }
 }
 
@@ -1408,13 +1573,17 @@ static int pf_lock( const char *path, struct fuse_file_info *fi, int cmd, struct
     return dinfo.ret;
 }
 
-static void low_dispatch(void *vinfo) {
-    struct dispatch_struct *dinfo = vinfo;
+static void dispatch(struct dispatch_struct *dinfo) {
     struct object *operations_obj = dinfo->operations_obj;
 
-    /* If we error in Pike code later, this will stand and ought to be
-     * a better return value than most. */
-    dinfo->ret = -ENOSYS;
+    /* If the Pike code throws an error, this will stand.
+     *
+     * NB: Not ENOSYS, since for some operations (eg access, flush and
+     *     the xattr operations) the kernel takes that to mean that the
+     *     operation isn't implemented, and stops calling it for the
+     *     rest of the mount.
+     */
+    dinfo->ret = -EIO;
 
     switch (dinfo->id) {
     case PF_GETATTR:
@@ -1429,14 +1598,6 @@ static void low_dispatch(void *vinfo) {
                                      dinfo->sig.pf_readlink.buf,
                                      dinfo->sig.pf_readlink.size);
         return;
-#if FUSE_VERSION < 23
-    case PF_GETDIR:
-        dinfo->ret = low_pf_getdir(operations_obj,
-                                   dinfo->sig.pf_getdir.path,
-                                   dinfo->sig.pf_getdir.h,
-                                   dinfo->sig.pf_getdir.filler);
-        return;
-#else
     case PF_OPENDIR:
         dinfo->ret = low_pf_opendir(operations_obj,
                                     dinfo->sig.pf_opendir.path,
@@ -1466,7 +1627,6 @@ static void low_dispatch(void *vinfo) {
                                        dinfo->sig.pf_releasedir.path,
                                        dinfo->sig.pf_releasedir.fi);
         return;
-#endif
     case PF_MKNOD:
         dinfo->ret = low_pf_mknod(operations_obj,
                                   dinfo->sig.pf_mknod.path,
@@ -1495,7 +1655,8 @@ static void low_dispatch(void *vinfo) {
     case PF_RENAME:
         dinfo->ret = low_pf_rename(operations_obj,
                                    dinfo->sig.pf_rename.from,
-                                   dinfo->sig.pf_rename.to);
+                                   dinfo->sig.pf_rename.to,
+                                   dinfo->sig.pf_rename.flags);
         return;
     case PF_LINK:
         dinfo->ret = low_pf_link(operations_obj,
@@ -1521,20 +1682,12 @@ static void low_dispatch(void *vinfo) {
                                      dinfo->sig.pf_truncate.size,
                                      dinfo->sig.pf_truncate.fi);
         return;
-#if FUSE_VERSION < 26
-    case PF_UTIME:
-        dinfo->ret = low_pf_utime(operations_obj,
-                                  dinfo->sig.pf_utime.path,
-                                  dinfo->sig.pf_utime.buf);
-        return;
-#else
     case PF_UTIMENS:
         dinfo->ret = low_pf_utimens(operations_obj,
                                     dinfo->sig.pf_utimens.path,
                                     dinfo->sig.pf_utimens.tv,
                                     dinfo->sig.pf_utimens.fi);
         return;
-#endif
     case PF_OPEN:
         dinfo->ret = low_pf_open(operations_obj,
                                  dinfo->sig.pf_open.path,
@@ -1590,7 +1743,8 @@ static void low_dispatch(void *vinfo) {
                                      dinfo->sig.pf_getxattr.path,
                                      dinfo->sig.pf_getxattr.name,
                                      dinfo->sig.pf_getxattr.value,
-                                     dinfo->sig.pf_getxattr.size);
+                                     dinfo->sig.pf_getxattr.size,
+                                     dinfo->sig.pf_getxattr.position);
         return;
     case PF_LISTXATTR:
         dinfo->ret = low_pf_listxattr(operations_obj,
@@ -1623,104 +1777,69 @@ static void low_dispatch(void *vinfo) {
         return;
     }
 }
+
+static void low_dispatch(void *vinfo)
+{
+    /* NB: The callbacks leave their results on the stack. With -s
+     *     they run on the thread that called run(), and the stack
+     *     isn't reset by call_with_interpreter(), so pop them here.
+     */
+    struct svalue *save_sp = Pike_sp;
+    dispatch(vinfo);
+    pop_n_elems(Pike_sp - save_sp);
+}
 static struct fuse_operations pike_fuse_oper = {
-    .getattr	= pf_getattr,
-    .readlink	= pf_readlink,
-#if FUSE_VERSION < 23
-    .getdir	= pf_getdir,
-#else
-    .opendir	= pf_opendir,
-    .readdir	= pf_readdir,
-    .fsyncdir	= pf_fsyncdir,
-    .releasedir	= pf_releasedir,
-#endif
-    .mknod	= pf_mknod,
-    .mkdir	= pf_mkdir,
-    .unlink	= pf_unlink,
-    .rmdir	= pf_rmdir,
-    .symlink	= pf_symlink,
-    .rename	= pf_rename,
-    .link	= pf_link,
-    .chmod	= pf_chmod,
-    .chown	= pf_chown,
-    .truncate	= pf_truncate,
-#if FUSE_VERSION >= 26
-    .utimens	= pf_utimens,
-#else
-    .utime	= pf_utime,
-#endif
-#if FUSE_VERSION >= 26
-    .lock	= pf_lock,
-#endif
-    .open	= pf_open,
-    .read	= pf_read,
-    .write	= pf_write,
-    .statfs	= pf_statfs,
-    .flush	= pf_flush,
-    .release	= pf_release,
-    .fsync	= pf_fsync,
-    .setxattr	= pf_setxattr,
-    .getxattr	= pf_getxattr,
-    .listxattr	= pf_listxattr,
-    .removexattr= pf_removexattr,
-    .access     = pf_access,
-    .create     = pf_creat,
+/* NB: FUSE_OP is not defined via FUSE_OP_AS, since that would
+ *     macro expand FIELD (eg open to open64 on some platforms)
+ *     before stringification and token pasting.
+ */
+#define FUSE_OP(FIELD)           .FIELD = pf_##FIELD,
+#define FUSE_OP_AS(FIELD, NAME)  .FIELD = pf_##FIELD,
+#include "fuse_ops.h"
+#undef FUSE_OP
+#undef FUSE_OP_AS
 };
 
-#if FUSE_VERSION < 26
-static void f_fuse_run( INT32 nargs )
+/* Copy pike_fuse_oper to @[ops], leaving out the callbacks that
+ * @[o] does not implement, so that libfuse uses its default
+ * behaviour for them (rather than us calling an undefined function).
+ */
+static void get_operations(struct fuse_operations *ops, struct object *o)
 {
-    struct fuse *fuse;
-    int i;
-    char **argv;
-    struct array *args;
-    int ret;
-    struct object *operations_obj = NULL;
-    static int inhibit_concurrent_run;
+    *ops = pike_fuse_oper;
+#define FUSE_OP(FIELD)                                  \
+    if (!has_callback(o, #FIELD)) ops->FIELD = NULL;
+#define FUSE_OP_AS(FIELD, NAME)                         \
+    if (!has_callback(o, #NAME)) ops->FIELD = NULL;
+#include "fuse_ops.h"
+#undef FUSE_OP
+#undef FUSE_OP_AS
 
-    if ( inhibit_concurrent_run )
-        Pike_error("There can be only one.\n"
-                   "You have to run multiple processes to have multiple FUSE filesystems\n");
-    inhibit_concurrent_run = 1;
+    /* Put back the release callbacks, since they free the values
+     * returned by opendir(), open() and creat().
+     */
+    if (ops->opendir) ops->releasedir = pf_releasedir;
+    if (ops->open || ops->create) ops->release = pf_release;
 
-    get_all_args( NULL, nargs, "%o%a", &operations_obj, &args );
-
-    argv = malloc( sizeof(char *) * args->size );
-    for( i = 0; i<args->size; i++ )
-    {
-        if( TYPEOF(args->item[i]) != PIKE_T_STRING ||
-            string_has_null(args->item[i].u.string) )
-        {
-            free( argv );
-            Pike_error("Argument %d is not a nonbinary string.\n", i );
-        }
-        argv[i] = args->item[i].u.string->str;
-    }
-
-    enable_external_threads();
-    THREADS_ALLOW();
-    ret = fuse_main(args->size, argv, &pike_fuse_oper, operations_obj);
-    THREADS_DISALLOW();
-
-    inhibit_concurrent_run = 0;
-    free(argv);
-
-    push_int(ret);
+    /* utimens() falls back to the deprecated utime(). */
+    if (!ops->utimens && has_callback(o, "utime"))
+        ops->utimens = pf_utimens;
 }
-#elif FUSE_VERSION < 30
-/* NB: fuse_parse_cmdline() was added in Fuse 2.5.0.
- * NB: fuse_new() got support for user data in Fuse 2.6.0.
+
+#if FUSE_VERSION < 30
+/* FUSE 2.6 - 2.9.
  *
- * Fuse 2.6.0 appears to have been released 2006-10-22,
- * which is ~20 years ago at the time of writing.
+ * NB: The return codes follow fuse_main() in libfuse 3,
+ *     see the documentation in module.pmod.in.
  */
 static void f_fuse_run( INT32 nargs )
 {
-    struct fuse *fuse;
+    struct fuse *fuse = NULL;
     int i;
     struct array *args;
-    int ret;
+    int ret = 0;
     struct object *operations_obj = NULL;
+    struct fuse_operations ops;
     struct fuse_args fargs = FUSE_ARGS_INIT(0, NULL);
     char *mountpoint = NULL;
     int multithreaded = 0;
@@ -1734,6 +1853,7 @@ static void f_fuse_run( INT32 nargs )
     for( i = 0; i<args->size; i++ )
     {
         if( TYPEOF(args->item[i]) != PIKE_T_STRING ||
+            args->item[i].u.string->size_shift ||
             string_has_null(args->item[i].u.string) )
         {
             fuse_opt_free_args(&fargs);
@@ -1743,48 +1863,107 @@ static void f_fuse_run( INT32 nargs )
     }
 
     if (fuse_parse_cmdline(&fargs, &mountpoint, &multithreaded, &foreground)) {
-        fuse_opt_free_args(&fargs);
-        Pike_error("Bad arguments.\n");
+        /* Invalid options. */
+        ret = 1;
+        goto out1;
     }
 
-    fuse_daemonize(foreground || force_foreground);
+#ifndef _REENTRANT
+    /* NB: Without thread support call_with_interpreter() does no
+     *     locking, so the callbacks must not be called from other
+     *     threads. Act as if -s was given.
+     */
+    multithreaded = 0;
+#endif
 
-    if (!(ch = fuse_mount(mountpoint, &fargs))) {
-        free(mountpoint);
-        fuse_opt_free_args(&fargs);
-        Pike_error("Failed to mount.\n");
+    if (!mountpoint) {
+        /* NB: fuse_parse_cmdline() has already printed the help or
+         *     version text for -h and -V.
+         */
+        for (i = 0; i < fargs.argc; i++) {
+            if (!strcmp(fargs.argv[i], "-h") || !strcmp(fargs.argv[i], "-V") ||
+                !strcmp(fargs.argv[i], "--help") ||
+                !strcmp(fargs.argv[i], "--version")) {
+                goto out1;
+            }
+        }
+        fprintf(stderr, "fuse: no mount point\n");
+        ret = 2;
+        goto out1;
     }
 
-    if (!(fuse = fuse_new(ch, &fargs, &pike_fuse_oper, sizeof(pike_fuse_oper),
+    get_operations(&ops, operations_obj);
+
+    /* NB: fuse_mount() typically runs fusermount, so don't keep the
+     *     other Pike threads waiting.
+     */
+    THREADS_ALLOW();
+    mt_lock(&fuse_mount_mutex);
+    ch = fuse_mount(mountpoint, &fargs);
+    mt_unlock(&fuse_mount_mutex);
+    THREADS_DISALLOW();
+    if (!ch) {
+        ret = 4;
+        goto out1;
+    }
+
+    if (!(fuse = fuse_new(ch, &fargs, &ops, sizeof(ops),
                           operations_obj))) {
-        fuse_unmount(mountpoint, ch);
-        free(mountpoint);
-        fuse_opt_free_args(&fargs);
-        Pike_error("Failed to create FUSE state.\n");
+        ret = 3;
+        goto out2;
     }
+
+    /* NB: With the interpreter lock held, since the child of the fork
+     *     continues to run Pike code.
+     */
+    if (fuse_daemonize(foreground || force_foreground)) {
+        ret = 5;
+        goto out3;
+    }
+
+    /* NB: No fuse_set_signal_handlers(), Pike handles signals itself. */
 
     enable_external_threads();
     THREADS_ALLOW();
-    ret = fuse_loop_mt(fuse);
+    if (multithreaded) {
+        i = fuse_loop_mt(fuse);
+    } else {
+        /* -s */
+        i = fuse_loop(fuse);
+    }
     THREADS_DISALLOW();
+    disable_external_threads();
+    if (i) ret = 7;
 
+  out3:
     fuse_unmount(mountpoint, ch);
     fuse_destroy(fuse);
+    goto out1;
+  out2:
+    fuse_unmount(mountpoint, ch);
+  out1:
     free(mountpoint);
+    fuse_opt_free_args(&fargs);
 
     push_int(ret);
 }
 #else
+/* NB: The return codes follow fuse_main() in libfuse 3,
+ *     see the documentation in module.pmod.in.
+ */
 static void f_fuse_run( INT32 nargs )
 {
-    struct fuse *fuse;
+    struct fuse *fuse = NULL;
     int i;
     struct array *args;
-    int ret;
+    int ret = 0;
     struct object *operations_obj = NULL;
+    struct fuse_operations ops;
     struct fuse_args fargs = FUSE_ARGS_INIT(0, NULL);
     struct fuse_cmdline_opts opts;
     int force_foreground = 0;
+
+    memset(&opts, 0, sizeof(opts));
 
     get_all_args( NULL, nargs, "%o%a.%d", &operations_obj, &args,
                   &force_foreground );
@@ -1792,6 +1971,7 @@ static void f_fuse_run( INT32 nargs )
     for( i = 0; i<args->size; i++ )
     {
         if( TYPEOF(args->item[i]) != PIKE_T_STRING ||
+            args->item[i].u.string->size_shift ||
             string_has_null(args->item[i].u.string) )
         {
             fuse_opt_free_args(&fargs);
@@ -1801,36 +1981,110 @@ static void f_fuse_run( INT32 nargs )
     }
 
     if (fuse_parse_cmdline(&fargs, &opts)) {
-        fuse_opt_free_args(&fargs);
-        Pike_error("Bad arguments.\n");
+        /* Invalid options. */
+        ret = 1;
+        goto out1;
     }
 
-    fuse_daemonize(opts.foreground || force_foreground);
-
-    if (!(fuse = fuse_new(&fargs, &pike_fuse_oper, sizeof(pike_fuse_oper),
-                          operations_obj))) {
-        fuse_opt_free_args(&fargs);
-        Pike_error("Failed to create FUSE state.\n");
-    }
-
-    /* NB: Not thread-safe when -o auto_umount.
-     *
-     * FIXME: Use a mutex other than the interpreter lock.
+#ifndef _REENTRANT
+    /* NB: Without thread support call_with_interpreter() does no
+     *     locking, so the callbacks must not be called from other
+     *     threads. Act as if -s was given.
      */
-    fuse_mount(fuse, opts.mountpoint);
+    opts.singlethread = 1;
+#endif
+
+    if (opts.show_version) {
+        printf("FUSE library version %s\n", fuse_pkgversion());
+        fuse_lowlevel_version();
+        fflush(stdout);
+        goto out1;
+    }
+
+    if (opts.show_help) {
+        if (fargs.argc && fargs.argv[0][0])
+            printf("usage: %s [options] <mountpoint>\n\n", fargs.argv[0]);
+        printf("FUSE options:\n");
+        fuse_cmdline_help();
+        fuse_lib_help(&fargs);
+        fflush(stdout);
+        goto out1;
+    }
+
+    if (!opts.mountpoint) {
+        fprintf(stderr, "error: no mountpoint specified\n");
+        ret = 2;
+        goto out1;
+    }
+
+    get_operations(&ops, operations_obj);
+
+    if (!(fuse = fuse_new(&fargs, &ops, sizeof(ops),
+                          operations_obj))) {
+        ret = 3;
+        goto out1;
+    }
+
+    /* NB: fuse_mount() typically runs fusermount3, so don't keep the
+     *     other Pike threads waiting.
+     */
+    THREADS_ALLOW();
+    mt_lock(&fuse_mount_mutex);
+    i = fuse_mount(fuse, opts.mountpoint);
+    mt_unlock(&fuse_mount_mutex);
+    THREADS_DISALLOW();
+    if (i) {
+        ret = 4;
+        goto out2;
+    }
+
+    /* NB: With the interpreter lock held, since the child of the fork
+     *     continues to run Pike code.
+     */
+    if (fuse_daemonize(opts.foreground || force_foreground)) {
+        ret = 5;
+        goto out3;
+    }
+
+    /* NB: No fuse_set_signal_handlers(), Pike handles signals itself. */
 
     enable_external_threads();
     THREADS_ALLOW();
-#if FUSE_VERSION < FUSE_MAKE_VERSION(3, 12)
-    /* We do not bother with the old multi-threaded API. */
-    ret = fuse_loop(fuse);
+    if (opts.singlethread) {
+        /* -s */
+        i = fuse_loop(fuse);
+    } else {
+#if FUSE_VERSION < FUSE_MAKE_VERSION(3, 2)
+        i = fuse_loop_mt(fuse, opts.clone_fd);
+#elif FUSE_VERSION < FUSE_MAKE_VERSION(3, 12)
+        struct fuse_loop_config loop_config;
+        loop_config.clone_fd = opts.clone_fd;
+        loop_config.max_idle_threads = opts.max_idle_threads;
+        i = fuse_loop_mt(fuse, &loop_config);
 #else
-    ret = fuse_loop_mt(fuse, NULL);
+        /* NB: As fuse_main() in libfuse. */
+        struct fuse_loop_config *loop_config = fuse_loop_cfg_create();
+        if (loop_config) {
+            fuse_loop_cfg_set_clone_fd(loop_config, opts.clone_fd);
+            fuse_loop_cfg_set_idle_threads(loop_config, opts.max_idle_threads);
+            fuse_loop_cfg_set_max_threads(loop_config, opts.max_threads);
+            i = fuse_loop_mt(fuse, loop_config);
+            fuse_loop_cfg_destroy(loop_config);
+        } else {
+            i = -1;
+        }
 #endif
+    }
     THREADS_DISALLOW();
+    disable_external_threads();
+    if (i) ret = 7;
 
+  out3:
     fuse_unmount(fuse);
+  out2:
     fuse_destroy(fuse);
+  out1:
+    free(opts.mountpoint);
     fuse_opt_free_args(&fargs);
 
     push_int(ret);
@@ -1840,33 +2094,56 @@ static void f_fuse_run( INT32 nargs )
 PIKE_MODULE_EXIT
 {
     free_program( getdir_program );
+    mt_destroy(&fuse_mount_mutex);
 
     EXIT;
 }
 
-/*! @decl constant FUSE_MAJOR_VERSION
- *! @decl constant FUSE_MINOR_VERSION
- *!
- *!  The version of FUSE
- */
-
 PIKE_MODULE_INIT
 {
-    ADD_FUNCTION( "run", f_fuse_run, tFunc(tObj tArr(tStr), tIntPos ), 0 );
+    mt_init(&fuse_mount_mutex);
+
+    ADD_FUNCTION( "run", f_fuse_run,
+                  tFunc(tObj tArr(tStr) tOr(tInt,tVoid), tIntPos ), 0 );
 
     start_new_program( );
     {
         ADD_STORAGE( struct getdir_storage );
-        ADD_FUNCTION( "`()", f_getdir_callback, tFunc(tStr tOr(tInt,tVoid) tOr(tInt,tVoid),tVoid ), 0 );
+        ADD_FUNCTION( "`()", f_getdir_callback,
+                      tFunc(tStr tOr(tInt,tVoid) tOr(tObj,tVoid), tInt01), 0 );
     }
     getdir_program = end_program();
 
-    add_integer_constant("F_RDLCK", F_GETLK, 0 );
+    add_integer_constant("F_RDLCK", F_RDLCK, 0 );
     add_integer_constant("F_WRLCK", F_WRLCK, 0 );
     add_integer_constant("F_UNLCK", F_UNLCK, 0 );
     add_integer_constant("F_GETLK", F_GETLK, 0 );
     add_integer_constant("F_SETLK", F_SETLK, 0 );
     add_integer_constant("F_SETLKW", F_SETLKW, 0 );
+    /* NB: The values of these differ between OSes. */
+    add_integer_constant("O_RDONLY", O_RDONLY, 0);
+    add_integer_constant("O_WRONLY", O_WRONLY, 0);
+    add_integer_constant("O_RDWR", O_RDWR, 0);
+    add_integer_constant("O_ACCMODE", O_ACCMODE, 0);
+    add_integer_constant("O_APPEND", O_APPEND, 0);
+#ifdef XATTR_CREATE
+    add_integer_constant("XATTR_CREATE", XATTR_CREATE, 0);
+    add_integer_constant("XATTR_REPLACE", XATTR_REPLACE, 0);
+#endif
+#if (FUSE_VERSION >= 30) && defined(RENAME_NOREPLACE)
+    add_integer_constant("RENAME_NOREPLACE", RENAME_NOREPLACE, 0);
+    add_integer_constant("RENAME_EXCHANGE", RENAME_EXCHANGE, 0);
+#endif
+#ifdef DT_UNKNOWN
+    add_integer_constant("DT_UNKNOWN", DT_UNKNOWN, 0);
+    add_integer_constant("DT_FIFO", DT_FIFO, 0);
+    add_integer_constant("DT_CHR", DT_CHR, 0);
+    add_integer_constant("DT_DIR", DT_DIR, 0);
+    add_integer_constant("DT_BLK", DT_BLK, 0);
+    add_integer_constant("DT_REG", DT_REG, 0);
+    add_integer_constant("DT_LNK", DT_LNK, 0);
+    add_integer_constant("DT_SOCK", DT_SOCK, 0);
+#endif
     add_integer_constant("FUSE_MAJOR_VERSION", FUSE_MAJOR_VERSION, 0);
     add_integer_constant("FUSE_MINOR_VERSION", FUSE_MINOR_VERSION, 0);
 

@@ -4558,6 +4558,38 @@ test_compile_any([[
   }
 ]])
 
+test_compile_warning([[
+  class Base {
+    protected void _destruct() {}
+  }
+  class Child {
+    inherit Base;
+    void f() { ::destroy(); }
+  }
+]])
+
+test_program_equal([[
+#pragma no_deprecation_warnings
+string calls = "";
+class Modern {
+  protected void _destruct() { calls += "modern"; }
+}
+class Legacy {
+  protected void destroy() { calls += "legacy"; }
+}
+class Child {
+  inherit Legacy : old;
+  inherit Modern : current;
+  string run() {
+    ::destroy();
+    current::destroy();
+    old::_destruct();
+    return calls;
+  }
+}
+mixed a() { return Child()->run(); }
+]], "legacymodernlegacy")
+
 test_any_equal([[
   // Test Pike.DestructImmediate.
   class Foo {
@@ -6968,6 +7000,30 @@ class b {
 test_compile([[Stdio.File foo=Stdio.FILE();]])
 
 dnl variant
+test_any([[
+  return compile_string("#pike 8.0\n" + #"
+    typedef string|Builder Content;
+    class Builder {
+      string selected;
+      protected void create(string tag, mapping|void attributes) {
+        selected = \"attributes\";
+      }
+      protected variant void create(string tag, Content|array(Content) content) {
+        selected = \"content\";
+      }
+      protected variant void create(string tag, mapping attributes,
+                                    Content|array(Content) content) {
+        selected = \"both\";
+      }
+    }
+    string run() {
+      return ({ Builder(\"tag\", ([]))->selected,
+                Builder(\"tag\", \"text\")->selected,
+                Builder(\"tag\", ([]), \"text\")->selected }) * \"/\";
+    }
+  ")()->run();
+]], "attributes/content/both")
+
 test_any([[
   class A {
     variant string a() { return "A:a()"; }
@@ -10244,6 +10300,29 @@ cond([[0]],
 test_any_equal([[ mapping m=([1:1]); m_delete(m,0); return m; ]],[[ ([1:1]) ]])
 test_any_equal([[ mapping m=([1:1,0:3]); m_delete(m,0); return m; ]],[[ ([1:1]) ]])
 test_any([[mapping a=([1:1]); return m_delete(a,1)]],1)
+test_any_equal([[
+  mapping m = ([]);
+  m["x"] = UNDEFINED;
+  mixed visible = m["x"];
+  mixed removed = m_delete(m, "x");
+  mixed missing = m_delete(m, "x");
+  m["x"] = UNDEFINED;
+  mixed mismatch = m_delete(m, "x", 1);
+  mixed matched = m_delete(m, "x", 0);
+  return ({ visible, undefinedp(visible), removed, undefinedp(removed),
+            undefinedp(missing), undefinedp(mismatch), matched,
+            undefinedp(matched), sizeof(m) });
+]], ({ 0, 0, 0, 0, 1, 1, 0, 0, 0 }))
+test_any_equal([[
+  mapping m = ([]);
+  m["x"] = UNDEFINED;
+  mixed replaced = atomic_get_set(m, "x", 7);
+  m["x"] = UNDEFINED;
+  mixed removed = atomic_get_set(m, "x", UNDEFINED);
+  mixed missing = atomic_get_set(m, "x", UNDEFINED);
+  return ({ replaced, undefinedp(replaced), removed, undefinedp(removed),
+            undefinedp(missing), sizeof(m) });
+]], ({ 0, 0, 0, 0, 1, 0 }))
 test_any([[mapping m=([]); m[1]++; return m[1];]],1)
 test_any([[mapping m=([1:1]); m[1]++; return m[1];]],2)
 test_any([[mapping m=([1:1]); m[1]++; return m[1]++;]],2)

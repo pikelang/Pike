@@ -4,20 +4,28 @@
 //! Fuse - Filesystem in USErspace
 //!
 //! FUSE (Filesystem in USErspace) provides a simple interface for
-//! userspace programs to export a virtual filesystem to the Linux
-//! kernel.  FUSE also aims to provide a secure method for non
-//! privileged users to create and mount their own filesystem
-//! implementations.
+//! userspace programs to export a virtual filesystem to the kernel
+//! (Linux, FreeBSD and other BSDs, and macOS via macFUSE).  FUSE also
+//! aims to provide a secure method for non privileged users to create
+//! and mount their own filesystem implementations.
 //!
-//! See http://sourceforge.net/projects/fuse/ for more information
+//! See @url{https://github.com/libfuse/libfuse@} for more
+//! information, @url{https://wiki.freebsd.org/FUSEFS@} for FreeBSD
+//! and @url{https://macfuse.github.io/@} for macOS.
+//!
+//! FUSE 2.6 or later is required.
 //!
 //! This module maps the Fuse library more or less directly to pike.
 //!
 //! In order to create a filesystem, create a subclass of the
 //! @[Operations] class, clone it and pass it to the @[run] method.
 //!
-//! You do not need to implemnent all functions, but at least getattr,
-//! readdir and read are needed to make a useable filesystem.
+//! You do not need to implement all functions, but at least getattr,
+//! readdir and read are needed to make a usable filesystem.
+//!
+//! The constants in @[Operations] (eg @[Operations.F_RDLCK] and
+//! @[Operations.O_RDONLY]) are also available directly in this
+//! module.
 //!
 //! A tip: ERRNO constants are available in the System module, and if
 //! one is missing /usr/include/asm[-generic]/errno.h can be included
@@ -26,74 +34,154 @@
 #if constant(@module@.run)
 inherit @module@;
 
+//! @decl constant FUSE_MAJOR_VERSION
+//! @decl constant FUSE_MINOR_VERSION
+//!
+//!   The version of the FUSE headers this module was compiled with,
+//!   eg @expr{3@} and @expr{10@} for FUSE 3.10. Some behaviour, eg
+//!   the @tt{open_handle@} arguments and the @[Operations.rename()]
+//!   flags, is only available with FUSE 3.
+
 class Operations
-//! This is the interface you have to implement to write a FUSE filesystem
-//! If something goes wrong in your callback, always return errno.
-//! Unless the function returns a specific value (Stat, string or similar),
-//! return @expr{0@} (zero) if all is well.
+//! This is the interface you have to implement to write a FUSE filesystem.
+//!
+//! If something goes wrong in a callback, return the errno (eg
+//! @[System.ENOENT]) as a positive integer. The only exception is
+//! @[write()], which returns a negated errno, since its positive
+//! results are byte counts. Unless the function returns a specific
+//! value (Stat, string or similar), return @expr{0@} (zero) if all
+//! is well.
+//!
+//! A result of the wrong type (including @expr{0@} where eg a
+//! @[Stdio.Stat] or a string is expected, and wide strings) makes the
+//! operation fail with @[System.ENOENT], except for @[read()] and
+//! @[readlink()] where it is @[System.EIO]. An integer that isn't an
+//! errno (eg a negated errno from a callback other than @[write()])
+//! makes the operation fail with @[System.EIO].
 //!
 //! You do not have to implement all functions. Unimplemented
-//! functions have a default implementation that returns @[System.ENOSYS].
+//! functions are not registered with FUSE, which then uses its default
+//! behaviour for them. For most operations this is to fail with
+//! @[System.ENOSYS], but eg @[open()], @[release()], @[opendir()]
+//! and @[releasedir()] succeed, @[statfs()] reports default values,
+//! @[creat()] falls back to @[mknod()] followed by @[open()], and
+//! without @[lock()] the kernel handles POSIX locks locally.
+//!
+//! If a callback throws an error, the error is written to stderr and
+//! the operation fails with @[System.EIO] (@[System.ENOSYS] prior to
+//! Pike 9.0).
+//!
+//! Paths, names, symlink targets, data and extended attribute values
+//! are passed as 8-bit strings containing the bytes as stored, and
+//! must be returned as 8-bit strings. File names are usually, but not
+//! necessarily, UTF-8 encoded; no encoding or decoding is done by
+//! this module (use eg @[utf8_to_string()] and @[string_to_utf8()]).
+//!
+//! The @tt{path@} argument of the callbacks that take an open file
+//! (eg @[read()] and @[release()]) is @expr{0@} if the file no longer
+//! has a name (eg if it has been removed while open and the
+//! @tt{hard_remove@} mount option is used).
 {
-    //! Unkown directory entry type
-    final constant DT_UNKNOWN = 0;
+    // NB: The values of these constants differ between OSes, and are
+    //     taken from the system headers by the C module.
+
+#if constant(@module@.DT_UNKNOWN)
+    //! Unknown directory entry type
+    final constant DT_UNKNOWN = Fuse.DT_UNKNOWN;
 
     //! FIFO directory entry
-    final constant DT_FIFO = 1;
+    final constant DT_FIFO = Fuse.DT_FIFO;
 
     //! Character special directory entry
-    final constant DT_CHR = 2;
+    final constant DT_CHR = Fuse.DT_CHR;
 
-    //! Directory directory entry
-    final constant DT_DIR = 4;
+    //! Directory entry
+    final constant DT_DIR = Fuse.DT_DIR;
 
     //! Block special directory entry
-    final constant DT_BLK = 6;
+    final constant DT_BLK = Fuse.DT_BLK;
 
     //! Normal file directory entry
-    final constant DT_REG = 8;
+    final constant DT_REG = Fuse.DT_REG;
 
     //! Symlink directory entry
-    final constant DT_LNK = 10;
+    final constant DT_LNK = Fuse.DT_LNK;
 
     //! Socket directory entry
-    final constant DT_SOCK = 12;
+    final constant DT_SOCK = Fuse.DT_SOCK;
+#endif
+
+#if constant(@module@.XATTR_CREATE)
+    //! @[setxattr()] flag: Fail with @[System.EEXIST] if the attribute
+    //! already exists.
+    final constant XATTR_CREATE = Fuse.XATTR_CREATE;
+
+    //! @[setxattr()] flag: Fail with @expr{System.ENODATA@} if the
+    //! attribute does not exist.
+    final constant XATTR_REPLACE = Fuse.XATTR_REPLACE;
+#endif
+
+#if constant(@module@.RENAME_NOREPLACE)
+    //! @[rename()] flag: Fail with @[System.EEXIST] if the destination
+    //! already exists.
+    final constant RENAME_NOREPLACE = Fuse.RENAME_NOREPLACE;
+
+    //! @[rename()] flag: Atomically exchange the source and the
+    //! destination, which must both exist.
+    final constant RENAME_EXCHANGE = Fuse.RENAME_EXCHANGE;
+#endif
 
     //! Open for append
-    final constant O_APPEND=02000;
+    final constant O_APPEND = Fuse.O_APPEND;
 
     //! Mask for read/write/rdwr
-    final constant O_ACCMODE=3;
+    final constant O_ACCMODE = Fuse.O_ACCMODE;
 
     //! Open read only
-    final constant O_RDONLY=0;
+    final constant O_RDONLY = Fuse.O_RDONLY;
 
     //! Open write only
-    final constant O_WRONLY=1;
+    final constant O_WRONLY = Fuse.O_WRONLY;
 
-    //! Open read/write only
-    final constant O_RDWR=2;
+    //! Open read/write
+    final constant O_RDWR = Fuse.O_RDWR;
 
-    //! lock() mode operations.
+    //! @[lock()] commands (the @[mode] argument).
     final constant F_GETLK = Fuse.F_GETLK;
     final constant F_SETLK = Fuse.F_SETLK;
     final constant F_SETLKW = Fuse.F_SETLKW;
+
+    //! @[lock()] types (the @expr{"type"@} field of the @[how] argument).
     final constant F_RDLCK = Fuse.F_RDLCK;
     final constant F_WRLCK = Fuse.F_WRLCK;
     final constant F_UNLCK = Fuse.F_UNLCK;
 
     //! Stat a file.
-    //! @note
-    //! This function is required.
-    //! @returns
-    //! A @[Stdio.Stat] object or an errno.
     //!
-    Stdio.Stat|int(1..) getattr( string path, mixed|void open_handle );
+    //! @param open_handle
+    //!   The value returned by @[open()] or @[creat()] if the kernel
+    //!   makes the call for an open regular file (on Linux eg for
+    //!   @tt{lseek(2)@} to the end, but not for @tt{fstat(2)@}), and
+    //!   otherwise @expr{0@}. It is only passed with FUSE 3, so the
+    //!   result should not depend on it when @[path] is given.
+    //!
+    //! @note
+    //!   This function is required.
+    //!
+    //! @returns
+    //!   A @[Stdio.Stat] object or an errno.
+    //!
+    Stdio.Stat|int(1..) getattr( string(8bit)|zero path,
+                                 mixed|void open_handle );
 
     //! Read a symlink.
+    //!
     //! @returns
-    //! The symlink contents or errno
-    optional string|int(1..) readlink( string path );
+    //!   The symlink target as an 8-bit string, or an errno on failure.
+    //!   A target that is too long for the kernel's buffer is
+    //!   truncated (on Linux to 4095 bytes), and a NUL byte ends the
+    //!   target. Returning a wide string is an error (@[System.EIO]).
+    optional string(8bit)|int(1..) readlink( string(8bit) path );
 
     //! Open a directory.
     //!
@@ -107,9 +195,12 @@ class Operations
     //!   as the @tt{opendir_handle@} argument. It will be released after
     //!   the @[releasedir()] call when the directory is closed.
     //!
+    //!   If this function is not implemented, all directories can be
+    //!   opened, and @tt{opendir_handle@} will be @expr{0@}.
+    //!
     //! @note
-    //!   New in Pike 9.0 and FUSE 2.3.
-    optional mixed opendir(string path);
+    //!   New in Pike 9.0.
+    optional mixed opendir(string(8bit) path);
 
     //! Get directory contents.
     //!
@@ -126,6 +217,9 @@ class Operations
     //!   @expr{0@}. The kernel will then call @[readdir()] again with
     //!   the latest reported @[off].
     //!
+    //!   The callback can only be used during this call of
+    //!   @[readdir()]. Calling it later throws an error.
+    //!
     //! @param off
     //!   Directory offset to start at. The first call after @[opendir()]
     //!   has a value of @expr{0@}. Later calls have the value from
@@ -135,18 +229,18 @@ class Operations
     //!   The value that was returned from @[opendir()].
     //!
     //! @note
-    //!   Do not forget to add entries for @expr{"."@} end @expr{".."@}.
+    //!   Do not forget to add entries for @expr{"."@} and @expr{".."@}.
     //!
     //! @note
-    //! This function is required.
+    //!   This function is required.
     //!
     //! @returns
     //!   errno or @expr{0@}. Returning @expr{0@} after a failed
     //!   call of @[callback] indicates that there are entries left.
     //!   Otherwise returning @expr{0@} indicates that all entries
     //!   have been registered.
-    int readdir( string path,
-                 function(string, int|void, Stdio.Stat|void:int) callback,
+    int readdir( string(8bit)|zero path,
+                 function(string(8bit), int|void, Stdio.Stat|void:int) callback,
                  int|void off,
                  mixed|void opendir_handle);
 
@@ -163,14 +257,14 @@ class Operations
     //!   The value returned from @[opendir()].
     //!
     //! @returns
-    //! errno or 0
+    //!   errno or @expr{0@}
     //!
     //! @note
-    //!   New in Pike 9.0 and FUSE 2.3.
+    //!   New in Pike 9.0.
     //!
     //! @seealso
     //!   @[fsync()]
-    optional int fsyncdir( string path, int(0..1) datasync,
+    optional int fsyncdir( string(8bit)|zero path, int(0..1) datasync,
                            mixed opendir_handle );
 
     //! Close a directory opened via @[opendir()].
@@ -182,169 +276,423 @@ class Operations
     //!   The value that was returned from @[opendir()].
     //!
     //! @note
-    //!   New in Pike 9.0 and FUSE 2.3.
-    optional void releasedir(string path, mixed|void opendir_handle);
+    //!   New in Pike 9.0.
+    optional void releasedir(string(8bit)|zero path, mixed|void opendir_handle);
 
-    //! Create a node (file, device special, or named pipe).
-    //! See man 2 mknod
+    //! Create a node (file, device special, named pipe or socket).
+    //! See @tt{mknod(2)@}.
+    //!
+    //! @param mode
+    //!   The file type and permission bits of the new node (after the
+    //!   umask has been applied), eg @expr{0100644@} for a regular
+    //!   file, @expr{010644@} for a named pipe or @expr{0140755@} for
+    //!   a socket. Check the type with @expr{mode & 0170000@}.
+    //!
+    //! @param rdev
+    //!   The device number for character and block special files,
+    //!   and otherwise @expr{0@}.
+    //!
     //! @returns
-    //! errno or 0
-    optional int mknod( string path, int mode, int rdev );
+    //!   errno or @expr{0@}
+    //!
+    //! @note
+    //!   Also called to create regular files if @[creat()] is not
+    //!   implemented.
+    optional int mknod( string(8bit) path, int mode, int rdev );
 
     //! Create a directory.
+    //!
+    //! @param mode
+    //!   The permission bits of the new directory (after the umask has
+    //!   been applied). Unlike for @[mknod()], the file type bits
+    //!   (@expr{040000@}) may or may not be set.
+    //!
     //! @returns
-    //! errno or 0
-    optional int mkdir( string path, int mode );
+    //!   errno or @expr{0@}
+    optional int mkdir( string(8bit) path, int mode );
 
     //! Remove a file
     //! @returns
-    //! errno or 0
-    optional int unlink( string path );
+    //!   errno or @expr{0@}
+    optional int unlink( string(8bit) path );
 
     //! Remove a directory
     //! @returns
-    //! errno or 0
-    optional int rmdir( string path );
+    //!   errno or @expr{0@}
+    optional int rmdir( string(8bit) path );
 
-    //! Create a symlink from source to destination.
+    //! Create the symlink @[destination], pointing to @[source].
+    //!
+    //! @param source
+    //!   The contents of the new symlink, ie what @[readlink()] should
+    //!   return for it. It is an arbitrary string, and need not refer
+    //!   to an existing file or to this filesystem.
+    //!
+    //! @param destination
+    //!   The path of the new symlink.
+    //!
     //! @returns
-    //! errno or 0
-    optional int symlink( string source, string destination );
+    //!   errno or @expr{0@}
+    optional int symlink( string(8bit) source, string(8bit) destination );
 
-    //! Create a hard link from source to destination.
+    //! Create the hard link @[destination] to the existing file
+    //! @[source]. Both are paths in this filesystem.
+    //!
+    //! @param source
+    //!   The path of the existing file.
+    //!
+    //! @param destination
+    //!   The path of the new name for it.
+    //!
     //! @returns
-    //! errno or 0
-    optional int link( string source, string destination );
+    //!   errno or @expr{0@}
+    optional int link( string(8bit) source, string(8bit) destination );
 
     //! Rename @[source] to @[destination].
+    //!
+    //! @param flags
+    //!   The flags to @tt{renameat2(2)@}, eg @[RENAME_NOREPLACE]
+    //!   (fail with @[System.EEXIST] if @[destination] exists) or
+    //!   @[RENAME_EXCHANGE] (swap @[source] and @[destination]).
+    //!   Return @[System.EINVAL] for flags that aren't supported.
+    //!   Only passed if non-zero, which requires FUSE 3.
+    //!
+    //!   If this function doesn't take a @[flags] argument, renames
+    //!   with flags fail with @[System.EINVAL] without calling it.
+    //!
     //! @returns
-    //! errno or 0
-    optional int rename( string source, string destination );
+    //!   errno or @expr{0@}
+    optional int rename( string(8bit) source, string(8bit) destination,
+                         int|void flags );
 
     //! Change the permission of a file or directory
+    //!
+    //! @param open_handle
+    //!   The value returned by @[open()] or @[creat()] if the kernel
+    //!   makes the call for an open file, and otherwise @expr{0@}. It
+    //!   is only passed with FUSE 3, and Linux doesn't pass it at all
+    //!   (not even for @tt{fchmod(2)@}).
+    //!
     //! @returns
-    //! errno or 0
-    optional int chmod( string path, int mode, mixed|void open_handle );
+    //!   errno or @expr{0@}
+    optional int chmod( string(8bit)|zero path, int mode,
+                        mixed|void open_handle );
 
     //! Change the owner of a file or directory
+    //!
+    //! @param open_handle
+    //!   The value returned by @[open()] or @[creat()] if the kernel
+    //!   makes the call for an open file, and otherwise @expr{0@}. It
+    //!   is only passed with FUSE 3, and Linux doesn't pass it at all
+    //!   (not even for @tt{fchown(2)@}).
+    //!
     //! @returns
-    //! errno or 0
-    optional int chown( string path, int uid, int gid, mixed|void open_handle );
+    //!   errno or @expr{0@}
+    optional int chown( string(8bit)|zero path, int uid, int gid,
+                        mixed|void open_handle );
 
     //! Shrink or enlarge a file
+    //!
+    //! @param open_handle
+    //!   The value returned by @[open()] or @[creat()] if the kernel
+    //!   makes the call for an open file (on Linux for
+    //!   @tt{ftruncate(2)@}), and otherwise @expr{0@}. It is only
+    //!   passed with FUSE 3.
+    //!
     //! @returns
-    //! errno or 0
-    optional int truncate( string path, int new_length,
+    //!   errno or @expr{0@}
+    optional int truncate( string(8bit)|zero path, int new_length,
                            mixed|void open_handle );
 
-#pragma no_deprecation_warnings
-    //! Set access and modification time. The arguments are the number
-    //! of seconds since jan 1 1970 00:00.
+    //! Set access and modification time, with one second resolution.
     //!
-    //! This function is deprecated, utimens is the recommended
-    //! method.
+    //! @param atime
+    //! @param mtime
+    //!   The new access and modification times, as the number of
+    //!   seconds since 1970-01-01 00:00:00 UTC.
+    //!
+    //!   A time that should not be changed is replaced by the current
+    //!   value from @[getattr()].
     //!
     //! @returns
-    //! errno or 0
-    optional __deprecated__ int utime( string path, int atime, int mtime );
+    //!   errno or @expr{0@}
+    //!
+    //! @deprecated utimens
+    //!
+    //! @note
+    //!   Only called if @[utimens()] is not implemented.
+    optional __deprecated__ int utime( string(8bit)|zero path,
+                                       int atime, int mtime );
 
     //! Set access and modification time, with nanosecond resolution.
-    //! The arguments are the number of nanoseconds since jan 1 1970
-    //! 00:00.
+    //!
+    //! @param atime
+    //! @param mtime
+    //!   The new access and modification times, as the number of
+    //!   nanoseconds since 1970-01-01 00:00:00 UTC. A time that should
+    //!   not be changed is @[UNDEFINED] (check with @[undefinedp()]).
+    //!   A request to set a time to the current time (@tt{UTIME_NOW@})
+    //!   is passed as the current time.
+    //!
+    //! @param open_handle
+    //!   The value returned by @[open()] or @[creat()] if the kernel
+    //!   makes the call for an open file, and otherwise @expr{0@}. It
+    //!   is only passed with FUSE 3, and Linux doesn't pass it at all
+    //!   (not even for @tt{futimens(3)@}).
     //!
     //! @returns
-    //! errno or 0
-    optional int utimens( string path, int atime, int mtime,
-                          mixed|void open_handle )
-    {
-        utime( path, atime/1000000,mtime/100000 );
-    }
-#pragma deprecation_warnings
-
-    //! Open @[path]. @[mode] is as for the system call open.
-    //! @expr{(mode & O_ACCMODE)@} is one of @[O_RDONLY], @[O_WRONLY]
-    //! or @[O_RDWR].
-    //! The mode can also contain other flags, most notably @[O_APPEND].
+    //!   errno or @expr{0@}
+    //!
     //! @note
-    //! You do not really have to implement this function.
-    //! It's useful to start prefetch and to cache open files, and
-    //! check that the user has permission to read/write the file.
+    //!   If not implemented, @[utime()] is called instead (if
+    //!   implemented).
+    optional int utimens( string(8bit)|zero path,
+                          int|zero atime, int|zero mtime,
+                          mixed|void open_handle );
+
+    //! Open @[path].
+    //!
+    //! @param flags
+    //!   The flags argument to @tt{open(2)@}.
+    //!   @expr{(flags & O_ACCMODE)@} is one of @[O_RDONLY],
+    //!   @[O_WRONLY] or @[O_RDWR]. The flags can also contain other
+    //!   flags, most notably @[O_APPEND]. The creation flags
+    //!   (@tt{O_CREAT@}, @tt{O_EXCL@} and @tt{O_NOCTTY@}) are handled
+    //!   by the kernel, and are not passed.
     //!
     //! @returns
     //!   Returns @expr{0@} or a non-integer value on success, and
     //!   an errno on failure. The returned value will be passed as
-    //!   the @tt{open_handle@} to several functions.
+    //!   the @tt{open_handle@} to several functions, and is released
+    //!   after the corresponding call of @[release()].
+    //!
+    //! @note
+    //!   You do not really have to implement this function.
+    //!   It's useful to start prefetch and to cache open files, and
+    //!   check that the user has permission to read/write the file.
     //!
     //! @seealso
     //!   @[creat()], @[release()]
-    optional int|mixed open( string path, int mode );
+    optional int|mixed open( string(8bit) path, int flags );
 
-    //! Read data from a file. You have to return at most @[len]
-    //! bytes, wunless an error occurs, or there is less than len bytes
-    //! of data still left to read.
+    //! Read @[len] bytes at @[offset] from a file.
+    //!
     //! @returns
-    //! errno or the data
-    string|int(1..) read( string path, int len, int offset,
-                          mixed|void open_handle );
+    //!   Returns the data as an 8-bit string, or an errno on failure.
+    //!
+    //!   Return exactly @[len] bytes, except at the end of the file,
+    //!   where fewer bytes (or @expr{""@}) are returned. The kernel
+    //!   takes a short read anywhere as the end of the file, so the
+    //!   reader doesn't get the rest of it (unless the
+    //!   @tt{direct_io@} mount option is used, in which case the short
+    //!   count is passed on to @tt{read(2)@}).
+    //!
+    //!   Returning more than @[len] bytes, or a wide string, is an
+    //!   error (@[System.EIO]).
+    string(8bit)|int(1..) read( string(8bit)|zero path, int len,
+                                int offset, mixed|void open_handle );
 
     //! Write data to the file. Should write all data.
+    //!
     //! @returns
-    //! errno or amount written (bytes)
-    optional int write( string path, string data, int offset,
-                        mixed|void open_handle );
+    //!   The number of bytes written, or a negated errno
+    //!   (eg @expr{-System.ENOSPC@}) on failure. Returning a value
+    //!   larger than @expr{sizeof(@[data])@} is an error (@[System.EIO]).
+    //!
+    //! @note
+    //!   Unlike the other callbacks, errors are signalled by returning
+    //!   a @b{negative@} errno, since positive values are byte counts.
+    //!
+    //! @note
+    //!   Prior to Pike 9.0 the return value was negated, so returning
+    //!   the byte count was reported to the kernel as an error.
+    optional int write( string(8bit)|zero path, string(8bit) data,
+                        int offset, mixed|void open_handle );
 
     //! Stat a filesystem.
-    //! Mapping as from @[filesystem_stat]
+    //!
+    //! @returns
+    //!   Returns an errno on failure, and otherwise a mapping with
+    //!   (some of) the following fields. The result from
+    //!   @[filesystem_stat()] may be returned as is.
+    //!   @mapping
+    //!     @member int "blocksize"
+    //!       The size of a block, ie the unit of @expr{"blocks"@},
+    //!       @expr{"bfree"@} and @expr{"bavail"@}. Sets both
+    //!       @expr{"frsize"@} and @expr{"bsize"@}.
+    //!     @member int "frsize"
+    //!       Fragment size, ie the unit of the block counts. Defaults
+    //!       to @expr{"bsize"@}.
+    //!     @member int "bsize"
+    //!       Preferred I/O block size. Defaults to @expr{"frsize"@},
+    //!       and if neither is given @expr{1024@}.
+    //!     @member int "blocks"
+    //!       Size of the filesystem in blocks.
+    //!     @member int "bfree"
+    //!       Number of free blocks.
+    //!     @member int "bavail"
+    //!       Number of free blocks available to unprivileged users.
+    //!     @member int "files"
+    //!       Number of inodes.
+    //!     @member int "ffree"
+    //!       Number of free inodes.
+    //!     @member int "namemax"
+    //!       Maximum filename length. Defaults to @expr{4096@}.
+    //!       @expr{"namelen"@} is accepted for compatibility.
+    //!   @endmapping
+    //!   Other fields, and negative values, are ignored.
+    //!
     //! @note
-    //!   required for @tt{'df'@} support, without this function there
-    //!   is an error each time @tt{'df'@} is run.
-    optional mapping(string:int) statfs( string path );
+    //!   If not implemented, FUSE reports a filesystem with no blocks
+    //!   or inodes.
+    optional mapping(string:int)|int statfs( string(8bit) path );
 
     //! The inverse of @[open()] and @[creat()].
     //!
+    //! Called once for each successful @[open()] or @[creat()], when
+    //! the last file descriptor referring to that open file has been
+    //! closed.
+    //!
+    //! @param path
+    //!   Path to the file (if still valid).
+    //!
+    //! @param open_handle
+    //!   The value returned by @[open()] or @[creat()]. It is released
+    //!   after this call.
+    //!
+    //! @returns
+    //!   The return value is ignored.
+    //!
     //! @note
-    //! The file might very well be openend multiple times.
-    //! Keep reference counts or use the @[open_handle] to keep track.
+    //!   This may be called after @tt{close(2)@} has returned (on
+    //!   Linux it usually is), so errors can't be reported here.
+    //!   Report them from @[flush()] instead.
+    //!
+    //! @note
+    //!   The file might very well be opened multiple times.
+    //!   Keep reference counts or use the @[open_handle] to keep track.
     //!
     //! @seealso
-    //!   @[open()], @[creat()]
-    optional int release( string path, mixed|void open_handle );
+    //!   @[open()], @[creat()], @[flush()]
+    optional void release( string(8bit)|zero path, mixed|void open_handle );
 
-    //! Flush data and user-data to disk. Not required.
-    //! If the @[datasync] parameter is non-zero, then only the user data
-    //! should be flushed, not the meta data.
+    //! Write the file's data and metadata to stable storage, as for
+    //! @tt{fsync(2)@}.
+    //!
+    //! @param datasync
+    //!   If non-zero (@tt{fdatasync(2)@}), only the data needs to be
+    //!   written, not the metadata.
+    //!
+    //! @param open_handle
+    //!   The value returned by @[open()] or @[creat()].
+    //!
+    //! @returns
+    //!   errno or @expr{0@}
+    //!
+    //! @note
+    //!   If not implemented, @tt{fsync(2)@} succeeds without doing
+    //!   anything.
     //!
     //! @seealso
-    //!   @[fsyncdir()]
-    optional int fsync( string path, int datasync, mixed|void open_handle );
+    //!   @[fsyncdir()], @[flush()]
+    optional int fsync( string(8bit)|zero path, int datasync,
+                        mixed|void open_handle );
 
-    //! Return a list of all available extended attributes on @[path]
-    optional array(string)|int listxattr(string path);
+    //! List the extended attributes of @[path].
+    //!
+    //! @returns
+    //!   An array with the names of the attributes (8-bit strings
+    //!   without NUL characters), or an errno.
+    //!
+    //! @note
+    //!   Called for each @tt{listxattr(2)@}, and programs often make
+    //!   one call to get the size of the list before the real one, so
+    //!   the result should not change between them.
+    optional array(string(8bit))|int listxattr(string(8bit) path);
 
-    //! Remove the extended attribute @[name] from @[path]
-    optional int removexattr(string path, string name);
+    //! Remove the extended attribute @[name] from @[path].
+    //!
+    //! @returns
+    //!   errno or @expr{0@} (eg @expr{System.ENODATA@} if there is no
+    //!   such attribute).
+    optional int removexattr(string(8bit) path, string(8bit) name);
 
-    //! Get the extended attribute @[name] on @[path]
-    optional string getxattr( string path, string name );
+    //! Get the extended attribute @[name] on @[path].
+    //!
+    //! @returns
+    //!   The value as an 8-bit string, or an errno (eg
+    //!   @expr{System.ENODATA@} if there is no such attribute).
+    //!
+    //! @note
+    //!   As for @[listxattr()], programs often make one call to get the
+    //!   size of the value before the real one, so the result should
+    //!   not change between them.
+    //!
+    //! @note
+    //!   On macOS, reads at an offset (used for resource forks) are
+    //!   served from the returned value.
+    optional string(8bit)|int getxattr( string(8bit) path, string(8bit) name );
 
-    //! Set the extended attrbiute @[name] on @[path] to @[value]
-    optional int setxattr(string path, string name, string value, int flags );
+    //! Set the extended attribute @[name] on @[path] to @[value].
+    //!
+    //! @param flags
+    //!   @expr{0@}, or one of @[XATTR_CREATE] (the attribute must not
+    //!   exist) and @[XATTR_REPLACE] (the attribute must exist).
+    //!
+    //! @returns
+    //!   errno or @expr{0@}
+    //!
+    //! @note
+    //!   On macOS, writes at a non-zero offset (used for writing
+    //!   large resource forks in chunks) fail with
+    //!   @expr{System.ENOTSUP@} without calling this function.
+    optional int setxattr(string(8bit) path, string(8bit) name,
+                          string(8bit) value, int flags );
 
-    //! Create and open or just open the given @[path].
+    //! Create and open the file @[path], which does not exist.
+    //!
+    //! @param mode
+    //!   The file type and permission bits of the new file, eg
+    //!   @expr{0100644@} for a regular file with permissions
+    //!   @expr{0644@} (after the umask has been applied).
+    //!
+    //! @param flags
+    //!   As for @[open()]. They include @tt{O_CREAT@}, and eg
+    //!   @tt{O_EXCL@} or @tt{O_TRUNC@} if given to @tt{open(2)@}.
     //!
     //! @returns
     //!   Returns @expr{0@} or a non-integer value on success, and
     //!   an errno on failure. The returned value will be passed as
-    //!   the @tt{open_handle@} to several functions.
+    //!   the @tt{open_handle@} to several functions, and is released
+    //!   after the corresponding call of @[release()].
+    //!
+    //! @note
+    //!   If not implemented, @[mknod()] followed by @[open()] is
+    //!   called instead.
     //!
     //! @seealso
-    //!   @[open()], @[release()]
-    optional int|mixed creat( string path, int mode, int flag );
+    //!   @[open()], @[release()], @[mknod()]
+    optional int|mixed creat( string(8bit) path, int mode, int flags );
 
-    //! Return if the user is allowed to access the @[path]. If the
-    //! 'default_permissions' mount option is given, this method is not
-    //! called.
-    optional int access( string path, int mode );
+    //! Check whether the calling user may access @[path], as for
+    //! @tt{access(2)@}. Called by @tt{access(2)@} and @tt{chdir(2)@}
+    //! (with @expr{X_OK@}), but not by eg @tt{open(2)@}.
+    //!
+    //! @param mode
+    //!   The access to check, as a bitwise or of @expr{4@}
+    //!   (@tt{R_OK@}, read), @expr{2@} (@tt{W_OK@}, write) and
+    //!   @expr{1@} (@tt{X_OK@}, execute or search). @expr{0@}
+    //!   (@tt{F_OK@}) only checks that @[path] exists.
+    //!
+    //! @returns
+    //!   @expr{0@} (zero) if the access is allowed, and otherwise an
+    //!   errno, typically @[System.EACCES].
+    //!
+    //! @note
+    //!   Not called if the @tt{default_permissions@} mount option is
+    //!   given, since the kernel then checks the permissions itself.
+    //!   If not implemented, all access is allowed.
+    optional int access( string(8bit) path, int mode );
 
     //! Lock, unlock or test for the existence of record locks (POSIX
     //! file locking). The owner of the lock is identified by
@@ -377,27 +725,35 @@ class Operations
     //!
     //!   @value F_GETLK
     //!
-    //!     Identical to @[F_SETLK], but do not actually aquire the lock if it
-    //!     can be aquired.  If one or more incompatible locks would
-    //!     prevent this lock being placed, then @[lock()] returns details
-    //!     about one of these locks in the @expr{"type"@}, @expr{"whence"@},
-    //!     @expr{start@}, and @expr{"len"@} fields of @[how] and sets
-    //!     the @expr{"pid"@} field to be the PID of the process
-    //!     holding that lock. Then return the mapping.
+    //!     Test whether the lock described by @[how] could be placed,
+    //!     without actually acquiring it.
+    //!
+    //!     If one or more incompatible locks would prevent it, return a
+    //!     mapping describing one of them, with the same fields as
+    //!     @[how]: @expr{"type"@}, @expr{"whence"@}, @expr{"start"@}
+    //!     and @expr{"len"@}, and @expr{"pid"@} set to the PID of the
+    //!     process holding that lock. Modifying and returning @[how]
+    //!     is fine.
+    //!
+    //!     If the lock could be placed, return @expr{0@} (or a mapping
+    //!     with @expr{"type"@} set to @[F_UNLCK]).
     //!
     //! @endint
     //!
     //! @param how
     //! @mapping how
-    //!   @member int "owner"
-    //!     Uid of the lock owner (if any).
+    //!   @member int(0..) "owner"
+    //!     Opaque identifier of the lock owner, chosen by the kernel.
+    //!     Locks with the same owner belong together (for POSIX locks
+    //!     typically the locks of one process). It is not a uid or a
+    //!     pid, and may be a bignum.
     //!   @member int "type"
     //!     Type of operation. One of
     //!     @int
     //!       @value F_RDLCK
     //!         Acquire a read lock.
     //!       @value F_WRLCK
-    //!         Acquite a write lock.
+    //!         Acquire a write lock.
     //!       @value F_UNLCK
     //!         Release a lock.
     //!     @endint
@@ -411,71 +767,107 @@ class Operations
     //!   @member int "pid"
     //!     Pid of the lock owner (if any).
     //! @endmapping
-    optional mapping(string:int)|int lock( string path, int mode,
+    //!
+    //! @returns
+    //!   For @[F_SETLK] and @[F_SETLKW] @expr{0@} or an errno, and for
+    //!   @[F_GETLK] a mapping or @expr{0@} as described above, or an
+    //!   errno.
+    //!
+    //! @note
+    //!   Only POSIX record locks (@tt{fcntl(2)@}) are passed on.
+    //!   @tt{flock(2)@} locks are always handled locally by the kernel.
+    optional mapping(string:int)|int lock( string(8bit)|zero path, int mode,
                                            mapping(string:int) how,
                                            mixed|void open_handle );
 
-    //! Write unwritten data.
-    optional int flush( string path, mixed|void open_handle );
+    //! Called on each @tt{close(2)@} of a file descriptor for the
+    //! file, so it may be called several times for each @[open()]
+    //! (eg after @tt{dup(2)@} or @tt{fork(2)@}). It is not
+    //! @tt{fsync(2)@}; it is a chance to write cached data and report
+    //! errors to the caller of @tt{close(2)@}.
+    //!
+    //! @param open_handle
+    //!   The value returned by @[open()] or @[creat()].
+    //!
+    //! @returns
+    //!   errno or @expr{0@}. An errno is returned by @tt{close(2)@},
+    //!   but the file descriptor is closed anyway.
+    //!
+    //! @note
+    //!   If not implemented, @tt{close(2)@} succeeds.
+    //!
+    //! @seealso
+    //!   @[release()], @[fsync()]
+    optional int flush( string(8bit)|zero path, mixed|void open_handle );
 }
 
-//! @decl int run( Operations handler, array(string) args )
-//! Start fuse. Args is as in argv in main(). This function will not
-//! return.
+//! @decl int run( Operations handler, array(string) args, @
+//!                 int|void force_foreground )
+//! Start fuse. @[args] is as @tt{argv@} in @tt{main()@}. This
+//! function blocks until the filesystem is unmounted (see
+//! @b{Returns@} below).
+//!
+//! @[handler] implements the filesystem. It does not have to inherit
+//! @[Operations]; any object with (some of) its functions works.
+//!
+//! If @[force_foreground] is non-zero, the process does not
+//! daemonize, as if @tt{-f@} was given in @[args].
 //!
 //! The first argument (@expr{argv[0]@}, program name) is used as
 //! the filesystem name. The first non-flag argument after @expr{argv[0]@}
 //! is used as the mountpoint.
-//! Otherwise these arguments are supported:
+//! Otherwise the arguments are parsed by libfuse. The full list of
+//! supported options depends on the FUSE version and platform; run
+//! with @tt{-h@}, or see @tt{mount.fuse3(8)@} (@tt{mount.fuse(8)@}
+//! for FUSE 2). Commonly used options include:
 //! @pre{
-//!     -d                  enable debug output (implies -f)
-//!     -f                  foreground operation
-//!     -s                  disable multithreaded operation
-//!     -r                  mount read only (equivalent to '-o ro')
-//!     -o opt,[opt...]     mount options
-//!     -h                  print help
+//!     -h                     print help
+//!     -V                     print version
+//!     -d                     enable debug output (implies -f)
+//!     -f                     foreground operation (do not daemonize)
+//!     -s                     disable multi-threaded operation
+//!     -o opt[,opt...]        mount options, eg:
+//!
+//!     ro                     mount read-only
+//!     default_permissions    let the kernel check file access based on
+//!                            the file mode, uid and gid
+//!     allow_other            allow access by other users (for non-root
+//!                            users this requires user_allow_other in
+//!                            /etc/fuse.conf)
+//!     auto_unmount           unmount when the process terminates
+//!     fsname=NAME            set the filesystem name (default argv[0])
 //! @}
 //!
-//! Mount options:
-//! @pre{
-//!     rootmode=M             permissions of the '/' directory in the filesystem (octal)
-//!     user_id=N              user of '/' (numeric)
-//!     group_id=N             group of '/' (numeric)
-//!     default_permissions    enable permission checking
+//! @note
+//!   Without @tt{-f@} (or @tt{-d@} or @[force_foreground]) the
+//!   process daemonizes after
+//!   mounting: it forks, and the original process exits with
+//!   @expr{0@}, without returning from this function. The child
+//!   starts a new session, changes directory to @tt{/@} and
+//!   redirects stdin, stdout and stderr to @tt{/dev/null@}. Paths
+//!   used by @[handler] should therefore be absolute, and output to
+//!   stderr (eg from errors in callbacks) is lost.
 //!
-//!  By default FUSE doesn't check file access permissions, the
-//!  filesystem is free to implement it's access policy or leave it to
-//!  the underlying file access mechanism (e.g. in case of network
-//!  filesystems).  This option enables permission checking,
-//!  restricting access based on file mode.  It is usually useful
-//!  together with the 'allow_other' mount option.
-//!
-//!     allow_other            allow access to other users
-//!
-//! This option overrides the security measure restricting file access
-//! to the user mounting the filesystem.  This option is by default
-//! only allowed to root, but this restriction can be removed with a
-//! (userspace) configuration option (in fuse.ini).
-//!
-//!     large_read             issue large read requests (2.4 only)
-//!     max_read=N             set maximum size of read requests (default 128K)
-//!     hard_remove            immediate removal (don't hide files)
-//!     debug                  enable debug output
-//!     fsname=NAME            set filesystem name in mtab (overrides argv[0])
-//!     auto_unmount           enable unmount on crash
-//! @}
-//!
-//!   This function blocks until the filesystem is unmounted.
+//!   The fork bypasses @[fork()], so in the child only the thread
+//!   that called this function is left (other Pike threads are
+//!   silently gone), and Pike's fork handling is skipped (so eg the
+//!   backend may stop working on systems where it uses kqueue).
+//!   Use @tt{-f@} unless this is the only thread, and nothing else
+//!   needs the process.
 //!
 //! @returns
-//!   Returns a non-negative integer.
+//!   Returns a non-negative integer. Problems with the arguments or
+//!   with setting up the filesystem are reported via the return value
+//!   (and typically a message on stderr) rather than by throwing errors.
 //!   @int
 //!     @value 0
-//!       Returns @expr{0@} (zero) on successfull mount followed by unmount.
+//!       Returns @expr{0@} (zero) on successful mount followed by unmount,
+//!       or after printing the help or version text for @tt{-h@} or
+//!       @tt{-V@}.
 //!     @value 1
 //!       Invalid options in @[args].
 //!     @value 2
-//!       No mount poiunt specified.
+//!       No mount point specified.
 //!     @value 3
 //!       FUSE setup failed.
 //!     @value 4
@@ -483,21 +875,51 @@ class Operations
 //!     @value 5
 //!       Failed to daemonize (detach from session).
 //!     @value 6
-//!       Failed to set up signal handlers.
+//!       Failed to set up signal handlers. Not currently returned, since
+//!       Pike handles signals itself.
 //!     @value 7
 //!       An error occurred during the life of the file system.
 //!   @endint
+//!
+//! @throws
+//!   Throws an error if an element of @[args] is not an 8-bit string,
+//!   or contains a NUL character.
 //!
 //! @note
 //!   Prior to Pike 9.0 this function called @[exit()] with the return code.
 //!
 //! @note
-//!   Only one call of this function may be active at a time.
+//!   While the filesystem is mounted, the thread that called this
+//!   function is blocked, but the interpreter lock is released, so
+//!   other Pike threads keep running.
+//!
+//! @note
+//!   The callbacks in @[handler] are called from threads started by
+//!   libfuse, or with @tt{-s@} from the thread that called this
+//!   function. Unless @tt{-s@} is given, they may be called
+//!   concurrently. As with other Pike threads, a callback can be
+//!   interrupted by another when it does blocking operations (eg
+//!   I/O), so shared state may need to be protected with eg a
+//!   @[Thread.Mutex].
+//!
+//!   If Pike is built without thread support, @tt{-s@} is implied.
+//!
+//! @note
+//!   The filesystem may be accessed by other threads in the same
+//!   process (eg in a testsuite), but only with functions that release
+//!   the interpreter lock while they wait for the kernel. Most file
+//!   functions do, but one that doesn't (eg @[Stdio.File()->read()]
+//!   into a @[Stdio.Buffer]) stops all Pike threads, including the
+//!   callbacks, and so waits forever.
+//!   Callbacks should not access the filesystem themselves, since that
+//!   may deadlock (and always does with @tt{-s@}).
+//!
+//! @note
+//!   Several filesystems may be mounted concurrently by calling this
+//!   function from different threads (with different @[handler]s and
+//!   mount points).
 //!
 //! @seealso
 //!   @[8.0::Fuse.run()]
 
-// {
-//     return ::run( handler, args );
-// }
 #endif

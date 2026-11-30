@@ -108,6 +108,7 @@
 	    if (THIS->lastnode) {
 		CB_FREE_KEY(THIS->lastkey);
 		CB_FREE_VALUE(&THIS->lastval);
+                mark_free_svalue(&THIS->lastval);
 	    }
 
 	    if (t) {

@@ -473,7 +473,11 @@ void f_file_truncate(INT32 args)
     return;
   }
 
-  res = fd_truncate(str->str, len);
+  THREADS_ALLOW_UID();
+  do {
+    res = fd_truncate(str->str, len);
+  } while ((res < 0) && (errno == EINTR));
+  THREADS_DISALLOW_UID();
 
   pop_n_elems(args);
 
@@ -976,8 +980,9 @@ void f_mkdir(INT32 args)
 /*! @decl array(string)|zero get_dir(void|string dirname)
  *!
  *! Returns an array of all filenames in the directory @[dirname], or
- *! @expr{0@} (zero) if the directory does not exist. When no
- *! @[dirname] is given, current work directory is used.
+ *! @expr{0@} (zero) on failure (eg if the directory does not exist,
+ *! or reading it fails), in which case @[errno()] gives the error.
+ *! When no @[dirname] is given, current work directory is used.
  *!
  *! @seealso
  *!   @[mkdir()], @[cd()]
@@ -1110,6 +1115,7 @@ void low_get_dir(DIR *dir, ptrdiff_t UNUSED(name_max))
 {
   if(dir) {
     struct dirent *d;
+    int err = 0;  /* errno if readdir() failed. */
 #if defined(_REENTRANT)
 #define FPR 1024
     char buffer[MAXPATHLEN * 4];
@@ -1125,7 +1131,6 @@ void low_get_dir(DIR *dir, ptrdiff_t UNUSED(name_max))
       int e;
       int num_files=0;
       char *bufptr=buffer;
-      int err = 0;
 
       THREADS_ALLOW();
 
@@ -1149,6 +1154,7 @@ void low_get_dir(DIR *dir, ptrdiff_t UNUSED(name_max))
 	  if ((errno == ENOENT) || (errno == EBADF)) {
 	    errno = 0;
 	  }
+          err = errno;
 	  break;
 	}
         RDWERR("POSIX readdir_r() => \"%s\"\n", d->d_name);
@@ -1167,9 +1173,6 @@ void low_get_dir(DIR *dir, ptrdiff_t UNUSED(name_max))
 	num_files++;
       }
       THREADS_DISALLOW();
-      if ((!d) && err) {
-	Pike_error("get_dir(): readdir_r() failed: %d\n", err);
-      }
       RDWERR("Pushing %d filenames...\n", num_files);
       for(e=0;e<num_files;e++)
       {
@@ -1182,8 +1185,18 @@ void low_get_dir(DIR *dir, ptrdiff_t UNUSED(name_max))
       DO_AGGREGATE_ARRAY(120);
     }
 #else
-    for(d=readdir(dir); d; d=readdir(dir))
+    while (1)
     {
+      errno = 0;
+      while (!(d = readdir(dir)) && (errno == EINTR))
+        ;
+      if (!d) {
+        if ((errno == ENOENT) || (errno == EBADF)) {
+          errno = 0;
+        }
+        err = errno;
+        break;
+      }
       RDWERR("readdir(): %s\n", d->d_name);
       /* Filter "." and ".." from the list. */
       if(d->d_name[0]=='.')
@@ -1199,6 +1212,13 @@ void low_get_dir(DIR *dir, ptrdiff_t UNUSED(name_max))
     closedir(dir);
 
     END_AGGREGATE_ARRAY;
+
+    if (err) {
+      /* Fail rather than return a partial listing. */
+      pop_stack();
+      push_int(0);
+      errno = err;
+    }
   } else {
     push_int(0);
   }
@@ -1298,7 +1318,12 @@ void f_cd(INT32 args)
     return;
   }
 
-  i = fd_chdir(str->str) != -1;
+  THREADS_ALLOW_UID();
+  do {
+    i = fd_chdir(str->str);
+  } while ((i < 0) && (errno == EINTR));
+  THREADS_DISALLOW_UID();
+  i = (i != -1);
   pop_n_elems(args);
   push_int(i);
   if (i && pike_current_path) {
@@ -1521,7 +1546,11 @@ void f_mv(INT32 args)
     return;
   }
 
-  i = fd_rename(str1->str, str2->str);
+  THREADS_ALLOW_UID();
+  do {
+    i = fd_rename(str1->str, str2->str);
+  } while ((i < 0) && (errno == EINTR));
+  THREADS_DISALLOW_UID();
 
   pop_n_elems(args);
   push_int(!i);

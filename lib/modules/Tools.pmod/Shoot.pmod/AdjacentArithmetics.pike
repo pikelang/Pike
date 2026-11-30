@@ -2,7 +2,7 @@
 inherit Tools.Shoot.Test;
 
 constant name = "Adjacent arithmetics (locals)";
-constant ITER = 3100000;
+constant ITER = 310000;
 int checksum;
 
 int perform()
