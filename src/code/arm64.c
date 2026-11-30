@@ -35,6 +35,7 @@
  *
  * PIKE_ARM64_DIVIDE_INT=1 enables integer division by positive
  * immediate divisors, rounded toward negative infinity.
+ * PIKE_ARM64_MOD_INT=1 enables the corresponding integer remainder.
  *
  * naming conventions:
  *
@@ -2581,8 +2582,9 @@ void ins_f_byte(unsigned int opcode)
   low_ins_f_byte(opcode);
 }
 
-static void arm64_divide_int(INT32 divisor)
+static void arm64_divmod_int(unsigned int opcode, INT32 divisor)
 {
+  const int remainder = opcode == F_MOD_INT;
   const INT32 offset = -(INT32)sizeof(struct svalue);
   struct label fallback, done;
   enum arm64_register value = ra_alloc_any();
@@ -2599,30 +2601,42 @@ static void arm64_divide_int(INT32 divisor)
     /* The load also sign-extends when Pike's integer width is 32 bits. */
     load_svalue_int(value, ARM_REG_PIKE_SP, offset);
     if (!(divisor & (divisor - 1))) {
-      asr64_reg_imm(value, value, ctz32(divisor));
+      if (remainder)
+        arm64_and64_reg_int(value, value, divisor - 1);
+      else
+        asr64_reg_imm(value, value, ctz32(divisor));
     } else {
       enum arm64_register rhs = ra_alloc_any(), quotient = ra_alloc_any();
+      enum arm64_register unadjusted;
       arm64_mov_int(rhs, divisor);
       arm64_add_to_program(set_rm_reg(
         set_rn_reg(set_rt_reg(ARM_INSTR_SDIV64, quotient), value), rhs));
-      /* A negative remainder means the truncated quotient is one too high. */
       arm64_add_to_program(set_rt2_reg(
         gen_multiply_reg(ARM_MSUB64, value, quotient, rhs), value));
+      /* A negative remainder needs the correction for floor rounding. */
       cmp_reg_imm(value, 0, 0);
-      sub64_reg_imm(rhs, quotient, 1, 0);
+      if (remainder) {
+        add64_reg_reg(rhs, value, rhs);
+        unadjusted = value;
+      } else {
+        sub64_reg_imm(rhs, quotient, 1, 0);
+        unadjusted = quotient;
+      }
       arm64_add_to_program(set_64bit(
-        gen_csel(value, rhs, quotient, ARM_COND_MI)));
+        gen_csel(value, rhs, unadjusted, ARM_COND_MI)));
       ra_free(quotient);
       ra_free(rhs);
     }
     store_svalue_int(value, ARM_REG_PIKE_SP, offset);
+  } else if (remainder) {
+    store_svalue_int(ARM_REG_ZERO, ARM_REG_PIKE_SP, offset);
   }
   ra_free(value);
   b_imm(label_dist(&done));
 
   label_generate(&fallback);
   arm64_mov_int(ra_alloc(ARM_REG_ARG1), (INT64)divisor);
-  arm64_call_c_opcode_slowpath(F_DIVIDE_INT);
+  arm64_call_c_opcode_slowpath(opcode);
   ra_free(ARM_REG_ARG1);
   label_generate(&done);
 }
@@ -2713,12 +2727,16 @@ void ins_f_byte_with_arg(unsigned int opcode, INT32 arg1)
       arm64_debug_instr_prologue_1(opcode, arg1);
       arm64_push_int(-(INT64)arg1, 0);
       return;
-  case F_DIVIDE_INT: {
-    static int enabled = -1;
-    if (enabled < 0) enabled = getenv("PIKE_ARM64_DIVIDE_INT") != NULL;
-    if (!enabled || arg1 <= 0) break;
+  case F_DIVIDE_INT:
+  case F_MOD_INT: {
+    static int divide = -1, remainder = -1;
+    int *enabled = opcode == F_DIVIDE_INT ? &divide : &remainder;
+    if (*enabled < 0)
+      *enabled = getenv(opcode == F_DIVIDE_INT ?
+                       "PIKE_ARM64_DIVIDE_INT" : "PIKE_ARM64_MOD_INT") != NULL;
+    if (!*enabled || arg1 <= 0) break;
     arm64_debug_instr_prologue_1(opcode, arg1);
-    arm64_divide_int(arg1);
+    arm64_divmod_int(opcode, arg1);
     return;
   }
   case F_MULTIPLY_INT: {

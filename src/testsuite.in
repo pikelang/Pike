@@ -14076,6 +14076,22 @@ test_any([[
          equal(divide("abc")[0], ({ "a", "b", "c" }));
 ]], 1)
 
+// Remainders for positive immediates are nonnegative, even for negative inputs.
+test_any([[
+  array mod(mixed x) { return ({ x % 1, x % 4, x % 7, x % 2147483647 }); }
+  foreach (({ UNDEFINED, 0, 1, -1, 12, -12, 13, -13, Int.NATIVE_MIN,
+              Int.NATIVE_MAX, 1 << 90, -(1 << 90) }), mixed x) {
+    array remainders = mod(x);
+    foreach (({ 1, 4, 7, 2147483647 }); int i; int divisor) {
+      mixed expected = x % divisor;
+      if (remainders[i] != expected ||
+          zero_type(remainders[i]) != zero_type(expected))
+        return 0;
+    }
+  }
+  return equal(mod(-13), ({ 0, 3, 1, 2147483634 })) && mod("abc")[0] == "";
+]], 1)
+
 // testing indexing
 test_eq("foo"[0],'f')
 test_eq("foo"[1],'o')
