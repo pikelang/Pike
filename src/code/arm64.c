@@ -30,11 +30,10 @@
  * regions in an SSA build. The frame and stack caches are invalidated
  * at the join with ordinary opcode replay. See README-SSA.txt.
  *
- * PIKE_ARM64_MULTIPLY_INT=1 enables checked immediate multiplication
- * with the ordinary opcode helper as its fallback.
- *
- * PIKE_ARM64_DIVIDE_INT=1 enables integer division by positive
- * immediate divisors, rounded toward negative infinity.
+ * Checked immediate multiplication and division by positive immediate
+ * divisors are enabled by default. Set PIKE_ARM64_NO_MULTIPLY_INT=1 or
+ * PIKE_ARM64_NO_DIVIDE_INT=1 to disable the corresponding fast path.
+ * Integer division rounds toward negative infinity.
  * PIKE_ARM64_MOD_INT=1 enables the corresponding integer remainder.
  *
  * naming conventions:
@@ -2732,8 +2731,9 @@ void ins_f_byte_with_arg(unsigned int opcode, INT32 arg1)
     static int divide = -1, remainder = -1;
     int *enabled = opcode == F_DIVIDE_INT ? &divide : &remainder;
     if (*enabled < 0)
-      *enabled = getenv(opcode == F_DIVIDE_INT ?
-                       "PIKE_ARM64_DIVIDE_INT" : "PIKE_ARM64_MOD_INT") != NULL;
+      *enabled = opcode == F_DIVIDE_INT ?
+        getenv("PIKE_ARM64_NO_DIVIDE_INT") == NULL :
+        getenv("PIKE_ARM64_MOD_INT") != NULL;
     if (!*enabled || arg1 <= 0) break;
     arm64_debug_instr_prologue_1(opcode, arg1);
     arm64_divmod_int(opcode, arg1);
@@ -2741,7 +2741,7 @@ void ins_f_byte_with_arg(unsigned int opcode, INT32 arg1)
   }
   case F_MULTIPLY_INT: {
     static int enabled = -1;
-    if (enabled < 0) enabled = getenv("PIKE_ARM64_MULTIPLY_INT") != NULL;
+    if (enabled < 0) enabled = getenv("PIKE_ARM64_NO_MULTIPLY_INT") == NULL;
     if (!enabled) break;
     arm64_debug_instr_prologue_1(opcode, arg1);
     arm64_multiply_int(arg1);
