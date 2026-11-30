@@ -497,8 +497,10 @@ PMOD_EXPORT int co_wait_timeout(COND_T *c, PIKE_MUTEX_T *m, long s, long nanos)
   timeout.tv_nsec = nanos;
   return co_reltimedwait(c, m, &timeout);
 #else /* !co_reltimedwait */
-  /* Absolute timeout. */
-  ACCURATE_GETTIMEOFDAY(&ct);
+  /* Absolute timeout. Read from the clock, not the cached time: the
+   * caller need not hold the interpreter lock that guards the cache
+   * (the I/O-interrupt resend helper threads don't). */
+  GETTIMEOFDAY(&ct);
   timeout.tv_sec = ct.tv_sec + s;
   timeout.tv_nsec = ct.tv_usec * 1000 + nanos;
   s = timeout.tv_nsec/1000000000;
