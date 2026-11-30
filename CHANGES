@@ -24,6 +24,13 @@ o Concurrent.Future
   delay() now preserves an explicitly assigned backend throughout its
   internal callback chain, avoiding a dependency on the default backend.
 
+o Nettle
+
+  The unpad() method of cipher Buffer states now returns 0 for a
+  padding length larger than the data, as for other invalid padding,
+  instead of throwing an error. PAD_ZERO no longer throws an error
+  when the last byte is larger than the data.
+
 o Runtime
 
   - Fixed issue where the return value for a function could get lost
