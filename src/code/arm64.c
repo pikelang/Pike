@@ -26,6 +26,10 @@
 
 /* ARM64 machine code backend
  *
+ * PIKE_SSA_ARM64_INTEGER_REGIONS=1 enables guarded local add/subtract
+ * regions in an SSA build. The frame and stack caches are invalidated
+ * at the join with ordinary opcode replay. See README-SSA.txt.
+ *
  * naming conventions:
  *
  *  <op>_reg_reg(dst, a, b)
@@ -1863,6 +1867,15 @@ MACRO void arm64_maybe_update_pc() {
   }
 }
 
+/* A slow-path PC update has no effect on the fast-path register state
+ * or on the next unconditional source-PC update. */
+static void arm64_update_slowpath_pc(void)
+{
+  unsigned int flags = compiler_state.flags;
+  arm64_update_pc();
+  compiler_state.flags = flags;
+}
+
 MACRO void arm64_call_c_function(void * addr) {
     compiler_state.flags &= ~FLAG_SP_LOADED;
     compiler_state.flags &= ~FLAG_FP_LOADED;
@@ -1879,6 +1892,7 @@ MACRO void arm64_call_c_opcode_slowpath(unsigned int opcode) {
   void *addr = instrs[opcode-F_OFFSET].address;
   int flags = instrs[opcode-F_OFFSET].flags;
 
+  arm64_update_slowpath_pc();
   arm64_call(addr);
 
   unsigned int compiler_flags = compiler_state.flags;
@@ -2348,6 +2362,7 @@ static void low_ins_f_byte(unsigned int opcode)
       return;
   case F_ADD:
       arm64_debug_instr_prologue_0(opcode);
+      arm64_maybe_update_pc();
       arm64_call_efun(f_add, 2);
       return;
   case F_ADD_INTS:
@@ -2390,6 +2405,7 @@ static void low_ins_f_byte(unsigned int opcode)
 
           b_imm(label_dist(&end));
           label_generate(&slow);
+          arm64_update_slowpath_pc();
           ra_alloc(ARM_REG_ARG1);
           arm64_mov_int(ARM_REG_ARG1, 2);
           arm64_call(f_add);
@@ -3904,3 +3920,7 @@ void arm64_disassemble_code(PIKE_OPCODE_T *addr, size_t bytes) {
         fprintf(stderr, "%x\n", instr);
     }
 }
+
+#ifdef PIKE_ENABLE_SSA
+#include "arm64_integer.c"
+#endif

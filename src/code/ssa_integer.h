@@ -93,6 +93,7 @@ struct p_instr_s;
 int pikecode_ssa_plan_integer(struct pikecode_ssa_integer_plan *plan,
                               const struct p_instr_s *code,
                               ptrdiff_t available, INT32 max_local,
+                              int subtract,
                               struct pikecode_ssa_integer_stop *stop);
 int pikecode_ssa_plan_integer_stack(
     struct pikecode_ssa_integer_stack_plan *plan,

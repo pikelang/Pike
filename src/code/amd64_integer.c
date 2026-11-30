@@ -491,7 +491,8 @@ int amd64_integer_run(const struct p_instr_s *code, ptrdiff_t available,
   }
   if (!pikecode_ssa_plan_integer(&p, code, available,
       (INT32)((0x7fffffff - OFFSETOF(svalue, u.integer)) /
-              sizeof(struct svalue)), integer_profile_enabled ? &stop : NULL)) {
+              sizeof(struct svalue)), 0,
+      integer_profile_enabled ? &stop : NULL)) {
     const char *planner = "balanced";
     if (integer_profile_enabled && stack_stop.candidate) {
       stop = stack_stop;

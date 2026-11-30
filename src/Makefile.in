@@ -1664,6 +1664,7 @@ $(SRCDIR)/pikecode.c: \
   $(SRCDIR)/code/ppc64.c \
   $(SRCDIR)/code/arm32.c \
   $(SRCDIR)/code/arm64.c \
+  $(SRCDIR)/code/arm64_integer.c \
   $(SRCDIR)/code/riscv.c \
   $(SRCDIR)/code/bytecode.c
 	touch $(SRCDIR)/pikecode.c

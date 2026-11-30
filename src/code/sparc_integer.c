@@ -1396,7 +1396,7 @@ int sparc_integer_run(const struct p_instr_s *code, ptrdiff_t available,
     if (consumed) return consumed;
   }
   if (!pikecode_ssa_plan_integer(&p, code, available,
-        (4095 - OFFSETOF(svalue, u.integer)) / sizeof(struct svalue),
+        (4095 - OFFSETOF(svalue, u.integer)) / sizeof(struct svalue), 0,
         integer_profile_enabled ? &stop : NULL)) {
     const char *planner = "balanced";
     if (integer_profile_enabled && stack_stop.candidate) {

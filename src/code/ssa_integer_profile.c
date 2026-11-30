@@ -96,7 +96,7 @@ static void pikecode_ssa_integer_profile_init(void)
   }
 }
 
-static struct pikecode_ssa_integer_profile *
+static ATTRIBUTE((unused)) struct pikecode_ssa_integer_profile *
 pikecode_ssa_integer_profile_new(const struct p_instr_s *code,
                                ptrdiff_t available, unsigned int consumed,
                                unsigned int ops, unsigned int locals,

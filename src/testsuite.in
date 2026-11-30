@@ -579,6 +579,10 @@ test_any([[
     a++; b -= a; a -= b; a -= 3;
     return ({ a, b });
   }
+  array(int) g(int a, int b) {
+    a -= b; b += 3; a -= 2; b -= a;
+    return ({ a, b });
+  }
   array(int) values = ({ UNDEFINED, 0, -1, 1, Int.NATIVE_MIN,
                         Int.NATIVE_MIN + 1, Int.NATIVE_MAX,
                         Int.NATIVE_MAX - 1, 1 << 90 });
@@ -589,6 +593,11 @@ test_any([[
     x -= y;
     x -= 3;
     if (!equal(f(a, b), ({ x, y }))) return 0;
+    x = a - b;
+    y = b + 3;
+    x -= 2;
+    y -= x;
+    if (!equal(g(a, b), ({ x, y }))) return 0;
   }
   return 1;
 ]], 1)

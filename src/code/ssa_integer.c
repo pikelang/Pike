@@ -21,8 +21,9 @@ static void pikecode_ssa_integer_source(const struct p_instr_s *op,
   if (store_lines) store_linenumber(op->line, op->file);
 }
 
-static int pikecode_ssa_integer_multiline(const struct p_instr_s *code,
-                                         unsigned int consumed)
+static ATTRIBUTE((unused)) int
+pikecode_ssa_integer_multiline(const struct p_instr_s *code,
+                              unsigned int consumed)
 {
   unsigned int i;
   for (i = 1; i < consumed; i++)
@@ -56,7 +57,7 @@ static void integer_stop_init(struct pikecode_ssa_integer_stop *stop)
 static int pikecode_ssa_integer_unit(const struct p_instr_s *c,
                                     ptrdiff_t available, INT32 *dst,
                                     INT32 *src, INT32 imm[2],
-                                    unsigned int *count)
+                                    unsigned int *count, int subtract)
 {
   *dst = c->arg;
   *src = -1;
@@ -70,9 +71,11 @@ static int pikecode_ssa_integer_unit(const struct p_instr_s *c,
     return *src >= 0;
   }
   if (available < 3 || c[2].opcode != F_ASSIGN_LOCAL_AND_POP) return 0;
-  if (c->opcode == F_2_LOCALS && c[1].opcode == F_ADD_INTS) {
+  if (c->opcode == F_2_LOCALS &&
+      (c[1].opcode == F_ADD_INTS ||
+       (subtract && c[1].opcode == F_SUBTRACT))) {
     if (c[2].arg == c->arg) *src = c->arg2;
-    else if (c[2].arg == c->arg2) {
+    else if (c[1].opcode == F_ADD_INTS && c[2].arg == c->arg2) {
       /* Only the guarded integer plan commutes the operands. Keep the
        * original instruction sequence for strings and operator replay. */
       *dst = c->arg2;
@@ -83,10 +86,11 @@ static int pikecode_ssa_integer_unit(const struct p_instr_s *c,
   if (c[2].arg != *dst) return 0;
   if (c->opcode != F_LOCAL && c->opcode != F_INC_LOCAL &&
       c->opcode != F_DEC_LOCAL) return 0;
-  if (c[1].opcode != F_ADD_INT && c[1].opcode != F_ADD_NEG_INT) return 0;
+  if (c[1].opcode != F_ADD_INT && c[1].opcode != F_ADD_NEG_INT &&
+      !(subtract && c[1].opcode == F_SUBTRACT_INT)) return 0;
   if (c[1].opcode == F_ADD_NEG_INT && INT32_NEG_OVERFLOW(c[1].arg))
     return 0;
-  imm[0] = c[1].opcode == F_ADD_INT ? c[1].arg : -c[1].arg;
+  imm[0] = c[1].opcode == F_ADD_NEG_INT ? -c[1].arg : c[1].arg;
   if (c->opcode != F_LOCAL) {
     imm[1] = imm[0];
     imm[0] = c->opcode == F_INC_LOCAL ? 1 : -1;
@@ -118,6 +122,7 @@ static int pikecode_ssa_integer_local(struct pikecode_ssa_integer_plan *p,
 int pikecode_ssa_plan_integer(struct pikecode_ssa_integer_plan *p,
                               const struct p_instr_s *code,
                               ptrdiff_t available, INT32 max_local,
+                              int subtract,
                               struct pikecode_ssa_integer_stop *stop)
 {
   unsigned int i, j;
@@ -143,7 +148,8 @@ int pikecode_ssa_plan_integer(struct pikecode_ssa_integer_plan *p,
     INT32 local, source, imm[2];
     int dst, src = -1;
     int length = pikecode_ssa_integer_unit(op, available - p->consumed,
-                                           &local, &source, imm, &steps);
+                                           &local, &source, imm, &steps,
+                                           subtract);
     if (!length) {
       integer_stop(stop, "unbalanced-unit", p->consumed);
       break;
@@ -183,6 +189,9 @@ int pikecode_ssa_plan_integer(struct pikecode_ssa_integer_plan *p,
     for (i = 0; i < steps; i++) {
       struct pikecode_ssa_integer_value *v = &p->value[++p->values];
       v->kind = PIKE_SSA_INTEGER_ADD;
+      if (length == 3 && i + 1 == steps &&
+          (op[1].opcode == F_SUBTRACT || op[1].opcode == F_SUBTRACT_INT))
+        v->kind = PIKE_SSA_INTEGER_SUBTRACT;
       v->left = p->current[dst];
       v->right = src < 0 ? 0 : p->current[src];
       v->local = local;
@@ -190,7 +199,8 @@ int pikecode_ssa_plan_integer(struct pikecode_ssa_integer_plan *p,
       v->bank = p->value[v->left].bank;
       /* Computed versions are ordinary integers. Two initial nonordinary
        * zeroes need replay to preserve the addition's UNDEFINED result. */
-      if (v->right && p->value[v->left].kind == PIKE_SSA_INTEGER_LOAD &&
+      if (v->kind == PIKE_SSA_INTEGER_ADD && v->right &&
+          p->value[v->left].kind == PIKE_SSA_INTEGER_LOAD &&
           p->value[v->right].kind == PIKE_SSA_INTEGER_LOAD)
         p->normal |= 1U << p->value[v->left].bank;
       p->current[dst] = p->values;
@@ -215,7 +225,7 @@ int pikecode_ssa_plan_integer(struct pikecode_ssa_integer_plan *p,
    * than the usual balanced units: no lone increments or immediate adds,
    * and no relaxation of the stack planner's profitability rules. */
   if (p->count == 1 && p->units == 1 && p->unit[0].length == 3 &&
-      code[0].opcode == F_2_LOCALS) {
+      code[0].opcode == F_2_LOCALS && code[1].opcode == F_ADD_INTS) {
     static int enabled = -1;
     if (enabled < 0)
       enabled = getenv("PIKE_SSA_NO_INTEGER_SINGLE_UPDATE") == NULL;

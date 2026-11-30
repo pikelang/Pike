@@ -18,6 +18,16 @@
 void arm64_flush_codegen_state(void);
 #define FLUSH_CODE_GENERATOR_STATE()	arm64_flush_codegen_state()
 
+#ifdef PIKE_ENABLE_SSA
+struct p_instr_s;
+int arm64_integer_regions_enabled(void);
+int arm64_integer_run(const struct p_instr_s *code, ptrdiff_t available,
+                      int store_lines);
+#define CODE_GENERATOR_INTEGER_ENABLED() arm64_integer_regions_enabled()
+#define CODE_GENERATOR_INTEGER_RUN(CODE, N, LINES) \
+  arm64_integer_run(CODE, N, LINES)
+#endif
+
 void arm64_flush_instruction_cache(void *addr, size_t len);
 #define FLUSH_INSTRUCTION_CACHE(ADDR,LEN)         arm64_flush_instruction_cache(ADDR,LEN)
 
