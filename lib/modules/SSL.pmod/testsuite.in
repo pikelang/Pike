@@ -2064,6 +2064,44 @@ test_any_equal([[
   return res;
 ]], ({ 1 }) * 16)
 
+dnl Bad CBC padding gives bad_record_mac, like a bad MAC, whatever the
+dnl padding length byte decrypts to (RFC 5246 6.2.3.2). Random records
+dnl decrypted with random keys hit all of the cases.
+test_any_equal([[
+  class FakeCon(SSL.Session session) {
+    mixed alert(int level, int desc, string|void msg) { return desc; }
+  };
+  mapping(string:multiset) res = ([]);
+  foreach(({ SSL.Constants.TLS_rsa_with_aes_128_cbc_sha,
+             SSL.Constants.TLS_rsa_with_aes_128_cbc_sha256 }), int suite) {
+    foreach(({ SSL.Constants.PROTOCOL_TLS_1_0,
+               SSL.Constants.PROTOCOL_TLS_1_1,
+               SSL.Constants.PROTOCOL_TLS_1_2 }), int version) {
+      if ((suite == SSL.Constants.TLS_rsa_with_aes_128_cbc_sha256) &&
+          (version < SSL.Constants.PROTOCOL_TLS_1_2)) continue;
+      multiset alerts = (<>);
+      for (int i = 0; i < 200; i++) {
+        SSL.Session session = SSL.Session();
+        session->cipher_spec = SSL.Cipher.lookup(suite, version, 0, 0);
+        session->master_secret = random_string(48);
+        object con = [object(SSL.Connection)](mixed)FakeCon(session);
+        object state =
+          session->new_server_states(con, random_string(32),
+                                     random_string(32), version)[0];
+        SSL.Packet p = SSL.Packet(version);
+        p->content_type = SSL.Constants.PACKET_handshake;
+        p->fragment = random_string(64);
+        alerts[state->decrypt_packet(p)] = 1;
+      }
+      res[sprintf("%x/%x", suite, version)] = alerts;
+    }
+  }
+  return res;
+]], ([ "2f/301": (< SSL.Constants.ALERT_bad_record_mac >),
+       "2f/302": (< SSL.Constants.ALERT_bad_record_mac >),
+       "2f/303": (< SSL.Constants.ALERT_bad_record_mac >),
+       "3c/303": (< SSL.Constants.ALERT_bad_record_mac >) ]))
+
 test_do( add_constant("S") )
 
 END_MARKER

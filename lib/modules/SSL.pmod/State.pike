@@ -132,21 +132,22 @@ Alert|Packet decrypt_packet(Packet packet)
         return alert(ALERT_fatal, ALERT_unexpected_message,
                      "SSL.State: Too short message.\n");
 
+      // crypt->unpad() performs decrypt. It returns 0 for any
+      // invalid padding, including a padding length larger than the
+      // record.
+      //
+      // TLS 1.1 requires a bad_record_mac alert on invalid padding,
+      // the same as for a bad MAC, so that they can't be told apart.
+      // Note that mac will still be calculated below even if padding
+      // was wrong, to mitigate Lucky Thirteen attacks.
       if(version == PROTOCOL_SSL_3_0) {
-        // crypt->unpad() performs decrypt.
-        if (catch { msg = crypt->unpad(msg, Crypto.PAD_SSL); })
-          fail = alert(ALERT_fatal, ALERT_unexpected_message,
+        if (catch { msg = crypt->unpad(msg, Crypto.PAD_SSL); } || !msg)
+          fail = alert(ALERT_fatal, ALERT_bad_record_mac,
                        "SSL.State: Invalid padding.\n");
       } else if (version >= PROTOCOL_TLS_1_0) {
 
         SSL3_DEBUG_CRYPT_MSG("SSL.State: Decrypted message: %O.\n", msg);
-        if (catch { msg = crypt->unpad(msg, Crypto.PAD_TLS); }) {
-          fail = alert(ALERT_fatal, ALERT_unexpected_message,
-                       "SSL.State: Invalid padding.\n");
-        } else if (!msg) {
-          // TLS 1.1 requires a bad_record_mac alert on invalid padding.
-          // Note that mac will still be calculated below even if
-          // padding was wrong, to mitigate Lucky Thirteen attacks.
+        if (catch { msg = crypt->unpad(msg, Crypto.PAD_TLS); } || !msg) {
           fail = alert(ALERT_fatal, ALERT_bad_record_mac,
                        "SSL.State: Invalid padding.\n");
         }

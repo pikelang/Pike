@@ -1885,6 +1885,10 @@ o SSL
   - TLS servers now handle the RSA and RSA-PSK ClientKeyExchange as
     RFC 5246 7.4.7.1 describes.
 
+  - Invalid padding in CBC records now always gives a bad_record_mac
+    alert, as RFC 5246 6.2.3.2 requires. A padding length larger
+    than the record gave unexpected_message.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
