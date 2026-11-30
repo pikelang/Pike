@@ -623,6 +623,22 @@ The scan can look beyond the profitable emitted prefix: next_opcode is the
 first unconsumed opcode, while stop_opcode identifies the scan failure.
 The offsets in stop_offset and consumed make this distinction explicit.
 
+SPARC stack-region code size
+----------------------------
+
+PIKE_SSA_SPARC_INTEGER_SIZES=1 reports emitted stack-region sizes to
+stderr during compilation. Each row records the source file and line
+range, opcode and operation counts, global inputs, multiply steps,
+and byte counts for the region, fast path, overflow handling, overflow
+snapshots, opcode replay, and other code. Overflow bytes include the
+snapshot bytes. Each recursively emitted suffix gets its own row.
+The report counts emitted code, including temporary programs and
+repeated loads.
+With runtime profiling also enabled, each size row is followed by a
+companion row with the compiler PID, region profile ID, local and
+stack-input counts, and source opcodes. The profile ID links the
+emission to its runtime record in that process and its fork children.
+
 Rejected candidates have their own rows and counters, even if a program
 emits no integer regions. Candidates start at the same local-load/update
 opcodes or eligible direct-global prefixes as planning; fused indexing,

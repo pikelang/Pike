@@ -977,6 +977,55 @@ static void sparc_integer_pair_inherited(
 #undef SPARC_PAIR_POINTER_BZ
 #undef SPARC_PAIR_POINTER_BNZ
 
+struct sparc_integer_size {
+  size_t start, hot, overflow, snapshots, replay, nested;
+};
+
+static size_t sparc_integer_code_words(void)
+{
+  return Pike_compiler->new_program->num_program;
+}
+
+static void sparc_integer_report_size(
+    const struct p_instr_s *code,
+    const struct pikecode_ssa_integer_stack_plan *p,
+    const struct sparc_integer_size *size,
+    const struct pikecode_ssa_integer_profile *profile)
+{
+  const struct pike_string *file = code[0].file;
+  size_t total = sparc_integer_code_words() - size->start - size->nested;
+  size_t other = total - size->hot - size->overflow - size->replay;
+  size_t i;
+  unsigned int multiplies = 0;
+
+  for (i = 0; i < p->count; i++)
+    multiplies += p->value[p->step[i].result].kind == PIKE_SSA_INTEGER_MULTIPLY;
+  fputs("SSA SPARC stack size\t", stderr);
+  if (!file) fputs("<unknown>", stderr);
+  else for (i = 0; i < (size_t)file->len; i++) {
+    unsigned INT32 c = INDEX_CHARP(file->str, i, file->size_shift);
+    if (c >= 0x20 && c <= 0x7e && c != '\\') fputc(c, stderr);
+    else fprintf(stderr, "\\U%08lx", (unsigned long)c);
+  }
+  fprintf(stderr, "\t%ld\t%ld\t%u\t%u\t%u\t%u"
+          "\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\n",
+          (long)code[0].line, (long)code[p->consumed - 1].line,
+          p->consumed, p->count, (unsigned int)p->global_input, multiplies,
+          (unsigned long)(total * sizeof(PIKE_OPCODE_T)),
+          (unsigned long)(size->hot * sizeof(PIKE_OPCODE_T)),
+          (unsigned long)(size->overflow * sizeof(PIKE_OPCODE_T)),
+          (unsigned long)(size->snapshots * sizeof(PIKE_OPCODE_T)),
+          (unsigned long)(size->replay * sizeof(PIKE_OPCODE_T)),
+          (unsigned long)(other * sizeof(PIKE_OPCODE_T)));
+  if (profile) {
+    fprintf(stderr, "SSA SPARC stack profile\t%ld\t%lu\t%u\t%u",
+            (long)getpid(), profile->id, p->locals, p->inputs);
+    for (i = 0; i < p->consumed; i++)
+      fprintf(stderr, "\t%s", instrs[code[i].opcode - F_OFFSET].name);
+    fputc('\n', stderr);
+  }
+}
+
 static int sparc_integer_stack_run(const struct p_instr_s *code,
                                    ptrdiff_t available, int store_lines,
                                    struct pikecode_ssa_integer_stop *stop)
@@ -989,6 +1038,8 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
   struct sparc_integer_label prepared = {0}, replay = {0};
   struct sparc_integer_label initialize = {0};
   struct sparc_integer_label inherited = {0};
+  struct sparc_integer_size size = {0};
+  size_t section;
   INT32 entry_pc, tag_pc = -1;
   int constant_entry, compact_pair = 0, try_inherited;
   static int inherited_enabled = -1;
@@ -1016,6 +1067,7 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
     code[0].opcode == F_CLEAR_LOCAL;
   profile = pikecode_ssa_integer_profile_new(code, available, p.consumed,
                                              p.count, p.locals, "stack", stop);
+  size.start = sparc_integer_code_words();
   if (p.write_only) sparc_integer_balanced_entry();
   else sparc_flush_codegen_state();
   entry_pc = Pike_compiler->new_program->num_program;
@@ -1175,11 +1227,14 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
   sparc_integer_count(profile, PIKE_SSA_INTEGER_FAST);
   sparc_integer_branch(&done, 0x10800000);
  overflow_exits:
+  size.hot = sparc_integer_code_words() - size.start;
   if (try_inherited) {
     sparc_integer_bind(&inherited);
     sparc_integer_pair_inherited(code, &p, tag_pc, &indirect);
   }
+  section = sparc_integer_code_words();
   for (i = 0; i < p.count; i++) {
+    size_t snapshot_start;
     if (p.value[p.step[i].result].kind == PIKE_SSA_INTEGER_CONSTANT) continue;
     if (integer_stack_bitwise(p.value[p.step[i].result].kind)) continue;
     if ((p.write_only || p.global_input == 2) && !profile) continue;
@@ -1196,9 +1251,12 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
       sparc_integer_branch(&slow[0], 0x10800000);
       continue;
     }
+    snapshot_start = sparc_integer_code_words();
     sparc_integer_snapshot(&p, &p.step[i].before);
+    size.snapshots += sparc_integer_code_words() - snapshot_start;
     sparc_integer_branch(&slow[p.step[i].first], 0x10800000);
   }
+  size.overflow = sparc_integer_code_words() - section;
   if (constant_entry) {
     sparc_integer_bind(&initialize);
     sparc_integer_count(profile, PIKE_SSA_INTEGER_GUARDS);
@@ -1238,6 +1296,7 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
       sparc_integer_global_fallback(code, store_lines, profile,
                                       &guard, &indirect, &prepared, &replay);
     }
+    section = sparc_integer_code_words();
     for (i = p.global_input ? 1 : 0; i < p.consumed; i++) {
       const struct p_instr_s *op = &code[i];
       unsigned int flags = instrs[op->opcode - F_OFFSET].flags;
@@ -1255,6 +1314,7 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
       else ins_f_byte(op->opcode);
     }
     sparc_flush_codegen_state();
+    size.replay = sparc_integer_code_words() - section;
     if (p.global_input == 1) {
       struct pikecode_ssa_integer_stop fallback_stop = {0};
       int consumed;
@@ -1263,9 +1323,12 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
                                       &guard, &indirect, &prepared, NULL);
       /* Re-guard after any getter callback and retain the existing native
        * arithmetic for integer values from indirect/inherited contexts. */
+      section = sparc_integer_code_words();
       consumed = 1 + sparc_integer_stack_run(code + 1, p.consumed - 1,
                      store_lines,
                      integer_profile_enabled ? &fallback_stop : NULL);
+      size.nested = sparc_integer_code_words() - section;
+      section = sparc_integer_code_words();
       for (i = consumed; i < p.consumed; i++) {
         const struct p_instr_s *op = &code[i];
         unsigned int flags = instrs[op->opcode - F_OFFSET].flags;
@@ -1276,6 +1339,7 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
         else ins_f_byte(op->opcode);
       }
       sparc_flush_codegen_state();
+      size.replay += sparc_integer_code_words() - section;
     }
   }
   sparc_integer_bind(&done);
@@ -1289,6 +1353,8 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
   /* Both paths must publish a PC for the final source position: the
    * slow-call emitter's last-location cache also describes skipped code. */
   if (pikecode_ssa_integer_multiline(code, p.consumed)) sparc_update_pc();
+  if (sparc_ssa_integer_sizes)
+    sparc_integer_report_size(code, &p, &size, profile);
   if (sparc_ssa_stats) {
     for (i = 0; i < p.locals; i++) {
       stores += !!(p.final.dirty & (1U << i));

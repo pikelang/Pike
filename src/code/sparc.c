@@ -423,6 +423,7 @@ static int sparc_ssa_integer_regions, sparc_ssa_no_integer_stack;
 static int sparc_ssa_no_integer_stack_exits;
 static int sparc_ssa_no_integer_subtract;
 static int sparc_ssa_no_integer_bitwise;
+static int sparc_ssa_integer_sizes;
 static struct {
   unsigned long loads[PIKE_SSA_SLOT_COUNT];
   unsigned long defs[PIKE_SSA_SLOT_COUNT];
@@ -621,6 +622,7 @@ void sparc_start_function(int UNUSED(store_lines))
     sparc_ssa_initialized = 1;
     pikecode_ssa_integer_profile_init();
     sparc_ssa_stats = getenv("PIKE_SSA_STATS") != NULL;
+    sparc_ssa_integer_sizes = getenv("PIKE_SSA_SPARC_INTEGER_SIZES") != NULL;
     sparc_ssa_no_joins = getenv("PIKE_SSA_SPARC_JOINS") == NULL;
     sparc_ssa_integer_regions = getenv("PIKE_SSA_NO_INTEGER_REGIONS") == NULL;
     sparc_ssa_no_integer_stack = getenv("PIKE_SSA_NO_INTEGER_STACK") != NULL;
