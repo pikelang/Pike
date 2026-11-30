@@ -538,6 +538,12 @@ o Errorcodes on NT are now unified.
   System.WSAExxx the runtime will now always return the former.
   This applies to eg System.ECONNRESET/System.WSAECONNRESET.
 
+o Crypto.RSA decryption needs the primes of the private key.
+
+  decrypt() and sec_decrypt() now throw an error for a private key set
+  without its primes, or with primes that don't match the modulus.
+  Keys parsed with Standards.PKCS.RSA always have them.
+
 o Gz.crc32 and Nettle.crc32c now only return positive results.
 
 o Fuse
@@ -952,6 +958,10 @@ o Concurrent.Future
 o Crypto & Nettle
 
   - Added Curve25519 with EdDSA.
+
+  - Added Nettle.RSA_Key and Crypto.RSA.State()->sec_decrypt(), for
+    decrypting a message of known length without showing whether the
+    decryption failed.
 
   - Added support for CMAC.
 
@@ -1628,6 +1638,9 @@ o Crypto & Nettle
     rejects output lengths exceeding the limit in RFC 5869.
 
   - AES128_CTR_DRBG now checks that it has been seeded before use.
+
+  - Crypto.RSA decryption now uses Nettle's RSA decryption, with CRT
+    and RSA blinding. This makes it about 1.7 times faster.
 
 o Debug.size_object()
 
