@@ -3864,10 +3864,11 @@ PIKE_MODULE_INIT
 #endif /* HAVE_SYMLINK || __NT__ */
 #if defined(HAVE_READLINK) || defined(__NT__)
 
-/* function(string:string) */
-  ADD_EFUN("readlink", f_readlink, tFunc(tStr8, tStr8), OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION2("readlink", f_readlink,
-                tFunc(tStr8, tStr8), 0, OPT_EXTERNAL_DEPEND);
+  /* Keep the call when its result is discarded: failures throw. */
+  ADD_EFUN("readlink", f_readlink, tFunc(tStr8, tStr8),
+           OPT_SIDE_EFFECT | OPT_EXTERNAL_DEPEND);
+  ADD_FUNCTION2("readlink", f_readlink, tFunc(tStr8, tStr8), 0,
+                OPT_SIDE_EFFECT | OPT_EXTERNAL_DEPEND);
 #endif /* HAVE_READLINK || __NT__ */
 #if defined(HAVE_RESOLVEPATH) || defined(HAVE_REALPATH)
 
