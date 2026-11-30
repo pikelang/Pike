@@ -6450,6 +6450,8 @@ static struct pike_type *lower_type_binop(enum pt_binop op,
 	  free_type(tmp);
 	  push_reverse_type(PIKE_T_TRANSITIVE);
 	}
+      } else {
+        free_type(tmp);
       }
       return pop_unfinished_type();
     } else if (op == PT_BINOP_MINUS) {
