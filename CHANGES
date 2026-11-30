@@ -1642,6 +1642,11 @@ o Crypto & Nettle
   - Crypto.RSA decryption now uses Nettle's RSA decryption, with CRT
     and RSA blinding. This makes it about 1.7 times faster.
 
+  - The unpad() method of cipher Buffer states now returns 0 for a
+    padding length larger than the data, as for other invalid
+    padding, instead of throwing an error. PAD_ZERO no longer throws
+    an error when the last byte is larger than the data.
+
 o Debug.size_object()
 
   Fixed a leaked node reference when traversing a nonempty multiset.
