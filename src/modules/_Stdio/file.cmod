@@ -7590,7 +7590,8 @@ PIKE_MODULE_INIT
                 tFunc(tNone,tArr(tArr(tStr))), 0, OPT_EXTERNAL_DEPEND);
 #endif
 
-  ADD_FUNCTION2("getprotobyname", f_getprotobyname, tFunc(tStr8,tInt), 0, 0);
+  ADD_FUNCTION2("getprotobyname", f_getprotobyname, tFunc(tStr8,tInt), 0,
+                OPT_EXTERNAL_DEPEND);
 }
 
 /*! @endmodule
