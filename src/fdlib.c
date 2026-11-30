@@ -97,6 +97,10 @@
 #define S_IFLNK		0xa000
 #endif
 
+#ifndef MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+#define MAXIMUM_REPARSE_DATA_BUFFER_SIZE (16 * 1024)
+#endif
+
 #include "pike_threads.h"
 #include "signal_handler.h"
 
@@ -1780,8 +1784,8 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
   p_wchar1 *fname = pike_dwim_utf8_to_utf16((const p_wchar0 *) file);
   HANDLE h;
   DWORD bytes = 0;
-  int ret = -1;
-  int e = EINVAL; /* Not a symlink. */
+  ptrdiff_t ret = -1;
+  int e;
 
   if (!fname) {
     errno = ENOMEM;
@@ -1792,15 +1796,21 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
                   FILE_FLAG_OPEN_REPARSE_POINT|
                   FILE_FLAG_BACKUP_SEMANTICS, 0);
 
+  if (h == INVALID_HANDLE_VALUE) {
+    DWORD error = GetLastError();
+    free(fname);
+    set_errno_from_win32_error(error);
+    return -1;
+  }
   free(fname);
 
-  if (h != INVALID_HANDLE_VALUE) {
+  {
     struct Pike_NT_REPARSE_DATA_BUFFER_struct *reparse;
     /* NB: Reparse data is at most MAXIMUM_REPARSE_DATA_BUFFER_SIZE
      *     (16 KB), and contains both the substitute name and the
      *     print name, so the size can't be derived from bufsiz.
      */
-    size_t sz = 0x10000;
+    DWORD sz = MAXIMUM_REPARSE_DATA_BUFFER_SIZE;
 
     e = ENOMEM;
     if ((reparse = malloc(sz))) {
@@ -1836,6 +1846,22 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
           /* NUL terminate. */
           dest[destlen] = 0;
 
+          /* Translate the NT DOS-device prefix into a Win32 path. */
+          if (destlen >= 4 && !wcsncmp(dest, L"\\??\\", 4)) {
+            if (destlen >= 8 && !_wcsnicmp(dest + 4, L"UNC\\", 4)) {
+              /* Replace the prefix through "UNC" with one backslash. */
+              dest += 6;
+              dest[0] = '\\';
+            } else if (destlen >= 7 && dest[5] == ':' && dest[6] == '\\' &&
+                       ((dest[4] >= 'A' && dest[4] <= 'Z') ||
+                        (dest[4] >= 'a' && dest[4] <= 'z'))) {
+              dest += 4;
+            } else {
+              /* Keep the Win32 namespace prefix for targets such as volumes. */
+              dest[1] = '\\';
+            }
+          }
+
           e = ENOMEM;
           utf8_buf = pike_utf16_to_utf8(dest);
 
@@ -1852,11 +1878,14 @@ PMOD_EXPORT ptrdiff_t debug_fd_readlink(const char *file,
             free(utf8_buf);
           }
         }
+      } else {
+        DWORD error = GetLastError();
+        e = error == ERROR_NOT_A_REPARSE_POINT ? EINVAL : pike_dosmaperr(error);
       }
       free(reparse);
     }
-    CloseHandle(h);
   }
+  CloseHandle(h);
 
   if (e) {
     errno = e;
