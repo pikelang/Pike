@@ -435,6 +435,41 @@ o Survive '@' in $(BASE_LDFLAGS).
   Switch to using a character much less likely to show up in paths ('|').
 
 
+Issues fixed
+------------
+
+GitHub pikelang/pike:
+
+  #38: Fix detection of zlib 1.2.12 and later on macOS.
+
+GitLab (Lysator) pikelang/pike:
+
+  #3150: Fix optimization of single-argument map() and filter().
+  #10077: Reject DSA signatures with offset R or S values.
+  #10084: Fix reverse() on string subranges.
+  #10094: Correct Photoshop 6 block alignment in Standards.IIM.
+  #10111: Fix Calendar.YMD rounding and backward timezone shifts at
+    midnight.
+  #10117: Correct the extraction of DWORD values from the Windows registry.
+  #10121: Fix filtering in Filesystem.System.find().
+  #10129: Correct UTC handling and make System.TM output deterministic.
+  #10130: Recover from missing identifiers in implicit create() arguments.
+  #10131: Correct argument counting for implicit create().
+  #10132: Pop arguments correctly in getxattr().
+  #10134: Reject noncanonical ASN.1 encodings in signature verification.
+  #10136: Mark private getters as used.
+  #10137: Fix SHA-256 and SHA-512 crypt_hash() for passwords of power-of-two
+    length.
+  #10139: Reject NUL-prefixed RSA ciphertext.
+  #10154: Make getter/setter references local.
+  #10156: Keep the SSL write queue empty after completing a server
+    handshake.
+  #10160: Avoid SQLite query crashes in sprintf mode.
+  #10163: Avoid a Hilfe hang on lambdas inside expression catch.
+  #10165: Support GNU Gettext 0.22.5 and later.
+  #10167: Fix quoting in Cache.Storage.MySQL.
+
+
 Changes since Pike 8.0.1116 (release 14)
 ----------------------------------------------------------------------
 
@@ -598,6 +633,17 @@ o Use updated FFI API in Java module, to better support recent libffi.
 
 o Fix testsuite generation for BSD m4 users; POSIX systems must continue
   to use GNU m4 (gm4).
+
+
+Issues fixed
+------------
+
+GitLab (Lysator) pikelang/pike:
+
+  #10059: Return -1 for recoverable failures in
+    Inotify.Instance()->add_watch().
+  #10065: Retry Git exports after SSH failures.
+  #10072: Fix a NULL dereference in Nettle.CCM.digest().
 
 
 Changes since Pike 8.0.702 (release 13)
@@ -1047,6 +1093,24 @@ o Silence GL deprecation warning and fix a missing definition error on
   Darwin for newer versions of MacOS.
 
 o Fix check for my_bool and compilation errors related to MySQL 8.
+
+
+Issues fixed
+------------
+
+GitHub pikelang/pike:
+
+  #16: Correct the Catalan spelling of December in Calendar.Language.
+  #36: Update the Spanish spelling of September in Calendar.Language.
+
+GitLab (Lysator) pikelang/pike:
+
+  #8042: Handle invalid Inotify event callbacks.
+  #10012: Correct AutoDoc typos in Standards.X509.
+  #10026: Release the interpreter lock during Standards.JSON encoding.
+  #10035: Handle missing column names in SQLite results.
+  #10050: Return failure instead of throwing on crypt() validation errors.
+  #10055: Fix a race in Concurrent.Promise finalization.
 
 
 Changes since Pike 8.0.610 (release 12)
