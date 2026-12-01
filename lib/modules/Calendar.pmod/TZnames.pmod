@@ -8,28 +8,27 @@
 // by mkrules.pike.
 // ----------------------------------------------------------------
 
-//! module Calendar
-//! submodule TZnames
-//!	This module contains listnings of available timezones,
-//!	in some different ways
+//! This module contains listnings of available timezones,
+//! in some different ways
 
 #pike __REAL_VERSION__
 
-//! method string _zone_tab()
-//! method array(array) zone_tab()
-//!	This returns the raw respectively parsed zone tab file
-//!	from the timezone data files.
+//! @decl string _zone_tab()
+//! @decl array(array) zone_tab()
 //!
-//!	The parsed format is an array of zone tab line arrays,
-//!	<pre>
-//!	({ string country_code,
-//!	   string position,
-//!	   string zone_name,
-//!	   string comment })
-//!	</pre>
+//! This returns the raw respectively parsed zone tab file
+//! from the timezone data files.
 //!
-//!	To convert the position to a Geography.Position, simply
-//!	feed it to the constructor.
+//! The parsed format is an array of zone tab line arrays,
+//! @pre{
+//! ({ string country_code,
+//!    string position,
+//!    string zone_name,
+//!    string comment })
+//! @}
+//!
+//! To convert the position to a Geography.Position, simply
+//! feed it to the constructor.
 
 protected string raw_zone_tab=0;
 string _zone_tab()
@@ -59,9 +58,10 @@ array(array(string))|zero zone_tab()
 	   -({0}));
 }
 
-//! method array(string) zonenames()
-//!	This reads the zone.tab file and returns name of all
-//!	standard timezones, like "Europe/Belgrade".
+//! @decl array(string) zonenames()
+//!
+//! This reads the zone.tab file and returns name of all
+//! standard timezones, like "Europe/Belgrade".
 
 protected array(string) zone_names=0;
 array(string) zonenames()
@@ -69,20 +69,21 @@ array(string) zonenames()
    return zone_names || (zone_names=column(zone_tab(),2));
 }
 
-//! constant mapping(string:array(string)) zones
-//!	This constant is a mapping that can be
-//!	used to loop over to get all the region-based
-//!	timezones.
+//! @decl constant mapping(string:array(string)) zones
 //!
-//!	It looks like this:
-//!	<pre>
-//!	([ "America": ({ "Los_Angeles", "Chicago", <i>[...]</i> }),
-//!	   "Europe":  ({ "Stockholm", <i>[...]</i> }),
-//!        <i>[...]</i> }),
-//!	</pre>
+//! This constant is a mapping that can be
+//! used to loop over to get all the region-based
+//! timezones.
 //!
-//!	Please note that loading all the timezones can take some
-//!	time, since they are generated and compiled on the fly.
+//! It looks like this:
+//! @pre{
+//! ([ "America": ({ "Los_Angeles", "Chicago", @i{[...]@} }),
+//!    "Europe":  ({ "Stockholm", @i{[...]@} }),
+//! @i{[...]@} }),
+//! @}
+//!
+//! Please note that loading all the timezones can take some
+//! time, since they are generated and compiled on the fly.
 
 mapping zones =
 ([
@@ -189,29 +190,30 @@ mapping zones =
 
 // this is used to dwim timezone
 
-//! constant mapping(string:array(string)) abbr2zones
-//!	This mapping is used to look up abbreviation
-//!	to the possible regional zones.
+//! @decl constant mapping(string:array(string)) abbr2zones
 //!
-//!	It looks like this:
-//!	<pre>
-//!	([ "CET": ({ "Europe/Stockholm", <i>[...]</i> }),
-//!	   "CST": ({ "America/Chicago", "Australia/Adelaide", <i>[...]</i> }),
-//!        <i>[...]</i> }),
-//!	</pre>
+//! This mapping is used to look up abbreviation
+//! to the possible regional zones.
 //!
-//!	Note this: Just because it's noted "CST" doesn't mean it's a
-//!	unique timezone. There is about 7 *different* timezones that
-//!	uses "CST" as abbreviation; not at the same time,
-//!	though, so the DWIM routines checks this before
-//!	it's satisfied. Same with some other timezones.
+//! It looks like this:
+//! @pre{
+//!    ([ "CET": ({ "Europe/Stockholm", @i{[...]@} }),
+//!       "CST": ({ "America/Chicago", "Australia/Adelaide", @i{[...]@} }),
+//!    @i{[...]@} }),
+//!    @}
 //!
-//!     For most timezones, there is a number of region timezones that for the
-//!     given time are equal. This is because region timezones include rules
-//!     about local summer time shifts and possible historic shifts.
+//! Note this: Just because it's noted "CST" doesn't mean it's a
+//! unique timezone. There is about 7 *different* timezones that
+//! uses "CST" as abbreviation; not at the same time,
+//! though, so the DWIM routines checks this before
+//! it's satisfied. Same with some other timezones.
 //!
-//!	The <ref>YMD.parse</ref> functions can handle timezone abbreviations
-//!	by guessing.
+//! For most timezones, there is a number of region timezones that for the
+//! given time are equal. This is because region timezones include rules
+//! about local summer time shifts and possible historic shifts.
+//!
+//! The @[YMD.parse] functions can handle timezone abbreviations
+//! by guessing.
 
 mapping abbr2zones =
 ([

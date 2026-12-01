@@ -1,65 +1,65 @@
 /* -*- mode: Pike; c-basic-offset: 3; -*- */
 
-//! module Calendar
-//! submodule Timezone
+//! This module contains all the predefined timezones.
+//! Index it with whatever timezone you want to use.
 //!
-//! 	This module contains all the predefined timezones.
-//!	Index it with whatever timezone you want to use.
+//! Example:
+//! @tt{Calendar.Calendar my_cal=
+//! Calendar.ISO->set_timezone(Calendar.Timezone["Europe/Stockholm"]);
+//! @}
 //!
-//!	Example:
-//!	<tt>Calendar.Calendar my_cal=
-//!	    Calendar.ISO->set_timezone(Calendar.Timezone["Europe/Stockholm"]);
-//!	</tt>
+//! A simpler way of selecting timezones might be
+//! to just give the string to
+//! @[set_timezone];
+//! @[it] indexes by itself:
 //!
-//!	A simpler way of selecting timezones might be
-//!	to just give the string to
-//!	<ref to=Ruleset.set_timezone>set_timezone</ref>;
-//!	<ref to=Ruleset.set_timezone>it</ref> indexes by itself:
+//! @tt{Calendar.Calendar my_cal=
+//! Calendar.ISO->set_timezone("Europe/Stockholm");
+//! @}
 //!
-//!	<tt>Calendar.Calendar my_cal=
-//!	    Calendar.ISO->set_timezone("Europe/Stockholm");
-//!	</tt>
+//! @note
+//!   Do not confuse this module with @[Rule.Timezone],
+//!   which is the base class of a timezone object.
 //!
-//! note
-//!	Do not confuse this module with <ref>Rule.Timezone</ref>,
-//!	which is the base class of a timezone object.
+//!   @tt{"CET"@} and some other standard abbreviations work too,
+//!   but not all of them (due to more then one country using them).
 //!
-//!	<tt>"CET"</tt> and some other standard abbreviations work too,
-//!	but not all of them (due to more then one country using them).
+//!   Do not call @[set_timezone]
+//!   too often, rather remember the result if possible. It may take
+//!   some time to initialize a timezone object.
 //!
-//!	Do not call <ref to=Calendar.Ruleset.set_timezone>set_timezone</ref>
-//!	too often, rather remember the result if possible. It may take
-//!	some time to initialize a timezone object.
+//!   There are about 504 timezones with 127 different daylight
+//!   saving rules. Most of them historic.
 //!
-//!	There are about 504 timezones with 127 different daylight
-//!	saving rules. Most of them historic.
+//!   The timezone information comes from
+//!   @url{ftp://elsie.nci.nih.gov/pub/@}
+//!   and are not made up from scratch. Timezone bugs may be reported
+//!   to the timezone mailing list,
+//!   tz@@elsie.nci.nih.gov,
+//!   preferable with a @tt{cc@} to
+//!   mirar+pike@@mirar.org. /Mirar
 //!
-//!	The timezone information comes from
-//!	<a href=ftp://elsie.nci.nih.gov/pub/>ftp://elsie.nci.nih.gov/pub/</a>
-//!	and are not made up from scratch. Timezone bugs may be reported
-//!	to the timezone mailing list,
-//!	<a href=mailto:tz@elsie.nci.nih.gov>tz@elsie.nci.nih.gov</a>,
-//!	preferable with a <tt>cc</tt> to
-//!	<a href=mailto:mirar+pike@mirar.org>mirar+pike@mirar.org</a>. /Mirar
-//!
-//! see also: TZnames
+//! @seealso
+//!   @[TZnames]
 
-//! constant Rule.Timezone locale
-//!	This contains the local timezone, found from
-//!	various parts of the system, if possible.
+//! @decl constant Rule.Timezone locale
+//!
+//! This contains the local timezone, found from
+//! various parts of the system, if possible.
 
-//! constant Rule.Timezone localtime
-//!	This is a special timezone, that uses <ref>localtime</ref>()
-//!	and <ref>tzname</ref>
-//!	to find out what current offset and timezone string to use.
+//! @decl constant Rule.Timezone localtime
 //!
-//!	<ref>locale</ref> uses this if there is no other
-//!	way of finding a better timezone to use.
+//! This is a special timezone, that uses @[localtime]()
+//! and @[tzname]
+//! to find out what current offset and timezone string to use.
 //!
-//!	This timezone is limited by <ref>localtime</ref> and
-//!	libc to the range of <tt>time_t</tt>,
-//!	which is a MAXINT on most systems - 13 Dec 1901 20:45:52
-//!	to 19 Jan 2038 3:14:07, UTC.
+//! @[locale] uses this if there is no other
+//! way of finding a better timezone to use.
+//!
+//! This timezone is limited by @[localtime] and
+//! libc to the range of @tt{time_t@},
+//! which is a MAXINT on most systems - 13 Dec 1901 20:45:52
+//! to 19 Jan 2038 3:14:07, UTC.
 
 #charset utf-8
 #pike __REAL_VERSION__
