@@ -5199,8 +5199,8 @@ static INT32 my_decode(struct pike_string *tmp,
  *!
  *! @returns
  *!   Returns an encoding of @[o]'s state. The returned value will be
- *!   passed as @[data] to the corresponding @[Decoder()->decode_object()]
- *!   call by @[decode_value()].
+ *!   passed as the @expr{data@} argument to the corresponding
+ *!   @[Decoder()->decode_object()] call by @[decode_value()].
  *!
  *! @seealso
  *!   @[nameof()], @[Decoder()->decode_object()]

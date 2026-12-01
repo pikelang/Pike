@@ -146,12 +146,12 @@ class Operations
     //! Open read/write
     final constant O_RDWR = Fuse.O_RDWR;
 
-    //! @[lock()] commands (the @[mode] argument).
+    //! @[lock()] commands (the @expr{mode@} argument).
     final constant F_GETLK = Fuse.F_GETLK;
     final constant F_SETLK = Fuse.F_SETLK;
     final constant F_SETLKW = Fuse.F_SETLKW;
 
-    //! @[lock()] types (the @expr{"type"@} field of the @[how] argument).
+    //! @[lock()] types (the @expr{"type"@} field of the @expr{how@} argument).
     final constant F_RDLCK = Fuse.F_RDLCK;
     final constant F_WRLCK = Fuse.F_WRLCK;
     final constant F_UNLCK = Fuse.F_UNLCK;
