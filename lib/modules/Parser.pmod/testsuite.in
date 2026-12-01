@@ -110,6 +110,13 @@ test_js_token(".5")
 test_js_token("5.5e3")
 test_equal(Parser.ECMAScript.split("return\r\n/x/g"),
   ({"return", "\r", "\n", "/x/g"}))
+dnl U+2028 and U+2029 are line terminators, like \n.
+test_equal(Parser.ECMAScript.split("return\x2028/x/g"),
+  ({"return", "\x2028", "/x/g"}))
+test_equal(Parser.ECMAScript.split("return\x2029/x/g"),
+  ({"return", "\x2029", "/x/g"}))
+test_true(Parser.ECMAScript.is_whitespace(0x2028))
+test_true(Parser.ECMAScript.is_whitespace(0x2029))
 
 dnl Unterminated strings, templates and comments extend to the end of
 dnl input instead of reading past it.

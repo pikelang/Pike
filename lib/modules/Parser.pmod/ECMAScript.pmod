@@ -20,11 +20,12 @@ protected constant punctuators = (<
   "^=", "=>", "/", "/=",
 >);
 
-//! Return whether @[c] is a white-space character or not.
+//! Return whether @[c] is a white-space or line terminator
+//! character or not.
 int(0..1) is_whitespace(int c) {
   return (< 0x9, 0xa, 0xb, 0xc, 0xd, 0x20, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002,
             0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009,
-            0x200a, 0x202f, 0x205f, 0x3000, 0xfeff >)[c];
+            0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff >)[c];
 }
 
 //! Splits the ECMAScript source @[data] in tokens.
