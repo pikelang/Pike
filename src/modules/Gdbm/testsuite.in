@@ -79,6 +79,114 @@ test_any_equal([[
   return err ? describe_error(err) : res;
 ]], ({ ({ "a", "b" }), ({ "1", "2" }) }))
 
+dnl The order of the mode letters shouldn't matter: "cr" used to open
+dnl the database read only.
+test_any([[
+  string path = "gdbm_mode_order.gdbm";
+  rm(path);
+  object db = Gdbm.DB(path, "cr");
+  mixed err = catch { db["key"] = "value"; };
+  mixed got = !err && db["key"];
+  db->close();
+  rm(path);
+  return err ? describe_error(err) : got;
+]], "value")
+
+test_eval_error(Gdbm.DB("gdbm_mode_error.gdbm", "fl"))
+test_eval_error(Gdbm.DB("gdbm_mode_error.gdbm", "rx"))
+test_eval_error(Gdbm.DB("gdbm\0mode_error.gdbm"))
+
+dnl Wide strings can't be stored as bytes.
+test_any([[
+  string path = "gdbm_wide.gdbm";
+  rm(path);
+  object db = Gdbm.DB(path);
+  array res = ({
+    !!catch { db->store("\x1234", "x"); },
+    !!catch { db->store("x", "\x1234"); },
+    !!catch { db->fetch("\x1234"); },
+    !!catch { db->delete("\x1234"); },
+    !!catch { db->nextkey("\x1234"); },
+  });
+  db->close();
+  rm(path);
+  return equal(res, ({ 1, 1, 1, 1, 1 }));
+]], 1)
+
+dnl store() with the insert flag doesn't replace existing data.
+test_any_equal([[
+  string path = "gdbm_insert.gdbm";
+  rm(path);
+  object db = Gdbm.DB(path);
+  db->store("a", "1");
+  mixed err = catch { db->store("a", "2", 1); };
+  array res = ({ !!err, db["a"], db->store("b", "3", 1), db["b"] });
+  db->close();
+  rm(path);
+  return res;
+]], ({ 1, "1", 1, "3" }))
+
+dnl m_delete() returns the old value, and throws if the database is
+dnl read only.
+test_any_equal([[
+  string path = "gdbm_m_delete.gdbm";
+  rm(path);
+  object db = Gdbm.DB(path);
+  db->store("a", "1");
+  db->store("b", "2");
+  array res = ({ m_delete(db, "a"), db["a"], m_delete(db, "nope"),
+                 m_delete(db, 17) });
+  db->close();
+  db = Gdbm.DB(path, "r");
+  res += ({ !!catch { m_delete(db, "b"); }, db["b"] });
+  db->close();
+  rm(path);
+  return res;
+]], ({ "1", UNDEFINED, UNDEFINED, UNDEFINED, 1, "2" }))
+
+dnl A read only database can't be written or reorganized.
+test_any_equal([[
+  string path = "gdbm_readonly.gdbm";
+  rm(path);
+  object db = Gdbm.DB(path);
+  db->store("a", "1");
+  array res = ({ db->reorganize() });
+  db->close();
+  db = Gdbm.DB(path, "r");
+  res += ({ !!catch { db["b"] = "2"; }, db->reorganize(), db["a"] });
+  db->close();
+  rm(path);
+  return res;
+]], ({ 0, 1, -1, "1" }))
+
+dnl The iterator keeps the database alive, and throws instead of using
+dnl a closed database.
+test_any_equal([[
+  string path = "gdbm_iterator.gdbm";
+  rm(path);
+  object|zero db = Gdbm.DB(path);
+  db->store("a", "1");
+  db->store("b", "2");
+  db = 0;
+  mapping m = ([]);
+  foreach(Gdbm.DB(path); string k; string v)
+    m[k] = v;
+  db = Gdbm.DB(path);
+  object|zero it = get_iterator(db);
+  db = 0;
+  gc();
+  array res = ({ m, iterator_next(it) && 1 });
+  it->first();
+  res += ({ iterator_next(it) && 1 });
+  db = Gdbm.DB(path);
+  it = get_iterator(db);
+  db->close();
+  res += ({ !!catch { iterator_next(it); } });
+  it = 0;
+  rm(path);
+  return res;
+]], ({ ([ "a":"1", "b":"2" ]), 1, 1, 1 }))
+
 cond_end // Gdbm
 
 END_MARKER
