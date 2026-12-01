@@ -513,7 +513,11 @@ int main(int argc, array(string) argv)
             getcwd(), strerror(pdb_lock_file->errno()));
   }
 
-  if(output) rm(output);
+  String.Buffer preprocessed;
+  if (target == "-" && output && output != "-")
+    preprocessed = String.Buffer();
+  if (output && target != "-") rm(output);
+  function emit_stdout = preprocessed ? preprocessed->add : write;
 
   foreach (libs; int i; string lib) libs[i] = fixpath (lib);
   array(string) cmd = ({ compiler }) + cflags + libs;
@@ -615,6 +619,9 @@ int main(int argc, array(string) argv)
     ret=silent_do_cmd(cmd, lambda(string line, void|int channel)
 		      {
 			trailer[channel] += line;
+                        if (preprocessed && channel != 2)
+                          trailer[channel] =
+                            replace(trailer[channel], "\r\n", "\n");
 			array(string) lines = trailer[channel]/"\n";
 			if (sizeof(lines) < 2) return;
 			if(first_line && channel != 2)
@@ -683,15 +690,17 @@ int main(int argc, array(string) argv)
 			}
                         lines -= ({ 0 });
 			if (sizeof(lines)) {
-			  if (channel == 2) werror (lines * "\n" + "\n");
-			  else write(lines*"\n" + "\n");
+                          if (channel == 2 || (preprocessed && forced_error))
+                            werror(lines * "\n" + "\n");
+                          else
+                            emit_stdout(lines * "\n" + "\n");
 			}
 		      }, 1, 1);
     if (sizeof(trailer[0])) {
       // Shouldn't happen, but...
-      write(trailer[0]);
+      emit_stdout(trailer[0]);
     }
-    if (sizeof(trailer[1])) write(trailer[1]);
+    if (sizeof(trailer[1])) emit_stdout(trailer[1]);
     if (sizeof(trailer[2])) werror(trailer[2]);
     ret = ret || forced_error;
   }
@@ -701,6 +710,8 @@ int main(int argc, array(string) argv)
     werror("CL returned error code %d.\n",ret);
     exit(ret);
   }
+
+  if (preprocessed) Stdio.write_file(output, (string)preprocessed);
 
   if(wantfile)
   {

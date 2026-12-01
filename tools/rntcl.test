@@ -11,20 +11,30 @@ int main(int argc, array(string) argv)
   if (!mkdir(directory)) error("Cannot create temporary directory.\n");
   directory = combine_path(getcwd(), directory);
   string wine = combine_path(directory, "wine");
-  Stdio.write_file(wine, "#!/bin/sh\nprintf '%s\\n' \"$RNTCL_TEST_OUTPUT\"\n");
+  Stdio.write_file(wine, #{#!/bin/sh
+printf '%s\n' "$RNTCL_TEST_OUTPUT"
+if [ -n "$RNTCL_TEST_DIAGNOSTIC" ]; then
+  printf '%s\n' "$RNTCL_TEST_DIAGNOSTIC" >&2
+fi
+exit "${RNTCL_TEST_STATUS:-0}"
+#});
   chmod(wine, 0700);
   int tests;
+  function run = lambda(array(string) args, string output,
+                        mapping|void extra) {
+    return Process.run(
+      ({ master()->_pike_file_name, compiler, "-E", "conftest.c" }) + args,
+      ([ "cwd": directory,
+         "env": getenv() + ([ "REMOTE_METHOD": "wine",
+           "PATH": directory + ":" + getenv("PATH"),
+           "RNTCL_TEST_OUTPUT": output ]) + (extra || ([])) ]));
+  };
   mixed failure = catch {
     foreach (({ "D9021 : no action performed", "D9002 : ignoring option",
                 "D4002 : ignoring unknown option", "" }), string warning) {
       string output = sizeof(warning) ? "cl : Command line warning " + warning :
                                        "int preprocessed;";
-      mapping result = Process.run(
-        ({ master()->_pike_file_name, compiler, "-E", "conftest.c" }),
-        ([ "cwd": directory,
-           "env": getenv() + ([ "REMOTE_METHOD": "wine",
-             "PATH": directory + ":" + getenv("PATH"),
-             "RNTCL_TEST_OUTPUT": output ]) ]));
+      mapping result = run(({}), output);
       if (sizeof(warning)) {
         if (!result->exitcode ||
             search(result->stdout + result->stderr,
@@ -34,9 +44,40 @@ int main(int argc, array(string) argv)
         error("Preprocessor output was not preserved: %O\n", result);
       tests++;
     }
+
+    string outfile = combine_path(directory, "preprocessor output.i");
+    string output = "#line 1 \"conftest.c\"\r\n\r\nint preprocessed;";
+    mapping result = run(({ "-o", outfile }), output,
+                         ([ "RNTCL_TEST_DIAGNOSTIC":"preprocessor diagnostic" ]));
+    if (result->exitcode || sizeof(result->stdout) ||
+        result->stderr != "preprocessor diagnostic\n" ||
+        Stdio.read_file(outfile) != replace(output, "\r\n", "\n") + "\n")
+      error("Preprocessing to a file failed: %O\n", result);
+    tests++;
+
+    rm(outfile);
+    result = run(({ "-o", outfile }), "partial output",
+                 ([ "RNTCL_TEST_STATUS":"7" ]));
+    if (result->exitcode != 7 || sizeof(result->stdout) || file_stat(outfile))
+      error("Failed preprocessing created an output file: %O\n", result);
+    tests++;
+
+    result = run(({ "-o", outfile }),
+                 "cl : Command line warning D9002 : ignoring option");
+    if (!result->exitcode || sizeof(result->stdout) || file_stat(outfile) ||
+        !has_value(result->stderr, "(rntcl: converted to error)"))
+      error("Rejected option created an output file: %O\n", result);
+    tests++;
+
+    string dash = combine_path(directory, "-");
+    Stdio.write_file(dash, "keep");
+    result = run(({ "-o", "-" }), "int preprocessed;");
+    if (result->exitcode || result->stdout != "int preprocessed;\n" ||
+        Stdio.read_file(dash) != "keep")
+      error("Explicit preprocessing to stdout failed: %O\n", result);
+    tests++;
   };
-  rm(wine);
-  rm(directory);
+  Stdio.recursive_rm(directory);
   if (failure) throw(failure);
   write("%d compiler diagnostic tests passed.\n", tests);
   return 0;
