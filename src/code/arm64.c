@@ -36,6 +36,8 @@
  * Integer division rounds toward negative infinity.
  * PIKE_ARM64_MOD_INT=1 enables the corresponding integer remainder.
  *
+ * PIKE_ARM64_SUBTRACT=1 enables checked two-operand integer subtraction.
+ *
  * naming conventions:
  *
  *  <op>_reg_reg(dst, a, b)
@@ -2104,6 +2106,44 @@ MACRO void arm64_debug_instr_prologue_2(PIKE_INSTR_T instr, INT32 arg1, INT32 ar
 #define arm64_debug_instr_prologue_0(a) do { } while(0)
 #endif
 
+static void arm64_subtract_ints(void)
+{
+  const INT32 left_offset = -2*(INT32)sizeof(struct svalue);
+  const INT32 right_offset = -(INT32)sizeof(struct svalue);
+  struct label fallback, done;
+  enum arm64_register left = ra_alloc_any(), right = ra_alloc_any();
+
+  label_init(&fallback);
+  label_init(&done);
+  arm64_load_sp_reg();
+  load32_reg_imm(left, ARM_REG_PIKE_SP,
+                 left_offset + (INT32)OFFSETOF(svalue, tu));
+  load32_reg_imm(right, ARM_REG_PIKE_SP,
+                 right_offset + (INT32)OFFSETOF(svalue, tu));
+  ARM_ASSERT(TYPE_SUBTYPE(PIKE_T_INT, NUMBER_NUMBER) == 0);
+  or32_reg_reg(left, left, right);
+  cbnz32_imm(left, label_dist(&fallback));
+
+  load_svalue_int(left, ARM_REG_PIKE_SP, left_offset);
+  load_svalue_int(right, ARM_REG_PIKE_SP, right_offset);
+#if SIZEOF_INT_TYPE == 4
+  subs32_reg_reg(left, left, right);
+#else
+  subs64_reg_reg(left, left, right);
+#endif
+  b_imm_cond(label_dist(&fallback), ARM_COND_VS);
+  store_svalue_int(left, ARM_REG_PIKE_SP, left_offset);
+  ra_free(right);
+  ra_free(left);
+  arm64_change_sp(-1);
+  b_imm(label_dist(&done));
+
+  /* The helper sees both original operands and the original stack pointer. */
+  label_generate(&fallback);
+  arm64_call_c_opcode_slowpath(F_SUBTRACT);
+  label_generate(&done);
+}
+
 static void low_ins_f_byte(unsigned int opcode)
 {
   int flags;
@@ -2392,6 +2432,14 @@ static void low_ins_f_byte(unsigned int opcode)
       arm64_maybe_update_pc();
       arm64_call_efun(f_add, 2);
       return;
+  case F_SUBTRACT: {
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv("PIKE_ARM64_SUBTRACT") != NULL;
+    if (!enabled) break;
+    arm64_debug_instr_prologue_0(opcode);
+    arm64_subtract_ints();
+    return;
+  }
   case F_ADD_INTS:
       {
           struct label end, slow;

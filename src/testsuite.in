@@ -602,6 +602,22 @@ test_any([[
   return 1;
 ]], 1)
 
+// Binary subtraction must preserve the result and operands across overflow.
+test_any([[
+  array difference(mixed a, mixed b) { return ({ a - b, a, b }); }
+  array values = ({ UNDEFINED, 0, 1, -1, Int.NATIVE_MIN, Int.NATIVE_MAX,
+                    1 << 90, -(1 << 90) });
+  foreach (values, int a) foreach (values, int b) {
+    int expected = (int)(Gmp.mpz(a) - Gmp.mpz(b));
+    array result = difference(a, b);
+    if (!equal(result, ({ expected, a, b })) ||
+        zero_type(result[1]) != zero_type(a) ||
+        zero_type(result[2]) != zero_type(b))
+      return 0;
+  }
+  return equal(difference("abcdab", "ab"), ({ "cd", "abcdab", "ab" }));
+]], 1)
+
 // The left operand can name a version from before the right operand's
 // increments. Subtraction must publish that version on an overflow exit.
 test_any([[
