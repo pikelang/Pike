@@ -216,6 +216,11 @@ dnl image() renders both the alt text and the title attribute correctly.
 test_eq(Parser.Markdown.parse("![a](/i.png \"Real Title\")\n"),
         "<p><img alt=\"a\" src=\"/i.png\" title=\"Real Title\"></p>\n")
 
+dnl LaTeXRenderer->image() emits balanced braces.
+test_eq(Parser.Markdown.parse("![a](/i.png)\n",
+          ([ "renderer" : Parser.Markdown.LaTeXRenderer ])),
+        "\\par{\\includegraphics{/i.png}}\n")
+
 dnl An ordered list that starts at a number other than 1 keeps that
 dnl start number in the rendered <ol>.
 test_eq(Parser.Markdown.parse("3. three\n4. four\n"),

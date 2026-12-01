@@ -1491,6 +1491,6 @@ class LaTeXRenderer
   //!
   string image(string url, string title, string text, mapping token)
   {
-    return sprintf("\\includegraphics{%s}}", url);
+    return sprintf("\\includegraphics{%s}", url);
   }
 }
