@@ -187,6 +187,30 @@ test_any_equal([[
   return res;
 ]], ({ ([ "a":"1", "b":"2" ]), 1, 1, 1 }))
 
+dnl A corrupt database gives errors, not missing keys.
+test_any_equal([[
+  string path = "gdbm_corrupt.gdbm";
+  rm(path);
+  object db = Gdbm.DB(path);
+  for (int i = 0; i < 2000; i++) db->store("key" + i, "x" * 200);
+  db->close();
+  db = Gdbm.DB(path, "r");
+  Stdio.File f = Stdio.File(path, "rw");
+  int size = f->stat()->size;
+  f->seek(4096);
+  f->write("\xff" * (size - 4096));
+  f->close();
+  int found;
+  mixed err;
+  for (int i = 0; i < 2000 && !err; i++)
+    err = catch { if (db->fetch("key" + i)) found++; };
+  array res = ({ !!err, !!catch { db->fetch("key1"); },
+                 !!catch { foreach(db; string k; string v); } });
+  db->close();
+  rm(path);
+  return res;
+]], ({ 1, 1, 1 }))
+
 cond_end // Gdbm
 
 END_MARKER
