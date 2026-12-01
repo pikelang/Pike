@@ -221,6 +221,37 @@ test_eq(Parser.Markdown.parse("![a](/i.png)\n",
           ([ "renderer" : Parser.Markdown.LaTeXRenderer ])),
         "\\par{\\includegraphics{/i.png}}\n")
 
+dnl GFM task lists.
+test_eq(Parser.Markdown.parse("- [ ] todo\n- [x] done\n- [X] Done\n"
+                              "- plain\n- [y] no\n"),
+        "<ul>\n"
+        "<li><input disabled=\"\" type=\"checkbox\"> todo</li>\n"
+        "<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> done</li>\n"
+        "<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> Done</li>\n"
+        "<li>plain</li>\n"
+        "<li>[y] no</li>\n"
+        "</ul>\n")
+dnl In a loose list the checkbox goes inside the first paragraph.
+test_eq(Parser.Markdown.parse("- [ ] a\n\n- [x] b\n"),
+        "<ul>\n"
+        "<li><p><input disabled=\"\" type=\"checkbox\"> a</p>\n"
+        "</li>\n"
+        "<li><p><input checked=\"\" disabled=\"\" type=\"checkbox\"> b</p>\n"
+        "</li>\n"
+        "</ul>\n")
+test_eq(Parser.Markdown.parse("1. [x] a\n", ([ "xhtml" : true ])),
+        "<ol>\n"
+        "<li><input checked=\"\" disabled=\"\" type=\"checkbox\"/> a</li>\n"
+        "</ol>\n")
+test_eq(Parser.Markdown.parse("- [ ] a\n", ([ "task_lists" : false ])),
+        "<ul>\n<li>[ ] a</li>\n</ul>\n")
+test_eq(Parser.Markdown.parse("- [ ] a\n", ([ "gfm" : false ])),
+        "<ul>\n<li>[ ] a</li>\n</ul>\n")
+test_eq(Parser.Markdown.parse("- [ ] a\n- [x] b\n",
+          ([ "renderer" : Parser.Markdown.LaTeXRenderer ])),
+        "\\begin{itemize}\n\\item $\\square$ a\n"
+        "\\item $\\boxtimes$ b\n\\end{itemize}\n")
+
 dnl An ordered list that starts at a number other than 1 keeps that
 dnl start number in the rendered <ol>.
 test_eq(Parser.Markdown.parse("3. three\n4. four\n"),
