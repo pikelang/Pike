@@ -27,17 +27,18 @@
 extern struct program *image_colortable_program;
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule XBM
-**!
-**! Decode and encode X BitMap images.
-**!
-**! This is a monochrome format historically used in the X Window
-**! System. It is a plain text image format, mainly used for storing
-**! cursor and icon bitmaps used in the X GUI. The XBM format was
-**! officially deprecated in 1989, replaced with the XPM format.
-*/
+/*! @module Image
+ */
+
+/*! @module XBM
+ *!
+ *! Decode and encode X BitMap images.
+ *!
+ *! This is a monochrome format historically used in the X Window
+ *! System. It is a plain text image format, mainly used for storing
+ *! cursor and icon bitmaps used in the X GUI. The XBM format was
+ *! officially deprecated in 1989, replaced with the XPM format.
+ */
 
 
 #define SWAP_S(x) ((unsigned short)((((x)&0x00ff)<<8) | ((x)&0xff00)>>8))
@@ -198,13 +199,13 @@ static struct pike_string *save_xbm( struct image *i, struct pike_string *name )
 
 
 
-/*
-**! method object decode(string data)
-**! 	Decodes a XBM image.
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl object decode(string data)
+ *!
+ *! Decodes a XBM image.
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 static void image_xbm_decode( INT32 args )
 {
   struct pike_string *data;
@@ -216,23 +217,23 @@ static void image_xbm_decode( INT32 args )
 }
 
 
-/*
-**! method mapping _decode(string data)
-**! method mapping _decode(string data, mapping options)
-**! 	Decodes a XBM image to a mapping.
-**!
-**! 	<pre>
-**!         Supported options:
-**!        ([
-**!           "fg":({fgcolor}),    // Foreground color. Default black
-**!           "bg":({bgcolor}),    // Background color. Default white
-**!           "invert":1,          // Invert the mask
-**!         ])
-**!	</pre>
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl mapping _decode(string data)
+ *! @decl mapping _decode(string data, mapping options)
+ *!
+ *! Decodes a XBM image to a mapping.
+ *!
+ *! @pre{
+ *!  Supported options:
+ *! ([
+ *!    "fg":({fgcolor}),    // Foreground color. Default black
+ *!    "bg":({bgcolor}),    // Background color. Default white
+ *!    "invert":1,          // Invert the mask
+ *!  ])
+ *! @}
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 
 
 static struct pike_string *param_fg;
@@ -355,20 +356,20 @@ static void image_xbm__decode( INT32 args )
 
 
 
-/*
-**! method string encode(object image)
-**! method string encode(object image, mapping options)
-**! 	Encodes a XBM image.
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero or more encoding options.
-**!
-**!	<pre>
-**!	normal options:
-**!	    "name":"xbm_image_name"
-**!		The name of the XBM. Defaults to 'image'
-**!	</pre>
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode(object image, mapping options)
+ *!
+ *! Encodes a XBM image.
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero or more encoding options.
+ *!
+ *! @pre{
+ *!    normal options:
+ *!        "name":"xbm_image_name"
+ *!            The name of the XBM. Defaults to 'image'
+ *!    @}
+ */
 
 static struct pike_string *param_name;
 void image_xbm_encode( INT32 args )
@@ -429,3 +430,9 @@ void exit_image_xbm(void)
    free_string(param_bg);
    free_string(param_invert);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

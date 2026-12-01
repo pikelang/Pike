@@ -28,20 +28,21 @@
 extern struct program *image_colortable_program;
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule PCX
-**!
-**! PCX, standing for Personal Computer Exchange, is an image file
-**! format developed by the now-defunct ZSoft Corporation of Marietta,
-**! Georgia. It was the native file format for PC Paintbrush and
-**! became one of the first widely accepted DOS imaging standards,
-**! although it has since been succeeded by more sophisticated image
-**! formats, such as BMP, JPEG, and PNG. PCX files commonly stored
-**! palette-indexed images ranging from 2 or 4 colors to 16 and 256
-**! colors, although the format has been extended to record true-color
-**! (24-bit) images as well.
-*/
+/*! @module Image
+ */
+
+/*! @module PCX
+ *!
+ *! PCX, standing for Personal Computer Exchange, is an image file
+ *! format developed by the now-defunct ZSoft Corporation of Marietta,
+ *! Georgia. It was the native file format for PC Paintbrush and
+ *! became one of the first widely accepted DOS imaging standards,
+ *! although it has since been succeeded by more sophisticated image
+ *! formats, such as BMP, JPEG, and PNG. PCX files commonly stored
+ *! palette-indexed images ranging from 2 or 4 colors to 16 and 256
+ *! colors, although the format has been extended to record true-color
+ *! (24-bit) images as well.
+ */
 
 struct buffer
 {
@@ -341,13 +342,13 @@ static struct object *low_pcx_decode( struct pike_string *data )
 }
 
 
-/*
-**! method object decode(string data)
-**! 	Decodes a PCX image.
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl object decode(string data)
+ *!
+ *! Decodes a PCX image.
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 void image_pcx_decode( INT32 args )
 {
   struct pike_string *data;
@@ -359,13 +360,13 @@ void image_pcx_decode( INT32 args )
 }
 
 
-/*
-**! method mapping _decode(string data)
-**! 	Decodes a PCX image to a mapping.
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl mapping _decode(string data)
+ *!
+ *! Decodes a PCX image to a mapping.
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 void image_pcx__decode( INT32 args )
 {
   image_pcx_decode( args );
@@ -378,29 +379,29 @@ void image_pcx__decode( INT32 args )
 
 static struct pike_string *opt_raw,  *opt_dpy,  *opt_xdpy,  *opt_colortable,
                           *opt_ydpy,  *opt_xoffset, *opt_yoffset;
-/*
-**! method string encode(object image)
-**! method string encode(object image, mapping options)
-**! method string _encode(object image)
-**! method string _encode(object image, mapping options)
-**! 	Encodes a PCX image.  The _encode and the encode functions are identical
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero or more encoding options:
-**!
-**!	<pre>
-**!	normal options:
-**!	    "raw":1
-**!		Do not RLE encode the image
-**!	    "dpy":int
-**!	    "xdpy":int
-**!	    "ydpy":int
-**!		Image resolution (in pixels/inch, integer numbers)
-**!	    "xoffset":int
-**!	    "yoffset":int
-**!		Image offset (not used by most programs, but gimp uses it)
-**!	</pre>
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode(object image, mapping options)
+ *! @decl string _encode(object image)
+ *! @decl string _encode(object image, mapping options)
+ *!
+ *! Encodes a PCX image.  The _encode and the encode functions are identical
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero or more encoding options:
+ *!
+ *! @pre{
+ *!    normal options:
+ *!        "raw":1
+ *!            Do not RLE encode the image
+ *!        "dpy":int
+ *!        "xdpy":int
+ *!        "ydpy":int
+ *!            Image resolution (in pixels/inch, integer numbers)
+ *!        "xoffset":int
+ *!        "yoffset":int
+ *!            Image offset (not used by most programs, but gimp uses it)
+ *!    @}
+ */
 
 struct options
 {
@@ -647,3 +648,9 @@ void exit_image_pcx(void)
    free_string(opt_colortable);
    free_string(opt_yoffset);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

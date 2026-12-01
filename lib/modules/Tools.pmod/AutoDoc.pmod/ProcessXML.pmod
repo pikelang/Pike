@@ -627,7 +627,8 @@ string moveImages(string docXMLFile,
 			    n,
 			    SimpleTextNode("\n"),
 			 }));
-  return root->html_of_node();
+  // The parser has decoded the UTF-8, so encode it again.
+  return string_to_utf8(root->html_of_node());
 }
 
 //========================================================================

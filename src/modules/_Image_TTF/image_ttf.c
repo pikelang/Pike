@@ -52,17 +52,17 @@ static struct pike_string *param_quality;
 
 #ifdef HAVE_LIBTTF
 
-/*
-**! module Image
-**! submodule TTF
-**!
-**!	This module adds TTF (Truetype font) capability
-**!	to the Image module.
-**!
-**! note
-**!	This module needs the <tt>libttf</tt> "Freetype" library
-**!
-*/
+/*! @module Image
+ */
+
+/*! @module TTF
+ *!
+ *! This module adds TTF (Truetype font) capability
+ *! to the Image module.
+ *!
+ *! @note
+ *!   This module needs the @tt{libttf@} "Freetype" library
+ */
 
 void my_tt_error(char *where,char *extra,int err)
 {
@@ -192,27 +192,26 @@ void my_tt_error(char *where,char *extra,int err)
 	 where,extra,err,errc);
 }
 
-/*
-**! method object `()(string filename)
-**! method object `()(string filename,mapping options)
-**!
-**!	Makes a new TTF Face object.
-**!
-**! returns 0 if failed.
-**!
-**! arg string filename
-**!	The filename of the <tt>TTF</tt> font or the <tt>TTC</tt>
-**!	font collection.
-**!
-**! arg mapping options
-**!	<pre>
-**!	advanced options:
-**!	    "face":int
-**!             If opening a font collection,  '<tt>.TTC</tt>',
-**!		this is used to get other fonts than the first.
-**!	</pre>
-**!
-*/
+/*! @decl object `()(string filename)
+ *! @decl object `()(string filename,mapping options)
+ *!
+ *! Makes a new TTF Face object.
+ *!
+ *! @param filename
+ *!   The filename of the @tt{TTF@} font or the @tt{TTC@}
+ *!   font collection.
+ *!
+ *! @param options
+ *!   @pre{
+ *!   advanced options:
+ *!       "face":int
+ *!        If opening a font collection,  '@tt{.TTC@}',
+ *!           this is used to get other fonts than the first.
+ *!   @}
+ *!
+ *! @returns
+ *!   0 if failed.
+ */
 
 struct image_ttf_face_struct
 {
@@ -253,11 +252,10 @@ static void image_ttf_make(INT32 args)
    push_object(o);
 }
 
-/*
-**! class Face
-**!
-**!	This represents instances of TTF Faces.
-*/
+/*! @class Face
+ *!
+ *! This represents instances of TTF Faces.
+ */
 
 #define THISOBJ (Pike_fp->current_object)
 #define THISf ((struct image_ttf_face_struct *)get_storage(THISOBJ,image_ttf_face_program))
@@ -279,17 +277,18 @@ static void image_ttf_faceinstance_exit(struct object *UNUSED(o))
 }
 
 #ifdef TTF_DEBUG_INFO
-/*
-**! method mapping properties()
-**!     This gives back a structure of the face's properties.
-**!	Most of this stuff is information you can skip.
-**!
-**!	The most interesting item to look at may be
-**!	<tt>->num_Faces</tt>, which describes the number of faces
-**!	in a <tt>.TTC</tt> font collection.
-**!
-**! returns a mapping of a lot of properties
-*/
+/*! @decl mapping properties()
+ *!
+ *! This gives back a structure of the face's properties.
+ *! Most of this stuff is information you can skip.
+ *!
+ *! The most interesting item to look at may be
+ *! @tt{->num_Faces@}, which describes the number of faces
+ *! in a @tt{.TTC@} font collection.
+ *!
+ *! @returns
+ *!   a mapping of a lot of properties
+ */
 
 static void image_ttf_face_properties(INT32 args)
 {
@@ -445,14 +444,15 @@ static void image_ttf_face_properties(INT32 args)
 }
 #endif /* TTF_DEBUG_INFO */
 
-/*
-**! method object flush()
-**!     This flushes all cached information.
-**!	Might be used to save memory - the face
-**!	information is read back from disk upon need.
-**!
-**! returns the object being called
-*/
+/*! @decl object flush()
+ *!
+ *! This flushes all cached information.
+ *! Might be used to save memory - the face
+ *! information is read back from disk upon need.
+ *!
+ *! @returns
+ *!   the object being called
+ */
 
 static void image_ttf_face_flush(INT32 args)
 {
@@ -465,43 +465,44 @@ static void image_ttf_face_flush(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method mapping names()
-**! method array(array) _names()
-**!     Gives back the names or the complete name-list
-**!	of this face.
-**!
-**!     The result from <ref>names</ref>() is a mapping,
-**!	which has any or all of these indices:
-**!	<pre>
-**!	"copyright":   ("Copyright the Foo Corporation...bla bla")
-**!	"family":      ("My Little Font")
-**!	"style":       ("Bold")
-**!	"full":	       ("Foo: My Little Font: 1998")
-**!	"expose":      ("My Little Font Bold")
-**!	"version":     ("June 1, 1998; 1.00, ...")
-**!	"postscript":  ("MyLittleFont-Bold")
-**!	"trademark":   ("MyLittleFont is a registered...bla bla")
-**!	</pre>
-**!
-**!	This is extracted from the information from _names(),
-**!	and fit into pike-strings using unicode or iso-8859-1,
-**!	if possible.
-**!
-**!     The result from <ref>_names</ref>() is a
-**!	matrix, on this form: <pre>
-**!	     ({ ({ int platform, encoding, language, id, string name }),
-**!	        ({ int platform, encoding, language, id, string name }),
-**!             ...
-**!	     })
-**!     </pre>
-**!
-**! returns the name as a mapping to string or the names as a matrix
-**!
-**! note:
-**!	To use the values from <ref>_names</ref>(),
-**!	check the TrueType standard documentation.
-*/
+/*! @decl mapping names()
+ *! @decl array(array) _names()
+ *!
+ *! Gives back the names or the complete name-list
+ *! of this face.
+ *!
+ *! The result from @[names]() is a mapping,
+ *! which has any or all of these indices:
+ *! @pre{
+ *!    "copyright":   ("Copyright the Foo Corporation...bla bla")
+ *!    "family":      ("My Little Font")
+ *!    "style":       ("Bold")
+ *!    "full":        ("Foo: My Little Font: 1998")
+ *!    "expose":      ("My Little Font Bold")
+ *!    "version":     ("June 1, 1998; 1.00, ...")
+ *!    "postscript":  ("MyLittleFont-Bold")
+ *!    "trademark":   ("MyLittleFont is a registered...bla bla")
+ *!    @}
+ *!
+ *! This is extracted from the information from _names(),
+ *! and fit into pike-strings using unicode or iso-8859-1,
+ *! if possible.
+ *!
+ *! The result from @[_names]() is a
+ *! matrix, on this form: @pre{
+ *!         ({ ({ int platform, encoding, language, id, string name }),
+ *!            ({ int platform, encoding, language, id, string name }),
+ *!         ...
+ *!         })
+ *! @}
+ *!
+ *! @returns
+ *!   the name as a mapping to string or the names as a matrix
+ *!
+ *! @note
+ *!   To use the values from @[_names](),
+ *!   check the TrueType standard documentation.
+ */
 
 static void image_ttf_face__names(INT32 args)
 {
@@ -595,13 +596,14 @@ static void image_ttf_face_names(INT32 args)
    pop_stack();
 }
 
-/*
-**! method object `()()
-**!     This instantiates the face for normal usage -
-**!	to convert font data to images.
-**!
-**! returns a <ref>Image.TTF.FaceInstance</ref> object.
-*/
+/*! @decl object `()()
+ *!
+ *! This instantiates the face for normal usage -
+ *! to convert font data to images.
+ *!
+ *! @returns
+ *!   a @[Image.TTF.FaceInstance] object.
+ */
 
 static void image_ttf_face_make(INT32 args)
 {
@@ -611,14 +613,19 @@ static void image_ttf_face_make(INT32 args)
    push_object(clone_object(image_ttf_faceinstance_program,1));
 }
 
-/*
-**! class FaceInstance
-**!     This is the instance of a face, with geometrics,
-**!	encodings and stuff.
-**!
-**! method void create(object face)
-**!	creates a new Instance from a face.
-*/
+/*! @endclass
+ */
+
+/*! @class FaceInstance
+ *!
+ *! This is the instance of a face, with geometrics,
+ *! encodings and stuff.
+ */
+
+/*! @decl void create(object face)
+ *!
+ *! creates a new Instance from a face.
+ */
 
 static void ttf_instance_setc(struct image_ttf_face_struct *face_s,
 			      struct image_ttf_faceinstance_struct *face_i,
@@ -1322,3 +1329,12 @@ PIKE_MODULE_INIT
    }
 #endif /* HAVE_LIBTTF */
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

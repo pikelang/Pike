@@ -4,10 +4,6 @@
 || for more information.
 */
 
-/*
-**! module Image
-*/
-
 typedef unsigned short lzwcode_t; /* no more than 12 bits used */
 #define LZWCNULL ((lzwcode_t)(~0))
 

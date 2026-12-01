@@ -32,13 +32,15 @@ extern struct program *image_program;
 #endif
 
 
-/*
-**! module Image
-**! submodule XFace
-**!
-**! note
-**!	This module uses <tt>libgmp</tt>.
-*/
+/*! @module Image
+ */
+
+/*! @module XFace
+ *!
+ *!
+ *! @note
+ *!   This module uses @tt{libgmp@}.
+ */
 
 
 static const unsigned char tab[] = {
@@ -345,15 +347,14 @@ static struct pike_string *encodeface(rgb_group *in)
 }
 
 
-/*
-**! method object decode(string data)
-**! method object decode(string data, mapping options)
-**! 	Decodes an X-Face image.
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero options.
-**!
-*/
+/*! @decl object decode(string data)
+ *! @decl object decode(string data, mapping options)
+ *!
+ *! Decodes an X-Face image.
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero options.
+ */
 
 static void image_xface_decode(INT32 args)
 {
@@ -379,18 +380,17 @@ static void image_xface_decode(INT32 args)
 }
 
 
-/*
-**! method string encode(object img)
-**! method string encode(object img, mapping options)
-**! 	Encodes an X-Face image.
-**!
-**!     The <tt>img</tt> argument must be an image of the dimensions
-**!     48 by 48 pixels.  All non-black pixels will be considered white.
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero options.
-**!
-*/
+/*! @decl string encode(object img)
+ *! @decl string encode(object img, mapping options)
+ *!
+ *! Encodes an X-Face image.
+ *!
+ *! The @tt{img@} argument must be an image of the dimensions
+ *! 48 by 48 pixels.  All non-black pixels will be considered white.
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero options.
+ */
 
 static void image_xface_encode(INT32 args)
 {
@@ -420,27 +420,26 @@ static void image_xface_encode(INT32 args)
   }
 }
 
-/*
-**! method object decode_header(string data)
-**! method object decode_header(string data, mapping options)
-**! 	Decodes an X-Face image header.
-**!
-**!	<pre>
-**!	    "xsize":int
-**!	    "ysize":int
-**!		size of image
-**!	    "type":"image/x-xface"
-**!		file type information
-**!	</pre>
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero options.
-**!
-**! note
-**!	There aint no such thing as a X-Face image header.
-**!	This stuff tells the characteristics of an X-Face image.
-**!
-*/
+/*! @decl object decode_header(string data)
+ *! @decl object decode_header(string data, mapping options)
+ *!
+ *! Decodes an X-Face image header.
+ *!
+ *! @pre{
+ *!        "xsize":int
+ *!        "ysize":int
+ *!            size of image
+ *!        "type":"image/x-xface"
+ *!            file type information
+ *!    @}
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero options.
+ *!
+ *! @note
+ *!   There aint no such thing as a X-Face image header.
+ *!   This stuff tells the characteristics of an X-Face image.
+ */
 
 static void image_xface_decode_header(INT32 args)
 {
@@ -488,3 +487,9 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("encode",image_xface_encode,tFunc(tObj tOr(tVoid,tMap(tStr,tInt)),tOr(tStr, tZero)),0);
    }
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

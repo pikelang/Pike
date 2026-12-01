@@ -4,10 +4,6 @@
 || for more information.
 */
 
-/*
-**! module Image
-*/
-
 #ifdef PIKE_IMAGE_COLORTABLE_H
 #error colortable.h included twice
 #endif

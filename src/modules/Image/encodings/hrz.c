@@ -22,24 +22,24 @@
 
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule HRZ
-**!
-**! HRZ is rather trivial, and not really useful, but:
-**!
-**! The HRZ file is always 256x240 with RGB values from 0 to 63.
-**! No compression, no header, just the raw RGB data.
-**! HRZ is (was?) used for amateur radio slow-scan TV.
-*/
+/*! @module Image
+ */
 
-/*
-**! method object decode(string data)
-**! method mapping _decode(string data)
-**! method string encode(object image)
-**!
-**! Handle encoding and decoding of HRZ images.
-*/
+/*! @module HRZ
+ *!
+ *! HRZ is rather trivial, and not really useful, but:
+ *!
+ *! The HRZ file is always 256x240 with RGB values from 0 to 63.
+ *! No compression, no header, just the raw RGB data.
+ *! HRZ is (was?) used for amateur radio slow-scan TV.
+ */
+
+/*! @decl object decode(string data)
+ *! @decl mapping _decode(string data)
+ *! @decl string encode(object image)
+ *!
+ *! Handle encoding and decoding of HRZ images.
+ */
 
 void image_hrz_f_decode(INT32 args)
 {
@@ -113,3 +113,9 @@ void init_image_hrz(void)
 void exit_image_hrz(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

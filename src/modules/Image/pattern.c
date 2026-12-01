@@ -4,10 +4,11 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! class Image
-*/
+/*! @module Image
+ */
+
+/*! @class Image
+ */
 
 #include "global.h"
 
@@ -334,29 +335,35 @@ static void init_colorrange(rgb_group *cr,struct svalue *s,char *where)
 	      : ( Pike_error("illegal argument(s) to %s\n", where), 0 ) ) ) \
       : def )
 
-/*
-**! method object noise(array(float|int|array(int)) colorrange)
-**! method object noise(array(float|int|array(int)) colorrange,float scale,float xdiff,float ydiff,float cscale)
-**! 	Gives a new image with the old image's size,
-**!	filled width a 'noise' pattern.
-**!
-**!	The random seed may be different with each instance of pike.
-**!
-**!	Example:
-**!	<tt>->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );</tt>
-**!	<br><illustration>return Image.Image(200,100)->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );</illustration>
-**!
-**! arg array(float|int|array(int)) colorrange
-**! 	colorrange table
-**! arg float scale
-**!	default value is 0.1
-**! arg float xdiff
-**! arg float ydiff
-**!	default value is 0,0
-**! arg float cscale
-**!	default value is 1
-**! see also: turbulence
-*/
+/*! @decl object noise(array(float|int|array(int)) colorrange)
+ *! @decl object noise(array(float|int|array(int)) colorrange,float scale,float xdiff,float ydiff,float cscale)
+ *!
+ *! Gives a new image with the old image's size,
+ *! filled width a 'noise' pattern.
+ *!
+ *! The random seed may be different with each instance of pike.
+ *!
+ *! Example:
+ *! @tt{->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );@}
+ *!
+ *! @illustration{return Image.Image(200,100)->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );@}
+ *!
+ *! @param colorrange
+ *!   colorrange table
+ *!
+ *! @param scale
+ *!   default value is 0.1
+ *!
+ *! @param xdiff
+ *! @param ydiff
+ *!   default value is 0,0
+ *!
+ *! @param cscale
+ *!   default value is 1
+ *!
+ *! @seealso
+ *!   @[turbulence]
+ */
 
 void image_noise(INT32 args)
 {
@@ -405,31 +412,40 @@ void image_noise(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object turbulence(array(float|int|array(int)) colorrange)
-**! method object turbulence(array(float|int|array(int)) colorrange,int octaves,float scale,float xdiff,float ydiff,float cscale)
-**! 	gives a new image with the old image's size,
-**!	filled width a 'turbulence' pattern
-**!
-**!	The random seed may be different with each instance of pike.
-**!
-**!	Example: <br>
-**!	<tt>->turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Color.black}) );</tt>
-**!	<br><illustration>return Image.Image(200,100)->
-**!     turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Image.Color.black}));</illustration>
-**! arg array(float|int|array(int)) colorrange
-**! 	colorrange table
-**! arg int octaves
-**!	default value is 3
-**! arg float scale
-**!	default value is 0.1
-**! arg float xdiff
-**! arg float ydiff
-**!	default value is 0,0
-**! arg float cscale
-**!	default value is 2
-**! see also: noise, Image.Color
-*/
+/*! @decl object turbulence(array(float|int|array(int)) colorrange)
+ *! @decl object turbulence(array(float|int|array(int)) colorrange,int octaves,float scale,float xdiff,float ydiff,float cscale)
+ *!
+ *! gives a new image with the old image's size,
+ *! filled width a 'turbulence' pattern
+ *!
+ *! The random seed may be different with each instance of pike.
+ *!
+ *! Example:
+ *!
+ *! @tt{->turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Color.black}) );@}
+ *!
+ *! @illustration{return Image.Image(200,100)->
+ *! turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Image.Color.black}));@}
+ *!
+ *! @param colorrange
+ *!   colorrange table
+ *!
+ *! @param octaves
+ *!   default value is 3
+ *!
+ *! @param scale
+ *!   default value is 0.1
+ *!
+ *! @param xdiff
+ *! @param ydiff
+ *!   default value is 0,0
+ *!
+ *! @param cscale
+ *!   default value is 2
+ *!
+ *! @seealso
+ *!   @[noise], @[Image.Color]
+ */
 
 void image_turbulence(INT32 args)
 {
@@ -492,37 +508,40 @@ void image_turbulence(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object random()
-**! method object random(int seed)
-**! method object random(function(int:string) random)
-**! method object randomgrey()
-**! method object randomgrey(int seed)
-**! method object randomgrey(function(int:string) random)
-**! 	Gives a randomized image;<br>
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->random()</illustration></td>
-**!	<td><illustration> return lena()->random(17)</illustration></td>
-**!	<td><illustration> return lena()->random(17)->grey()</illustration></td>
-**!	<td><illustration> return lena()->random(17)->color(255,0,0)</illustration></td>
-**!	<td><illustration> return lena()->random(17)->color(255,0,0)->grey(1,0,0)</illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->random()</td>
-**!	<td>->random(17)</td>
-**!	<td>greyed<br>(same again)</td>
-**!	<td>color(red)<br>(same again)</td>
-**!	<td>...red channel<br></td>
-**!	</tr></table>
-**!
-**!	Use with -><ref>grey</ref>() or -><ref>color</ref>()
-**!	for one-color-results.
-**!
-**! returns a new image
-**!
-**! see also test, noise
-*/
+/*! @decl object random()
+ *! @decl object random(int seed)
+ *! @decl object random(function(int:string) random)
+ *! @decl object randomgrey()
+ *! @decl object randomgrey(int seed)
+ *! @decl object randomgrey(function(int:string) random)
+ *!
+ *! Gives a randomized image;
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random()@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random(17)@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random(17)->grey()@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random(17)->color(255,0,0)@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random(17)->color(255,0,0)->grey(1,0,0)@}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->random()@xml{</td>@}
+ *! @xml{<td>@}->random(17)@xml{</td>@}
+ *! @xml{<td>@}greyed@xml{<br/>@}(same again)@xml{</td>@}
+ *! @xml{<td>@}color(red)@xml{<br/>@}(same again)@xml{</td>@}
+ *! @xml{<td>@}...red channel@xml{<br/>@}@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! Use with ->@[grey]() or ->@[color]()
+ *! for one-color-results.
+ *!
+ *! @returns
+ *!   a new image
+ *!
+ *! @seealso
+ *!   @[test], @[noise]
+ */
 
 static void select_random_string(INT32 args)
 {
@@ -612,3 +631,9 @@ void image_randomgrey(INT32 args)
 
    push_object(o);
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

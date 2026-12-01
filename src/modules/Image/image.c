@@ -4,102 +4,113 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! Image processing, decoding/loading and encoding/saving.
-**!
-**! Some starting points:
-**! <ref>Image.Image</ref> - The main image object <br>
-**! <ref>Image.load</ref>, <ref>Image.load_layers</ref>  - Loads and decodes data <br>
-**! <ref>Image.lay</ref> - The base image layer compositing method <br>
-**!
-**! class Image
-**!
-**!	The main object of the <ref>Image</ref> module, this object
-**!	is used as drawing area, mask or result of operations.
-**!
-**!	basic: <br>
-**!	<ref>clear</ref>,
-**!	<ref>clone</ref>,
-**!	<ref>create</ref>,
-**!	<ref>xsize</ref>,
-**!	<ref>ysize</ref>
-**!
-**!	plain drawing: <br>
-**!	<ref>box</ref>,
-**!	<ref>circle</ref>,
-**!	<ref>getpixel</ref>,
-**!	<ref>line</ref>,
-**!	<ref>setcolor</ref>,
-**!	<ref>setpixel</ref>,
-**!	<ref>threshold</ref>,
-**!	<ref>polyfill</ref>
-**!
-**!	operators: <br>
-**!	<ref>`&</ref>,
-**!	<ref>`*</ref>,
-**!	<ref>`+</ref>,
-**!	<ref>`-</ref>,
-**!	<ref>`==</ref>,
-**!	<ref>`></ref>,
-**!	<ref>`&lt;</ref>,
-**!	<ref>`|</ref>
-**!
-**!	pasting images: <br>
-**!	<ref>paste</ref>,
-**!	<ref>paste_alpha</ref>,
-**!	<ref>paste_alpha_color</ref>,
-**!	<ref>paste_mask</ref>
-**!
-**!	getting subimages, scaling, rotating: <br>
-**!	<ref>autocrop</ref>,
-**!	<ref>clone</ref>,
-**!	<ref>copy</ref>,
-**!	<ref>dct</ref>,
-**!	<ref>mirrorx</ref>,
-**!	<ref>rotate</ref>,
-**!	<ref>rotate_ccw</ref>,
-**!	<ref>rotate_cw</ref>,
-**!	<ref>rotate_expand</ref>,
-**!	<ref>scale</ref>,
-**!	<ref>skewx</ref>,
-**!	<ref>skewx_expand</ref>,
-**!	<ref>skewy</ref>,
-**!	<ref>skewy_expand</ref>
-**!
-**!	calculation by pixels: <br>
-**!	<ref>apply_matrix</ref>,
-**!	<ref>change_color</ref>,
-**!	<ref>color</ref>,
-**!	<ref>distancesq</ref>,
-**!	<ref>grey</ref>,
-**!	<ref>invert</ref>,
-**!	<ref>modify_by_intensity</ref>,
-**!	<ref>outline</ref>
-**!	<ref>select_from</ref>,
-**!	<ref>rgb_to_hsv</ref>,
-**!	<ref>hsv_to_rgb</ref>,
-**!	<ref>rgb_to_yuv</ref>,
-**!	<ref>yuv_to_rgb</ref>,<br>
-**!
-**!	<ref>average</ref>,
-**!	<ref>max</ref>,
-**!	<ref>min</ref>,
-**!	<ref>sum</ref>,
-**!	<ref>sumf</ref>,
-**!	<ref>find_min</ref>,
-**!	<ref>find_max</ref>
-**!
-**!	special pattern drawing:<br>
-**!	<ref>noise</ref>,
-**!	<ref>turbulence</ref>,
-**!	<ref>test</ref>,
-**!	<ref>tuned_box</ref>,
-**!	<ref>gradients</ref>,
-**!	<ref>random</ref>
-**!
-**! see also: Image, Image.Font, Image.Colortable, Image.X
-*/
+/*! @module Image
+ *!
+ *! Image processing, decoding/loading and encoding/saving.
+ *!
+ *! Some starting points:
+ *! @[Image.Image] - The main image object
+ *!
+ *! @[Image.load], @[Image.load_layers]  - Loads and decodes data
+ *!
+ *! @[Image.lay] - The base image layer compositing method
+ */
+
+/*! @class Image
+ *!
+ *! The main object of the @[Image] module, this object
+ *! is used as drawing area, mask or result of operations.
+ *!
+ *! basic:
+ *!
+ *! @[clear],
+ *! @[clone],
+ *! @[create],
+ *! @[xsize],
+ *! @[ysize]
+ *!
+ *! plain drawing:
+ *!
+ *! @[box],
+ *! @[circle],
+ *! @[getpixel],
+ *! @[line],
+ *! @[setcolor],
+ *! @[setpixel],
+ *! @[threshold],
+ *! @[polyfill]
+ *!
+ *! operators:
+ *!
+ *! @[`&],
+ *! @[`*],
+ *! @[`+],
+ *! @[`-],
+ *! @[`==],
+ *! @[`>],
+ *! @[`<],
+ *! @[`|]
+ *!
+ *! pasting images:
+ *!
+ *! @[paste],
+ *! @[paste_alpha],
+ *! @[paste_alpha_color],
+ *! @[paste_mask]
+ *!
+ *! getting subimages, scaling, rotating:
+ *!
+ *! @[autocrop],
+ *! @[clone],
+ *! @[copy],
+ *! @[dct],
+ *! @[mirrorx],
+ *! @[rotate],
+ *! @[rotate_ccw],
+ *! @[rotate_cw],
+ *! @[rotate_expand],
+ *! @[scale],
+ *! @[skewx],
+ *! @[skewx_expand],
+ *! @[skewy],
+ *! @[skewy_expand]
+ *!
+ *! calculation by pixels:
+ *!
+ *! @[apply_matrix],
+ *! @[change_color],
+ *! @[color],
+ *! @[distancesq],
+ *! @[grey],
+ *! @[invert],
+ *! @[modify_by_intensity],
+ *! @[outline]
+ *! @[select_from],
+ *! @[rgb_to_hsv],
+ *! @[hsv_to_rgb],
+ *! @[rgb_to_yuv],
+ *! @[yuv_to_rgb],
+ *!
+ *! @[average],
+ *! @[max],
+ *! @[min],
+ *! @[sum],
+ *! @[sumf],
+ *! @[find_min],
+ *! @[find_max]
+ *!
+ *! special pattern drawing:
+ *!
+ *! @[noise],
+ *! @[turbulence],
+ *! @[test],
+ *! @[tuned_box],
+ *! @[gradients],
+ *! @[random]
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Font], @[Image.Colortable], @[Image.X]
+ */
 
 #include "global.h"
 #include "image_machine.h"
@@ -496,71 +507,76 @@ IMAGE_THREADS_DISALLOW();
 
 /***************** methods *************************************/
 
-/*
-**! method void create()
-**! method void create(Image.Image image)
-**! method void create(int xsize,int ysize)
-**! method void create(int xsize,int ysize,Color color)
-**! method void create(int xsize,int ysize,int r,int g,int b)
-**! method void create(int xsize,int ysize,int r,int g,int b,int alpha)
-**
-**! method void create(int xsize,int ysize,string method,method ...)
-**! 	Initializes a new image object.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena()->clear(0,0,0); </illustration></td>
-**!	<td><illustration> return lena()->clear(255,128,0); </illustration></td>
-**!	</tr><tr>
-**!	<td>Image.Image<wbr>(XSIZE,YSIZE)</td>
-**!	<td>Image.Image<wbr>(XSIZE,YSIZE,255,128,0)</td>
-**!	</tr></table>
-**!
-**!	The image can also be calculated from some special methods,
-**!	for convenience:
-**!
-**!	<pre>
-**!	channel modes; followed by a number of 1-char-per-pixel strings
-**!	or image objects (where red channel will be used),
-**!	or an integer value:
-**!	  "grey" : make a grey image (needs 1 source: grey)
-**!	  "rgb"  : make an rgb image (needs 3 sources: red, green and blue)
-**!	  "cmyk" : make a rgb image from cmyk (cyan, magenta, yellow, black)
-**!	  "adjusted_cmyk" : make a rgb image from cmyk
-**!                (cyan, magenta, yellow, black) where the colors aren't
-**!                100% pure (C: 009ee0, M: e2007a, Y: ffec00, K: 1a171b).
-**!       "raw"  : make an image from a binary string
-**!
-**!	generate modes; all extra arguments is given to the
-**!	generation function. These has the same name as the method:
-**!	  "<ref>test</ref>,"
-**!	  "<ref>gradients</ref>"
-**!	  "<ref>noise</ref>"
-**!	  "<ref>turbulence</ref>"
-**!	  "<ref>random</ref>"
-**!	  "<ref>randomgrey</ref>"
-**!	specials cases:
-**!	  "<ref>tuned_box</ref>" (coordinates is automatic)
-**!	</pre>
-**!
-**! arg Image.Image image
-**!     Image to clone.
-**! arg int xsize
-**! arg int ysize
-**! 	size of (new) image in pixels
-**! arg Color color
-**! arg int r
-**! arg int g
-**! arg int b
-**!     background color (will also be current color),
-**!     default color is black
-**! arg int alpha
-**! 	default alpha channel value
-**! see also: copy, clone, Image.Image
-**! bugs
-**!	SIGSEGVS can be caused if the size is too big, due
-**!	to unchecked overflow -
-**!	(xsize*ysize)&MAXINT is small enough to allocate.
-*/
+/*! @decl void create()
+ *! @decl void create(Image.Image image)
+ *! @decl void create(int xsize,int ysize)
+ *! @decl void create(int xsize,int ysize,Color color)
+ *! @decl void create(int xsize,int ysize,int r,int g,int b)
+ *! @decl void create(int xsize,int ysize,int r,int g,int b,int alpha)
+ *! @decl void create(int xsize,int ysize,string method,mixed ... method_args)
+ *!
+ *! Initializes a new image object.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena()->clear(0,0,0); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->clear(255,128,0); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}Image.Image(XSIZE,YSIZE)@xml{</td>@}
+ *! @xml{<td>@}Image.Image(XSIZE,YSIZE,255,128,0)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! The image can also be calculated from some special methods,
+ *! for convenience:
+ *!
+ *! @pre{
+ *!  channel modes; followed by a number of 1-char-per-pixel strings
+ *!  or image objects (where red channel will be used),
+ *!  or an integer value:
+ *!    "grey" : make a grey image (needs 1 source: grey)
+ *!    "rgb"  : make an rgb image (needs 3 sources: red, green and blue)
+ *!    "cmyk" : make a rgb image from cmyk (cyan, magenta, yellow, black)
+ *!    "adjusted_cmyk" : make a rgb image from cmyk
+ *!          (cyan, magenta, yellow, black) where the colors aren't
+ *!          100% pure (C: 009ee0, M: e2007a, Y: ffec00, K: 1a171b).
+ *! "raw"  : make an image from a binary string
+ *!
+ *!  generate modes; all extra arguments is given to the
+ *!  generation function. These has the same name as the method:
+ *!    "@[test],"
+ *!    "@[gradients]"
+ *!    "@[noise]"
+ *!    "@[turbulence]"
+ *!    "@[random]"
+ *!    "@[randomgrey]"
+ *!  specials cases:
+ *!    "@[tuned_box]" (coordinates is automatic)
+ *!  @}
+ *!
+ *! @param image
+ *!   Image to clone.
+ *!
+ *! @param xsize
+ *! @param ysize
+ *!   size of (new) image in pixels
+ *!
+ *! @param color
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   background color (will also be current color),
+ *!   default color is black
+ *!
+ *! @param alpha
+ *!   default alpha channel value
+ *!
+ *! @bugs
+ *!   SIGSEGVS can be caused if the size is too big, due
+ *!   to unchecked overflow -
+ *!   (xsize*ysize)&MAXINT is small enough to allocate.
+ *!
+ *! @seealso
+ *!   @[copy], @[clone], @[Image.Image]
+ */
 
 static int image_size_check(INT_TYPE xsize,INT_TYPE ysize)
 {
@@ -1003,39 +1019,45 @@ void image_create(INT32 args)
    img_clear(THIS->img,THIS->rgb,THIS->xsize*THIS->ysize);
 }
 
-/*
-**! method object clone()
-**! method object clone(int xsize,int ysize)
-**! method object clone(int xsize,int ysize,int r,int g,int b)
-**! method object clone(int xsize,int ysize,int r,int g,int b,int alpha)
-**! 	Copies to or initialize a new image object.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->clone(); </illustration></td>
-**!	<td><illustration> return lena()->clone(50,50); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>clone</td>
-**!	<td>clone(50,50)</td>
-**!	</tr></table>
-**!
-**! returns the new object
-**! arg int xsize
-**! arg int ysize
-**! 	size of (new) image in pixels, called image
-**!     is cropped to that size
-**! arg int r
-**! arg int g
-**! arg int b
-**!     current color of the new image,
-**!     default is black.
-**!     Will also be the background color if the cloned image
-**!     is empty (no drawing area made).
-**! arg int alpha
-**! 	new default alpha channel value
-**! see also: copy, create
-*/
+/*! @decl object clone()
+ *! @decl object clone(int xsize,int ysize)
+ *! @decl object clone(int xsize,int ysize,int r,int g,int b)
+ *! @decl object clone(int xsize,int ysize,int r,int g,int b,int alpha)
+ *!
+ *! Copies to or initialize a new image object.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->clone(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->clone(50,50); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}clone@xml{</td>@}
+ *! @xml{<td>@}clone(50,50)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param xsize
+ *! @param ysize
+ *!   size of (new) image in pixels, called image
+ *!   is cropped to that size
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   current color of the new image,
+ *!   default is black.
+ *!   Will also be the background color if the cloned image
+ *!   is empty (no drawing area made).
+ *!
+ *! @param alpha
+ *!   new default alpha channel value
+ *!
+ *! @returns
+ *!   the new object
+ *!
+ *! @seealso
+ *!   @[copy], @[create]
+ */
 
 static void my_free_object(struct object *o)
 {
@@ -1087,28 +1109,31 @@ void image_clone(INT32 args)
 }
 
 
-/*
-**! method object clear()
-**! method object clear(int r,int g,int b)
-**! method object clear(int r,int g,int b,int alpha)
-**! 	gives a new, cleared image with the same size of drawing area
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->clear(0,128,255); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->clear<wbr>(0,128,255)</td>
-**!	</tr></table>
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!     color of the new image
-**! arg int alpha
-**! 	new default alpha channel value
-**! see also: copy, clone
-*/
+/*! @decl object clear()
+ *! @decl object clear(int r,int g,int b)
+ *! @decl object clear(int r,int g,int b,int alpha)
+ *!
+ *! gives a new, cleared image with the same size of drawing area
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->clear(0,128,255); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->clear(0,128,255)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color of the new image
+ *!
+ *! @param alpha
+ *!   new default alpha channel value
+ *!
+ *! @seealso
+ *!   @[copy], @[clone]
+ */
 
 void image_clear(INT32 args)
 {
@@ -1135,44 +1160,49 @@ void image_clear(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object copy()
-**! method object copy(int x1,int y1,int x2,int y2)
-**! method object copy(int x1,int y1,int x2,int y2,int r,int g,int b)
-**! method object copy(int x1,int y1,int x2,int y2,int r,int g,int b,int alpha)
-**! 	Copies this part of the image. The requested area can
-**!	be smaller, giving a cropped image, or bigger -
-**!	the new area will be filled with the given or current color.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->copy(5,5,lena()->xsize()-6,lena()->ysize()-6); </illustration></td>
-**!	<td><illustration> return lena()->copy(-5,-5,lena()->xsize()+4,lena()->ysize()+4,10,75,10); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->copy<wbr>(5,5,<wbr>XSIZE-6,YSIZE-6)</td>
-**!	<td>->copy<wbr>(-5,-5,<wbr>XSIZE+4,YSIZE+4,<wbr>10,75,10)</td>
-**!	</tr></table>
-**!
-**! returns a new image object
-**!
-**! note
-**! 	<ref>clone</ref>(void) and <ref>copy</ref>(void) does the same
-**!	operation
-**!
-**! arg int x1
-**! arg int y1
-**! arg int x2
-**! arg int y2
-**!	The requested new area. Default is the old image size.
-**! arg int r
-**! arg int g
-**! arg int b
-**!     color of the new image
-**! arg int alpha
-**! 	new default alpha channel value
-**! see also: clone, autocrop
-*/
+/*! @decl object copy()
+ *! @decl object copy(int x1,int y1,int x2,int y2)
+ *! @decl object copy(int x1,int y1,int x2,int y2,int r,int g,int b)
+ *! @decl object copy(int x1,int y1,int x2,int y2,int r,int g,int b,int alpha)
+ *!
+ *! Copies this part of the image. The requested area can
+ *! be smaller, giving a cropped image, or bigger -
+ *! the new area will be filled with the given or current color.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy(5,5,lena()->xsize()-6,lena()->ysize()-6); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy(-5,-5,lena()->xsize()+4,lena()->ysize()+4,10,75,10); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->copy(5,5,XSIZE-6,YSIZE-6)@xml{</td>@}
+ *! @xml{<td>@}->copy(-5,-5,XSIZE+4,YSIZE+4,10,75,10)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param x1
+ *! @param y1
+ *! @param x2
+ *! @param y2
+ *!   The requested new area. Default is the old image size.
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color of the new image
+ *!
+ *! @param alpha
+ *!   new default alpha channel value
+ *!
+ *! @returns
+ *!   a new image object
+ *!
+ *! @note
+ *!   @[clone](void) and @[copy](void) does the same
+ *!   operation
+ *!
+ *! @seealso
+ *!   @[clone], @[autocrop]
+ */
 
 void image_copy(INT32 args)
 {
@@ -1204,23 +1234,26 @@ void image_copy(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object change_color(int tor,int tog,int tob)
-**! method object change_color(int fromr,int fromg,int fromb,int tor,int tog,int tob)
-**! 	Changes one color (exact match) to another.
-**!	If non-exact-match is preferred, check <ref>distancesq</ref>
-**!	and <ref>paste_alpha_color</ref>.
-**! returns a new (the destination) image object
-**!
-**! arg int tor
-**! arg int tog
-**! arg int tob
-**!     destination color and next current color
-**! arg int fromr
-**! arg int fromg
-**! arg int fromb
-**!     source color, default is current color
-*/
+/*! @decl object change_color(int tor,int tog,int tob)
+ *! @decl object change_color(int fromr,int fromg,int fromb,int tor,int tog,int tob)
+ *!
+ *! Changes one color (exact match) to another.
+ *! If non-exact-match is preferred, check @[distancesq]
+ *! and @[paste_alpha_color].
+ *!
+ *! @param tor
+ *! @param tog
+ *! @param tob
+ *!   destination color and next current color
+ *!
+ *! @param fromr
+ *! @param fromg
+ *! @param fromb
+ *!   source color, default is current color
+ *!
+ *! @returns
+ *!   a new (the destination) image object
+ */
 
 static void image_change_color(INT32 args)
 
@@ -1268,14 +1301,14 @@ static void image_change_color(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object quantize_colors(int(0..8) bits)
-**! method object quantize_colors(int(0..8) rbits,int(0..8) gbits,int(0..8) bbits)
-**!
-**! 	Reduces the colorspace to the specified number of bits per channel.
-**!
-**! returns a new (the destination) image object.
-*/
+/*! @decl object quantize_colors(int(0..8) bits)
+ *! @decl object quantize_colors(int(0..8) rbits,int(0..8) gbits,int(0..8) bbits)
+ *!
+ *! Reduces the colorspace to the specified number of bits per channel.
+ *!
+ *! @returns
+ *!   a new (the destination) image object.
+ */
 
 void image_quantize_colors(INT32 args)
 {
@@ -1337,39 +1370,42 @@ void image_quantize_colors(INT32 args)
    }
 }
 
-/*
-**! method object autocrop()
-**! method object autocrop(int border)
-**! method object autocrop(int border,Color color)
-**! method object autocrop(int border,int left,int right,int top,int bottom)
-**! method object autocrop(int border,int left,int right,int top,int bottom,Color color)
-**! method array(int) find_autocrop()
-**! method array(int) find_autocrop(int border)
-**! method array(int) find_autocrop(int border,int left,int right,int top,int bottom)
-**! 	Removes "unnecessary" borders around the image, adds one of
-**!	its own if wanted to, in selected directions.
-**!
-**!	"Unnecessary" is all pixels that are equal -- ie if all the same pixels
-**!	to the left are the same color, that column of pixels are removed.
-**!
-**!	The find_autocrop() function simply returns x1,y1,x2,y2 for the
-**!	kept area. (This can be used with <ref>copy</ref> later.)
-**!
-**! returns the new image object
-**!
-**! arg int border
-**!     added border size in pixels
-**! arg int left
-**! arg int right
-**! arg int top
-**! arg int bottom
-**!	which borders to scan and cut the image;
-**!	a typical example is removing the top and bottom unnecessary
-**!	pixels:
-**!	<pre>img=img->autocrop(0, 0,0,1,1);</pre>
-**!
-**! see also: copy
-*/
+/*! @decl object autocrop()
+ *! @decl object autocrop(int border)
+ *! @decl object autocrop(int border,Color color)
+ *! @decl object autocrop(int border,int left,int right,int top,int bottom)
+ *! @decl object autocrop(int border,int left,int right,int top,int bottom,Color color)
+ *! @decl array(int) find_autocrop()
+ *! @decl array(int) find_autocrop(int border)
+ *! @decl array(int) find_autocrop(int border,int left,int right,int top,int bottom)
+ *!
+ *! Removes "unnecessary" borders around the image, adds one of
+ *! its own if wanted to, in selected directions.
+ *!
+ *! "Unnecessary" is all pixels that are equal -- ie if all the same pixels
+ *! to the left are the same color, that column of pixels are removed.
+ *!
+ *! The find_autocrop() function simply returns x1,y1,x2,y2 for the
+ *! kept area. (This can be used with @[copy] later.)
+ *!
+ *! @param border
+ *!   added border size in pixels
+ *!
+ *! @param left
+ *! @param right
+ *! @param top
+ *! @param bottom
+ *!   which borders to scan and cut the image;
+ *!   a typical example is removing the top and bottom unnecessary
+ *!   pixels:
+ *!   @pre{img=img->autocrop(0, 0,0,1,1);@}
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[copy]
+ */
 
 static inline int try_autocrop_vertical(struct image *this,
 					INT32 x,INT32 y,INT32 y2,
@@ -1489,20 +1525,22 @@ void image_autocrop(INT32 args)
 }
 
 
-/*
-**! method object setcolor(int r,int g,int b)
-**! method object setcolor(int r,int g,int b,int alpha)
-**!    set the current color
-**!
-**! returns the object called
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!     new color
-**! arg int alpha
-**!     new alpha value
-*/
+/*! @decl object setcolor(int r,int g,int b)
+ *! @decl object setcolor(int r,int g,int b,int alpha)
+ *!
+ *! set the current color
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   new color
+ *!
+ *! @param alpha
+ *!   new alpha value
+ *!
+ *! @returns
+ *!   the object called
+ */
 void image_setcolor(INT32 args)
 {
    if (args<3)
@@ -1512,32 +1550,34 @@ void image_setcolor(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object setpixel(int x,int y)
-**! method object setpixel(int x,int y,Image.Color c)
-**! method object setpixel(int x,int y,int r,int g,int b)
-**! method object setpixel(int x,int y,int r,int g,int b,int alpha)
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->copy()->setpixel(10,10,255,0,0); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->setpixel<wbr>(10,10,<wbr>255,0,0)</td>
-**!	</tr></table>
-**!
-**! returns the object called
-**!
-**! arg int x
-**! arg int y
-**!	position of the pixel
-**! arg int r
-**! arg int g
-**! arg int b
-**!     color
-**! arg int alpha
-**!     alpha value
-*/
+/*! @decl object setpixel(int x,int y)
+ *! @decl object setpixel(int x,int y,Image.Color c)
+ *! @decl object setpixel(int x,int y,int r,int g,int b)
+ *! @decl object setpixel(int x,int y,int r,int g,int b,int alpha)
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->setpixel(10,10,255,0,0); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->setpixel(10,10,255,0,0)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param x
+ *! @param y
+ *!   position of the pixel
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color
+ *!
+ *! @param alpha
+ *!   alpha value
+ *!
+ *! @returns
+ *!   the object called
+ */
 void image_setpixel(INT32 args)
 {
    int x,y;
@@ -1549,15 +1589,15 @@ void image_setpixel(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method array(int) getpixel(int x,int y)
-**!
-**! returns color of the requested pixel -- ({int red,int green,int blue})
-**!
-**! arg int x
-**! arg int y
-**!	position of the pixel
-*/
+/*! @decl array(int) getpixel(int x,int y)
+ *!
+ *! @param x
+ *! @param y
+ *!   position of the pixel
+ *!
+ *! @returns
+ *!   color of the requested pixel -- ({int red,int green,int blue})
+ */
 void image_getpixel(INT32 args)
 {
    int x,y;
@@ -1577,34 +1617,37 @@ void image_getpixel(INT32 args)
    f_aggregate(3);
 }
 
-/*
-**! method object line(int x1,int y1,int x2,int y2)
-**! method object line(int x1,int y1,int x2,int y2,int r,int g,int b)
-**! method object line(int x1,int y1,int x2,int y2,int r,int g,int b,int alpha)
-**! 	Draws a line on the image. The line is <i>not</i> antialiased.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->copy()->line(50,10,10,50,255,0,0); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->line<wbr>(50,10,<wbr>10,50,<wbr>255,0,0)</td>
-**!	</tr></table>
-**!
-**! returns the object called
-**!
-**! arg int x1
-**! arg int y1
-**! arg int x2
-**! arg int y2
-**!	line endpoints
-**! arg int r
-**! arg int g
-**! arg int b
-**!     color
-**! arg int alpha
-**!     alpha value
-*/
+/*! @decl object line(int x1,int y1,int x2,int y2)
+ *! @decl object line(int x1,int y1,int x2,int y2,int r,int g,int b)
+ *! @decl object line(int x1,int y1,int x2,int y2,int r,int g,int b,int alpha)
+ *!
+ *! Draws a line on the image. The line is @i{not@} antialiased.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->line(50,10,10,50,255,0,0); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->line(50,10,10,50,255,0,0)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param x1
+ *! @param y1
+ *! @param x2
+ *! @param y2
+ *!   line endpoints
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color
+ *!
+ *! @param alpha
+ *!   alpha value
+ *!
+ *! @returns
+ *!   the object called
+ */
 void image_line(INT32 args)
 {
   int x1,y1,x2,y2;
@@ -1617,36 +1660,39 @@ void image_line(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object box(int x1,int y1,int x2,int y2)
-**! method object box(int x1,int y1,int x2,int y2,int r,int g,int b)
-**! method object box(int x1,int y1,int x2,int y2,int r,int g,int b,int alpha)
-**! 	Draws a filled rectangle on the image.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->copy()->box(40,10,10,80,0,255,0); </illustration></td>
-**!	<td><illustration> return lena()->copy()->box(40,10,10,80,255,0,0,75); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->box<wbr>(40,10,<wbr>10,80,<wbr>0,255,0)</td>
-**!	<td>->box<wbr>(40,10,<wbr>10,80,<wbr>255,0,0,75)</td>
-**!	</tr></table>
-**!
-**! returns the object called
-**!
-**! arg int x1
-**! arg int y1
-**! arg int x2
-**! arg int y2
-**!	box corners
-**! arg int r
-**! arg int g
-**! arg int b
-**!     color of the box
-**! arg int alpha
-**!     alpha value
-*/
+/*! @decl object box(int x1,int y1,int x2,int y2)
+ *! @decl object box(int x1,int y1,int x2,int y2,int r,int g,int b)
+ *! @decl object box(int x1,int y1,int x2,int y2,int r,int g,int b,int alpha)
+ *!
+ *! Draws a filled rectangle on the image.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->box(40,10,10,80,0,255,0); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->box(40,10,10,80,255,0,0,75); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->box(40,10,10,80,0,255,0)@xml{</td>@}
+ *! @xml{<td>@}->box(40,10,10,80,255,0,0,75)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param x1
+ *! @param y1
+ *! @param x2
+ *! @param y2
+ *!   box corners
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color of the box
+ *!
+ *! @param alpha
+ *!   alpha value
+ *!
+ *! @returns
+ *!   the object called
+ */
 void image_box(INT32 args)
 {
   int x1,y1,x2,y2;
@@ -1659,35 +1705,39 @@ void image_box(INT32 args)
    stack_pop_n_elems_keep_top(args);
 }
 
-/*
-**! method object circle(int x,int y,int rx,int ry)
-**! method object circle(int x,int y,int rx,int ry,int r,int g,int b)
-**! method object circle(int x,int y,int rx,int ry,int r,int g,int b,int alpha)
-**! 	Draws a circle on the image. The circle is <i>not</i> antialiased.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->copy()->circle(50,50,30,50,255,255); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->circle<wbr>(50,50,<wbr>30,50,<wbr>0,255,255)</td>
-**!	</tr></table>
-**!
-**! returns the object called
-**!
-**! arg int x
-**! arg int y
-**!     circle center
-**! arg int rx
-**! arg int ry
-**!	circle radius in pixels
-**! arg int r
-**! arg int g
-**! arg int b
-**!     color
-**! arg int alpha
-**!     alpha value
-*/
+/*! @decl object circle(int x,int y,int rx,int ry)
+ *! @decl object circle(int x,int y,int rx,int ry,int r,int g,int b)
+ *! @decl object circle(int x,int y,int rx,int ry,int r,int g,int b,int alpha)
+ *!
+ *! Draws a circle on the image. The circle is @i{not@} antialiased.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->circle(50,50,30,50,255,255); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->circle(50,50,30,50,0,255,255)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param x
+ *! @param y
+ *!   circle center
+ *!
+ *! @param rx
+ *! @param ry
+ *!   circle radius in pixels
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color
+ *!
+ *! @param alpha
+ *!   alpha value
+ *!
+ *! @returns
+ *!   the object called
+ */
 void image_circle(INT32 args)
 {
    int x,y,rx,ry;
@@ -1766,45 +1816,47 @@ static inline void
 /*    REVEAL_GLOBAL_VARIABLES(); */
 }
 
-/*
-**! method object tuned_box(int x1,int y1,int x2,int y2,array(array(int)) corner_color)
-**! 	Draws a filled rectangle with colors (and alpha values) tuned
-**!	between the corners.
-**!
-**!	Tuning function is (1.0-x/xw)*(1.0-y/yw) where x and y is
-**!	the distance to the corner and xw and yw are the sides of the
-**!	rectangle.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->copy()->tuned_box(30,10,lena()->xsize()-20,lena()->ysize()-20,({({255,0,0}),({0,255,0}),({0,0,255}),({255,255,0})})); </illustration></td>
-**!	<td><illustration> return lena()->copy()->tuned_box(0,0,lena()->xsize(),lena()->ysize(),({({255,0,0}),({0,255,0}),({0,0,255}),({255,255,0})})); </illustration></td>
-**!	<td><illustration> return lena()->copy()->tuned_box(0,0,lena()->xsize(),lena()->ysize(),({({255,0,0,255}),({0,255,0,128}),({0,0,255,128}),({255,255,0})})); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>tuned box</td>
-**!	<td>solid tuning<br>(blue,red,green,yellow)</td>
-**!	<td>tuning transparency<br>(as left + 255,128,128,0)</td>
-**!	</tr></table>
-**!
-**! returns the object called
-**!
-**! arg int x1
-**! arg int y1
-**! arg int x2
-**! arg int y2
-**!	rectangle corners
-**! arg array(array(int)) corner_color
-**!     colors of the corners:
-**!	<pre>
-**!	({x1y1,x2y1,x1y2,x2y2})
-**!	</pre>
-**!	each of these is an array of integeres:
-**!	<pre>
-**!	({r,g,b}) or ({r,g,b,alpha})
-**!	</pre>
-**!	Default alpha channel value is 0 (opaque).
-*/
+/*! @decl object tuned_box(int x1,int y1,int x2,int y2,array(array(int)) corner_color)
+ *!
+ *! Draws a filled rectangle with colors (and alpha values) tuned
+ *! between the corners.
+ *!
+ *! Tuning function is (1.0-x/xw)*(1.0-y/yw) where x and y is
+ *! the distance to the corner and xw and yw are the sides of the
+ *! rectangle.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->tuned_box(30,10,lena()->xsize()-20,lena()->ysize()-20,({({255,0,0}),({0,255,0}),({0,0,255}),({255,255,0})})); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->tuned_box(0,0,lena()->xsize(),lena()->ysize(),({({255,0,0}),({0,255,0}),({0,0,255}),({255,255,0})})); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->tuned_box(0,0,lena()->xsize(),lena()->ysize(),({({255,0,0,255}),({0,255,0,128}),({0,0,255,128}),({255,255,0})})); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}tuned box@xml{</td>@}
+ *! @xml{<td>@}solid tuning@xml{<br/>@}(blue,red,green,yellow)@xml{</td>@}
+ *! @xml{<td>@}tuning transparency@xml{<br/>@}(as left + 255,128,128,0)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param x1
+ *! @param y1
+ *! @param x2
+ *! @param y2
+ *!   rectangle corners
+ *!
+ *! @param corner_color
+ *!   colors of the corners:
+ *!   @pre{
+ *!      ({x1y1,x2y1,x1y2,x2y2})
+ *!      @}
+ *!   each of these is an array of integeres:
+ *!   @pre{
+ *!      ({r,g,b}) or ({r,g,b,alpha})
+ *!      @}
+ *!   Default alpha channel value is 0 (opaque).
+ *!
+ *! @returns
+ *!   the object called
+ */
 inline static void
 image_tuned_box_leftright(const rgba_group left, const rgba_group right,
 			  rgb_group *dest,
@@ -2017,54 +2069,54 @@ static void image_tuned_box(INT32 args)
   IMAGE_THREADS_DISALLOW();
 }
 
-/*
-**! method object gradients(array(int) point, ...)
-**! method object gradients(array(int) point, ..., float grad)
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->gradients(
-**!              ({random(lena()->xsize()),random(lena()->ysize()),255,0,0}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),255,255,0})
-**!              )</illustration></td>
-**!	<td><illustration> return lena()->gradients(
-**!              ({random(lena()->xsize()),random(lena()->ysize()),255,0,0}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),255,255,0}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),255,0,255}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),0,0,0}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),128,128,255}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),0,128,255}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),0,0,255}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),255,128,0}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),255,255,255}),
-**!              ({random(lena()->xsize()),random(lena()->ysize()),0,255,0})
-**!              )</illustration></td>
-**!	<td><illustration> return lena()->gradients(
-**!              ({(int)(0.2*lena()->xsize()),(int)(0.8*lena()->ysize()),255,0,0}),
-**!              ({(int)(0.5*lena()->xsize()),(int)(-0.2*lena()->ysize()),16,16,64}),
-**!              ({(int)(0.7*lena()->xsize()),(int)(0.6*lena()->ysize()),255,255,0}),
-**!              4.0)</illustration></td>
-**!	<td><illustration> return lena()->gradients(
-**!              ({(int)(0.2*lena()->xsize()),(int)(0.8*lena()->ysize()),255,0,0}),
-**!              ({(int)(0.5*lena()->xsize()),(int)(-0.2*lena()->ysize()),16,16,64}),
-**!              ({(int)(0.7*lena()->xsize()),(int)(0.6*lena()->ysize()),255,255,0}),
-**!              1.0)</illustration></td>
-**!	<td><illustration> return lena()->gradients(
-**!              ({(int)(0.2*lena()->xsize()),(int)(0.8*lena()->ysize()),255,0,0}),
-**!              ({(int)(0.5*lena()->xsize()),(int)(-0.2*lena()->ysize()),16,16,64}),
-**!              ({(int)(0.7*lena()->xsize()),(int)(0.6*lena()->ysize()),255,255,0}),
-**!              0.25)</illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>2 color<br>gradient</td>
-**!	<td>10 color<br>gradient</td>
-**!	<td>3 colors,<br>grad=4.0</td>
-**!	<td>3 colors,<br>grad=1.0</td>
-**!	<td>3 colors,<br>grad=0.25</td>
-**!	</tr></table>
-**!
-**! returns the new image
-*/
+/*! @decl object gradients(array(int) ... points)
+ *! @decl object gradients(array(int)|float ... points_and_grad)
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->gradients(
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),255,0,0}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),255,255,0})
+ *!       )@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->gradients(
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),255,0,0}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),255,255,0}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),255,0,255}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),0,0,0}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),128,128,255}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),0,128,255}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),0,0,255}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),255,128,0}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),255,255,255}),
+ *!       ({random(lena()->xsize()),random(lena()->ysize()),0,255,0})
+ *!       )@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->gradients(
+ *!       ({(int)(0.2*lena()->xsize()),(int)(0.8*lena()->ysize()),255,0,0}),
+ *!       ({(int)(0.5*lena()->xsize()),(int)(-0.2*lena()->ysize()),16,16,64}),
+ *!       ({(int)(0.7*lena()->xsize()),(int)(0.6*lena()->ysize()),255,255,0}),
+ *!       4.0)@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->gradients(
+ *!       ({(int)(0.2*lena()->xsize()),(int)(0.8*lena()->ysize()),255,0,0}),
+ *!       ({(int)(0.5*lena()->xsize()),(int)(-0.2*lena()->ysize()),16,16,64}),
+ *!       ({(int)(0.7*lena()->xsize()),(int)(0.6*lena()->ysize()),255,255,0}),
+ *!       1.0)@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->gradients(
+ *!       ({(int)(0.2*lena()->xsize()),(int)(0.8*lena()->ysize()),255,0,0}),
+ *!       ({(int)(0.5*lena()->xsize()),(int)(-0.2*lena()->ysize()),16,16,64}),
+ *!       ({(int)(0.7*lena()->xsize()),(int)(0.6*lena()->ysize()),255,255,0}),
+ *!       0.25)@}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}2 color@xml{<br/>@}gradient@xml{</td>@}
+ *! @xml{<td>@}10 color@xml{<br/>@}gradient@xml{</td>@}
+ *! @xml{<td>@}3 colors,@xml{<br/>@}grad=4.0@xml{</td>@}
+ *! @xml{<td>@}3 colors,@xml{<br/>@}grad=1.0@xml{</td>@}
+ *! @xml{<td>@}3 colors,@xml{<br/>@}grad=0.25@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @returns
+ *!   the new image
+ */
 
 static void image_gradients(INT32 args)
 {
@@ -2238,28 +2290,31 @@ static void select_random(INT32 args)
   }
 }
 
-/*
-**! method object test()
-**! method object test(int seed)
-**! method object test(function(int:int) random)
-**!    	Generates a test image, currently random gradients.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->test()</illustration></td>
-**!	<td><illustration> return lena()->test()</illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->test()</td>
-**!	<td>...and again</td>
-**!	</tr></table>
-**!
-**! returns the new image
-**! note
-**!    May be subject to change or cease without prior warning.
-**!
-**! see also: gradients, tuned_box
-*/
+/*! @decl object test()
+ *! @decl object test(int seed)
+ *! @decl object test(function(int:int) random)
+ *!
+ *! Generates a test image, currently random gradients.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->test()@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->test()@}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->test()@xml{</td>@}
+ *! @xml{<td>@}...and again@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @returns
+ *!   the new image
+ *!
+ *! @note
+ *!   May be subject to change or cease without prior warning.
+ *!
+ *! @seealso
+ *!   @[gradients], @[tuned_box]
+ */
 
 static void image_test(INT32 args)
 {
@@ -2282,10 +2337,11 @@ static void image_test(INT32 args)
    // Let apply clean the stack.
 }
 
-/*
-**! method int xsize()
-**! returns the width of the image
-*/
+/*! @decl int xsize()
+ *!
+ *! @returns
+ *!   the width of the image
+ */
 
 void image_xsize(INT32 args)
 {
@@ -2293,10 +2349,11 @@ void image_xsize(INT32 args)
    if (THIS->img) push_int(THIS->xsize); else push_int(0);
 }
 
-/*
-**! method int ysize()
-**! returns the height of the image
-*/
+/*! @decl int ysize()
+ *!
+ *! @returns
+ *!   the height of the image
+ */
 
 void image_ysize(INT32 args)
 {
@@ -2304,31 +2361,33 @@ void image_ysize(INT32 args)
    if (THIS->img) push_int(THIS->ysize); else push_int(0);
 }
 
-/*
-**! method object grey()
-**! method object grey(int r,int g,int b)
-**!    Makes a grey-scale image (with weighted values).
-**!
-**! returns the new image object
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->grey(); </illustration></td>
-**!	<td><illustration> return lena()->grey(0,0,255); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->grey();</td>
-**!	<td>->grey(0,0,255);</td>
-**!	</tr></table>
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!     weight of color, default is r=87,g=127,b=41,
-**!	which should be pretty accurate of what the eyes see...
-**!
-**! see also: color, `*, modify_by_intensity
-*/
+/*! @decl object grey()
+ *! @decl object grey(int r,int g,int b)
+ *!
+ *! Makes a grey-scale image (with weighted values).
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->grey(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->grey(0,0,255); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->grey();@xml{</td>@}
+ *! @xml{<td>@}->grey(0,0,255);@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   weight of color, default is r=87,g=127,b=41,
+ *!   which should be pretty accurate of what the eyes see...
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[color], @[`*], @[modify_by_intensity]
+ */
 
 void image_grey(INT32 args)
 {
@@ -2376,41 +2435,45 @@ void image_grey(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object color()
-**! method object color(int value)
-**! method object color(Color color)
-**! method object color(int r,int g,int b)
-**!    Colorize an image.
-**!
-**!    The red, green and blue values of the pixels are multiplied
-**!    with the given value(s). This works best on a grey image...
-**!
-**!    The result is divided by 255, giving correct pixel values.
-**!
-**!    If no arguments are given, the current color is used as factors.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->color(128,128,255); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->color(128,128,255);</td>
-**!	</tr></table>
-**!
-**! returns the new image object
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!	red, green, blue factors
-**! arg Color color
-**!     Color object with factors
-**! arg int value
-**!	factor
-**!
-**! see also: grey, `*, modify_by_intensity
-*/
+/*! @decl object color()
+ *! @decl object color(int value)
+ *! @decl object color(Color color)
+ *! @decl object color(int r,int g,int b)
+ *!
+ *! Colorize an image.
+ *!
+ *! The red, green and blue values of the pixels are multiplied
+ *! with the given value(s). This works best on a grey image...
+ *!
+ *! The result is divided by 255, giving correct pixel values.
+ *!
+ *! If no arguments are given, the current color is used as factors.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->color(128,128,255); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->color(128,128,255);@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   red, green, blue factors
+ *!
+ *! @param color
+ *!   Color object with factors
+ *!
+ *! @param value
+ *!   factor
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[grey], @[`*], @[modify_by_intensity]
+ */
 
 void image_color(INT32 args)
 {
@@ -2478,23 +2541,24 @@ void image_color(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object invert()
-**!    Invert an image. Each pixel value gets to be 255-x, where x
-**!    is the old value.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->invert(); </illustration></td>
-**!	<td><illustration> return lena()->rgb_to_hsv()->invert()->hsv_to_rgb(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->invert();</td>
-**!	<td>->rgb_to_hsv()->invert()->hsv_to_rgb();</td>
-**!	</tr></table>
-**!
-**! returns the new image object
-*/
+/*! @decl object invert()
+ *!
+ *! Invert an image. Each pixel value gets to be 255-x, where x
+ *! is the old value.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->invert(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->rgb_to_hsv()->invert()->hsv_to_rgb(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->invert();@xml{</td>@}
+ *! @xml{<td>@}->rgb_to_hsv()->invert()->hsv_to_rgb();@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_invert(INT32 args)
 {
@@ -2540,41 +2604,43 @@ void image_invert(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object threshold()
-**! method object threshold(int level)
-**! method object threshold(int r,int g,int b)
-**! method object threshold(Color color)
-**! 	Makes a black-white image.
-**!
-**! 	If any of red, green, blue parts of a pixel
-**!    	is larger then the given value, the pixel will become
-**!	white, else black.
-**!
-**!	This method works fine with the grey method.
-**!
-**!	If no arguments are given, it will paint all non-black
-**!	pixels white. (Ie, default is 0,0,0.)
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->threshold(100); </illustration></td>
-**!	<td><illustration> return lena()->threshold(90,100,110); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->threshold(100);</td>
-**!	<td>->threshold(0,100,0);</td>
-**!	</tr></table>
-**!
-**! returns the new image object
-**!
-**! see also: grey
-**!
-**! note
-**!	The above statement "any ..." was changed from "all ..."
-**!	in Pike 0.7 (9906). It also uses 0,0,0 as default input,
-**!	instead of current color. This is more useful.
-*/
+/*! @decl object threshold()
+ *! @decl object threshold(int level)
+ *! @decl object threshold(int r,int g,int b)
+ *! @decl object threshold(Color color)
+ *!
+ *! Makes a black-white image.
+ *!
+ *! If any of red, green, blue parts of a pixel
+ *! is larger then the given value, the pixel will become
+ *! white, else black.
+ *!
+ *! This method works fine with the grey method.
+ *!
+ *! If no arguments are given, it will paint all non-black
+ *! pixels white. (Ie, default is 0,0,0.)
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->threshold(100); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->threshold(90,100,110); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->threshold(100);@xml{</td>@}
+ *! @xml{<td>@}->threshold(0,100,0);@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @note
+ *!   The above statement "any ..." was changed from "all ..."
+ *!   in Pike 0.7 (9906). It also uses 0,0,0 as default input,
+ *!   instead of current color. This is more useful.
+ *!
+ *! @seealso
+ *!   @[grey]
+ */
 
 
 void image_threshold(INT32 args)
@@ -2643,73 +2709,74 @@ void image_threshold(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object rgb_to_hsv()
-**! method object hsv_to_rgb()
-**!    Converts RGB data to HSV data, or the other way around.
-**!    When converting to HSV, the resulting data is stored like this:
-**!     pixel.r = h; pixel.g = s; pixel.b = v;
-**!
-**!    When converting to RGB, the input data is assumed to be placed in
-**!    the pixels as above.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->hsv_to_rgb(); </illustration></td>
-**!	<td><illustration> return lena()->rgb_to_hsv(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->hsv_to_rgb();</td>
-**!	<td>->rgb_to_hsv();</td>
-**!	</tr><tr valign=center>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}));
-**!	</illustration></td>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->hsv_to_rgb();
-**!	</illustration></td>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->rgb_to_hsv();
-**!	</illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>tuned box (below)</td>
-**!	<td>the rainbow (below)</td>
-**!	<td>same, but rgb_to_hsv()</td>
-**!	</tr></table>
-**!
-**!
-**!    HSV to RGB calculation:
-**!    <pre>
-**!    in = input pixel
-**!    out = destination pixel
-**!    h=-pos*c_angle*3.1415/(float)NUM_SQUARES;
-**!    out.r=(in.b+in.g*cos(in.r));
-**!    out.g=(in.b+in.g*cos(in.r + pi*2/3));
-**!    out.b=(in.b+in.g*cos(in.r + pi*4/3));
-**!    </pre>
-**!
-**!    RGB to HSV calculation: Hmm.
-**!    <pre>
-**!    </pre>
-**!
-**!     Example: Nice rainbow.
-**!     <pre>
-**!     object i = Image.Image(200,200);
-**!     i = i->tuned_box(0,0, 200,200,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->hsv_to_rgb();
-**!	</pre>
-**! returns the new image object
-*/
+/*! @decl object rgb_to_hsv()
+ *! @decl object hsv_to_rgb()
+ *!
+ *! Converts RGB data to HSV data, or the other way around.
+ *! When converting to HSV, the resulting data is stored like this:
+ *! pixel.r = h; pixel.g = s; pixel.b = v;
+ *!
+ *! When converting to RGB, the input data is assumed to be placed in
+ *! the pixels as above.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->hsv_to_rgb(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->rgb_to_hsv(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->hsv_to_rgb();@xml{</td>@}
+ *! @xml{<td>@}->rgb_to_hsv();@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}));
+ *!     @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->hsv_to_rgb();
+ *!     @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->rgb_to_hsv();
+ *!     @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}tuned box (below)@xml{</td>@}
+ *! @xml{<td>@}the rainbow (below)@xml{</td>@}
+ *! @xml{<td>@}same, but rgb_to_hsv()@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! HSV to RGB calculation:
+ *! @pre{
+ *! in = input pixel
+ *! out = destination pixel
+ *! h=-pos*c_angle*3.1415/(float)NUM_SQUARES;
+ *! out.r=(in.b+in.g*cos(in.r));
+ *! out.g=(in.b+in.g*cos(in.r + pi*2/3));
+ *! out.b=(in.b+in.g*cos(in.r + pi*4/3));
+ *! @}
+ *!
+ *! RGB to HSV calculation: Hmm.
+ *! @pre{
+ *! @}
+ *!
+ *! Example: Nice rainbow.
+ *! @pre{
+ *!  object i = Image.Image(200,200);
+ *!  i = i->tuned_box(0,0, 200,200,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->hsv_to_rgb();
+ *!     @}
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_hsv_to_rgb(INT32 args)
 {
@@ -2853,71 +2920,72 @@ void image_rgb_to_hsv(INT32 args)
 
 
 
-/*
-**! method object rgb_to_yuv()
-**! method object yuv_to_rgb()
-**!    Converts RGB data to YUV (YCrCb) data, or the other way around.
-**!    When converting to YUV, the resulting data is stored like this:
-**!     pixel.r = v (cr); pixel.g = y; pixel.b = u (cb);
-**!
-**!    When converting to RGB, the input data is asumed to be placed in
-**!    the pixels as above.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->yuv_to_rgb(); </illustration></td>
-**!	<td><illustration> return lena()->rgb_to_yuv(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->yuv_to_rgb();</td>
-**!	<td>->rgb_to_yuv();</td>
-**!	</tr><tr valign=center>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}));
-**!	</illustration></td>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->yuv_to_rgb();
-**!	</illustration></td>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->rgb_to_yuv();
-**!	</illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>tuned box (below)</td>
-**!	<td>the rainbow (below)</td>
-**!	<td>same, but rgb_to_yuv()</td>
-**!	</tr></table>
-**!
-**!
-**!    RGB to YUV calculation (this follows CCIR.601):
-**!    <pre>
-**!    in = input pixel
-**!    out = destination pixel
-**!    Ey = 0.299*in.r+0.587*in.g+0.114*in.b
-**!    Ecr = 0.713*(in.r - Ey) = 0.500*in.r-0.419*in.g-0.081*in.b
-**!    Ecb = 0.564*(in.b - Ey) = -0.169*in.r-0.331*in.g+0.500*in.b
-**!    out.r=0.875*Ecr+128
-**!    out.g=0.86*Ey+16
-**!    out.b=0.875*Ecb+128
-**!    </pre>
-**!
-**!     Example: Nice rainbow.
-**!     <pre>
-**!     object i = Image.Image(200,200);
-**!     i = i->tuned_box(0,0, 200,200,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->yuv_to_rgb();
-**!	</pre>
-**! returns the new image object
-*/
+/*! @decl object rgb_to_yuv()
+ *! @decl object yuv_to_rgb()
+ *!
+ *! Converts RGB data to YUV (YCrCb) data, or the other way around.
+ *! When converting to YUV, the resulting data is stored like this:
+ *! pixel.r = v (cr); pixel.g = y; pixel.b = u (cb);
+ *!
+ *! When converting to RGB, the input data is asumed to be placed in
+ *! the pixels as above.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->yuv_to_rgb(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->rgb_to_yuv(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->yuv_to_rgb();@xml{</td>@}
+ *! @xml{<td>@}->rgb_to_yuv();@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}));
+ *!     @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->yuv_to_rgb();
+ *!     @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->rgb_to_yuv();
+ *!     @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}tuned box (below)@xml{</td>@}
+ *! @xml{<td>@}the rainbow (below)@xml{</td>@}
+ *! @xml{<td>@}same, but rgb_to_yuv()@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! RGB to YUV calculation (this follows CCIR.601):
+ *! @pre{
+ *! in = input pixel
+ *! out = destination pixel
+ *! Ey = 0.299*in.r+0.587*in.g+0.114*in.b
+ *! Ecr = 0.713*(in.r - Ey) = 0.500*in.r-0.419*in.g-0.081*in.b
+ *! Ecb = 0.564*(in.b - Ey) = -0.169*in.r-0.331*in.g+0.500*in.b
+ *! out.r=0.875*Ecr+128
+ *! out.g=0.86*Ey+16
+ *! out.b=0.875*Ecb+128
+ *! @}
+ *!
+ *! Example: Nice rainbow.
+ *! @pre{
+ *!  object i = Image.Image(200,200);
+ *!  i = i->tuned_box(0,0, 200,200,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->yuv_to_rgb();
+ *!     @}
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 #define CLAMP(v,l,h) ((v)<(l)? (l) : ((v)>(h)? (h) : (v)))
 
@@ -3026,46 +3094,47 @@ void image_rgb_to_yuv(INT32 args)
 #undef CLAMP
 
 
-/*
-**! method object distancesq()
-**! method object distancesq(int r,int g,int b)
-**!    Makes an grey-scale image, for alpha-channel use.
-**!
-**!    The given value (or current color) are used for coordinates
-**!    in the color cube. Each resulting pixel is the
-**!    distance from this point to the source pixel color,
-**!    in the color cube, squared, rightshifted 8 steps:
-**!
-**!    <pre>
-**!    p = pixel color
-**!    o = given color
-**!    d = destination pixel
-**!    d.red=d.blue=d.green=
-**!	   ((o.red-p.red)²+(o.green-p.green)²+(o.blue-p.blue)²)>>8
-**!    </pre>
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->distancesq(0,255,255); </illustration></td>
-**!	<td><illustration> return lena()->distancesq(255,0,255); </illustration></td>
-**!	<td><illustration> return lena()->distancesq(255,255,0); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>distance² to cyan</td>
-**!	<td>...to purple</td>
-**!	<td>...to yellow</td>
-**!	</tr></table>
-**!
-**!
-**! returns the new image object
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!	red, green, blue coordinates
-**!
-**! see also: select_from
-*/
+/*! @decl object distancesq()
+ *! @decl object distancesq(int r,int g,int b)
+ *!
+ *! Makes an grey-scale image, for alpha-channel use.
+ *!
+ *! The given value (or current color) are used for coordinates
+ *! in the color cube. Each resulting pixel is the
+ *! distance from this point to the source pixel color,
+ *! in the color cube, squared, rightshifted 8 steps:
+ *!
+ *! @pre{
+ *! p = pixel color
+ *! o = given color
+ *! d = destination pixel
+ *! d.red=d.blue=d.green=
+ *!        ((o.red-p.red)²+(o.green-p.green)²+(o.blue-p.blue)²)>>8
+ *! @}
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->distancesq(0,255,255); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->distancesq(255,0,255); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->distancesq(255,255,0); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}distance² to cyan@xml{</td>@}
+ *! @xml{<td>@}...to purple@xml{</td>@}
+ *! @xml{<td>@}...to yellow@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   red, green, blue coordinates
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[select_from]
+ */
 
 void image_distancesq(INT32 args)
 {
@@ -3214,57 +3283,59 @@ fprintf(stderr," %d,%d,%d)\n",src[x+y*xsize].r,src[x+y*xsize].g,src[x+y*xsize].b
 	       xr,x-1,y,src,dest,xsize,ysize,rgb,reclvl+1);
 }
 
-/*
-**! method object select_from(int x,int y)
-**! method object select_from(int x,int y,int edge_value)
-**!    Makes an grey-scale image, for alpha-channel use.
-**!
-**!    This is very close to a floodfill.
-**!
-**!    The image is scanned from the given pixel,
-**!    filled with 255 if the color is the same,
-**!    or 255 minus distance in the colorcube, squared, rightshifted
-**!    8 steps (see <ref>distancesq</ref>).
-**!
-**!    When the edge distance is reached, the scan is stopped.
-**!    Default edge value is 30.
-**!    This value is squared and compared with the square of the
-**!    distance above.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena()->select_from(35,35,16); </illustration></td>
-**!	<td><illustration> return lena()->select_from(35,35,32); </illustration></td>
-**!	<td><illustration> return lena()->select_from(35,35,64); </illustration></td>
-**!	<td><illustration> return lena()->select_from(35,35,96); </illustration></td>
-**!	<td><illustration> return lena()->select_from(35,35,128); </illustration></td>
-**!	<td><illustration> return lena()->select_from(35,35,192); </illustration></td>
-**!	<td><illustration> return lena()->select_from(35,35,256); </illustration></td>
-**!	</tr><tr>
-**!	<td>35, 35, 16</td>
-**!	<td>35, 35, 32</td>
-**!	<td>35, 35, 64</td>
-**!	<td>35, 35, 96</td>
-**!	<td>35, 35, 128</td>
-**!	<td>35, 35, 192</td>
-**!	<td>35, 35, 256</td>
-**!	</tr></table>
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()*lena()->select_from(35,35,200); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>original * select_from(35,35,200)</td>
-**!	</tr></table>
-**!
-**! returns the new image object
-**!
-**! arg int x
-**! arg int y
-**!    originating pixel in the image
-**!
-**! see also: distancesq
-*/
+/*! @decl object select_from(int x,int y)
+ *! @decl object select_from(int x,int y,int edge_value)
+ *!
+ *! Makes an grey-scale image, for alpha-channel use.
+ *!
+ *! This is very close to a floodfill.
+ *!
+ *! The image is scanned from the given pixel,
+ *! filled with 255 if the color is the same,
+ *! or 255 minus distance in the colorcube, squared, rightshifted
+ *! 8 steps (see @[distancesq]).
+ *!
+ *! When the edge distance is reached, the scan is stopped.
+ *! Default edge value is 30.
+ *! This value is squared and compared with the square of the
+ *! distance above.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena()->select_from(35,35,16); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->select_from(35,35,32); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->select_from(35,35,64); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->select_from(35,35,96); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->select_from(35,35,128); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->select_from(35,35,192); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->select_from(35,35,256); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}35, 35, 16@xml{</td>@}
+ *! @xml{<td>@}35, 35, 32@xml{</td>@}
+ *! @xml{<td>@}35, 35, 64@xml{</td>@}
+ *! @xml{<td>@}35, 35, 96@xml{</td>@}
+ *! @xml{<td>@}35, 35, 128@xml{</td>@}
+ *! @xml{<td>@}35, 35, 192@xml{</td>@}
+ *! @xml{<td>@}35, 35, 256@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()*lena()->select_from(35,35,200); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}original * select_from(35,35,200)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param x
+ *! @param y
+ *!   originating pixel in the image
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[distancesq]
+ */
 
 void image_select_from(INT32 args)
 {
@@ -3305,44 +3376,52 @@ void image_select_from(INT32 args)
 }
 
 
-/*
-**! method object bitscale(float factor)
-**! method object bitscale(float xfactor,float yfactor)
-**!	scales the image with a factor, without smoothing.
-**!     This routine is faster than scale, but gives less correct
-**!     results
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->bitscale(0.75); </illustration></td>
-**!	<td><illustration> return lena()->scale(0.75); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>bitscale(0.75)</td>
-**!	<td>scale(0.75)</td>
-**!	</tr></table>
-**!
-**! returns the new image object
-**! arg float factor
-**!	factor to use for both x and y
-**! arg float xfactor
-**! arg float yfactor
-**!	separate factors for x and y
-**!
-**! method object bitscale(int newxsize,int newysize)
-**! method object bitscale(0,int newysize)
-**! method object bitscale(int newxsize,0)
-**!	scales the image to a specified new size,
-**!	if one of newxsize or newysize is 0,
-**!	the image aspect ratio is preserved.
-**! returns the new image object
-**! arg int newxsize
-**! arg int newysize
-**!	new image size in pixels
-**!
-**! note
-**!     resulting image will be 1x1 pixels, at least
-*/
+/*! @decl object bitscale(float factor)
+ *! @decl object bitscale(float xfactor,float yfactor)
+ *!
+ *! scales the image with a factor, without smoothing.
+ *! This routine is faster than scale, but gives less correct
+ *! results
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->bitscale(0.75); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->scale(0.75); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}bitscale(0.75)@xml{</td>@}
+ *! @xml{<td>@}scale(0.75)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param factor
+ *!   factor to use for both x and y
+ *!
+ *! @param xfactor
+ *! @param yfactor
+ *!   separate factors for x and y
+ *!
+ *! @returns
+ *!   the new image object
+ */
+
+/*! @decl object bitscale(int newxsize,int newysize)
+ *! @decl object bitscale(0,int newysize)
+ *! @decl object bitscale(int newxsize,0)
+ *!
+ *! scales the image to a specified new size,
+ *! if one of newxsize or newysize is 0,
+ *! the image aspect ratio is preserved.
+ *!
+ *! @param newxsize
+ *! @param newysize
+ *!   new image size in pixels
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @note
+ *!   resulting image will be 1x1 pixels, at least
+ */
 void image_bitscale( INT32 args )
 {
   int newx=1, newy=1;
@@ -3401,134 +3480,133 @@ void image_bitscale( INT32 args )
   push_object( ro );
 }
 
-/*
-**! method object apply_matrix(array(array(int|array(int))) matrix)
-**! method object apply_matrix(array(array(int|array(int))) matrix,int r,int g,int b)
-**! method object apply_matrix(array(array(int|array(int))) matrix,int r,int g,int b,int|float div)
-**!     Applies a pixel-transform matrix, or filter, to the image.
-**!
-**!	<pre>
-**!                            2   2
-**!	pixel(x,y)= base+ k ( sum sum pixel(x+k-1,y+l-1)*matrix(k,l) )
-**!                           k=0 l=0
-**!     </pre>
-**!
-**!	1/k is sum of matrix, or sum of matrix multiplied with div.
-**!	base is given by r,g,b and is normally black.
-**!
-**!	<table><tr><td rowspan=2>
-**!     blur (ie a 2d gauss function):
-**!	<pre>
-**!	({({1,2,1}),
-**!	  ({2,5,2}),
-**!	  ({1,2,1})})
-**!	</pre>
-**!	</td><td>
-**!	<illustration>
-**!	return lena()->apply_matrix(
-**!	({({1,2,1}),
-**!	  ({2,5,2}),
-**!	  ({1,2,1})})
-**!	);
-**!	</illustration>
-**!	</td><td>
-**!	<illustration>
-**!	return lena();
-**!	</illustration>
-**!	</td></tr>
-**!	<tr><td></td><td>original</td></tr>
-**!
-**!	<tr><td>
-**!     sharpen (k>8, preferably 12 or 16):
-**!	<pre>
-**!	({({-1,-1,-1}),
-**!	  ({-1, k,-1}),
-**!	  ({-1,-1,-1})})
-**!	</pre>
-**!	</td><td>
-**!	<illustration>
-**!	return lena()->apply_matrix(
-**!	({({-1,-1,-1}),
-**!	  ({-1,14,-1}),
-**!	  ({-1,-1,-1})})
-**!	);
-**!	</illustration>
-**!	</td></tr>
-**!
-**!	<tr><td>
-**!     edge detect:
-**!	<pre>
-**!	({({1, 1,1}),
-**!	  ({1,-8,1}),
-**!	  ({1, 1,1})})
-**!	</pre>
-**!	</td><td>
-**!	<illustration>
-**!	return lena()->apply_matrix(
-**!	({({1, 1,1}),
-**!	  ({1,-8,1}),
-**!	  ({1, 1,1})})
-**!	);
-**!	</illustration>
-**!	</td></tr>
-**!
-**!	<tr><td>
-**!     horisontal edge detect (get the idea):
-**!	<pre>
-**!	({({0, 0,0}),
-**!	  ({1,-2,1}),
-**!	  ({0, 0,0})})
-**!	</pre>
-**!	</td><td>
-**!	<illustration>
-**!	return lena()->apply_matrix(
-**!	({({0, 0,0}),
-**!	  ({1,-2,1}),
-**!	  ({0, 0,0})})
-**!	);
-**!	</illustration>
-**!	</td></tr>
-**!
-**!	<tr><td rowspan=2>
-**!     emboss (might prefer to begin with a <ref>grey</ref> image):
-**!	<pre>
-**!	({({2, 1, 0}),
-**!	  ({1, 0,-1}),
-**!	  ({0,-1,-2})}), 128,128,128, 3
-**!	</pre>
-**!	</td><td>
-**!	<illustration>
-**!	return lena()->apply_matrix(
-**!	({({2, 1, 0}),
-**!	  ({1, 0,-1}),
-**!	  ({0,-1,-2})}), 128,128,128, 3
-**!	);
-**!	</illustration>
-**!	</td><td>
-**!	<illustration>
-**!	return lena()->grey()->apply_matrix(
-**!	({({2, 1, 0}),
-**!	  ({1, 0,-1}),
-**!	  ({0,-1,-2})}), 128,128,128, 3
-**!	);
-**!	</illustration>
-**!	</td></tr>
-**!	<tr><td></td><td>greyed</td></tr></table>
-**!
-**!	This function is not very fast.
-**!
-**! returns the new image object
-**!
-**! arg array(array(int|array(int)))
-**!     the matrix; innermost is a value or an array with red, green, blue
-**!     values for red, green, blue separation.
-**! arg int r
-**! arg int g
-**! arg int b
-**!	base level of result, default is zero
-**! arg int|float div
-**!	division factor, default is 1.0.
-*/
+/*! @decl object apply_matrix(array(array(int|array(int))) matrix)
+ *! @decl object apply_matrix(array(array(int|array(int))) matrix,int r,int g,int b)
+ *! @decl object apply_matrix(array(array(int|array(int))) matrix,int r,int g,int b,int|float div)
+ *!
+ *! Applies a pixel-transform matrix, or filter, to the image.
+ *!
+ *! @pre{
+ *!                        2   2
+ *!    pixel(x,y)= base+ k ( sum sum pixel(x+k-1,y+l-1)*matrix(k,l) )
+ *!                       k=0 l=0
+ *! @}
+ *!
+ *! 1/k is sum of matrix, or sum of matrix multiplied with div.
+ *! base is given by r,g,b and is normally black.
+ *!
+ *! @xml{<table><tr><td rowspan='2'>@}
+ *! blur (ie a 2d gauss function):
+ *! @pre{
+ *!    ({({1,2,1}),
+ *!      ({2,5,2}),
+ *!      ({1,2,1})})
+ *!    @}
+ *! @xml{</td><td>@}
+ *! @illustration{
+ *!    return lena()->apply_matrix(
+ *!    ({({1,2,1}),
+ *!      ({2,5,2}),
+ *!      ({1,2,1})})
+ *!    );
+ *!    @}
+ *! @xml{</td><td>@}
+ *! @illustration{
+ *!    return lena();
+ *!    @}
+ *! @xml{</td></tr>@}
+ *! @xml{<tr><td></td><td>@}original@xml{</td></tr>@}
+ *! @xml{<tr><td>@}
+ *! sharpen (k>8, preferably 12 or 16):
+ *! @pre{
+ *!    ({({-1,-1,-1}),
+ *!      ({-1, k,-1}),
+ *!      ({-1,-1,-1})})
+ *!    @}
+ *! @xml{</td><td>@}
+ *! @illustration{
+ *!    return lena()->apply_matrix(
+ *!    ({({-1,-1,-1}),
+ *!      ({-1,14,-1}),
+ *!      ({-1,-1,-1})})
+ *!    );
+ *!    @}
+ *! @xml{</td></tr>@}
+ *! @xml{<tr><td>@}
+ *! edge detect:
+ *! @pre{
+ *!    ({({1, 1,1}),
+ *!      ({1,-8,1}),
+ *!      ({1, 1,1})})
+ *!    @}
+ *! @xml{</td><td>@}
+ *! @illustration{
+ *!    return lena()->apply_matrix(
+ *!    ({({1, 1,1}),
+ *!      ({1,-8,1}),
+ *!      ({1, 1,1})})
+ *!    );
+ *!    @}
+ *! @xml{</td></tr>@}
+ *! @xml{<tr><td>@}
+ *! horisontal edge detect (get the idea):
+ *! @pre{
+ *!    ({({0, 0,0}),
+ *!      ({1,-2,1}),
+ *!      ({0, 0,0})})
+ *!    @}
+ *! @xml{</td><td>@}
+ *! @illustration{
+ *!    return lena()->apply_matrix(
+ *!    ({({0, 0,0}),
+ *!      ({1,-2,1}),
+ *!      ({0, 0,0})})
+ *!    );
+ *!    @}
+ *! @xml{</td></tr>@}
+ *! @xml{<tr><td rowspan='2'>@}
+ *! emboss (might prefer to begin with a @[grey] image):
+ *! @pre{
+ *!    ({({2, 1, 0}),
+ *!      ({1, 0,-1}),
+ *!      ({0,-1,-2})}), 128,128,128, 3
+ *!    @}
+ *! @xml{</td><td>@}
+ *! @illustration{
+ *!    return lena()->apply_matrix(
+ *!    ({({2, 1, 0}),
+ *!      ({1, 0,-1}),
+ *!      ({0,-1,-2})}), 128,128,128, 3
+ *!    );
+ *!    @}
+ *! @xml{</td><td>@}
+ *! @illustration{
+ *!    return lena()->grey()->apply_matrix(
+ *!    ({({2, 1, 0}),
+ *!      ({1, 0,-1}),
+ *!      ({0,-1,-2})}), 128,128,128, 3
+ *!    );
+ *!    @}
+ *! @xml{</td></tr>@}
+ *! @xml{<tr><td></td><td>@}greyed@xml{</td></tr></table>@}
+ *!
+ *! This function is not very fast.
+ *!
+ *! @param matrix
+ *!   the matrix; innermost is a value or an array with red, green, blue
+ *!   values for red, green, blue separation.
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   base level of result, default is zero
+ *!
+ *! @param div
+ *!   division factor, default is 1.0.
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 
 void image_apply_matrix(INT32 args)
@@ -3643,62 +3721,65 @@ CHRONO("apply_matrix, end");
    push_object(o);
 }
 
-/*
-**! method object outline()
-**! method object outline(int olr,int olg,int olb)
-**! method object outline(int olr,int olg,int olb,int ola)
-**! method object outline(int olr,int olg,int olb,int bkgr,int bkgg,int bkgb)
-**! method object outline(int olr,int olg,int olb,int ola,int bkgr,int bkgg,int bkgb)
-**! method object outline(array(array(int)) mask)
-**! method object outline(array(array(int)) mask,int olr,int olg,int olb)
-**! method object outline(array(array(int)) mask,int olr,int olg,int olb,int ola)
-**! method object outline(array(array(int)) mask,int olr,int olg,int olb,int bkgr,int bkgg,int bkgb)
-**! method object outline(array(array(int)) mask,int olr,int olg,int olb,int ola,int bkgr,int bkgg,int bkgb)
-**! method object outline_mask()
-**! method object outline_mask(int bkgr,int bkgg,int bkgb)
-**! method object outline_mask(array(array(int)) mask)
-**! method object outline_mask(array(array(int)) mask,int bkgr,int bkgg,int bkgb)
-**!     Makes an outline of this image, ie paints with the
-**!	given color around the non-background pixels.
-**!
-**!	Default is to paint above, below, to the left and the right of
-**!	these pixels.
-**!
-**!	You can also run your own outline mask.
-**!
-**!	The outline_mask function gives the calculated outline as an
-**!	alpha channel image of white and black instead.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()*lena()->threshold(100,100,100)</illustration></td>
-**!	<td><illustration> return (lena()*lena()->threshold(100,100,100))->outline(255,0,0)</illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>masked<br>through<br>threshold</td>
-**!	<td>...and<br>outlined<br>with red</td>
-**!	</tr></table>
-**!
-**!
-**! returns the new image object
-**!
-**! arg array(array(int)) mask
-**!     mask matrix. Default is <tt>({({0,1,0}),({1,1,1}),({0,1,0})})</tt>.
-**! arg int olr
-**! arg int olg
-**! arg int olb
-**!	outline color. Default is current.
-**! arg int ola
-**!     alpha value of the outline color. Default is 0 (opaque).
-**! arg int bkgr
-**! arg int bkgg
-**! arg int bkgb
-**!	background color (what color to outline to);
-**!	default is color of pixel 0,0.
-**!
-**! note
-**!	no antialias!
-*/
+/*! @decl object outline()
+ *! @decl object outline(int olr,int olg,int olb)
+ *! @decl object outline(int olr,int olg,int olb,int ola)
+ *! @decl object outline(int olr,int olg,int olb,int bkgr,int bkgg,int bkgb)
+ *! @decl object outline(int olr,int olg,int olb,int ola,int bkgr,int bkgg,int bkgb)
+ *! @decl object outline(array(array(int)) mask)
+ *! @decl object outline(array(array(int)) mask,int olr,int olg,int olb)
+ *! @decl object outline(array(array(int)) mask,int olr,int olg,int olb,int ola)
+ *! @decl object outline(array(array(int)) mask,int olr,int olg,int olb,int bkgr,int bkgg,int bkgb)
+ *! @decl object outline(array(array(int)) mask,int olr,int olg,int olb,int ola,int bkgr,int bkgg,int bkgb)
+ *! @decl object outline_mask()
+ *! @decl object outline_mask(int bkgr,int bkgg,int bkgb)
+ *! @decl object outline_mask(array(array(int)) mask)
+ *! @decl object outline_mask(array(array(int)) mask,int bkgr,int bkgg,int bkgb)
+ *!
+ *! Makes an outline of this image, ie paints with the
+ *! given color around the non-background pixels.
+ *!
+ *! Default is to paint above, below, to the left and the right of
+ *! these pixels.
+ *!
+ *! You can also run your own outline mask.
+ *!
+ *! The outline_mask function gives the calculated outline as an
+ *! alpha channel image of white and black instead.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()*lena()->threshold(100,100,100)@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return (lena()*lena()->threshold(100,100,100))->outline(255,0,0)@}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}masked@xml{<br/>@}through@xml{<br/>@}threshold@xml{</td>@}
+ *! @xml{<td>@}...and@xml{<br/>@}outlined@xml{<br/>@}with red@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param mask
+ *!   mask matrix. Default is @tt{({({0,1,0}),({1,1,1}),({0,1,0})})@}.
+ *!
+ *! @param olr
+ *! @param olg
+ *! @param olb
+ *!   outline color. Default is current.
+ *!
+ *! @param ola
+ *!   alpha value of the outline color. Default is 0 (opaque).
+ *!
+ *! @param bkgr
+ *! @param bkgg
+ *! @param bkgb
+ *!   background color (what color to outline to);
+ *!   default is color of pixel 0,0.
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @note
+ *!   no antialias!
+ */
 
 static void _image_outline(INT32 args,int mask)
 {
@@ -3883,37 +3964,40 @@ static void image_outline_mask(INT32 args)
    _image_outline(args,1);
 }
 
-/*
-**! method object modify_by_intensity(int r,int g,int b,int|array(int) ... vn)
-**!    Recolor an image from intensity values.
-**!
-**!    For each color an intensity is calculated, from r, g and b factors
-**!    (see <ref>grey</ref>), this gives a value between 0 and max.
-**!
-**!    The color is then calculated from the values given, v1 representing
-**!    the intensity value of 0, vn representing max, and colors between
-**!    representing intensity values between, linear.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->grey()->modify_by_intensity(1,0,0,0,({255,0,0}),({0,255,0})); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->grey()->modify_by_intensity(1,0,0, 0,({255,0,0}),({0,255,0}));</td>
-**!	</tr></table>
-**!
-**! returns the new image object
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!	red, green, blue intensity factors
-**! arg int|array(int) v1
-**! arg int|array(int) vn
-**!	destination color
-**!
-**! see also: grey, `*, color
-*/
+/*! @decl object modify_by_intensity(int r,int g,int b,int|array(int) ... vn)
+ *!
+ *! Recolor an image from intensity values.
+ *!
+ *! For each color an intensity is calculated, from r, g and b factors
+ *! (see @[grey]), this gives a value between 0 and max.
+ *!
+ *! The color is then calculated from the values given, v1 representing
+ *! the intensity value of 0, vn representing max, and colors between
+ *! representing intensity values between, linear.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->grey()->modify_by_intensity(1,0,0,0,({255,0,0}),({0,255,0})); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->grey()->modify_by_intensity(1,0,0, 0,({255,0,0}),({0,255,0}));@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   red, green, blue intensity factors
+ *!
+ *! @param v1
+ *! @param vn
+ *!   destination color
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[grey], @[`*], @[color]
+ */
 
 
 void image_modify_by_intensity(INT32 args)
@@ -4011,31 +4095,32 @@ void image_modify_by_intensity(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object apply_curve( array(int(0..255)) curve_r, array(int(0..255)) curve_g, array(int(0..255)) curve_b )
-**! method object apply_curve( array(int(0..255)) curve )
-**! method object apply_curve( string channel, array(int(0..255)) curve )
-**!
-**!  Apply a lookup-table on all pixels in an image.
-**!  If only one curve is passed, use the same curve for red, green and blue.
-**!  If 'channel' is specified, the curve is only applied to the
-**!  specified channel.
-**!
-**!  returns a new image object
-**!
-**!  arg array(int(0..255)) curve_r
-**!  arg array(int(0..255)) curve_g
-**!  arg array(int(0..255)) curve_b
-**!  arg array(int(0..255)) curve
-**!      An array with 256 elements, each between 0 and 255.
-**!      It is used as a look-up table, if the pixel value is 2 and
-**!      curve[2] is 10, the new pixel value will be 10.
-**!
-**!  arg string channel
-**!      one of "red", "green", "blue", "value", "saturation" and "hue".
-**!
-**!  see also: gamma, `*, modify_by_intensity
-*/
+/*! @decl object apply_curve( array(int(0..255)) curve_r, array(int(0..255)) curve_g, array(int(0..255)) curve_b )
+ *! @decl object apply_curve( array(int(0..255)) curve )
+ *! @decl object apply_curve( string channel, array(int(0..255)) curve )
+ *!
+ *! Apply a lookup-table on all pixels in an image.
+ *! If only one curve is passed, use the same curve for red, green and blue.
+ *! If 'channel' is specified, the curve is only applied to the
+ *! specified channel.
+ *!
+ *! @param curve_r
+ *! @param curve_g
+ *! @param curve_b
+ *! @param curve
+ *!   An array with 256 elements, each between 0 and 255.
+ *!   It is used as a look-up table, if the pixel value is 2 and
+ *!   curve[2] is 10, the new pixel value will be 10.
+ *!
+ *! @param channel
+ *!   one of "red", "green", "blue", "value", "saturation" and "hue".
+ *!
+ *! @returns
+ *!   a new image object
+ *!
+ *! @seealso
+ *!   @[gamma], @[`*], @[modify_by_intensity]
+ */
 
 static void image_apply_curve_3( unsigned char curve[3][256] )
 {
@@ -4246,30 +4331,33 @@ static void image_apply_curve( INT32 args )
 }
 
 
-/*
-**! method object gamma(int|float g)
-**! method object gamma(int|float gred, int|float ggreen, int|float gblue)
-**!     Calculate pixels in image by gamma curve.
-**!
-**!	Intensity of new pixels are calculated by:<br>
-**!     <i>i</i>' = <i>i</i>^<i>g</i>
-**!
-**!	For example, you are viewing your image on a screen
-**!	with gamma 2.2. To correct your image to the correct
-**!	gamma value, do something like:
-**!
-**!	<tt>my_display_image(my_image()->gamma(1/2.2));</tt>
-**!
-**! returns a new image object
-**!
-**! arg int|float g
-**! arg int|float gred
-**! arg int|float ggreen
-**! arg int|float gblue
-**!	gamma value
-**!
-**! see also: grey, `*, color
-*/
+/*! @decl object gamma(int|float g)
+ *! @decl object gamma(int|float gred, int|float ggreen, int|float gblue)
+ *!
+ *! Calculate pixels in image by gamma curve.
+ *!
+ *! Intensity of new pixels are calculated by:
+ *!
+ *! @i{i@}' = @i{i@}^@i{g@}
+ *!
+ *! For example, you are viewing your image on a screen
+ *! with gamma 2.2. To correct your image to the correct
+ *! gamma value, do something like:
+ *!
+ *! @tt{my_display_image(my_image()->gamma(1/2.2));@}
+ *!
+ *! @param g
+ *! @param gred
+ *! @param ggreen
+ *! @param gblue
+ *!   gamma value
+ *!
+ *! @returns
+ *!   a new image object
+ *!
+ *! @seealso
+ *!   @[grey], @[`*], @[color]
+ */
 
 static void img_make_gammatable(COLORTYPE *d,double gamma)
 {
@@ -4377,23 +4465,24 @@ void image_gamma(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object write_lsb_rgb(string what)
-**! method object write_lsb_grey(string what)
-**! method string read_lsb_rgb()
-**! method string read_lsb_grey()
-**!    	These functions read/write in the least significant bit
-**!     of the image pixel values. The _rgb() functions
-**!	read/write on each of the red, green and blue values,
-**!	and the grey keeps the same lsb on all three.
-**!
-**!	The string is nullpadded or cut to fit.
-**!
-**! returns the current object or the read string
-**!
-**! arg string what
-**!	the hidden message
-*/
+/*! @decl object write_lsb_rgb(string what)
+ *! @decl object write_lsb_grey(string what)
+ *! @decl string read_lsb_rgb()
+ *! @decl string read_lsb_grey()
+ *!
+ *! These functions read/write in the least significant bit
+ *! of the image pixel values. The _rgb() functions
+ *! read/write on each of the red, green and blue values,
+ *! and the grey keeps the same lsb on all three.
+ *!
+ *! The string is nullpadded or cut to fit.
+ *!
+ *! @param what
+ *!   the hidden message
+ *!
+ *! @returns
+ *!   the current object or the read string
+ */
 
 void image_write_lsb_rgb(INT32 args)
 {
@@ -4532,13 +4621,15 @@ void image_read_lsb_grey(INT32 args)
    push_string(end_shared_string(ps));
 }
 
-/*
-**! method string|array cast(string type)
-**!	Cast the image to another datatype. Currently supported
-**!	are string ("rgbrgbrgb...") and array (double array
-**!	of <ref>Image.Color</ref> objects).
-**! see also: Image.Color,Image.X
-*/
+/*! @decl string|array cast(string type)
+ *!
+ *! Cast the image to another datatype. Currently supported
+ *! are string ("rgbrgbrgb...") and array (double array
+ *! of @[Image.Color] objects).
+ *!
+ *! @seealso
+ *!   @[Image.Color], @[Image.X]
+ */
 
 void image_cast(INT32 args)
 {
@@ -4573,11 +4664,11 @@ void image_cast(INT32 args)
      push_undefined();
 }
 
-/*
-**! method string|int(0..0) _sprintf(int format,mapping flags)
-**!   Formats the image for <tt>%O</tt> or <tt>%t</tt>.
-**!   Returns zero for other formats.
-*/
+/*! @decl string|int(0..0) _sprintf(int format,mapping flags)
+ *!
+ *! Formats the image for @tt{%O@} or @tt{%t@}.
+ *! Returns zero for other formats.
+ */
 static void image__sprintf( INT32 args )
 {
   int x;
@@ -4603,24 +4694,25 @@ static void image__sprintf( INT32 args )
   }
 }
 
-/*
-**! method object grey_blur(int no_pass)
-**!	Works like blur, but only operates on the r color channel.
-**!     A faster alternative to blur for grey scale images. no_pass
-**!     is the number of times the blur matrix is applied.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->grey_blur(1); </illustration></td>
-**!	<td><illustration> return lena()->grey_blur(5); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>grey_blur(1)</td>
-**!	<td>grey_blur(5)</td>
-**!	</tr></table>
-**!
-**! see also: blur
-*/
+/*! @decl object grey_blur(int no_pass)
+ *!
+ *! Works like blur, but only operates on the r color channel.
+ *! A faster alternative to blur for grey scale images. no_pass
+ *! is the number of times the blur matrix is applied.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->grey_blur(1); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->grey_blur(5); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}grey_blur(1)@xml{</td>@}
+ *! @xml{<td>@}grey_blur(5)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @seealso
+ *!   @[blur]
+ */
 
 static void image_grey_blur( INT32 args )
 {
@@ -4670,24 +4762,25 @@ static void image_grey_blur( INT32 args )
   ref_push_object( THISOBJ );
 }
 
-/*
-**! method object blur(int no_pass)
-**!	A special case of apply_matrix that creates a blur effect.
-**!     About four times faster than the generic apply_matrix.
-**!     no_pass is the number of times the blur matrix is applied.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->blur(1); </illustration></td>
-**!	<td><illustration> return lena()->blur(5); </illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>blur(1)</td>
-**!	<td>blur(5)</td>
-**!	</tr></table>
-**!
-**! see also: apply_matrix, grey_blur
-*/
+/*! @decl object blur(int no_pass)
+ *!
+ *! A special case of apply_matrix that creates a blur effect.
+ *! About four times faster than the generic apply_matrix.
+ *! no_pass is the number of times the blur matrix is applied.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->blur(1); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->blur(5); @}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}blur(1)@xml{</td>@}
+ *! @xml{<td>@}blur(5)@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @seealso
+ *!   @[apply_matrix], @[grey_blur]
+ */
 
 static void image_blur( INT32 args )
 /* about four times faster than the generic apply matrix for this
@@ -5213,3 +5306,9 @@ void init_image_image(void)
 void exit_image_image(void)
 {
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

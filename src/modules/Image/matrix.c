@@ -4,10 +4,11 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! class Image
-*/
+/*! @module Image
+ */
+
+/*! @class Image
+ */
 
 #include "global.h"
 
@@ -292,33 +293,42 @@ void img_scale2(struct image *dest, struct image *source)
 }
 
 
-/*
-**! method object scale(float factor)
-**! method object scale(0.5)
-**! method object scale(float xfactor,float yfactor)
-**!	scales the image with a factor,
-**!	0.5 is an optimized case.
-**! returns the new image object
-**! arg float factor
-**!	factor to use for both x and y
-**! arg float xfactor
-**! arg float yfactor
-**!	separate factors for x and y
-**!
-**! method object scale(int newxsize,int newysize)
-**! method object scale(0,int newysize)
-**! method object scale(int newxsize,0)
-**!	scales the image to a specified new size,
-**!	if one of newxsize or newysize is 0,
-**!	the image aspect ratio is preserved.
-**! returns the new image object
-**! arg int newxsize
-**! arg int newysize
-**!	new image size in pixels
-**!
-**! note
-**!     resulting image will be 1x1 pixels, at least
-*/
+/*! @decl object scale(float factor)
+ *! @decl object scale(0.5)
+ *! @decl object scale(float xfactor,float yfactor)
+ *!
+ *! scales the image with a factor,
+ *! 0.5 is an optimized case.
+ *!
+ *! @param factor
+ *!   factor to use for both x and y
+ *!
+ *! @param xfactor
+ *! @param yfactor
+ *!   separate factors for x and y
+ *!
+ *! @returns
+ *!   the new image object
+ */
+
+/*! @decl object scale(int newxsize,int newysize)
+ *! @decl object scale(0,int newysize)
+ *! @decl object scale(int newxsize,0)
+ *!
+ *! scales the image to a specified new size,
+ *! if one of newxsize or newysize is 0,
+ *! the image aspect ratio is preserved.
+ *!
+ *! @param newxsize
+ *! @param newysize
+ *!   new image size in pixels
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @note
+ *!   resulting image will be 1x1 pixels, at least
+ */
 
 void image_scale(INT32 args)
 {
@@ -393,22 +403,21 @@ void image_scale(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object rotate_ccw()
-**!	rotates an image counter-clockwise, 90 degrees.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->rotate_ccw(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->rotate_ccw();</td>
-**!	</tr></table>
-**!
-**! returns the new image object
-**!
-**!
-*/
+/*! @decl object rotate_ccw()
+ *!
+ *! rotates an image counter-clockwise, 90 degrees.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->rotate_ccw(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->rotate_ccw();@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_ccw(INT32 args)
 {
@@ -500,21 +509,21 @@ void img_ccw(struct image *is,struct image *id)
    IMAGE_THREADS_DISALLOW();
 }
 
-/*
-**! method object rotate_cw()
-**!	rotates an image clockwise, 90 degrees.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->rotate_cw(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->rotate_cw();</td>
-**!	</tr></table>
-**! returns the new image object
-**!
-**!
-*/
+/*! @decl object rotate_cw()
+ *!
+ *! rotates an image clockwise, 90 degrees.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->rotate_cw(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->rotate_cw();@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_cw(INT32 args)
 {
@@ -554,20 +563,20 @@ void image_cw(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object mirrorx()
-**!	mirrors an image:
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->mirrorx(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->mirrorx();</td>
-**!	</tr></table>
-**! returns the new image object
-**!
-**!
-*/
+/*! @decl object mirrorx()
+ *!
+ *! mirrors an image:
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->mirrorx(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->mirrorx();@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_mirrorx(INT32 args)
 {
@@ -606,18 +615,17 @@ void image_mirrorx(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object mirrory()
-**!	mirrors an image:
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->mirrory(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->mirrory();</td>
-**!	</tr></table>
-**!
-*/
+/*! @decl object mirrory()
+ *!
+ *! mirrors an image:
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->mirrory(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->mirrory();@xml{</td>@}
+ *! @xml{</tr></table>@}
+ */
 
 void image_mirrory(INT32 args)
 {
@@ -836,41 +844,45 @@ CHRONO("skewy end\n");
 
 }
 
-/*
-**! method object skewx(int x)
-**! method object skewx(float yfactor)
-**! method object skewx(int x,int r,int g,int b)
-**! method object skewx(float yfactor,int r,int g,int b)
-**! method object skewx_expand(int x)
-**! method object skewx_expand(float yfactor)
-**! method object skewx_expand(int x,int r,int g,int b)
-**! method object skewx_expand(float yfactor,int r,int g,int b)
-**!	Skews an image an amount of pixels or a factor;
-**!	a skew-x is a transformation:
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->skewx(15,255,0,0); </illustration></td>
-**!	<td><illustration> return lena()->skewx_expand(15); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->skewx(15,255,0,0);</td>
-**!	<td>->skewx_expand(15);</td>
-**!	</tr></table>
-**!
-**! returns the new image object
-**! arg int x
-**!    the number of pixels
-**!	The "expand" variant of functions stretches the
-**!	image border pixels rather then filling with
-**!	the given or current color.
-**! arg float yfactor
-**!    best described as: x=yfactor*this->ysize()
-**! arg int r
-**! arg int g
-**! arg int b
-**!    color to fill with; default is current
-*/
+/*! @decl object skewx(int x)
+ *! @decl object skewx(float yfactor)
+ *! @decl object skewx(int x,int r,int g,int b)
+ *! @decl object skewx(float yfactor,int r,int g,int b)
+ *! @decl object skewx_expand(int x)
+ *! @decl object skewx_expand(float yfactor)
+ *! @decl object skewx_expand(int x,int r,int g,int b)
+ *! @decl object skewx_expand(float yfactor,int r,int g,int b)
+ *!
+ *! Skews an image an amount of pixels or a factor;
+ *! a skew-x is a transformation:
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->skewx(15,255,0,0); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->skewx_expand(15); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->skewx(15,255,0,0);@xml{</td>@}
+ *! @xml{<td>@}->skewx_expand(15);@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param x
+ *!   the number of pixels
+ *!   The "expand" variant of functions stretches the
+ *!   image border pixels rather then filling with
+ *!   the given or current color.
+ *!
+ *! @param yfactor
+ *!   best described as: x=yfactor*this->ysize()
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color to fill with; default is current
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_skewx(INT32 args)
 {
@@ -900,41 +912,46 @@ void image_skewx(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object skewy(int y)
-**! method object skewy(float xfactor)
-**! method object skewy(int y,int r,int g,int b)
-**! method object skewy(float xfactor,int r,int g,int b)
-**! method object skewy_expand(int y)
-**! method object skewy_expand(float xfactor)
-**! method object skewy_expand(int y,int r,int g,int b)
-**! method object skewy_expand(float xfactor,int r,int g,int b)
-**!	Skews an image an amount of pixels or a factor;
-**!	a skew-y is a transformation:
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->skewy(15,255,0,0); </illustration></td>
-**!	<td><illustration> return lena()->skewy_expand(15); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->skewy(15,255,0,0);</td>
-**!	<td>->skewy_expand(15);</td>
-**!	</tr></table>
-**!
-**!	The "expand" variant of functions stretches the
-**!	image border pixels rather then filling with
-**!	the given or current color.
-**! returns the new image object
-**! arg int y
-**!    the number of pixels
-**! arg float xfactor
-**!    best described as: t=xfactor*this->xsize()
-**! arg int r
-**! arg int g
-**! arg int b
-**!    color to fill with; default is current
-*/
+/*! @decl object skewy(int y)
+ *! @decl object skewy(float xfactor)
+ *! @decl object skewy(int y,int r,int g,int b)
+ *! @decl object skewy(float xfactor,int r,int g,int b)
+ *! @decl object skewy_expand(int y)
+ *! @decl object skewy_expand(float xfactor)
+ *! @decl object skewy_expand(int y,int r,int g,int b)
+ *! @decl object skewy_expand(float xfactor,int r,int g,int b)
+ *!
+ *! Skews an image an amount of pixels or a factor;
+ *! a skew-y is a transformation:
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->skewy(15,255,0,0); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->skewy_expand(15); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->skewy(15,255,0,0);@xml{</td>@}
+ *! @xml{<td>@}->skewy_expand(15);@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! The "expand" variant of functions stretches the
+ *! image border pixels rather then filling with
+ *! the given or current color.
+ *!
+ *! @param y
+ *!   the number of pixels
+ *!
+ *! @param xfactor
+ *!   best described as: t=xfactor*this->xsize()
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color to fill with; default is current
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_skewy(INT32 args)
 {
@@ -1082,37 +1099,41 @@ void img_rotate(INT32 args,int xpn)
    push_object(o);
 }
 
-/*
-**! method object rotate(int|float angle)
-**! method object rotate(int|float angle,int r,int g,int b)
-**! method object rotate_expand(int|float angle)
-**! method object rotate_expand(int|float angle,int r,int g,int b)
-**!	Rotates an image a certain amount of degrees (360° is
-**!	a complete rotation) counter-clockwise:
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->rotate(15,255,0,0); </illustration></td>
-**!	<td><illustration> return lena()->rotate_expand(15); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->rotate(15,255,0,0);</td>
-**!	<td>->rotate_expand(15);</td>
-**!	</tr></table>
-**!
-**!	The "expand" variant of functions stretches the
-**!	image border pixels rather then filling with
-**!	the given or current color.
-**!
-**!	This rotate uses the <ref>skewx</ref>() and <ref>skewy</ref>() functions.
-**! returns the new image object
-**! arg int|float angle
-**!    the number of degrees to rotate
-**! arg int r
-**! arg int g
-**! arg int b
-**!    color to fill with; default is current
-*/
+/*! @decl object rotate(int|float angle)
+ *! @decl object rotate(int|float angle,int r,int g,int b)
+ *! @decl object rotate_expand(int|float angle)
+ *! @decl object rotate_expand(int|float angle,int r,int g,int b)
+ *!
+ *! Rotates an image a certain amount of degrees (360° is
+ *! a complete rotation) counter-clockwise:
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->rotate(15,255,0,0); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->rotate_expand(15); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->rotate(15,255,0,0);@xml{</td>@}
+ *! @xml{<td>@}->rotate_expand(15);@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! The "expand" variant of functions stretches the
+ *! image border pixels rather then filling with
+ *! the given or current color.
+ *!
+ *! This rotate uses the @[skewx]() and @[skewy]() functions.
+ *!
+ *! @param angle
+ *!   the number of degrees to rotate
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   color to fill with; default is current
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_rotate(INT32 args)
 {
@@ -1250,3 +1271,9 @@ void image_translate(INT32 args)
 {
    img_translate(args,0);
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

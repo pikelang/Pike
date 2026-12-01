@@ -4,16 +4,18 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! submodule X
-**!
-**!	This submodule handles encoding and decoding of
-**! the binary formats of X11, and can also be used for other
-**! non-compressed image formats.
-**!
-**! see also: Image, Image.Image, Image.Colortable
-*/
+/*! @module Image
+ */
+
+/*! @module X
+ *!
+ *! This submodule handles encoding and decoding of
+ *! the binary formats of X11, and can also be used for other
+ *! non-compressed image formats.
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Image], @[Image.Colortable]
+ */
 #include "module.h"
 
 #include <math.h>
@@ -50,59 +52,71 @@
 extern struct program *image_colortable_program;
 extern struct program *image_program;
 
-/*
-**! method string encode_truecolor(object image,int bpp,int alignbits,int swapbytes,int rbits,int rshift,int gbits,int gshift,int bbits,int bshift)
-**! method string encode_truecolor_masks(object image,int bpp,int alignbits,int swapbytes,int rmask,int gmask,int bmask)
-**! method string encode_truecolor(object image,int bpp,int alignbits,int swapbytes,int rbits,int rshift,int gbits,int gshift,int bbits,int bshift,object ct)
-**! method string encode_truecolor_masks(object image,int bpp,int alignbits,int swapbytes,int rmask,int gmask,int bmask,object ct)
-**!	Pack an image into a truecolor string. You will get a string
-**!	of packed red, green and blue bits;
-**!	ie:
-**!
-**!	<tt>encode_truecolor(img, 12,32, 0, 3,5, 4,0, 3,8)</tt>
-**!	will give (aligned to even 32 bits for each row):<br>
-**!	<tt>0bbbrrr0 gggg0bbb rrr0gggg 0bbb</tt>...<br>
-**!	<tt>&lt;--pixel 1--&gt;&lt;--pixel 2--&gt; &lt;--3--&gt;</tt><br>
-**!	<tt>10987654 32101098 76543210 1098</tt>... &lt;- bit position
-**!	<tt> &lt;-&gt;&lt;-&gt;  &lt;--&gt;</tt>
-**!	<tt>  |  |    +--- 4,0</tt>: 4 bits green shifted 0 bits
-**!	<tt>  |  +-------- 3,5</tt>: 3 bits red shifted 5 bits
-**!	<tt>  +----------- 3,8</tt>: 3 bits blue shifted 8 bits
-**!
-**!	The above call is equal to
-**!	<br><tt>encode_truecolor_masks(img, 12,32, 0, 224, 15, 768)</tt>
-**!	and
-**!	<br><tt>encode_truecolor(img, 12,32, 0, 3,5,4,0,3,8, colortable(1&lt;&lt;3,1&lt;&lt;4,1&lt;&lt;3))</tt>.
-**!	<br>The latter gives possibility to use dither algorithms,
-**!	but is slightly slower.
-**!
-**! arg object image
-**!	the image object to encode
-**! arg int bpp
-**!	bits per pixel, how many bits each pixel should take
-**! arg int alignbits
-**!	the number of even bits each line should be padded to
-**! arg int rbits
-**! arg int gbits
-**! arg int bbits
-**!	bits for each basecolor
-**! arg int rshift
-**! arg int gshift
-**! arg int bshift
-**!	leftshifts for each basecolor
-**! arg int rmask
-**! arg int gmask
-**! arg int bmask
-**! 	masks for each basecolor (xbits and gbits are calculated from this),
-**!	needs to be massive (no zeroes among the ones in the mask).
-**! arg object ct
-**!	colortable object (for dithering, or whatever)
-**! arg int swapbytes
-**!	swap bytes for bpp==16,24,32,
-**!	swaps bits in the bytes if bpp==1,
-**!	for change of byte/bitorder between client and server.
-**!
-*/
+/*! @decl string encode_truecolor(object image,int bpp,int alignbits,int swapbytes,int rbits,int rshift,int gbits,int gshift,int bbits,int bshift)
+ *! @decl string encode_truecolor_masks(object image,int bpp,int alignbits,int swapbytes,int rmask,int gmask,int bmask)
+ *! @decl string encode_truecolor(object image,int bpp,int alignbits,int swapbytes,int rbits,int rshift,int gbits,int gshift,int bbits,int bshift,object ct)
+ *! @decl string encode_truecolor_masks(object image,int bpp,int alignbits,int swapbytes,int rmask,int gmask,int bmask,object ct)
+ *!
+ *! Pack an image into a truecolor string. You will get a string
+ *! of packed red, green and blue bits;
+ *! ie:
+ *!
+ *! @tt{encode_truecolor(img, 12,32, 0, 3,5, 4,0, 3,8)@}
+ *! will give (aligned to even 32 bits for each row):
+ *!
+ *! @tt{0bbbrrr0 gggg0bbb rrr0gggg 0bbb@}...
+ *!
+ *! @tt{<--pixel 1--><--pixel 2--> <--3-->@}
+ *!
+ *! @tt{10987654 32101098 76543210 1098@}... <- bit position
+ *! @tt{ <-><->  <-->@}
+ *! @tt{  |  |    +--- 4,0@}: 4 bits green shifted 0 bits
+ *! @tt{  |  +-------- 3,5@}: 3 bits red shifted 5 bits
+ *! @tt{  +----------- 3,8@}: 3 bits blue shifted 8 bits
+ *!
+ *! The above call is equal to
+ *!
+ *! @tt{encode_truecolor_masks(img, 12,32, 0, 224, 15, 768)@}
+ *! and
+ *!
+ *! @tt{encode_truecolor(img, 12,32, 0, 3,5,4,0,3,8, colortable(1<<3,1<<4,1<<3))@}.
+ *!
+ *! The latter gives possibility to use dither algorithms,
+ *! but is slightly slower.
+ *!
+ *! @param image
+ *!   the image object to encode
+ *!
+ *! @param bpp
+ *!   bits per pixel, how many bits each pixel should take
+ *!
+ *! @param alignbits
+ *!   the number of even bits each line should be padded to
+ *!
+ *! @param rbits
+ *! @param gbits
+ *! @param bbits
+ *!   bits for each basecolor
+ *!
+ *! @param rshift
+ *! @param gshift
+ *! @param bshift
+ *!   leftshifts for each basecolor
+ *!
+ *! @param rmask
+ *! @param gmask
+ *! @param bmask
+ *!   masks for each basecolor (xbits and gbits are calculated from this),
+ *!   needs to be massive (no zeroes among the ones in the mask).
+ *!
+ *! @param ct
+ *!   colortable object (for dithering, or whatever)
+ *!
+ *! @param swapbytes
+ *!   swap bytes for bpp==16,24,32,
+ *!   swaps bits in the bytes if bpp==1,
+ *!   for change of byte/bitorder between client and server.
+ */
 
 static const unsigned char swap_bits[256] =
 { 0,128,64,192,32,160,96,224,16,144,80,208,48,176,112,
@@ -443,28 +457,32 @@ static void image_x_encode_truecolor_masks(INT32 args)
       image_x_encode_truecolor(10);
 }
 
-/*
-**! method string encode_pseudocolor(object image,int bpp,int alignbits,int vbpp,object colortable)
-**! method string encode_pseudocolor(object image,int bpp,int alignbits,int vbpp,object colortable,string translate)
-**!
-**! arg object image
-**!	the image object to encode
-**! arg int bpp
-**!	bits per pixel, how many bits each pixel should take
-**! arg int vbpp
-**!	value bits per pixel; how many bits per pixel that really
-**!	contains information
-**! arg int alignbits
-**!	the number of even bits each line should be padded to
-**! arg object colortable
-**!	colortable to get indices for pseudocolor
-**! arg string translate
-**!	translate table for colors. Length of this string should be
-**!	1&lt;&lt;vbpp (or 2&lt;&lt;vbpp if vbpp are greater than 8).
-**!
-**! note
-**!	currently, only upto 16 bits pseudocolor are supported.
-*/
+/*! @decl string encode_pseudocolor(object image,int bpp,int alignbits,int vbpp,object colortable)
+ *! @decl string encode_pseudocolor(object image,int bpp,int alignbits,int vbpp,object colortable,string translate)
+ *!
+ *! @param image
+ *!   the image object to encode
+ *!
+ *! @param bpp
+ *!   bits per pixel, how many bits each pixel should take
+ *!
+ *! @param vbpp
+ *!   value bits per pixel; how many bits per pixel that really
+ *!   contains information
+ *!
+ *! @param alignbits
+ *!   the number of even bits each line should be padded to
+ *!
+ *! @param colortable
+ *!   colortable to get indices for pseudocolor
+ *!
+ *! @param translate
+ *!   translate table for colors. Length of this string should be
+ *!   1<<vbpp (or 2<<vbpp if vbpp are greater than 8).
+ *!
+ *! @note
+ *!   currently, only upto 16 bits pseudocolor are supported.
+ */
 
 static void image_x_encode_pseudocolor_1byte_exact(INT32 args,
 						   struct image *img,
@@ -772,14 +790,14 @@ void image_x_encode_pseudocolor(INT32 args)
 	      vbpp);
 }
 
-/*
-**! method object decode_truecolor(string data,int width,int height,int bpp,int alignbits,int swapbytes,int rbits,int rshift,int gbits,int gshift,int bbits,int bshift)
-**! method object decode_truecolor_masks(string data,int width,int height,int bpp,int alignbits,int swapbytes,int rmask,int gmask,int bmask)
-**!    lazy support for truecolor ZPixmaps
-**!
-**! note:
-**!    currently, only byte-aligned masks are supported
-*/
+/*! @decl object decode_truecolor(string data,int width,int height,int bpp,int alignbits,int swapbytes,int rbits,int rshift,int gbits,int gshift,int bbits,int bshift)
+ *! @decl object decode_truecolor_masks(string data,int width,int height,int bpp,int alignbits,int swapbytes,int rmask,int gmask,int bmask)
+ *!
+ *! lazy support for truecolor ZPixmaps
+ *!
+ *! @note
+ *!   currently, only byte-aligned masks are supported
+ */
 
 static void image_x_decode_truecolor(INT32 args)
 {
@@ -1036,13 +1054,13 @@ void image_x_decode_truecolor_masks(INT32 args)
       image_x_decode_truecolor(12);
 }
 
-/*
-**! method object decode_pseudocolor(string data,int width,int height,int bpp,int alignbits,int swapbytes,object colortable)
-**!    lazy support for pseudocolor ZPixmaps
-**!
-**! note:
-**!    currently, only byte-aligned pixmaps are supported
-*/
+/*! @decl object decode_pseudocolor(string data,int width,int height,int bpp,int alignbits,int swapbytes,object colortable)
+ *!
+ *! lazy support for pseudocolor ZPixmaps
+ *!
+ *! @note
+ *!   currently, only byte-aligned pixmaps are supported
+ */
 
 void image_x_decode_pseudocolor(INT32 args)
 {
@@ -1159,16 +1177,16 @@ void image_x_decode_pseudocolor(INT32 args)
    }
 }
 
-/*
-**! method string convert_xy_to_z(string data,int width,int height,int bpp,int|void alignbits,int|void bitmap_bit_order,int|void byte_order)
-**!    lazy support for converting XYPixmaps to ZPixmaps.
-**!
-**!    alignbits defaults to 8 bits (ie byte-aligned), bitmap_bit_order to
-**!    zero (ie LSBFirst) and byte_order to the same as bitmap_bit_order.
-**!
-**! note:
-**!    currently, only byte-aligned pixmaps are supported
-*/
+/*! @decl string convert_xy_to_z(string data,int width,int height,int bpp,int|void alignbits,int|void bitmap_bit_order,int|void byte_order)
+ *!
+ *! lazy support for converting XYPixmaps to ZPixmaps.
+ *!
+ *! alignbits defaults to 8 bits (ie byte-aligned), bitmap_bit_order to
+ *! zero (ie LSBFirst) and byte_order to the same as bitmap_bit_order.
+ *!
+ *! @note
+ *!   currently, only byte-aligned pixmaps are supported
+ */
 
 void image_x_convert_xy_to_z(INT32 args)
 {
@@ -1355,3 +1373,9 @@ void init_image_x(void)
 void exit_image_x(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

@@ -6,11 +6,6 @@
 
 /* included w/ defines in blit.c, image_add_layer() */
 
-/*
-**! module Image
-**! class Image
-*/
-
 
    i=(y2-y1+1);
    while (i--)

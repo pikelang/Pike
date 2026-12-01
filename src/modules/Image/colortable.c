@@ -6,18 +6,20 @@
 
 #include "global.h"
 
-/*
-**! module Image
-**! class Colortable
-**!
-**!	This object keeps colortable information,
-**!	mostly for image re-coloring (quantization).
-**!
-**!	The object has color reduction, quantisation,
-**!	mapping and dithering capabilities.
-**!
-**! see also: Image, Image.Image, Image.Font, Image.GIF
-*/
+/*! @module Image
+ */
+
+/*! @class Colortable
+ *!
+ *! This object keeps colortable information,
+ *! mostly for image re-coloring (quantization).
+ *!
+ *! The object has color reduction, quantisation,
+ *! mapping and dithering capabilities.
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Image], @[Image.Font], @[Image.GIF]
+ */
 
 /* #define COLORTABLE_DEBUG */
 /* #define COLORTABLE_REDUCE_DEBUG */
@@ -2104,91 +2106,98 @@ void image_colortable_free_dither(struct nct_dither *dith)
 
 /***************** global methods ******************************/
 
+/*! @decl void create()
+ *! @decl void create(array(array(int)) colors)
+ *! @decl void create(object(Image.Colortable) colortable)
+ *! @decl void create(object(Image.Image) image,int number)
+ *! @decl void create(object(Image.Image) image,int number,array(array(int)) needed)
+ *! @decl void create(int r,int g,int b)
+ *! @decl void create(int r,int g,int b, array(int)|int ... from_to_steps)
+ *! @decl object add(array(array(int)) colors)
+ *! @decl object add(object(Image.Colortable) colortable)
+ *! @decl object add(object(Image.Image) image,int number)
+ *! @decl object add(object(Image.Image) image,int number,array(array(int)) needed)
+ *! @decl object add(int r,int g,int b)
+ *! @decl object add(int r,int g,int b, array(int)|int ... from_to_steps)
+ *!
+ *! @[create] initiates a colortable object.
+ *! Default is that no colors are in the colortable.
+ *!
+ *! @[add] takes the same argument(s) as
+ *! @[create], thus adding colors to the colortable.
+ *!
+ *! The colortable is mostly a list of colors,
+ *! or more advanced, colors and weight.
+ *!
+ *! The colortable could also be a colorcube, with or
+ *! without additional scales. A colorcube is the by-far
+ *! fastest way to find colors.
+ *!
+ *! Example:
+ *! @pre{
+ *! ct=colortable(my_image,256); // the best 256 colors
+ *! ct=colortable(my_image,256,({0,0,0})); // black and the best other 255
+ *!
+ *! ct=colortable(({({0,0,0}),({255,255,255})})); // black and white
+ *!
+ *! ct=colortable(6,7,6); // a colortable of 252 colors
+ *! ct=colortable(7,7,5, ({0,0,0}),({255,255,255}),11);
+ *!         // a colorcube of 245 colors, and a greyscale of the rest -> 256
+ *! @}
+ *!
+ *! @param colors
+ *!   list of colors
+ *!
+ *! @param colortable
+ *!   colortable to copy colors from.
+ *!
+ *! @param image
+ *!   source image
+ *!
+ *! @param number
+ *!   number of colors to get from the image
+ *!
+ *!   0 (zero) gives all colors in the image.
+ *!
+ *!   Default value is 256.
+ *!
+ *! @param needed
+ *!   needed colors (to optimize selection of others to these given)
+ *!
+ *!   this will add to the total number of colors (see argument 'number')
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   size of sides in the colorcube, must (of course) be equal
+ *!   or larger than 2 - if smaller, the cube is ignored (no colors).
+ *!   This could be used to have only scales (like a greyscale)
+ *!   in the output.
+ *!
+ *! @param from_to_steps
+ *!   Triples of @expr{array(int) from, array(int) to, int steps@}.
+ *!   This is to add the possibility of adding a scale
+ *!   of colors to the colorcube; for instance a grayscale
+ *!   using the arguments @tt{({0,0,0}),({255,255,255}),17@},
+ *!   adding a scale from black to white in 17 or more steps.
+ *!
+ *!   Colors already in the cube is used again to add the number
+ *!   of steps, if possible.
+ *!
+ *!   The total number of colors in the table is therefore
+ *!   @tt{r*b*g+step1+...+stepn@}.
+ *!
+ *! @note
+ *!   You may not get all colors from image,
+ *!   max hash size is (probably, set by a @tt{#define@})
+ *!   32768 entries, giving
+ *!   maybe half that number of colors as maximum.
+ */
+
 /*
-**! method void create()
-**! method void create(array(array(int)) colors)
-**! method void create(object(Image.Colortable) colortable)
-**! method void create(object(Image.Image) image,int number)
-**! method void create(object(Image.Image) image,int number,array(array(int)) needed)
-**! method void create(int r,int g,int b)
-**! method void create(int r,int g,int b, array(int) from1,array(int) to1,int steps1, ..., array(int) fromn,array(int) ton,int stepsn)
-**! method object add(array(array(int)) colors)
-**! method object add(object(Image.Colortable) colortable)
-**! method object add(object(Image.Image) image,int number)
-**! method object add(object(Image.Image) image,int number,array(array(int)) needed)
-**! method object add(int r,int g,int b)
-**! method object add(int r,int g,int b, array(int) from1,array(int) to1,int steps1, ..., array(int) fromn,array(int) ton,int stepsn)
-**
 **  developers note:
 **  method object add|create(string "rgbrgbrgb...")
-**!
-**!	<ref>create</ref> initiates a colortable object.
-**!	Default is that no colors are in the colortable.
-**!
-**!	<ref>add</ref> takes the same argument(s) as
-**!	<ref>create</ref>, thus adding colors to the colortable.
-**!
-**!	The colortable is mostly a list of colors,
-**!	or more advanced, colors and weight.
-**!
-**!	The colortable could also be a colorcube, with or
-**!	without additional scales. A colorcube is the by-far
-**!	fastest way to find colors.
-**!
-**!	Example:
-**!	<pre>
-**!	ct=colortable(my_image,256); // the best 256 colors
-**!	ct=colortable(my_image,256,({0,0,0})); // black and the best other 255
-**!
-**!	ct=colortable(({({0,0,0}),({255,255,255})})); // black and white
-**!
-**!	ct=colortable(6,7,6); // a colortable of 252 colors
-**!	ct=colortable(7,7,5, ({0,0,0}),({255,255,255}),11);
-**!		// a colorcube of 245 colors, and a greyscale of the rest -> 256
-**!	</pre>
-**!
-**! arg array(array(int)) colors
-**!	list of colors
-**! arg object(Image.Colortable) colortable
-**!     colortable to copy colors from.
-**! arg object(Image.Image) image
-**!	source image
-**!
-**!	note: you may not get all colors from image,
-**!	max hash size is (probably, set by a <tt>#define</tt>)
-**!	32768 entries, giving
-**!	maybe half that number of colors as maximum.
-**! arg int number
-**!	number of colors to get from the image
-**!
-**!	0 (zero) gives all colors in the image.
-**!
-**!	Default value is 256.
-**! arg array(array(int)) needed
-**!	needed colors (to optimize selection of others to these given)
-**!
-**!	this will add to the total number of colors (see argument 'number')
-**! arg int r
-**! arg int g
-**! arg int b
-**!	size of sides in the colorcube, must (of course) be equal
-**!	or larger than 2 - if smaller, the cube is ignored (no colors).
-**!	This could be used to have only scales (like a greyscale)
-**!	in the output.
-**! arg array(int) fromi
-**! arg array(int) toi
-**! arg int stepi
-**!	This is to add the possibility of adding a scale
-**!	of colors to the colorcube; for instance a grayscale
-**!	using the arguments <tt>({0,0,0}),({255,255,255}),17</tt>,
-**!	adding a scale from black to white in 17 or more steps.
-**!
-**!	Colors already in the cube is used again to add the number
-**!	of steps, if possible.
-**!
-**!	The total number of colors in the table is therefore
-**!	<tt>r*b*g+step1+...+stepn</tt>.
-*/
+ */
 
 static void image_colortable_add(INT32 args)
 {
@@ -2380,32 +2389,34 @@ void image_colortable_create(INT32 args)
       push_undefined();
 }
 
-/*
-**! method object reduce(int colors)
-**! method object reduce_fs(int colors)
-**!	reduces the number of colors
-**!
-**!	All needed (see <ref>create</ref>) colors are kept.
-**!
-**!	<ref>reduce_fs</ref> creates and keeps
-**!	the outmost corners of the color space, to
-**!	improve floyd-steinberg dithering result.
-**!	(It doesn't work very well, though.)
-**!
-**! returns the new <ref>Colortable</ref> object
-**!
-**! arg int colors
-**!	target number of colors
-**!
-**! note
-**!	this algorithm assumes all colors are different to
-**!     begin with (!)
-**!
-**!	<ref>reduce_fs</ref> keeps the "corners" as
-**!	"needed colors".
-**!
-**! see also: corners
-**/
+/*! @decl object reduce(int colors)
+ *! @decl object reduce_fs(int colors)
+ *!
+ *! reduces the number of colors
+ *!
+ *! All needed (see @[create]) colors are kept.
+ *!
+ *! @[reduce_fs] creates and keeps
+ *! the outmost corners of the color space, to
+ *! improve floyd-steinberg dithering result.
+ *! (It doesn't work very well, though.)
+ *!
+ *! @param colors
+ *!   target number of colors
+ *!
+ *! @returns
+ *!   the new @[Colortable] object
+ *!
+ *! @note
+ *!   this algorithm assumes all colors are different to
+ *!   begin with (!)
+ *!
+ *!   @[reduce_fs] keeps the "corners" as
+ *!   "needed colors".
+ *!
+ *! @seealso
+ *!   @[corners]
+ */
 
 void image_colortable_reduce(INT32 args)
 {
@@ -2486,14 +2497,16 @@ void image_colortable_reduce_fs(INT32 args)
 }
 
 
-/*
-**! method object `+(object with, mixed ... more)
-**!	sums colortables
-**! returns the resulting new <ref>Colortable</ref> object
-**!
-**! arg object(<ref>Colortable</ref>) with
-**!	<ref>Colortable</ref> object with colors to add
-**/
+/*! @decl object `+(object with, mixed ... more)
+ *!
+ *! sums colortables
+ *!
+ *! @param with
+ *!   @[Colortable] object with colors to add
+ *!
+ *! @returns
+ *!   the resulting new @[Colortable] object
+ */
 
 void image_colortable_operator_plus(INT32 args)
 {
@@ -2536,14 +2549,16 @@ void image_colortable_operator_plus(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object `-(object with, mixed ... more)
-**!	subtracts colortables
-**! returns the resulting new <ref>Colortable</ref> object
-**!
-**! arg object(<ref>Colortable</ref>) with
-**!	<ref>Colortable</ref> object with colors to subtract
-**/
+/*! @decl object `-(object with, mixed ... more)
+ *!
+ *! subtracts colortables
+ *!
+ *! @param with
+ *!   @[Colortable] object with colors to subtract
+ *!
+ *! @returns
+ *!   the resulting new @[Colortable] object
+ */
 
 void image_colortable_operator_minus(INT32 args)
 {
@@ -2760,19 +2775,19 @@ static void image_colortable__decode( INT32 args )
 }
 
 
-/*
-**! method array|mapping|string cast(string to)
-**!	cast the colortable to an array or mapping,
-**!	the array consists of <ref>Image.Color</ref> objects
-**!	and are not in index order. The mapping consists of
-**!	index:<ref>Image.Color</ref> pairs, where index is
-**!	the index (int) of that color.
-**!
-**!	example: <tt>(mapping)Image.Colortable(img)</tt>
-**!
-**! arg string to
-**!	must be "string", "array" or "mapping".
-**/
+/*! @decl array|mapping|string cast(string to)
+ *!
+ *! cast the colortable to an array or mapping,
+ *! the array consists of @[Image.Color] objects
+ *! and are not in index order. The mapping consists of
+ *! index:@[Image.Color] pairs, where index is
+ *! the index (int) of that color.
+ *!
+ *! example: @tt{(mapping)Image.Colortable(img)@}
+ *!
+ *! @param to
+ *!   must be "string", "array" or "mapping".
+ */
 
 void image_colortable_cast(INT32 args)
 {
@@ -2794,21 +2809,24 @@ void image_colortable_cast(INT32 args)
     push_undefined();
 }
 
-/*
-**! method object full()
-**!	Set the colortable to use full scan to lookup the closest color.
-**!
-**!	example: <tt>colors=Image.Colortable(img)->full();</tt>
-**!
-**!     algorithm time: O[n*m], where n is numbers of colors
-**!	and m is number of pixels
-**!
-**! returns the object being called
-**!
-**! see also: cubicles, map
-**! note
-**!     Not applicable to colorcube types of colortable.
-**/
+/*! @decl object full()
+ *!
+ *! Set the colortable to use full scan to lookup the closest color.
+ *!
+ *! example: @tt{colors=Image.Colortable(img)->full();@}
+ *!
+ *! algorithm time: O[n*m], where n is numbers of colors
+ *! and m is number of pixels
+ *!
+ *! @returns
+ *!   the object being called
+ *!
+ *! @note
+ *!   Not applicable to colorcube types of colortable.
+ *!
+ *! @seealso
+ *!   @[cubicles], @[map]
+ */
 
 void image_colortable_full(INT32 args)
 {
@@ -2821,31 +2839,34 @@ void image_colortable_full(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object rigid()
-**! method object rigid(int r,int g,int b)
-**!	Set the colortable to use the "rigid" method of
-**!     looking up colors.
-**!
-**!	This is a very simple way of finding the correct
-**!     color. The algorithm initializes a cube with
-**!	<tt>r</tt> x <tt>g</tt> x <tt>b</tt> colors,
-**!	where every color is chosen by closest match to
-**!	the corresponding coordinate.
-**!
-**!	This format is not recommended for exact match,
-**!	but may be usable when it comes to quickly
-**!	view pictures on-screen.
-**!
-**!	It has a high init-cost and low use-cost.
-**!	The structure is initiated at first usage.
-**!
-**! returns the object being called
-**!
-**! see also: cubicles, map, full
-**! note
-**!     Not applicable to colorcube types of colortable.
-**/
+/*! @decl object rigid()
+ *! @decl object rigid(int r,int g,int b)
+ *!
+ *! Set the colortable to use the "rigid" method of
+ *! looking up colors.
+ *!
+ *! This is a very simple way of finding the correct
+ *! color. The algorithm initializes a cube with
+ *! @tt{r@} x @tt{g@} x @tt{b@} colors,
+ *! where every color is chosen by closest match to
+ *! the corresponding coordinate.
+ *!
+ *! This format is not recommended for exact match,
+ *! but may be usable when it comes to quickly
+ *! view pictures on-screen.
+ *!
+ *! It has a high init-cost and low use-cost.
+ *! The structure is initiated at first usage.
+ *!
+ *! @returns
+ *!   the object being called
+ *!
+ *! @note
+ *!   Not applicable to colorcube types of colortable.
+ *!
+ *! @seealso
+ *!   @[cubicles], @[map], @[full]
+ */
 
 void image_colortable_rigid(INT32 args)
 {
@@ -2884,80 +2905,80 @@ void image_colortable_rigid(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object cubicles()
-**! method object cubicles(int r,int g,int b)
-**! method object cubicles(int r,int g,int b,int accuracy)
-**!	Set the colortable to use the cubicles algorithm to lookup
-**!     the closest color. This is a mostly very fast and very
-**!     accurate way to find the correct color, and the default
-**!     algorithm.
-**!
-**!
-**!	The colorspace is divided in small cubes, each cube
-**!	containing the colors in that cube. Each cube then gets
-**!	a list of the colors in the cube, and the closest from
-**!	the corners and midpoints between corners.
-**!
-**!	When a color is needed, the algorithm first finds the
-**!	correct cube and then compares with all the colors in
-**!	the list for that cube.
-**!
-**!	example: <tt>colors=Image.Colortable(img)->cubicles();</tt>
-**!
-**!     algorithm time: between O[m] and O[m * n],
-**!	where n is numbers of colors and m is number of pixels
-**!
-**!	The arguments can be heavy trimmed for the usage
-**!	of your colortable; a large number (10×10×10 or bigger)
-**!	of cubicles is recommended when you use the colortable
-**!	repeatedly, since the calculation takes much
-**!	more time than usage.
-**!
-**!	recommended values:
-**!
-**!     <pre>
-**!	image size  setup
-**!	100×100	    cubicles(4,5,4) (default)
-**!	1000×1000   cubicles(12,12,12) (factor 2 faster than default)
-**!     </pre>
-**!
-**!	In some cases, the <ref>full</ref> method is faster.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),16); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),16)->cubicles(4,5,4,200); return c*lena(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>default cubicles,<br>16 colors</td>
-**!	<td>accuracy=200</td>
-**!	</tr></table>
-**!
-**! returns the object being called
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!     Size, ie how much the colorspace is divided.
-**!     Note that the size of each cubicle is at least about 8b,
-**!     and that it takes time to calculate them. The number of
-**!     cubicles are <tt>r*g*b</tt>, and default is 4,5,4,
-**!     ie 80 cubicles. This works good for 200±100 colors.
-**!
-**! arg int accuracy
-**!	Accuracy when checking sides of cubicles.
-**!	Default is 16. A value of 1 gives complete accuracy,
-**!	ie cubicle() method gives exactly the same result
-**!	as full(), but takes (in worst case) 16× the time
-**!	to calculate.
-**!
-**! note
-**!     this method doesn't figure out the cubicles, this is
-**!     done on the first use of the colortable.
-**!
-**!     Not applicable to colorcube types of colortable.
-**/
+/*! @decl object cubicles()
+ *! @decl object cubicles(int r,int g,int b)
+ *! @decl object cubicles(int r,int g,int b,int accuracy)
+ *!
+ *! Set the colortable to use the cubicles algorithm to lookup
+ *! the closest color. This is a mostly very fast and very
+ *! accurate way to find the correct color, and the default
+ *! algorithm.
+ *!
+ *! The colorspace is divided in small cubes, each cube
+ *! containing the colors in that cube. Each cube then gets
+ *! a list of the colors in the cube, and the closest from
+ *! the corners and midpoints between corners.
+ *!
+ *! When a color is needed, the algorithm first finds the
+ *! correct cube and then compares with all the colors in
+ *! the list for that cube.
+ *!
+ *! example: @tt{colors=Image.Colortable(img)->cubicles();@}
+ *!
+ *! algorithm time: between O[m] and O[m * n],
+ *! where n is numbers of colors and m is number of pixels
+ *!
+ *! The arguments can be heavy trimmed for the usage
+ *! of your colortable; a large number (10×10×10 or bigger)
+ *! of cubicles is recommended when you use the colortable
+ *! repeatedly, since the calculation takes much
+ *! more time than usage.
+ *!
+ *! recommended values:
+ *!
+ *! @pre{
+ *!    image size  setup
+ *!    100×100            cubicles(4,5,4) (default)
+ *!    1000×1000   cubicles(12,12,12) (factor 2 faster than default)
+ *! @}
+ *!
+ *! In some cases, the @[full] method is faster.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),16); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),16)->cubicles(4,5,4,200); return c*lena(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}default cubicles,@xml{<br/>@}16 colors@xml{</td>@}
+ *! @xml{<td>@}accuracy=200@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   Size, ie how much the colorspace is divided.
+ *!   Note that the size of each cubicle is at least about 8b,
+ *!   and that it takes time to calculate them. The number of
+ *!   cubicles are @tt{r*g*b@}, and default is 4,5,4,
+ *!   ie 80 cubicles. This works good for 200±100 colors.
+ *!
+ *! @param accuracy
+ *!   Accuracy when checking sides of cubicles.
+ *!   Default is 16. A value of 1 gives complete accuracy,
+ *!   ie cubicle() method gives exactly the same result
+ *!   as full(), but takes (in worst case) 16× the time
+ *!   to calculate.
+ *!
+ *! @returns
+ *!   the object being called
+ *!
+ *! @note
+ *!   this method doesn't figure out the cubicles, this is
+ *!   done on the first use of the colortable.
+ *!
+ *!   Not applicable to colorcube types of colortable.
+ */
 
 void image_colortable_cubicles(INT32 args)
 {
@@ -3285,68 +3306,70 @@ void build_rigid(struct neo_colortable *nct)
    free(dist);
 }
 
-/*
-**! method object map(object image)
-**! method object `*(object image)
-**! method object ``*(object image)
-**! method object map(string data,int xsize,int ysize)
-**! method object `*(string data,int xsize,int ysize)
-**! method object ``*(string data,int xsize,int ysize)
-**!	Map colors in an image object to the colors in
-**!     the colortable, and creates a new image with the
-**!     closest colors.
-**!
-**!	<table><tr valign=center>
-**!	<td></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),2); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),4); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),8); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),16); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),32); return c*lena(); </illustration></td>
-**!	<td>no dither</td>
-**!	</tr><tr valign=center>
-**!	<td></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),2)->floyd_steinberg(); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),4)->floyd_steinberg(); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),8)->floyd_steinberg(); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),16)->floyd_steinberg(); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),32)->floyd_steinberg(); return c*lena(); </illustration></td>
-**!	<td><ref>floyd_steinberg</ref> dither</td>
-**!	</tr><tr valign=center>
-**!	<td></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),2)->ordered(60,60,60); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),4)->ordered(45,45,45); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),8)->ordered(40,40,40); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),16)->ordered(40,40,40); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),32)->ordered(15,15,15); return c*lena(); </illustration></td>
-**!	<td><ref>ordered</ref> dither</td>
-**!	</tr><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),2)->randomcube(60,60,60); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),4)->randomcube(45,45,45); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),8)->randomcube(40,40,40); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),16)->randomcube(40,40,40); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),32)->randomcube(15,15,15); return c*lena(); </illustration></td>
-**!	<td><ref>randomcube</ref> dither</td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>2</td>
-**!	<td>4</td>
-**!	<td>8</td>
-**!	<td>16</td>
-**!	<td>32 colors</td>
-**!	</tr></table>
-**!
-**! returns a new image object
-**!
-**! note
-**!     Flat (not cube) colortable and not '<ref>full</ref>' method:
-**!     this method does figure out the data needed for
-**!	the lookup method, which may take time the first
-**!	use of the colortable - the second use is quicker.
-**!
-**! see also: cubicles, full
-**/
+/*! @decl object map(object image)
+ *! @decl object `*(object image)
+ *! @decl object ``*(object image)
+ *! @decl object map(string data,int xsize,int ysize)
+ *! @decl object `*(string data,int xsize,int ysize)
+ *! @decl object ``*(string data,int xsize,int ysize)
+ *!
+ *! Map colors in an image object to the colors in
+ *! the colortable, and creates a new image with the
+ *! closest colors.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td></td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),2); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),4); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),8); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),16); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),32); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}no dither@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td></td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),2)->floyd_steinberg(); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),4)->floyd_steinberg(); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),8)->floyd_steinberg(); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),16)->floyd_steinberg(); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),32)->floyd_steinberg(); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@[floyd_steinberg] dither@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td></td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),2)->ordered(60,60,60); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),4)->ordered(45,45,45); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),8)->ordered(40,40,40); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),16)->ordered(40,40,40); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),32)->ordered(15,15,15); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@[ordered] dither@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),2)->randomcube(60,60,60); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),4)->randomcube(45,45,45); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),8)->randomcube(40,40,40); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),16)->randomcube(40,40,40); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),32)->randomcube(15,15,15); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@[randomcube] dither@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}2@xml{</td>@}
+ *! @xml{<td>@}4@xml{</td>@}
+ *! @xml{<td>@}8@xml{</td>@}
+ *! @xml{<td>@}16@xml{</td>@}
+ *! @xml{<td>@}32 colors@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @returns
+ *!   a new image object
+ *!
+ *! @note
+ *!   Flat (not cube) colortable and not '@[full]' method:
+ *!   this method does figure out the data needed for
+ *!   the lookup method, which may take time the first
+ *!   use of the colortable - the second use is quicker.
+ *!
+ *! @seealso
+ *!   @[cubicles], @[full]
+ */
 
 /* begin instantiating from colortable_lookup.h */
 /* instantiate map functions */
@@ -3681,24 +3704,25 @@ void image_colortable_index_32bit(INT32 args)
    push_string(end_shared_string(ps));
 }
 
-/*
-**! method object spacefactors(int r,int g,int b)
-**!	Colortable tuning option, this sets the color space
-**!	distance factors. This is used when comparing distances
-**!	in the colorspace and comparing grey levels.
-**!
-**!	Default factors are 3, 4 and 1; blue is much
-**!	darker than green. Compare with <ref>Image.Image->grey</ref>().
-**!
-**! returns the object being called
-**!
-**! note
-**!	This has no sanity check. Some functions may bug
-**!	if the factors are to high - color reduction functions
-**!	sums grey levels in the image, this could exceed maxint
-**!	in the case of high factors. Negative values may
-**!	also cause strange effects. *grin*
-**/
+/*! @decl object spacefactors(int r,int g,int b)
+ *!
+ *! Colortable tuning option, this sets the color space
+ *! distance factors. This is used when comparing distances
+ *! in the colorspace and comparing grey levels.
+ *!
+ *! Default factors are 3, 4 and 1; blue is much
+ *! darker than green. Compare with @[Image.Image->grey]().
+ *!
+ *! @returns
+ *!   the object being called
+ *!
+ *! @note
+ *!   This has no sanity check. Some functions may bug
+ *!   if the factors are to high - color reduction functions
+ *!   sums grey levels in the image, this could exceed maxint
+ *!   in the case of high factors. Negative values may
+ *!   also cause strange effects. *grin*
+ */
 
 void image_colortable_spacefactors(INT32 args)
 {
@@ -3719,41 +3743,45 @@ void image_colortable_spacefactors(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object floyd_steinberg()
-**! method object floyd_steinberg(int bidir,int|float forward,int|float downforward,int|float down,int|float downback,int|float factor)
-**!	Set dithering method to floyd_steinberg.
-**!
-**!	The arguments to this method is for fine-tuning of the
-**!	algorithm (for computer graphics wizards).
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(4,4,4)->floyd_steinberg(); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(lena(),16)->floyd_steinberg(); return c*lena(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>floyd_steinberg to a 4×4×4 colorcube</td>
-**!	<td>floyd_steinberg to 16 chosen colors</td>
-**!	</tr></table>
-**!
-**! arg int bidir
-**!	Set algorithm direction of forward.
-**!	-1 is backward, 1 is forward, 0 for toggle of direction
-**!	each line (default).
-**! arg int|float forward
-**! arg int|float downforward
-**! arg int|float down
-**! arg int|float downback
-**!	Set error correction directions. Default is
-**!	forward=7, downforward=1, down=5, downback=3.
-**! arg int|float factor
-**!     Error keeping factor.
-**!	Error will increase if more than 1.0 and decrease if less than 1.0.
-**!	A value of 0.0 will cancel any dither effects.
-**!     Default is 0.95.
-**! returns the object being called
-**/
+/*! @decl object floyd_steinberg()
+ *! @decl object floyd_steinberg(int bidir,int|float forward,int|float downforward,int|float down,int|float downback,int|float factor)
+ *!
+ *! Set dithering method to floyd_steinberg.
+ *!
+ *! The arguments to this method is for fine-tuning of the
+ *! algorithm (for computer graphics wizards).
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(4,4,4)->floyd_steinberg(); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(lena(),16)->floyd_steinberg(); return c*lena(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}floyd_steinberg to a 4×4×4 colorcube@xml{</td>@}
+ *! @xml{<td>@}floyd_steinberg to 16 chosen colors@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param bidir
+ *!   Set algorithm direction of forward.
+ *!   -1 is backward, 1 is forward, 0 for toggle of direction
+ *!   each line (default).
+ *!
+ *! @param forward
+ *! @param downforward
+ *! @param down
+ *! @param downback
+ *!   Set error correction directions. Default is
+ *!   forward=7, downforward=1, down=5, downback=3.
+ *!
+ *! @param factor
+ *!   Error keeping factor.
+ *!   Error will increase if more than 1.0 and decrease if less than 1.0.
+ *!   A value of 0.0 will cancel any dither effects.
+ *!   Default is 0.95.
+ *!
+ *! @returns
+ *!   the object being called
+ */
 
 void image_colortable_floyd_steinberg(INT32 args)
 {
@@ -3836,12 +3864,13 @@ void image_colortable_internal_floyd_steinberg(struct neo_colortable *nct)
    nct->dither_type=NCTD_FLOYD_STEINBERG;
 }
 
-/*
-**! method object nodither()
-**!	Set no dithering (default).
-**!
-**! returns the object being called
-**/
+/*! @decl object nodither()
+ *!
+ *! Set no dithering (default).
+ *!
+ *! @returns
+ *!   the object being called
+ */
 
 void image_colortable_nodither(INT32 args)
 {
@@ -3850,67 +3879,69 @@ void image_colortable_nodither(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object randomcube()
-**! method object randomcube(int r,int g,int b)
-**! method object randomgrey()
-**! method object randomgrey(int err)
-**!	Set random cube dithering.
-**!	Color choosen is the closest one to color in picture
-**!	plus (flat) random error; <tt>color±random(error)</tt>.
-**!
-**!	The randomgrey method uses the same random error on red, green
-**!	and blue and the randomcube method has three random errors.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(4,4,4)->randomcube(); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(4,4,4)->randomgrey(); return c*lena(); </illustration></td>
-**!	</tr><tr valign=top>
-**!	<td>original</td>
-**!	<td colspan=2>mapped to <br><tt>Image.Colortable(4,4,4)-></tt></td>
-**!	</tr><tr valign=top>
-**!	<td></td>
-**!	<td>randomcube()</td>
-**!	<td>randomgrey()</td>
-**!	</tr><tr valign=top>
-**!	<td><illustration>
-**!		object i=Image.Image(lena()->xsize(),lena()->ysize());
-**!		i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
-**!		     ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
-**!		return i;
-**!	</illustration></td>
-**!	<td><illustration>
-**!		object i=Image.Image(lena()->xsize(),lena()->ysize());
-**!		i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
-**!		     ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
-**!		object c=Image.Colortable(4,4,4)->randomcube();
-**!		return c*i;
-**!	</illustration></td>
-**!	<td><illustration>
-**!		object i=Image.Image(lena()->xsize(),lena()->ysize());
-**!		i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
-**!		     ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
-**!		object c=Image.Colortable(4,4,4)->randomgrey();
-**!		return c*i;
-**!	</illustration></td>
-**!	</tr></table>
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**! arg int err
-**!	The maximum error. Default is 32, or colorcube step.
-**!
-**! returns the object being called
-**!
-**! see also: ordered, nodither, floyd_steinberg, create
-**!
-**! note
-**!	<ref>randomgrey</ref> method needs colorcube size to be the same on
-**!	red, green and blue sides to work properly. It uses the
-**!	red colorcube value as default.
-**/
+/*! @decl object randomcube()
+ *! @decl object randomcube(int r,int g,int b)
+ *! @decl object randomgrey()
+ *! @decl object randomgrey(int err)
+ *!
+ *! Set random cube dithering.
+ *! Color choosen is the closest one to color in picture
+ *! plus (flat) random error; @tt{color±random(error)@}.
+ *!
+ *! The randomgrey method uses the same random error on red, green
+ *! and blue and the randomcube method has three random errors.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(4,4,4)->randomcube(); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(4,4,4)->randomgrey(); return c*lena(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='top'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td colspan='2'>@}mapped to @xml{<br/>@}@tt{Image.Colortable(4,4,4)->@}@xml{</td>@}
+ *! @xml{</tr><tr valign='top'>@}
+ *! @xml{<td></td>@}
+ *! @xml{<td>@}randomcube()@xml{</td>@}
+ *! @xml{<td>@}randomgrey()@xml{</td>@}
+ *! @xml{</tr><tr valign='top'>@}
+ *! @xml{<td>@}@illustration{
+ *!         object i=Image.Image(lena()->xsize(),lena()->ysize());
+ *!         i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
+ *!              ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
+ *!         return i;
+ *! @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!         object i=Image.Image(lena()->xsize(),lena()->ysize());
+ *!         i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
+ *!              ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
+ *!         object c=Image.Colortable(4,4,4)->randomcube();
+ *!         return c*i;
+ *! @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!         object i=Image.Image(lena()->xsize(),lena()->ysize());
+ *!         i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
+ *!              ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
+ *!         object c=Image.Colortable(4,4,4)->randomgrey();
+ *!         return c*i;
+ *! @}@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *! @param err
+ *!   The maximum error. Default is 32, or colorcube step.
+ *!
+ *! @returns
+ *!   the object being called
+ *!
+ *! @note
+ *!   @[randomgrey] method needs colorcube size to be the same on
+ *!   red, green and blue sides to work properly. It uses the
+ *!   red colorcube value as default.
+ *!
+ *! @seealso
+ *!   @[ordered], @[nodither], @[floyd_steinberg], @[create]
+ */
 
 void image_colortable_randomcube(INT32 args)
 {
@@ -4092,84 +4123,86 @@ static int *ordered_make_diff(int *errors,int sz,int err)
    return dest;
 }
 
-/*
-**! method object ordered()
-**! method object ordered(int r,int g,int b)
-**! method object ordered(int r,int g,int b,int xsize,int ysize)
-**! method object ordered(int r,int g,int b,int xsize,int ysize,int x,int y)
-**! method object ordered(int r,int g,int b,int xsize,int ysize,int rx,int ry,int gx,int gy,int bx,int by)
-**!	Set ordered dithering, which gives a position-dependent error added
-**!	to the pixel values.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(6,6,6)->ordered(42,42,42,2,2); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(6,6,6)->ordered(); return c*lena(); </illustration></td>
-**!	<td><illustration> object c=Image.Colortable(6,6,6)->ordered(42,42,42,8,8,0,0,0,1,1,0); return c*lena(); </illustration></td>
-**!	</tr><tr valign=top>
-**!	<td>original</td>
-**!	<td colspan=2>mapped to <br><tt>Image.Colortable(6,6,6)-></tt></td>
-**!	</tr><tr valign=top>
-**!	<td></td>
-**!	<td><tt>ordered<br> (42,42,42,2,2)</tt></td>
-**!	<td><tt>ordered()</tt></td>
-**!	<td><tt>ordered<br> (42,42,42, 8,8,<br> 0,0, 0,1, 1,0)</tt></td>
-**!	</tr><tr valign=top>
-**!	<td><illustration>
-**!		object i=Image.Image(lena()->xsize(),lena()->ysize());
-**!		i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
-**!		     ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
-**!		return i;
-**!	</illustration></td>
-**!	<td><illustration>
-**!		object i=Image.Image(lena()->xsize(),lena()->ysize());
-**!		i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
-**!		     ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
-**!		object c=Image.Colortable(6,6,6)->ordered(42,42,42,2,2);
-**!		return c*i;
-**!	</illustration></td>
-**!	<td><illustration>
-**!		object i=Image.Image(lena()->xsize(),lena()->ysize());
-**!		i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
-**!		     ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
-**!		object c=Image.Colortable(6,6,6)->ordered();
-**!		return c*i;
-**!	</illustration></td>
-**!	<td><illustration>
-**!		object i=Image.Image(lena()->xsize(),lena()->ysize());
-**!		i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
-**!		     ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
-**!		object c=Image.Colortable(6,6,6)->ordered(42,42,42,8,8,0,0,0,1,1,0);
-**!		return c*i;
-**!	</illustration></td>
-**!	</tr></table>
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!	The maximum error. Default is 32, or colorcube steps (256/size).
-**!
-**! arg int xsize
-**! arg int ysize
-**!	Size of error matrix. Default is 8×8.
-**!	Only values which factors to multiples of 2 and 3 are
-**!	possible to choose (2,3,4,6,8,12,...).
-**!
-**! arg int x
-**! arg int y
-**! arg int rx
-**! arg int ry
-**! arg int gx
-**! arg int gy
-**! arg int bx
-**! arg int by
-**!	Offset for the error matrix. <tt>x</tt> and <tt>y</tt> is for
-**!	both red, green and blue values, the other is individual.
-**!
-**! returns the object being called
-**!
-**! see also: randomcube, nodither, floyd_steinberg, create
-**/
+/*! @decl object ordered()
+ *! @decl object ordered(int r,int g,int b)
+ *! @decl object ordered(int r,int g,int b,int xsize,int ysize)
+ *! @decl object ordered(int r,int g,int b,int xsize,int ysize,int x,int y)
+ *! @decl object ordered(int r,int g,int b,int xsize,int ysize,int rx,int ry,int gx,int gy,int bx,int by)
+ *!
+ *! Set ordered dithering, which gives a position-dependent error added
+ *! to the pixel values.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(6,6,6)->ordered(42,42,42,2,2); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(6,6,6)->ordered(); return c*lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ object c=Image.Colortable(6,6,6)->ordered(42,42,42,8,8,0,0,0,1,1,0); return c*lena(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='top'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td colspan='2'>@}mapped to @xml{<br/>@}@tt{Image.Colortable(6,6,6)->@}@xml{</td>@}
+ *! @xml{</tr><tr valign='top'>@}
+ *! @xml{<td></td>@}
+ *! @xml{<td>@}@tt{ordered@xml{<br/>@} (42,42,42,2,2)@}@xml{</td>@}
+ *! @xml{<td>@}@tt{ordered()@}@xml{</td>@}
+ *! @xml{<td>@}@tt{ordered@xml{<br/>@} (42,42,42, 8,8,@xml{<br/>@} 0,0, 0,1, 1,0)@}@xml{</td>@}
+ *! @xml{</tr><tr valign='top'>@}
+ *! @xml{<td>@}@illustration{
+ *!         object i=Image.Image(lena()->xsize(),lena()->ysize());
+ *!         i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
+ *!              ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
+ *!         return i;
+ *! @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!         object i=Image.Image(lena()->xsize(),lena()->ysize());
+ *!         i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
+ *!              ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
+ *!         object c=Image.Colortable(6,6,6)->ordered(42,42,42,2,2);
+ *!         return c*i;
+ *! @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!         object i=Image.Image(lena()->xsize(),lena()->ysize());
+ *!         i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
+ *!              ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
+ *!         object c=Image.Colortable(6,6,6)->ordered();
+ *!         return c*i;
+ *! @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!         object i=Image.Image(lena()->xsize(),lena()->ysize());
+ *!         i->tuned_box(0,0,i->xsize()-1,i->ysize()-1,
+ *!              ({({0,0,0}),({0,0,0}),({255,255,255}),({255,255,255})}));
+ *!         object c=Image.Colortable(6,6,6)->ordered(42,42,42,8,8,0,0,0,1,1,0);
+ *!         return c*i;
+ *! @}@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   The maximum error. Default is 32, or colorcube steps (256/size).
+ *!
+ *! @param xsize
+ *! @param ysize
+ *!   Size of error matrix. Default is 8×8.
+ *!   Only values which factors to multiples of 2 and 3 are
+ *!   possible to choose (2,3,4,6,8,12,...).
+ *!
+ *! @param x
+ *! @param y
+ *! @param rx
+ *! @param ry
+ *! @param gx
+ *! @param gy
+ *! @param bx
+ *! @param by
+ *!   Offset for the error matrix. @tt{x@} and @tt{y@} is for
+ *!   both red, green and blue values, the other is individual.
+ *!
+ *! @returns
+ *!   the object being called
+ *!
+ *! @seealso
+ *!   @[randomcube], @[nodither], @[floyd_steinberg], @[create]
+ */
 
 void image_colortable_ordered(INT32 args)
 {
@@ -4309,14 +4342,15 @@ void image_colortable_ordered(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object image()
-**!	cast the colortable to an image object
-**!
-**!	each pixel in the image object is an entry in the colortable
-**!
-**! returns the resulting image object
-**/
+/*! @decl object image()
+ *!
+ *! cast the colortable to an image object
+ *!
+ *! each pixel in the image object is an entry in the colortable
+ *!
+ *! @returns
+ *!   the resulting image object
+ */
 
 void image_colortable_image(INT32 args)
 {
@@ -4357,11 +4391,11 @@ void image_colortable_image(INT32 args)
       free(flat.entries);
 }
 
-/*
-**! method array(object) corners()
-**!	Gives the eight corners in rgb colorspace as an array.
-**!	The "black" and "white" corners are the first two.
-**/
+/*! @decl array(object) corners()
+ *!
+ *! Gives the eight corners in rgb colorspace as an array.
+ *! The "black" and "white" corners are the first two.
+ */
 
 void image_colortable_corners(INT32 args)
 {
@@ -4413,10 +4447,10 @@ void image_colortable_corners(INT32 args)
       free(flat.entries);
 }
 
-/*
-**! method int(0..1) greyp()
-**!	Returns true if this colortable only contains greyscale.
-**/
+/*! @decl int(0..1) greyp()
+ *!
+ *! Returns true if this colortable only contains greyscale.
+ */
 
 static void image_colortable_greyp( INT32 args )
 {
@@ -4452,11 +4486,11 @@ static void image_colortable_greyp( INT32 args )
    push_int(bw);
 }
 
-/*
-**! method string|int(0..0) _sprintf(int format,mapping flags)
-**!   Formats the color table for <tt>%O</tt> or <tt>%t</tt>.
-**!   Returns zero for other formats.
-*/
+/*! @decl string|int(0..0) _sprintf(int format,mapping flags)
+ *!
+ *! Formats the color table for @tt{%O@} or @tt{%t@}.
+ *! Returns zero for other formats.
+ */
 static void image_colortable__sprintf( INT32 args )
 {
   int x;
@@ -4598,3 +4632,9 @@ void init_image_colortable(void)
 void exit_image_colortable(void)
 {
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

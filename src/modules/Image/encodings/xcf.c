@@ -31,15 +31,15 @@
 extern struct program *image_colortable_program;
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule _XCF
-**!
-**!   XCF is short for the eXperimental Computing Facility, and is
-**!   the native image file format for the GNU Image Manipulation
-**!   Program (aka the GIMP).
-**!
-*/
+/*! @module Image
+ */
+
+/*! @module _XCF
+ *!
+ *! XCF is short for the eXperimental Computing Facility, and is
+ *! the native image file format for the GNU Image Manipulation
+ *! Program (aka the GIMP).
+ */
 
 #define TILE_WIDTH 64
 #define TILE_HEIGHT 64
@@ -921,257 +921,256 @@ static unsigned char read_char( struct buffer *from )
   return res;
 }
 
-/*
-**! method array(object) decode_layers( string data )
-**! method array(object) decode_layers( string data, mapping options )
-**!     Decodes a XCF image to an array of Image.Layer objects
-**!
-**!     The layer object have the following extra variables (to be queried
-**!     using get_misc_value):
-**!
-**!      image_xres, image_yres, image_colormap, image_guides, image_parasites,
-**!      name, parasites, visible, active
-**!
-**!	Takes the same argument mapping as <ref>_decode</ref>,
-**!	note especially "draw_all_layers":1.
-*/
+/*! @decl array(object) decode_layers( string data )
+ *! @decl array(object) decode_layers( string data, mapping options )
+ *!
+ *! Decodes a XCF image to an array of Image.Layer objects
+ *!
+ *! The layer object have the following extra variables (to be queried
+ *! using get_misc_value):
+ *!
+ *! image_xres, image_yres, image_colormap, image_guides, image_parasites,
+ *! name, parasites, visible, active
+ *!
+ *! Takes the same argument mapping as @[_decode],
+ *! note especially "draw_all_layers":1.
+ */
 
-/*
-**! method object decode(string data, mapping|void options)
-**! 	Decodes a XCF image to a single image object.
-**!
-**! Takes the same options mapping as <ref>_decode</ref>.
-**!
-**! note
-**!	Throws upon error in data, you will loose quite a lot of
-**!     information by doing this. See Image.XCF._decode and Image.XCF.__decode
-*/
+/*! @decl object decode(string data, mapping|void options)
+ *!
+ *! Decodes a XCF image to a single image object.
+ *!
+ *! Takes the same options mapping as @[_decode].
+ *!
+ *! @note
+ *!   Throws upon error in data, you will loose quite a lot of
+ *!   information by doing this. See Image.XCF._decode and Image.XCF.__decode
+ */
 
 
-/*
-**! method mapping _decode(string|mapping|object data,mapping|void options)
-**! 	Decodes a XCF image to a mapping, with at least an
-**!   'image' and possibly an 'alpha' object. Data is either a XCF image, or
-**!    a XCF.GimpImage object structure (as received from __decode)
-**!
-**!   <pre> Supported options
-**!    ([
-**!       "background":({r,g,b})||Image.Color object
-**!       "draw_all_layers":1,
-**!            Draw invisible layers as well
-**!
-**!       "draw_guides":1,
-**!            Draw the guides
-**!
-**!       "draw_selection":1,
-**!             Mark the selection using an overlay
-**!
-**!       "ignore_unknown_layer_modes":1
-**!             Do not asume 'Normal' for unknown layer modes.
-**!
-**!       "mark_layers":1,
-**!            Draw an outline around all (drawn) layers
-**!
-**!       "mark_layer_names":Image.Font object,
-**!            Write the name of all layers using the font object,
-**!
-**!       "mark_active_layer":1,
-**!            Draw an outline around the active layer
-**!     ])</pre>
-**!
-**! note
-**!	Throws upon error in data. For more information, see Image.XCF.__decode
-*/
+/*! @decl mapping _decode(string|mapping|object data,mapping|void options)
+ *!
+ *! Decodes a XCF image to a mapping, with at least an
+ *! 'image' and possibly an 'alpha' object. Data is either a XCF image, or
+ *! a XCF.GimpImage object structure (as received from __decode)
+ *!
+ *! @pre{ Supported options
+ *!  ([
+ *!     "background":({r,g,b})||Image.Color object
+ *!     "draw_all_layers":1,
+ *!          Draw invisible layers as well
+ *!
+ *!     "draw_guides":1,
+ *!          Draw the guides
+ *!
+ *!     "draw_selection":1,
+ *!           Mark the selection using an overlay
+ *!
+ *!     "ignore_unknown_layer_modes":1
+ *!           Do not asume 'Normal' for unknown layer modes.
+ *!
+ *!     "mark_layers":1,
+ *!          Draw an outline around all (drawn) layers
+ *!
+ *!     "mark_layer_names":Image.Font object,
+ *!          Write the name of all layers using the font object,
+ *!
+ *!     "mark_active_layer":1,
+ *!          Draw an outline around the active layer
+ *!   ])@}
+ *!
+ *! @note
+ *!   Throws upon error in data. For more information, see Image.XCF.__decode
+ */
 
-/*
-**! method object __decode(string|mapping data)
-**! 	Decodes a XCF image to a Image.XCF.GimpImage object.
-**!
-**!     <pre>Returned structure reference
-**!
-**!    !class GimpImage
-**!    {
-**!      int width;
-**!      int height;
-**!      int compression;
-**!      int type;
-**!      int tattoo_state;
-**!      float xres = 72.0;
-**!      float yres = 72.0;
-**!      int res_unit;
-**!      Image.Colortable colormap;
-**!      Image.Colortable meta_colormap;
-**!      array(Layer) layers = ({});
-**!      array(Channel) channels = ({});
-**!      array(Guide) guides = ({});
-**!      array(Parasite) parasites = ({});
-**!      array(Path) paths = ({});
-**!
-**!      Layer active_layer;
-**!      Channel active_channel;
-**!      Channel selection;
-**!    }
-**!
-**!    !class Layer
-**!    {
-**!      string name;
-**!      int opacity;
-**!      int type;
-**!      int mode;
-**!      int tattoo;
-**!      mapping flags = ([]);
-**!      int width, height;
-**!      int xoffset, yoffset;
-**!      array (Parasite) parasites;
-**!      LayerMask mask;
-**!      Hierarchy image;
-**!    }
-**!
-**!    !class Channel
-**!    {
-**!      string name;
-**!      int width;
-**!      int height;
-**!      int opacity;
-**!      int r, g, b;
-**!      int tattoo;
-**!      Hierarchy image_data;
-**!      object parent;
-**!      mapping flags = ([]);
-**!      array (Parasite) parasites;
-**!    }
-**!
-**!    !class Hierarchy
-**!    {
-**!      Image.Image img;
-**!      Image.Image alpha;
-**!      int width;
-**!      int height;
-**!      int bpp;
-**!    }
-**!
-**!    !class Parasite
-**!    {
-**!      string name;
-**!      int flags;
-**!      string data;
-**!    }
-**!
-**!
-**!    !class Guide
-**!    {
-**!      int pos;
-**!      int vertical;
-**!    }
-**!
-**!    !class Path
-**!    {
-**!      string name;
-**!      int ptype;
-**!      int tattoo;
-**!      int closed;
-**!      int state;
-**!      int locked;
-**!      array (PathPoint) points = ({});
-**!    }
-**!
-**!    !class PathPoint
-**!    {
-**!      int type;
-**!      float x;
-**!      float y;
-**!    }
-**!
-**! </pre>
-*/
+/*! @decl object __decode(string|mapping data)
+ *!
+ *! Decodes a XCF image to a Image.XCF.GimpImage object.
+ *!
+ *! @pre{Returned structure reference
+ *!
+ *!    !class GimpImage
+ *!    {
+ *!      int width;
+ *!      int height;
+ *!      int compression;
+ *!      int type;
+ *!      int tattoo_state;
+ *!      float xres = 72.0;
+ *!      float yres = 72.0;
+ *!      int res_unit;
+ *!      Image.Colortable colormap;
+ *!      Image.Colortable meta_colormap;
+ *!      array(Layer) layers = ({});
+ *!      array(Channel) channels = ({});
+ *!      array(Guide) guides = ({});
+ *!      array(Parasite) parasites = ({});
+ *!      array(Path) paths = ({});
+ *!
+ *!      Layer active_layer;
+ *!      Channel active_channel;
+ *!      Channel selection;
+ *!    }
+ *!
+ *!    !class Layer
+ *!    {
+ *!      string name;
+ *!      int opacity;
+ *!      int type;
+ *!      int mode;
+ *!      int tattoo;
+ *!      mapping flags = ([]);
+ *!      int width, height;
+ *!      int xoffset, yoffset;
+ *!      array (Parasite) parasites;
+ *!      LayerMask mask;
+ *!      Hierarchy image;
+ *!    }
+ *!
+ *!    !class Channel
+ *!    {
+ *!      string name;
+ *!      int width;
+ *!      int height;
+ *!      int opacity;
+ *!      int r, g, b;
+ *!      int tattoo;
+ *!      Hierarchy image_data;
+ *!      object parent;
+ *!      mapping flags = ([]);
+ *!      array (Parasite) parasites;
+ *!    }
+ *!
+ *!    !class Hierarchy
+ *!    {
+ *!      Image.Image img;
+ *!      Image.Image alpha;
+ *!      int width;
+ *!      int height;
+ *!      int bpp;
+ *!    }
+ *!
+ *!    !class Parasite
+ *!    {
+ *!      string name;
+ *!      int flags;
+ *!      string data;
+ *!    }
+ *!
+ *!    !class Guide
+ *!    {
+ *!      int pos;
+ *!      int vertical;
+ *!    }
+ *!
+ *!    !class Path
+ *!    {
+ *!      string name;
+ *!      int ptype;
+ *!      int tattoo;
+ *!      int closed;
+ *!      int state;
+ *!      int locked;
+ *!      array (PathPoint) points = ({});
+ *!    }
+ *!
+ *!    !class PathPoint
+ *!    {
+ *!      int type;
+ *!      float x;
+ *!      float y;
+ *!    }
+ *!
+ *! @}
+ */
 
-/*
-**! method mapping ___decode(string data)
-**! 	Decodes a XCF image to a mapping.
-**!
-**!     <pre>Structure reference
-**!
-**!    ([
-**!      "width":int,
-**!      "height":int,
-**!      "type":int,
-**!      "properties":({
-**!        ([
-**!          "type":int,
-**!          "data":string,
-**!        ]),
-**!        ...
-**!      }),
-**!      "layers":({
-**!        ([
-**!          "name":string,
-**!          "width":int,
-**!          "height":int,
-**!          "type":type,
-**!          "properties":({
-**!            ([
-**!              "type":int,
-**!              "data":string,
-**!            ]),
-**!            ...
-**!          }),
-**!          "mask":0 || ([
-**!            "name":string,
-**!            "width":int,
-**!            "height":int,
-**!            "properties":({
-**!              ([
-**!                "type":int,
-**!                "data":string,
-**!              ]),
-**!              ...
-**!            }),
-**!            "image_data":([
-**!              "bpp":int,
-**!              "width":int,
-**!              "height":int,
-**!              "tiles":({
-**!                string,
-**!                ...
-**!              }),
-**!            ]),
-**!          ]),
-**!          "image_data":([
-**!            "bpp":int,
-**!            "width":int,
-**!            "height":int,
-**!            "tiles":({
-**!              string,
-**!              ...
-**!            }),
-**!          ]),
-**!        ]),
-**!        ...
-**!      }),
-**!      "channels":({
-**!        "name":string,
-**!        "width":int,
-**!        "height":int,
-**!        "properties":({
-**!          ([
-**!            "type":int,
-**!            "data":string,
-**!          ]),
-**!          ...
-**!        }),
-**!        "image_data":([
-**!          "bpp":int,
-**!          "width":int,
-**!          "height":int,
-**!          "tiles":({
-**!            string,
-**!            ...
-**!          }),
-**!        ]),
-**!      }),
-**!    ])
-**!</pre>
-*/
+/*! @decl mapping ___decode(string data)
+ *!
+ *! Decodes a XCF image to a mapping.
+ *!
+ *! @pre{Structure reference
+ *!
+ *!     ([
+ *!       "width":int,
+ *!       "height":int,
+ *!       "type":int,
+ *!       "properties":({
+ *!         ([
+ *!           "type":int,
+ *!           "data":string,
+ *!         ]),
+ *!         ...
+ *!       }),
+ *!       "layers":({
+ *!         ([
+ *!           "name":string,
+ *!           "width":int,
+ *!           "height":int,
+ *!           "type":type,
+ *!           "properties":({
+ *!             ([
+ *!               "type":int,
+ *!               "data":string,
+ *!             ]),
+ *!             ...
+ *!           }),
+ *!           "mask":0 || ([
+ *!             "name":string,
+ *!             "width":int,
+ *!             "height":int,
+ *!             "properties":({
+ *!               ([
+ *!                 "type":int,
+ *!                 "data":string,
+ *!               ]),
+ *!               ...
+ *!             }),
+ *!             "image_data":([
+ *!               "bpp":int,
+ *!               "width":int,
+ *!               "height":int,
+ *!               "tiles":({
+ *!                 string,
+ *!                 ...
+ *!               }),
+ *!             ]),
+ *!           ]),
+ *!           "image_data":([
+ *!             "bpp":int,
+ *!             "width":int,
+ *!             "height":int,
+ *!             "tiles":({
+ *!               string,
+ *!               ...
+ *!             }),
+ *!           ]),
+ *!         ]),
+ *!         ...
+ *!       }),
+ *!       "channels":({
+ *!         "name":string,
+ *!         "width":int,
+ *!         "height":int,
+ *!         "properties":({
+ *!           ([
+ *!             "type":int,
+ *!             "data":string,
+ *!           ]),
+ *!           ...
+ *!         }),
+ *!         "image_data":([
+ *!           "bpp":int,
+ *!           "width":int,
+ *!           "height":int,
+ *!           "tiles":({
+ *!             string,
+ *!             ...
+ *!           }),
+ *!         ]),
+ *!       }),
+ *!     ])
+ *! @}
+ */
 
 void image_xcf_f__decode_tiles( INT32 args )
 {
@@ -1516,3 +1515,9 @@ void exit_image_xcf(void)
 #undef STRING
   free_program( substring_program );
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

@@ -29,16 +29,17 @@
 
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule TIM
-**!
-**! 	Handle decoding of TIM images.
-**!
-**! 	TIM is the framebuffer format of the PSX game system.
-**! 	It is a simple, uncompressed, truecolor or CLUT format
-**!     with a one bit alpha channel.
-*/
+/*! @module Image
+ */
+
+/*! @module TIM
+ *!
+ *! Handle decoding of TIM images.
+ *!
+ *! TIM is the framebuffer format of the PSX game system.
+ *! It is a simple, uncompressed, truecolor or CLUT format
+ *! with a one bit alpha channel.
+ */
 
 /* See also "The TIM file format explained":
  *   https://www.psxdev.net/forum/viewtopic.php?t=109
@@ -46,26 +47,26 @@ extern struct program *image_program;
  *   https://jackrobinson.co.nz/blog/tim-image-parsing/
  */
 
-/*
-**! method object decode(string data)
-**! method object decode_alpha(string data)
-**! method mapping decode_header(string data)
-**! method mapping _decode(string data)
-**!	decodes a TIM image
-**!
-**!	The <ref>decode_header</ref> and <ref>_decode</ref>
-**!	has these elements:
-**!
-**!	<pre>
-**!        "image":object            - image object    \- not decode_header
-**!	   "alpha":object            - decoded alpha   /
-**!
-**!	   "type":"image/x-tim"      - image type
-**!	   "xsize":int               - horisontal size in pixels
-**!	   "ysize":int               - vertical size in pixels
-**!	   "attr":int		     - texture attributes
-**!	</pre>
-*/
+/*! @decl object decode(string data)
+ *! @decl object decode_alpha(string data)
+ *! @decl mapping decode_header(string data)
+ *! @decl mapping _decode(string data)
+ *!
+ *! decodes a TIM image
+ *!
+ *! The @[decode_header] and @[_decode]
+ *! has these elements:
+ *!
+ *! @pre{
+ *! "image":object            - image object    \- not decode_header
+ *!    "alpha":object            - decoded alpha   /
+ *!
+ *!    "type":"image/x-tim"      - image type
+ *!    "xsize":int               - horisontal size in pixels
+ *!    "ysize":int               - vertical size in pixels
+ *!    "attr":int                - texture attributes
+ *! @}
+ */
 
 #define MODE_CLUT4              0
 #define MODE_CLUT8              1
@@ -538,3 +539,9 @@ void init_image_tim(void)
 void exit_image_tim(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */
