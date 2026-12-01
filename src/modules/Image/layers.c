@@ -355,12 +355,12 @@
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_image_path("layer_modes.pike"))()->
  *!     render("logic_strict_less_equal");
- *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L<=L, black and transparent otherwise@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L<=S, black and transparent otherwise@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_more_equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_image_path("layer_modes.pike"))()->
  *!     render("logic_strict_more_equal");
- *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L>=L, black and transparent otherwise@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L>=S, black and transparent otherwise@xml{</td></tr>@}
  *! @xml{</table>@}
  */
 
@@ -671,10 +671,10 @@ struct layer_mode_desc
    {"logic_strict_more",lm_logic_strict_more,0, NULL,
     "logic: D=white and opaque if all L>S, black and transparent otherwise"},
    {"logic_strict_less_equal",lm_logic_strict_less_or_equal,0, NULL,
-    "logic: D=white and opaque if all L<=L, "
+    "logic: D=white and opaque if all L<=S, "
     "black and transparent otherwise"},
    {"logic_strict_more_equal",lm_logic_strict_more_or_equal,0, NULL,
-    "logic: D=white and opaque if all L>=L, "
+    "logic: D=white and opaque if all L>=S, "
     "black and transparent otherwise"},
 } ;
 
