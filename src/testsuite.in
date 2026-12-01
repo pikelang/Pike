@@ -9047,6 +9047,29 @@ test_any([[
   return 1;
 ]], 1)
 
+// Exercise mapping unions that merge the string types for one key, then
+// encounter another mapping with the same merged string type.
+test_any([[
+  string code = "#pragma strict_types\n"
+    "mapping(int:mapping(int:string(7bit))) fields = ([\n"
+    "  1: ([0:\" ay\", 5:\"y\"]),\n"
+    "  2: ([0:\" az\", 10:\"z\"]),\n"
+    "  7: ([10:\"subfile\"]),\n"
+    "  9: ([10:\"confirmed objectdata size\"]),\n"
+    "]);\n"
+    "mapping(int:multiset(int)) binary_fields = ([\n"
+    "  1: (<20, 22>),\n"
+    "  2: (<0>),\n"
+    "]);\n";
+  for (int i = 0; i < 16; i++) {
+    object o = compile_string(code)();
+    if (o->fields[7][10] != "subfile" || !o->binary_fields[1][22])
+      return 0;
+    if (!(i % 4)) gc();
+  }
+  return 1;
+]], 1)
+
 // Cached argument checks must preserve bindings used to infer the result.
 test_any([[
   array(program) saved = ({});
