@@ -117,6 +117,11 @@ dnl - Parser.Markdown
 
 cond_begin([[Parser["Markdown"] ]])
 
+dnl LaTeXRenderer->image() emits balanced braces.
+test_eq(Parser.Markdown.parse("![a](/i.png)\n",
+          ([ "renderer" : Parser.Markdown.LaTeXRenderer ])),
+        "\\par{\\includegraphics{/i.png}}\n")
+
 dnl Bug #10107 (aka https://github.com/pikelang/Pike/issues/40)
 test_eq(Parser.Markdown.parse(#"
 ## Some Stuff
