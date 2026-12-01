@@ -1345,9 +1345,9 @@ static netapibufferfreetype netapibufferfree;
 
 HINSTANCE netapilib;
 
-/*! @decl string|array(string|int) NetUserGetInfo(string username, @
- *!                                               string|int(0..0) server, @
- *!                                               int|void level)
+/*! @decl string|array(string|int) NetUserGetInfo(string|zero server, @
+ *!                                      string username, @
+ *!                                      int|void level)
  *!
  *!   Get information about a network user.
  *!
@@ -1355,7 +1355,7 @@ HINSTANCE netapilib;
  *!   User name of the user to get information about.
  *!
  *! @param server
- *!   Server the user exists on.
+ *!   Server the user exists on, or zero for the local machine.
  *!
  *! @param level
  *!   Information level. One of:
@@ -1393,7 +1393,7 @@ void f_NetUserGetInfo(INT32 args)
   LPWSTR server, user;
   NET_API_STATUS ret;
 
-  check_all_args(NULL,args,BIT_STRING|BIT_INT, BIT_STRING, BIT_VOID | BIT_INT, 0);
+  check_all_args(NULL,args,BIT_STRING|BIT_ZERO, BIT_STRING, BIT_VOID | BIT_INT, 0);
 
   if(args>2)
     level=sp[2-args].u.integer;
@@ -3972,7 +3972,7 @@ void init_nt_system_calls(void)
 
 	/* function(string,string,int|void:string|array(string|int)) */
 	ADD_FUNCTION("NetUserGetInfo",f_NetUserGetInfo,
-                     tFunc(tStr tOr(tStr, tZero) tOr(tInt, tVoid),
+                     tFunc(tOr(tStr, tZero) tStr tOr(tInt, tVoid),
 			   tOr(tStr,tArr(tOr(tStr,tInt)))),0);
 
 	SIMPCONST(USER_PRIV_GUEST);

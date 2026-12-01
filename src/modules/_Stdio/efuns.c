@@ -1743,7 +1743,7 @@ void init_stdio_efuns(void)
   /* function(string,int:int(0..1)) */
   ADD_EFUN("file_truncate",f_file_truncate,tFunc(tStr tInt,tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 #if defined(HAVE_ACCESS)
-  ADD_EFUN("access", f_access, tFunc(tStr tOr(tVoid,tStr),tInt),OPT_EXTERNAL_DEPEND);
+  ADD_EFUN("access", f_access, tFunc(tStr tOr(tVoid,tStr),tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 #endif
 #if defined(HAVE_FSETXATTR) && defined(HAVE_FGETXATTR) && defined(HAVE_FLISTXATTR)
   ADD_EFUN( "listxattr", f_listxattr, tFunc(tStr tOr(tVoid,tInt),tOr(tArr(tStr),tZero)), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
@@ -1755,7 +1755,7 @@ void init_stdio_efuns(void)
 #if defined(HAVE_STATVFS) || defined(HAVE_STATFS) || defined(HAVE_USTAT) || defined(__NT__)
 
 /* function(string:mapping(string:string|int)) */
-  ADD_EFUN("filesystem_stat", f_filesystem_stat,tFunc(tStr,tMap(tStr,tOr(tStr,tInt))), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN("filesystem_stat", f_filesystem_stat,tFunc(tStr,tOr(tMap(tStr,tOr(tStr,tInt)), tZero)), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 #endif /* HAVE_STATVFS || HAVE_STATFS */
 
 /* function(:int) */
@@ -1763,26 +1763,26 @@ void init_stdio_efuns(void)
            OPT_EXTERNAL_DEPEND);
 
 /* function(string:int) */
-  ADD_EFUN("rm",f_rm,tFunc(tStr,tInt),OPT_SIDE_EFFECT);
+  ADD_EFUN("rm",f_rm,tFunc(tStr,tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
 /* function(string,void|int:int) */
-  ADD_EFUN("mkdir",f_mkdir,tFunc(tStr tOr(tVoid,tInt),tInt),OPT_SIDE_EFFECT);
+  ADD_EFUN("mkdir",f_mkdir,tFunc(tStr tOr(tVoid,tInt),tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
 /* function(string,string:int) */
-  ADD_EFUN("mv", f_mv,tFunc(tStr tStr,tInt), OPT_SIDE_EFFECT);
+  ADD_EFUN("mv", f_mv,tFunc(tStr tStr,tInt), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
 /* function(string:string *) */
   ADD_EFUN("get_dir",f_get_dir,tFunc(tOr(tVoid,tStr),tOr(tArr(tStr),tZero)),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
 /* function(string:int) */
-  ADD_EFUN("cd",f_cd,tFunc(tStr,tInt),OPT_SIDE_EFFECT);
+  ADD_EFUN("cd",f_cd,tFunc(tStr,tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
 /* function(:string) */
-  ADD_EFUN("getcwd",f_getcwd,tFunc(tNone,tStr),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN("getcwd",f_getcwd,tFunc(tNone,tStr),OPT_EXTERNAL_DEPEND);
 
 #ifdef HAVE_EXECVE
 /* function(string,mixed*,void|mapping(string:string):int) */
-  ADD_EFUN("exece",f_exece,tFunc(tStr tArr(tMix) tOr(tVoid,tMap(tStr,tStr)),tInt),OPT_SIDE_EFFECT);
+  ADD_EFUN("exece",f_exece,tFunc(tStr tArr(tMix) tOr(tVoid,tMap(tStr,tStr)),tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 #endif
 }
 

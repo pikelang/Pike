@@ -219,6 +219,15 @@ static inline off_t file_size(int fd)
    }									\
    while (0)
 
+/*! @decl int(0..1) shmat(int shmkey, int shmsize)
+ *!
+ *!   Attach a System V (or emulated) shared memory segment identified
+ *!   by @[shmkey], creating it with size @[shmsize] if it doesn't
+ *!   already exist.
+ *!
+ *! @seealso
+ *!   @[create()]
+ */
 static void memory_shm( INT32 args )
 {
 #ifdef HAVE_SYS_SHM_H
@@ -971,15 +980,6 @@ void init_system_memory(void)
                 ID_PROTECTED);
 
 #if defined(HAVE_SYS_SHM_H) || defined(WIN32SHM)
-   /*! @decl int(0..1) shmat(int shmkey, int shmsize)
-    *!
-    *!   Attach a System V (or emulated) shared memory segment identified
-    *!   by @[shmkey], creating it with size @[shmsize] if it doesn't
-    *!   already exist.
-    *!
-    *!   @seealso
-    *!     @[create()]
-    */
    ADD_FUNCTION("shmat", memory_shm, tFunc(tInt tInt, tInt), 0 );
 #endif
 

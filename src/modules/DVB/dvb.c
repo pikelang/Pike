@@ -1791,7 +1791,7 @@ PIKE_MODULE_INIT {
   ADD_FUNCTION("fe_info", f_fe_info, tFunc(tVoid,tOr(tMapping,tInt)), 0);
 
   ADD_FUNCTION("stream", f_stream_attach,
-               tFunc(tInt tOr3(tFunction,tInt,tVoid) tOr(tInt,tVoid), tObj),0);
+               tFunc(tInt tOr3(tFunction,tInt,tVoid) tOr(tInt,tVoid), tOr(tObj, tZero)),0);
 
   dvb_program = end_program();
   add_program_constant("dvb", dvb_program, 0);

@@ -456,7 +456,7 @@ PIKE_MODULE_INIT
     ADD_FUNCTION("create",image_ft_face_create, tFunc(tStr8 tOr(tIntPos,tVoid),tVoid), 0 );
     ADD_FUNCTION("set_size",image_ft_face_set_size,tFunc(tInt tInt,tObj),0);
     ADD_FUNCTION("attach_file",image_ft_face_attach_file,tFunc(tString,tVoid),0);
-    ADD_FUNCTION("list_encodings",image_ft_face_list_encodings,tFunc(tNone,tArr(tString)),0);
+    ADD_FUNCTION("list_encodings",image_ft_face_list_encodings,tFunc(tNone,tArr(tOr(tString, tZero))),0);
     ADD_FUNCTION("select_encoding",image_ft_face_select_encoding,tFunc(tOr(tString,tInt),tVoid),0);
     ADD_FUNCTION("info",image_ft_face_info,tFunc(tVoid,tMapping),0);
     ADD_FUNCTION("write_char",image_ft_face_write_char,tFunc(tInt,tObj),0);

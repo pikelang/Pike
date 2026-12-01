@@ -2781,7 +2781,7 @@ PMOD_EXPORT void f_validate_utf8(INT32 args)
   int ret = 1;
   p_wchar1 expect_low_surrogate = 0;
 
-  get_all_args("validate_utf8", args, "%T.%i", &in, &extended);
+  get_all_args("validate_utf8", args, "%t.%i", &in, &extended);
 
   if (in->size_shift) {
     /* Wide string -- not UTF-8. */
@@ -10962,7 +10962,7 @@ void init_builtin_efuns(void)
 		 tArr(tAttr("sscanf_args", tMix))), OPT_TRY_OPTIMIZE);
 
   ADD_EFUN("__handle_sscanf_format", f___handle_sscanf_format,
-	   tFunc(tStr tOr(tStr, tZero) tType(tMix) tType(tMix), tType(tMix)),
+           tFunc(tStr tOr(tStr, tZero) tType(tMix) tType(tMix), tOr(tType(tMix), tZero)),
 	   0);
 
   /* Some Wide-string stuff */
@@ -11026,7 +11026,7 @@ void init_builtin_efuns(void)
 	   tFunc(tType(tMix), tArr(tString)),
 	   OPT_TRY_OPTIMIZE);
 
-  ADD_EFUN("tzname", f_tzname, tFunc(tNone, tLArr(tInt2, tStr7)),
+  ADD_EFUN("tzname", f_tzname, tFunc(tNone, tLArr(tInt2, tOr(tStr7, tZero))),
            OPT_EXTERNAL_DEPEND);
 
   /* function(int:mapping(string:int)) */
@@ -11074,12 +11074,12 @@ void init_builtin_efuns(void)
 
   /* function(mixed,void|object,void|object|int:string) */
   ADD_EFUN("encode_value", f_encode_value,
-	   tFunc(tMix tOr(tVoid,tObj) tOr3(tVoid, tIntPos, tObj),tStr8),
+           tFunc(tMix tOr3(tVoid,tObj,tZero) tOr3(tVoid, tIntPos, tObj),tStr8),
 	   OPT_TRY_OPTIMIZE);
 
   /* function(mixed,void|object,void|object|int:string) */
   ADD_EFUN("encode_value_canonic", f_encode_value_canonic,
-	   tFunc(tMix tOr(tVoid,tObj) tOr3(tVoid, tIntPos, tObj),tStr8),
+           tFunc(tMix tOr3(tVoid,tObj,tZero) tOr3(tVoid, tIntPos, tObj),tStr8),
 	   OPT_TRY_OPTIMIZE);
 
   /* function(string,void|object,void|object|int:mixed) */
@@ -11254,8 +11254,8 @@ void init_builtin_efuns(void)
   ADD_FUNCTION("identify_cycle", f_identify_cycle,
 	       tFunc(tOr7(tArray,tMultiset,tMapping,tObj,tPrg(tObj),
 			  tString,tType(tMix)),
-		     tArr(tOr7(tArray,tMultiset,tMapping,tObj,tPrg(tObj),
-			       tString,tType(tMix)))), 0);
+                     tOr(tArr(tOr7(tArray,tMultiset,tMapping,tObj,tPrg(tObj),
+                               tString,tType(tMix))), tZero)), 0);
 
   ADD_INT_CONSTANT ("NATIVE_INT_MAX", MAX_INT_TYPE, 0);
   ADD_INT_CONSTANT ("NATIVE_INT_MIN", MIN_INT_TYPE, 0);

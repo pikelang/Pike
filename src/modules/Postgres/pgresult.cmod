@@ -370,7 +370,7 @@ PIKEFUN void seek(int howmuch)
 }
 
 
-/*! @decl array(string) fetch_row()
+/*! @decl array(string|zero)|zero fetch_row()
  *!
  *! Returns an array with the contents of the next row in the result.
  *! Advances the row cursor to the next row. Returns 0 at end of table.
@@ -383,7 +383,7 @@ PIKEFUN void seek(int howmuch)
  *! @seealso
  *!   @[seek()]
  */
-PIKEFUN array(string) fetch_row()
+PIKEFUN array(string|zero)|zero fetch_row()
 {
 	int j,numfields;
 

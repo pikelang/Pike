@@ -886,7 +886,7 @@ PIKECLASS _pcre
 
    /*! @decl protected string _sprintf(int c, mapping flags)
     */
-   PIKEFUN string _sprintf(int c, mapping flags)
+   PIKEFUN string|zero _sprintf(int c, mapping flags)
      flags ID_PROTECTED;
    {
      switch(c)

@@ -399,8 +399,8 @@ PIKEFUN void select(string db_)
 	THIS->dblink=conn;
 }
 
-/*! @decl object(Sql.postgres_result) big_query (string sqlquery)
- *! @decl object(Sql.postgres_result) big_query (string sqlquery, @
+/*! @decl object(Sql.postgres_result)|zero big_query (string sqlquery)
+ *! @decl object(Sql.postgres_result)|zero big_query (string sqlquery, @
  *!                                              array bindings)
  *!
  *! This is the only provided interface which allows you to query the
@@ -424,7 +424,7 @@ PIKEFUN void select(string db_)
  *!  @[Sql.Sql], @[Sql.sql_result]
  */
 
-PIKEFUN object big_query(string query_, array|void bnds)
+PIKEFUN object|zero big_query(string query_, array|void bnds)
 {
 	PGconn *conn = THIS->dblink;
 	PGresult * res;
@@ -659,7 +659,7 @@ yupbegin:       res=PQexec(conn,"BEGIN");
  *!   big_query
  */
 
-PIKEFUN string error(void|int clear)
+PIKEFUN string|zero error(void|int clear)
 {
 	int clearit = clear && clear->u.integer;
         pop_n_elems(args);
@@ -755,11 +755,11 @@ PIKEFUN void trace(int trace_level)
  *!   Sql.postgres
  */
 
-PIKEFUN void _set_notify_callback(function|void cb)
+PIKEFUN void _set_notify_callback(function|void|zero cb)
 {
-        check_all_args(NULL, args, BIT_INT|BIT_FUNCTION, 0);
+        check_all_args(NULL, args, BIT_ZERO|BIT_VOID|BIT_FUNCTION, 0);
 
-	if (TYPEOF(Pike_sp[-args]) == PIKE_T_INT) {
+        if (!args || TYPEOF(Pike_sp[-args]) == PIKE_T_INT) {
 		if (TYPEOF(THIS->notify_callback) != PIKE_T_FREE) {
 			free_svalue(&THIS->notify_callback);
 			mark_free_svalue (&THIS->notify_callback);

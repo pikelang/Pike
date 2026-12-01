@@ -270,7 +270,7 @@ PIKECLASS Api
 
   // Compile the file input_file and return the result.
   // This method is over ridden in the the pmod.
-  PIKEFUN mapping(string(8bit):string(8bit)) compile_file (string input_file)
+  PIKEFUN mapping(string(8bit):string(8bit)|zero)|zero compile_file (string input_file)
   {
     struct Sass_File_Context *ctx;
     struct Sass_Context      *ctx_out;
@@ -346,7 +346,7 @@ PIKECLASS Api
   }
 
 
-  /*! @decl string(8bit) compile_string(string(8bit) source)
+  /*! @decl mapping(string(8bit):string(8bit)|zero)|zero compile_string(string(8bit) source)
    *!
    *! Compiles the string @[source] and returns the generated CSS.
    *!
@@ -368,7 +368,7 @@ PIKECLASS Api
    *!  If the @[source] contain @tt{@@import@} directives you have to
    *!  explicitly set the include path via @[include_path].
    */
-  PIKEFUN mapping(string(8bit):string(8bit))
+  PIKEFUN mapping(string(8bit):string(8bit)|zero)|zero
   compile_string (string(8bit) source)
   {
     struct Sass_Data_Context *ctx;

@@ -145,9 +145,9 @@ PIKECLASS EventPoller
     THIS->handles[THIS->handles_used++] = nh;
   }
 
-  /*! @decl NotificationHandle|int poll(void|float timeout)
+  /*! @decl NotificationHandle|zero poll(void|float timeout)
    */
-  PIKEFUN int poll(void|float timeout)
+  PIKEFUN object|zero poll(void|float timeout)
   {
     DWORD res;
     DWORD to;
@@ -190,6 +190,15 @@ PIKECLASS EventPoller
     else if(res == WAIT_TIMEOUT)
     {
       push_int(0);
+    }
+    else if(res == WAIT_FAILED)
+    {
+      Pike_error("poll: wait failed (Windows error %lu).\n",
+                 (unsigned long)GetLastError());
+    }
+    else
+    {
+      Pike_error("poll: unexpected wait result %lu.\n", (unsigned long)res);
     }
   }
 

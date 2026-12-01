@@ -1158,8 +1158,8 @@ void f_getgroups(INT32 args)
 #endif /* HAVE_GETGROUPS */
 
 #ifdef HAVE_INNETGR
-/*! @decl int(0..1) innetgr(string netgroup, string|void machine, @
- *!                   string|void user, string|void domain)
+/*! @decl int(0..1) innetgr(string netgroup, string|void|zero machine, @
+ *!                        string|void|zero user, string|void|zero domain)
  *!
  *! Searches for matching entries in the netgroup database (usually
  *! @tt{/etc/netgroup@}). If any of the @[machine], @[user] or @[domain]
@@ -1169,8 +1169,8 @@ void f_getgroups(INT32 args)
  *! @note
  *!  This function isn't available on all platforms.
  */
-/*! @decl int(0..1) innetgr(string netgroup, string|void machine, @
- *!                   string|void user, string|void domain)
+/*! @decl int(0..1) innetgr(string netgroup, string|void|zero machine, @
+ *!                        string|void|zero user, string|void|zero domain)
  *! @belongs _static_modules._system
  *!
  *! Searches for matching entries in the netgroup database (usually
@@ -3887,10 +3887,11 @@ PIKE_MODULE_INIT
 #endif /* HAVE_SYMLINK || __NT__ */
 #if defined(HAVE_READLINK) || defined(__NT__)
 
-/* function(string:string) */
-  ADD_EFUN("readlink", f_readlink, tFunc(tStr8, tStr8), OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION2("readlink", f_readlink,
-                tFunc(tStr8, tStr8), 0, OPT_EXTERNAL_DEPEND);
+  /* Keep the call when its result is discarded: failures throw. */
+  ADD_EFUN("readlink", f_readlink, tFunc(tStr8, tStr8),
+           OPT_SIDE_EFFECT | OPT_EXTERNAL_DEPEND);
+  ADD_FUNCTION2("readlink", f_readlink, tFunc(tStr8, tStr8), 0,
+                OPT_SIDE_EFFECT | OPT_EXTERNAL_DEPEND);
 #endif /* HAVE_READLINK || __NT__ */
 #if defined(HAVE_RESOLVEPATH) || defined(HAVE_REALPATH)
 
@@ -3959,10 +3960,10 @@ PIKE_MODULE_INIT
 #ifdef HAVE_INNETGR
 /* function(string, string|void, string|void, string|void:int) */
   ADD_EFUN("innetgr", f_innetgr,
-           tFunc(tStr tOr(tStr,tVoid) tOr(tStr,tVoid) tOr(tStr,tVoid), tInt01),
+           tFunc(tStr tOr3(tStr,tVoid,tZero) tOr3(tStr,tVoid,tZero) tOr3(tStr,tVoid,tZero), tInt01),
            OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION2("innetgr", f_innetgr,
-           tFunc(tStr tOr(tStr,tVoid) tOr(tStr,tVoid) tOr(tStr,tVoid), tInt01),
+           tFunc(tStr tOr3(tStr,tVoid,tZero) tOr3(tStr,tVoid,tZero) tOr3(tStr,tVoid,tZero), tInt01),
            0, OPT_EXTERNAL_DEPEND);
 #endif /* HAVE_INNETGR */
 #ifdef HAVE_SETUID

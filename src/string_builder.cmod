@@ -2943,7 +2943,7 @@ PIKECLASS Buffer
    *! It is possible to @[sprintf] a String.Buffer object
    *! as @tt{%s@} just as if it was a string.
    */
-  PIKEFUN string _sprintf( int flag, mapping flags )
+  PIKEFUN string|zero _sprintf( int flag, mapping flags )
   {
     switch( flag )
     {

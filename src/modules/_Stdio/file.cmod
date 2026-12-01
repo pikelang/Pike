@@ -1539,9 +1539,9 @@ static struct pike_string *do_read_oob(int UNUSED(fd),
     }
 }
 
-/*! @decl string(8bit) read()
- *! @decl string(8bit) read(int len)
- *! @decl string(8bit) read(int len, int(0..1) not_all)
+/*! @decl string(8bit)|zero read()
+ *! @decl string(8bit)|zero read(int len)
+ *! @decl string(8bit)|zero read(int len, int(0..1) not_all)
  *!
  *! Read data from a file or a stream.
  *!
@@ -1598,7 +1598,7 @@ static struct pike_string *do_read_oob(int UNUSED(fd),
  *! @seealso
  *!   @[read_oob()], @[write()], @[receive_fd()], @[send_fd()]
  */
-PIKEFUN string(8bit) read(int(0..)|void len, int(0..1)|void not_all)
+PIKEFUN string(8bit)|zero read(int(0..)|void len, int(0..1)|void not_all)
 {
   struct my_file *file = THIS;
 
@@ -6835,7 +6835,7 @@ static void exit_file_locking(void)
 
     /* function(int, void|mapping:string) */
     ADD_FUNCTION("_sprintf",fd__sprintf,
-		 tFunc(tInt tOr(tVoid,tMapping),tString),ID_PROTECTED);
+                 tFunc(tInt tOr(tVoid,tMapping),tOr(tString, tZero)),ID_PROTECTED);
 
     init_file_locking();
   }
@@ -7647,7 +7647,8 @@ PIKE_MODULE_INIT
                 tFunc(tNone,tArr(tArr(tStr))), 0, OPT_EXTERNAL_DEPEND);
 #endif
 
-  ADD_FUNCTION2("getprotobyname", f_getprotobyname, tFunc(tStr8,tInt), 0, 0);
+  ADD_FUNCTION2("getprotobyname", f_getprotobyname, tFunc(tStr8,tInt), 0,
+                OPT_EXTERNAL_DEPEND);
 }
 
 /*! @endmodule

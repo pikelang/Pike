@@ -5594,7 +5594,7 @@ void init_signals(void)
            OPT_SIDE_EFFECT);
 
   ADD_EFUN("signal",f_signal,
-	   tFunc(tInt tOr(tVoid,tFunc(tOr(tVoid,tInt),tVoid)),tMix),
+           tFunc(tInt tOr3(tVoid,tZero,tFunc(tOr(tVoid,tInt),tVoid)),tMix),
 	   OPT_SIDE_EFFECT);
 
   ADD_EFUN("clear_signal_mask", f_clear_signal_mask,

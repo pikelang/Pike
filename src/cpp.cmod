@@ -655,7 +655,7 @@ PIKECLASS define
     push_int(0);
   }
 
-  PIKEFUN string _sprintf(int c, mapping(string:mixed)|void params)
+  PIKEFUN string|zero _sprintf(int c, mapping(string:mixed)|void params)
     flags ID_PROTECTED;
   {
     if (c != 'O') {
@@ -826,7 +826,7 @@ PIKECLASS CPP
     }
   }
 
-  PIKEFUN string _sprintf(int c, mapping|void opts)
+  PIKEFUN string|zero _sprintf(int c, mapping|void opts)
     flags ID_PROTECTED;
   {
     struct CPP_struct *this = THIS;
@@ -1387,7 +1387,7 @@ static void cpp_warning(struct CPP_struct *this, const char *cpp_warn_fmt, ...)
    *!   The default implementation is a proxy for the same function
    *!   in the lexical parent class.
    */
-  PIKEFUN mapping|object|program handle_import(string module)
+  PIKEFUN mapping|object|program|zero handle_import(string module)
   {
     struct CPP_struct *this = THIS;
     ref_push_string(module);

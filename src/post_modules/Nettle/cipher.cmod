@@ -2435,11 +2435,11 @@ PIKECLASS BlockCipher
 	  free_string(THIS->iv);
       }
 
-      /*! @decl object `obj()
+      /*! @decl object|zero `obj()
        *!
        *! Getter for the wrapped cipher algorithm.
        */
-      PIKEFUN object `obj()
+      PIKEFUN object|zero `obj()
       {
 	if (THIS->object) {
 	  ref_push_object(THIS->object);

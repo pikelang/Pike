@@ -2126,10 +2126,10 @@ static void free_encode_data(struct encode_data *data)
   free_array(data->delayed);
 }
 
-/*! @decl string(8bit) encode_value(mixed value, Codec|void codec)
- *! @decl string(8bit) encode_value(mixed value, Codec|void codec, @
+/*! @decl string(8bit) encode_value(mixed value, Codec|void|zero codec)
+ *! @decl string(8bit) encode_value(mixed value, Codec|void|zero codec, @
  *!                                 String.Buffer trace)
- *! @decl string(8bit) encode_value(mixed value, Codec|void codec, @
+ *! @decl string(8bit) encode_value(mixed value, Codec|void|zero codec, @
  *!                                 int(0..) debug)
  *!
  *! Code a value into a string.
@@ -2293,10 +2293,10 @@ void f_encode_value(INT32 args)
   push_string(buffer_finish_pike_string(&data->buf));
 }
 
-/*! @decl string(8bit) encode_value_canonic(mixed value, object|void codec)
- *! @decl string(8bit) encode_value_canonic(mixed value, object|void codec, @
+/*! @decl string(8bit) encode_value_canonic(mixed value, object|void|zero codec)
+ *! @decl string(8bit) encode_value_canonic(mixed value, object|void|zero codec, @
  *!                                         String.Buffer trace)
- *! @decl string(8bit) encode_value_canonic(mixed value, object|void codec, @
+ *! @decl string(8bit) encode_value_canonic(mixed value, object|void|zero codec, @
  *!                                         int(0..) debug)
  *!
  *! Code a value into a string on canonical form.
@@ -5199,8 +5199,8 @@ static INT32 my_decode(struct pike_string *tmp,
  *!
  *! @returns
  *!   Returns an encoding of @[o]'s state. The returned value will be
- *!   passed as @[data] to the corresponding @[Decoder()->decode_object()]
- *!   call by @[decode_value()].
+ *!   passed as the @expr{data@} argument to the corresponding
+ *!   @[Decoder()->decode_object()] call by @[decode_value()].
  *!
  *! @seealso
  *!   @[nameof()], @[Decoder()->decode_object()]

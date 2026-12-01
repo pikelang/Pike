@@ -1,5 +1,15 @@
 #!/bin/sh
 
+CACHE_COMPILER=""
+if test "x$1" = x--ccache; then
+  if test "$#" -lt 3; then
+    echo "$0: --ccache requires a path and compiler" >&2
+    exit 1
+  fi
+  CACHE_COMPILER="$2"
+  shift 2
+fi
+
 LINKER="$1"
 shift
 RPATH=""
@@ -32,6 +42,7 @@ esac
 
 DEBUG_FLAGS=""
 COMPILING="yes"
+CACHE_COMPILE=no
 
 while test "$#" != 0; do
   case $1 in
@@ -82,6 +93,10 @@ while test "$#" != 0; do
     ;;
     -g|-ggdb3)
       DEBUG_FLAGS="$DEBUG_FLAGS $1"
+    ;;
+    -c)
+      CACHE_COMPILE=yes
+      LDOPTS="$LDOPTS $1"
     ;;
     *.s|*.S|*.asm)
       COMPILING="no";
@@ -252,5 +267,9 @@ case "$UNAME" in
 # eval $LINKER $LDOPTS
 # Used to be eval, but then quoting won't work.
 # /grubba 1998-12-16
-$LINKER $LDOPTS
+if test -n "$CACHE_COMPILER" && test "x$CACHE_COMPILE" = xyes; then
+  "$CACHE_COMPILER" "$LINKER" $LDOPTS
+else
+  $LINKER $LDOPTS
+fi
 exit $?

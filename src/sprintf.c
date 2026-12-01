@@ -3373,7 +3373,7 @@ void init_sprintf(void)
   struct svalue s;
 
   ADD_EFUN("__handle_sprintf_format", f___handle_sprintf_format,
-	   tFunc(tStr tOr(tStr, tZero) tType(tMix) tType(tMix), tType(tMix)),
+           tFunc(tStr tOr(tStr, tZero) tType(tMix) tType(tMix), tOr(tType(tMix), tZero)),
 	   0);
 
   MAKE_CONST_STRING(attr, "sprintf_format");

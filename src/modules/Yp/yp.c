@@ -364,7 +364,7 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("bind", f_create,tFunc(tStr,tVoid), 0);
 
   /* function(string,string:string) */
-  ADD_FUNCTION("match", f_match,tFunc(tStr tStr,tStr), 0);
+  ADD_FUNCTION("match", f_match,tFunc(tStr tStr,tOr(tStr, tZero)), 0);
   /* function(string:string) */
   ADD_FUNCTION("server", f_server,tFunc(tStr,tStr), 0);
   /* function(string:mapping(string:string)) */
