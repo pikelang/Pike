@@ -951,7 +951,7 @@ PIKEFUN object|string big_query(string query_)
  * code.
  */
 /* void|array(mix) fetch_row() */
-PIKEFUN array(mixed) fetch_row()
+PIKEFUN array(mixed)|zero fetch_row()
 {
   pike_sybase_connection *this=THIS;
   CS_RETCODE ret;
@@ -1083,7 +1083,7 @@ PIKEFUN int affected_rows()
 
 
 #define desc_type(X,Y) case X: push_static_text(#Y);sybdebug("type is %s\n",#Y); break
-PIKEFUN array(mapping(string:mixed)) fetch_fields()
+PIKEFUN array(mapping(string:mixed))|zero fetch_fields()
 {
   pike_sybase_connection *this=THIS;
   int j, nflags, numcols=this->numcols;

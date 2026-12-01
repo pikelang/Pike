@@ -2117,7 +2117,7 @@ PIKECLASS Backend
      RETURN (THIS->id);
    }
 
-   PIKEFUN string _sprintf(int type, mapping flags)
+   PIKEFUN string|zero _sprintf(int type, mapping flags)
    {
      if (type == 'O') {
        push_static_text ("Pike.Backend(%d)");

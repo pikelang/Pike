@@ -1288,7 +1288,7 @@ PIKECLASS file_line_iterator
       return;
    }
 
-  PIKEFUN string _iterator_value()
+  PIKEFUN string|zero _iterator_value()
     flags ID_PROTECTED;
     {
       if (THIS->current) {
@@ -1308,7 +1308,7 @@ PIKECLASS file_line_iterator
       }
     }
 
-  PIKEFUN string value()	/* Compat. */
+  PIKEFUN string|zero value()	/* Compat. */
     {
       if (THIS->current) {
 	ref_push_string(THIS->current);

@@ -1755,7 +1755,7 @@ PIKECLASS Buffer
    *!@note
    *! This only works for buffers whose length is less than 0x7fffffff.
    */
-  PIKEFUN string(8bit) cast(string to)
+  PIKEFUN string(8bit)|zero cast(string to)
     flags ID_PROTECTED;
   {
     if( to != literal_string_string )
@@ -1843,7 +1843,7 @@ PIKECLASS Buffer
     push_object( io_read_buffer( THIS, 0, 0, 0 ) );
   }
 
-  PIKEFUN string(8bit) _sprintf(int o, mapping|void UNUSED)
+  PIKEFUN string(8bit)|zero _sprintf(int o, mapping|void UNUSED)
     flags ID_PROTECTED;
   {
     size_t bytes;
@@ -2289,7 +2289,7 @@ PIKECLASS Buffer
     ref_push_object(THIS_OBJECT);
   }
 
-  /*! @decl array sscanf(string(8bit) format)
+  /*! @decl array|zero sscanf(string(8bit) format)
    *!
    *! Reads data from the beginning of the buffer to match the
    *! specifed format, then return an array with the matches.
@@ -2301,7 +2301,7 @@ PIKECLASS Buffer
    *! @seealso
    *!   @[match()], @[predef::sscanf()], @[array_sscanf()]
    */
-  PIKEFUN array sscanf( string(8bit) format )
+  PIKEFUN array|zero sscanf( string(8bit) format )
   {
     INT32 i;
     ptrdiff_t num_used;
@@ -2845,7 +2845,7 @@ PIKECLASS Buffer
     CALL_AND_UNSET_ONERROR(e);
   }
 
-  /*! @decl array(int) read_ints( int n, int(8bit) width )
+  /*! @decl array(int)|zero read_ints( int n, int(8bit) width )
    *!
    *! Read a list of @[n] network byte order unsigned numbers each of
    *! size @[width]*8 bits, then return it.
@@ -2853,7 +2853,7 @@ PIKECLASS Buffer
    *! Will return 0 if there is not enough buffer space available
    *! unless error mode is set to throw errors.
    */
-  PIKEFUN array(int(0..)) read_ints( int num, int(8bit) len )
+  PIKEFUN array(int(0..))|zero read_ints( int num, int(8bit) len )
   {
     Buffer *io = THIS;
     INT_TYPE i;

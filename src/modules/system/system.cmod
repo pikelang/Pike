@@ -1149,8 +1149,8 @@ void f_getgroups(INT32 args)
 #endif /* HAVE_GETGROUPS */
 
 #ifdef HAVE_INNETGR
-/*! @decl int(0..1) innetgr(string netgroup, string|void machine, @
- *!                   string|void user, string|void domain)
+/*! @decl int(0..1) innetgr(string netgroup, string|void|zero machine, @
+ *!                        string|void|zero user, string|void|zero domain)
  *!
  *! Searches for matching entries in the netgroup database (usually
  *! @tt{/etc/netgroup@}). If any of the @[machine], @[user] or @[domain]
@@ -1160,8 +1160,8 @@ void f_getgroups(INT32 args)
  *! @note
  *!  This function isn't available on all platforms.
  */
-/*! @decl int(0..1) innetgr(string netgroup, string|void machine, @
- *!                   string|void user, string|void domain)
+/*! @decl int(0..1) innetgr(string netgroup, string|void|zero machine, @
+ *!                        string|void|zero user, string|void|zero domain)
  *! @belongs _static_modules._system
  *!
  *! Searches for matching entries in the netgroup database (usually
@@ -2666,7 +2666,7 @@ static void describe_hostent(struct hostent *hp)
   f_aggregate(3);
 }
 
-/*! @decl array(string|array(string)) gethostbyaddr(string addr)
+/*! @decl array(string|array(string))|zero gethostbyaddr(string addr)
  *!
  *! Returns an array with information about the specified IP address.
  *!
@@ -2681,7 +2681,7 @@ static void describe_hostent(struct hostent *hp)
  *! @seealso
  *!   @[gethostbyname()]
  */
-/*! @decl array(string|array(string)) gethostbyaddr(string addr)
+/*! @decl array(string|array(string))|zero gethostbyaddr(string addr)
  *! @belongs _static_modules._system
  *!
  *! Returns an array with information about the specified IP address.
@@ -2722,7 +2722,7 @@ void f_gethostbyaddr(INT32 args)
   describe_hostent(ret);
 }
 
-/*! @decl array(string|array(string)) gethostbyname(string hostname)
+/*! @decl array(string|array(string))|zero gethostbyname(string hostname)
  *!
  *! Returns an array with information about the specified host.
  *!
@@ -2744,7 +2744,7 @@ void f_gethostbyaddr(INT32 args)
  *! @seealso
  *!   @[gethostbyaddr()]
  */
-/*! @decl array(string|array(string)) gethostbyname(string hostname)
+/*! @decl array(string|array(string))|zero gethostbyname(string hostname)
  *! @belongs _static_modules._system
  *!
  *! Returns an array with information about the specified host.
@@ -3937,10 +3937,10 @@ PIKE_MODULE_INIT
 #ifdef HAVE_INNETGR
 /* function(string, string|void, string|void, string|void:int) */
   ADD_EFUN("innetgr", f_innetgr,
-           tFunc(tStr tOr(tStr,tVoid) tOr(tStr,tVoid) tOr(tStr,tVoid), tInt01),
+           tFunc(tStr tOr3(tStr,tVoid,tZero) tOr3(tStr,tVoid,tZero) tOr3(tStr,tVoid,tZero), tInt01),
            OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION2("innetgr", f_innetgr,
-           tFunc(tStr tOr(tStr,tVoid) tOr(tStr,tVoid) tOr(tStr,tVoid), tInt),
+           tFunc(tStr tOr3(tStr,tVoid,tZero) tOr3(tStr,tVoid,tZero) tOr3(tStr,tVoid,tZero), tInt),
            0, OPT_EXTERNAL_DEPEND);
 #endif /* HAVE_INNETGR */
 #ifdef HAVE_SETUID
@@ -4090,15 +4090,15 @@ PIKE_MODULE_INIT
 #ifdef GETHOST_DECLARE
 
 /* function(string:array) */
-  ADD_EFUN("gethostbyname", f_gethostbyname,tFunc(tStr,tArray),
+  ADD_EFUN("gethostbyname", f_gethostbyname,tFunc(tStr,tOr(tArray, tZero)),
            OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION2("gethostbyname", f_gethostbyname,tFunc(tStr,tArray), 0,
+  ADD_FUNCTION2("gethostbyname", f_gethostbyname,tFunc(tStr,tOr(tArray, tZero)), 0,
            OPT_EXTERNAL_DEPEND);
 
 /* function(string:array) */
-  ADD_EFUN("gethostbyaddr", f_gethostbyaddr,tFunc(tStr,tArray),
+  ADD_EFUN("gethostbyaddr", f_gethostbyaddr,tFunc(tStr,tOr(tArray, tZero)),
            OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION2("gethostbyaddr", f_gethostbyaddr,tFunc(tStr,tArray), 0,
+  ADD_FUNCTION2("gethostbyaddr", f_gethostbyaddr,tFunc(tStr,tOr(tArray, tZero)), 0,
            OPT_EXTERNAL_DEPEND);
 #endif /* GETHOST_DECLARE */
 

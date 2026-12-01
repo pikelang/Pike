@@ -510,7 +510,7 @@ PIKEFUN void select_db(string(1..255) dbname)
       END_AGGREGATE_ARRAY;
     }
 
-    PIKEFUN array(string|int(0..0)) fetch_row()
+    PIKEFUN array(string|int(0..0))|zero fetch_row()
     {
       int num_fields = msqlNumFields(THIS->result);
       m_row row = msqlFetchRow(THIS->result);
@@ -552,7 +552,7 @@ PIKEFUN void select_db(string(1..255) dbname)
  *! @seealso
  *!   @[error]
  */
-  PIKEFUN object big_query(string(1..255) sqlquery)
+  PIKEFUN object|zero big_query(string(1..255) sqlquery)
     flags ID_VARIANT;
   {
 	int status, socket;

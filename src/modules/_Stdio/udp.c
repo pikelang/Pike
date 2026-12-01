@@ -241,7 +241,7 @@ static void low_dup_udp(struct udp_storage *to,
   assign_svalue (&to->write_callback, &from->write_callback);
 }
 
-/*! @decl Stdio.UDP dup()
+/*! @decl Stdio.UDP|zero dup()
  *!
  *!   Duplicate the udp socket.
  *!
@@ -875,8 +875,8 @@ void udp_wait(INT32 args)
 
 #define UDP_BUFFSIZE 65536
 
-/*! @decl mapping(string:int|string) read()
- *! @decl mapping(string:int|string) read(int flag)
+/*! @decl mapping(string:int|string)|zero read()
+ *! @decl mapping(string:int|string)|zero read(int flag)
  *!
  *! Read from the UDP socket.
  *!
@@ -1006,14 +1006,14 @@ void udp_read(INT32 args)
     INVALIDATE_CURRENT_TIME();
 }
 
-/*! @decl int send(string to, int|string port, string message)
- *! @decl int send(string to, int|string port, string message, int flags)
+/*! @decl int send(string|zero to, int|string port, string message)
+ *! @decl int send(string|zero to, int|string port, string message, int flags)
  *!
  *! Send data to a UDP socket.
  *!
  *! @param to
  *!   The recipient address. For @[connect()]ed objects specifying a
- *!   recipient of either @[UNDEFINED] or @expr{""@} causes the default
+ *!   recipient of @expr{0@}, @[UNDEFINED], or @expr{""@} causes the default
  *!   recipient to be used.
  *!
  *! @param port
@@ -1264,7 +1264,8 @@ static void udp_set_write_callback(INT32 args)
   ref_push_object(THISOBJ);
 }
 
-/*! @decl object set_nonblocking(function|void rcb, function|void wcb)
+/*! @decl object set_nonblocking(function|void|zero rcb, @
+ *!                               function|void|zero wcb)
  *!
  *! Sets this object to be nonblocking and the read and write callbacks.
  */
@@ -1384,7 +1385,7 @@ static void udp_connect(INT32 args)
   }
 }
 
-/*! @decl string query_address()
+/*! @decl string|zero query_address()
  *!
  *! Returns the local address of a socket on the form "x.x.x.x port".
  *! If this file is not a socket, not connected or some other error occurs,
@@ -1739,7 +1740,7 @@ void init_stdio_udp(void)
   ADD_FUNCTION("query_fd",udp_query_fd,
          tFunc(tVoid,tInt),0);
 
-  ADD_FUNCTION("dup", udp_dup, tFunc(tNone, tObjImpl_STDIO_UDP), 0);
+  ADD_FUNCTION("dup", udp_dup, tFunc(tNone, tOr(tObjImpl_STDIO_UDP, tZero)), 0);
 
   ADD_FUNCTION("enable_broadcast", udp_enable_broadcast,
 	       tFunc(tNone,tInt01), 0);
@@ -1759,7 +1760,7 @@ void init_stdio_udp(void)
   ADD_FUNCTION("wait", udp_wait, tFunc(tOr(tInt, tFloat), tInt), 0);
 
   ADD_FUNCTION("read",udp_read,
-	       tFunc(tOr(tInt,tVoid),tMap(tStr,tOr(tInt,tStr))),0);
+               tFunc(tOr(tInt,tVoid),tOr(tMap(tStr,tOr(tInt,tStr)), tZero)),0);
 
   add_integer_constant("MSG_OOB", 1, 0);
 #ifdef MSG_PEEK
@@ -1767,21 +1768,21 @@ void init_stdio_udp(void)
 #endif /* MSG_PEEK */
 
   ADD_FUNCTION("send",udp_sendto,
-	       tFunc(tStr tOr(tInt,tStr) tStr tOr(tVoid,tInt),tInt),0);
+               tFunc(tOr(tStr, tZero) tOr(tInt,tStr) tStr tOr(tVoid,tInt),tInt),0);
 
   ADD_FUNCTION("connect",udp_connect,
 	       tFunc(tString tOr(tInt,tStr),tInt),0);
 
   ADD_FUNCTION("_set_nonblocking", udp_set_nonblocking,
-	       tFunc(tOr(tFunc(tVoid, tInt_10), tVoid)
-		     tOr(tFunc(tVoid, tInt_10), tVoid), tObj), 0 );
+               tFunc(tOr3(tFunc(tVoid, tInt_10), tVoid, tZero)
+                     tOr3(tFunc(tVoid, tInt_10), tVoid, tZero), tObj), 0 );
   ADD_FUNCTION("_set_read_callback", udp_set_read_callback,
-	       tFunc(tFunc(tVoid, tInt_10), tObj), 0 );
+               tFunc(tOr(tFunc(tVoid, tInt_10), tZero), tObj), 0 );
   ADD_FUNCTION("_set_write_callback", udp_set_write_callback,
-	       tFunc(tFunc(tVoid, tInt_10), tObj), 0 );
+               tFunc(tOr(tFunc(tVoid, tInt_10), tZero), tObj), 0 );
 
   ADD_FUNCTION("set_blocking",udp_set_blocking,tFunc(tVoid,tObj), 0 );
-  ADD_FUNCTION("query_address",udp_query_address,tFunc(tNone,tStr),0);
+  ADD_FUNCTION("query_address",udp_query_address,tFunc(tNone,tOr(tStr, tZero)),0);
 #ifdef IP_MTU
   ADD_FUNCTION("query_mtu", udp_query_mtu, tFunc(tNone,tInt), 0);
 #endif

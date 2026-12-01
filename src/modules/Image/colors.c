@@ -776,6 +776,11 @@ static void image_color_cast(INT32 args)
    push_undefined();
 }
 
+/*
+**! method string|int(0..0) _sprintf(int format,mapping(string:mixed) flags)
+**!   Formats the color for <tt>%O</tt>, <tt>%s</tt>, <tt>%t</tt>, or <tt>%x</tt>.
+**!   Returns zero for other formats.
+*/
 static void image_color__sprintf(INT32 args)
 {
    int prec,x;
@@ -1726,7 +1731,7 @@ void init_image_colors(void)
 
    ADD_FUNCTION("cast",image_color_cast,tFunc(tStr,tOr(tArray,tStr)),ID_PROTECTED);
    ADD_FUNCTION("_sprintf",image_color__sprintf,
-		tFunc(tInt tMap(tStr,tMix),tStr),0);
+                tFunc(tInt tMap(tStr,tMix),tOr(tStr, tZero)),0);
    ADD_FUNCTION("`[]",image_color_index,tFunc(tOr(tStr,tInt),tOr(tInt,tFunction)),0);
    ADD_FUNCTION("`->",image_color_index,tFunc(tOr(tStr,tInt),tOr(tInt,tFunction)),0);
    ADD_FUNCTION("`==",image_color_equal,tFunc(tOr(tObjImpl_IMAGE_COLOR_COLOR,tInt),

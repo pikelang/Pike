@@ -1044,8 +1044,9 @@ static int signum(char *name)
   return -1;
 }
 
-/*! @decl function(int|void:void) signal(int sig, function(int|void:void) callback)
- *! @decl function(int|void:void) signal(int sig)
+/*! @decl function(int|void:void)|zero signal(int sig, @
+ *!                                           function(int|void:void)|zero callback)
+ *! @decl function(int|void:void)|zero signal(int sig)
  *!
  *! Trap signals.
  *!
@@ -5570,7 +5571,7 @@ void init_signals(void)
            OPT_SIDE_EFFECT);
 
   ADD_EFUN("signal",f_signal,
-	   tFunc(tInt tOr(tVoid,tFunc(tOr(tVoid,tInt),tVoid)),tMix),
+           tFunc(tInt tOr3(tVoid,tZero,tFunc(tOr(tVoid,tInt),tVoid)),tMix),
 	   OPT_SIDE_EFFECT);
 
   ADD_EFUN("clear_signal_mask", f_clear_signal_mask,
@@ -5583,7 +5584,7 @@ void init_signals(void)
 
 #ifdef HAVE_FORK
 /* function(void:object) */
-  ADD_EFUN("fork",Pike_f_fork,tFunc(tVoid,tObj),OPT_SIDE_EFFECT);
+  ADD_EFUN("fork",Pike_f_fork,tFunc(tVoid,tOr(tObj, tZero)),OPT_SIDE_EFFECT);
 #endif
 
 /* function(int:string) */

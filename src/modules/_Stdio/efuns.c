@@ -119,7 +119,7 @@ struct array *encode_stat(PIKE_STAT_T *s)
 }
 
 #if defined(HAVE_FSETXATTR) && defined(HAVE_FGETXATTR) && defined(HAVE_FLISTXATTR)
-/*! @decl array(string) listxattr( string file, void|int(0..1) symlink )
+/*! @decl array(string)|zero listxattr( string file, void|int(0..1) symlink )
  *!
  *! Return an array of all extended attributes set on the file
  */
@@ -208,7 +208,7 @@ static void f_listxattr(INT32 args)
 #define LGETXATTR(PATH, NAME, BUF, SZ)	lgetxattr(PATH, NAME, BUF, SZ)
 #endif /* !HAVE_DARWIN_XATTR */
 
-/*! @decl string getxattr(string file, string attr, void|int(0..1) symlink)
+/*! @decl string|zero getxattr(string file, string attr, void|int(0..1) symlink)
  *!
  *! Return the value of a specified attribute, or 0 if it does not exist.
  */
@@ -373,7 +373,7 @@ static void f_setxattr( INT32 args )
 #endif
 
 
-/*! @decl Stdio.Stat file_stat(string path, void|int(0..1) symlink)
+/*! @decl Stdio.Stat|zero file_stat(string path, void|int(0..1) symlink)
  *!
  *! Stat a file.
  *!
@@ -983,7 +983,7 @@ void f_mkdir(INT32 args)
 
 #endif /* _REENTRANT && HAVE_READDIR_R */
 
-/*! @decl array(string) get_dir(void|string dirname)
+/*! @decl array(string)|zero get_dir(void|string dirname)
  *!
  *! Returns an array of all filenames in the directory @[dirname], or
  *! @expr{0@} (zero) if the directory does not exist. When no
@@ -1740,8 +1740,9 @@ void init_stdio_efuns(void)
   }
 #endif
 
-/* function(string,int|void:object) */
-  ADD_EFUN("file_stat",f_file_stat,tFunc(tStr tOr(tInt,tVoid),tObjIs_STDIO_STAT), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN("file_stat", f_file_stat,
+           tFunc(tStr tOr(tInt, tVoid), tOr(tObjIs_STDIO_STAT, tZero)),
+           OPT_EXTERNAL_DEPEND | OPT_SIDE_EFFECT);
 
   /* function(string,int:int(0..1)) */
   ADD_EFUN("file_truncate",f_file_truncate,tFunc(tStr tInt,tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
@@ -1749,16 +1750,16 @@ void init_stdio_efuns(void)
   ADD_EFUN("access", f_access, tFunc(tStr tOr(tVoid,tStr),tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 #endif
 #if defined(HAVE_FSETXATTR) && defined(HAVE_FGETXATTR) && defined(HAVE_FLISTXATTR)
-  ADD_EFUN( "listxattr", f_listxattr, tFunc(tStr tOr(tVoid,tInt),tArr(tStr)), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN( "listxattr", f_listxattr, tFunc(tStr tOr(tVoid,tInt),tOr(tArr(tStr), tZero)), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
   ADD_EFUN( "setxattr", f_setxattr, tFunc(tStr tStr tStr tInt tOr(tVoid,tInt),tInt), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
-  ADD_EFUN( "getxattr", f_getxattr, tFunc(tStr tStr tOr(tVoid,tInt),tStr), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN( "getxattr", f_getxattr, tFunc(tStr tStr tOr(tVoid,tInt),tOr(tStr, tZero)), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
   ADD_EFUN( "removexattr", f_removexattr, tFunc(tStr tStr  tOr(tVoid,tInt),tInt), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 #endif
 
 #if defined(HAVE_STATVFS) || defined(HAVE_STATFS) || defined(HAVE_USTAT) || defined(__NT__)
 
 /* function(string:mapping(string:string|int)) */
-  ADD_EFUN("filesystem_stat", f_filesystem_stat,tFunc(tStr,tMap(tStr,tOr(tStr,tInt))), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN("filesystem_stat", f_filesystem_stat,tFunc(tStr,tOr(tMap(tStr,tOr(tStr,tInt)), tZero)), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 #endif /* HAVE_STATVFS || HAVE_STATFS */
 
 /* function(:int) */
@@ -1775,7 +1776,7 @@ void init_stdio_efuns(void)
   ADD_EFUN("mv", f_mv,tFunc(tStr tStr,tInt), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
 /* function(string:string *) */
-  ADD_EFUN("get_dir",f_get_dir,tFunc(tOr(tVoid,tStr),tArr(tStr)),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN("get_dir",f_get_dir,tFunc(tOr(tVoid,tStr),tOr(tArr(tStr), tZero)),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
 /* function(string:int) */
   ADD_EFUN("cd",f_cd,tFunc(tStr,tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);

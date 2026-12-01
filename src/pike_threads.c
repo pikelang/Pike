@@ -2522,9 +2522,9 @@ static void mutex_wait_unwind(void *arg)
  */
 
 /*! @decl MutexKey lock()
- *! @decl MutexKey lock(int type)
- *! @decl MutexKey lock(int type, int(0..)|float seconds)
- *! @decl MutexKey lock(int type, int(0..) seconds, @
+ *! @decl MutexKey|zero lock(int type)
+ *! @decl MutexKey|zero lock(int type, int(0..)|float seconds)
+ *! @decl MutexKey|zero lock(int type, int(0..) seconds, @
  *!                     int(0..999999999) nanos)
  *!
  *! This function attempts to lock the mutex. If the mutex is already
@@ -2756,8 +2756,8 @@ void f_mutex_lock(INT32 args)
   push_object(o);
 }
 
-/*! @decl MutexKey trylock()
- *! @decl MutexKey trylock(int type)
+/*! @decl MutexKey|zero trylock()
+ *! @decl MutexKey|zero trylock(int type)
  *!
  *! This function performs the same operation as @[lock()], but if the mutex
  *! is already locked, it will return zero instead of sleeping until it's
@@ -2898,9 +2898,9 @@ static void f_mutex_future_lock(INT32 UNUSED(args))
 }
 
 /*! @decl MutexKey shared_lock()
- *! @decl MutexKey shared_lock(int type)
- *! @decl MutexKey shared_lock(int type, int(0..)|float seconds)
- *! @decl MutexKey shared_lock(int type, int(0..) seconds, @
+ *! @decl MutexKey|zero shared_lock(int type)
+ *! @decl MutexKey|zero shared_lock(int type, int(0..)|float seconds)
+ *! @decl MutexKey|zero shared_lock(int type, int(0..) seconds, @
  *!                            int(0..999999999) nanos)
  *!
  *! This function attempts to lock the mutex. If the mutex is already
@@ -3182,8 +3182,8 @@ void f_mutex_shared_lock(INT32 args)
   push_object(o);
 }
 
-/*! @decl MutexKey try_shared_lock()
- *! @decl MutexKey try_shared_lock(int type)
+/*! @decl MutexKey|zero try_shared_lock()
+ *! @decl MutexKey|zero try_shared_lock(int type)
  *!
  *! This function performs the same operation as @[shared_lock()],
  *! but if the mutex is already locked exclusively, it will return
@@ -3347,7 +3347,7 @@ static void f_mutex_future_shared_lock(INT32 UNUSED(args))
   stack_pop_keep_top();
 }
 
-/*! @decl Thread.Thread current_locking_thread()
+/*! @decl Thread.Thread|zero current_locking_thread()
  *!
  *! This mutex method returns the object that identifies the thread that
  *! has locked the mutex. 0 is returned if the mutex isn't locked.
@@ -3372,7 +3372,7 @@ PMOD_EXPORT void f_mutex_locking_thread(INT32 args)
   push_int(0);
 }
 
-/*! @decl Thread.MutexKey current_locking_key()
+/*! @decl Thread.MutexKey|zero current_locking_key()
  *!
  *! This mutex method returns the key object currently governing
  *! the lock on this mutex. 0 is returned if the mutex isn't locked.
@@ -4784,7 +4784,7 @@ PMOD_EXPORT void f_thread_local(INT32 args)
   push_object(loc);
 }
 
-/*! @decl ValueType get()
+/*! @decl ValueType|zero get()
  *!
  *! Get the thread local value.
  *!
@@ -5090,7 +5090,7 @@ void th_init(void)
       mutex_key_offset + OFFSETOF(key_storage, mutex_obj),
       PIKE_SIZEOF_MEMBER(key_storage, mutex_obj),
                     tObjIs_THREAD_MUTEX, T_OBJECT, ID_PROTECTED|ID_PRIVATE);
-  ADD_FUNCTION("_sprintf",f_mutex_key__sprintf,tFunc(tInt,tStr),ID_PROTECTED);
+  ADD_FUNCTION("_sprintf",f_mutex_key__sprintf,tFunc(tInt,tOr(tStr, tZero)),ID_PROTECTED);
   ADD_FUNCTION("downgrade", f_mutex_key_downgrade, tFunc(tNone,tVoid), 0);
   ADD_FUNCTION("upgrade", f_mutex_key_upgrade,
                tOr(tFunc(tOr3(tVoid, tIntPos, tFloat), tInt01),
@@ -5106,26 +5106,32 @@ void th_init(void)
   START_NEW_PROGRAM_ID(THREAD_MUTEX);
   ADD_STORAGE(struct mutex_storage);
   ADD_FUNCTION("lock",f_mutex_lock,
-               tOr(tFunc(tOr(tInt02,tVoid) tOr3(tVoid, tIntPos, tFloat),
-                         tObjIs_THREAD_MUTEX_KEY),
-                   tFunc(tInt02 tIntPos tIntPos, tObjIs_THREAD_MUTEX_KEY)), 0);
+               tOr4(tFunc(tOr(tVoid,tInt01) tVoid, tObjIs_THREAD_MUTEX_KEY),
+                    tFunc(tInt2 tVoid, tOr(tObjIs_THREAD_MUTEX_KEY, tZero)),
+                    tFunc(tOr(tInt02,tVoid) tOr(tIntPos,tFloat),
+                          tOr(tObjIs_THREAD_MUTEX_KEY, tZero)),
+                    tFunc(tInt02 tIntPos tIntPos,
+                          tOr(tObjIs_THREAD_MUTEX_KEY, tZero))), 0);
   ADD_FUNCTION("future_lock",f_mutex_future_lock,
                tFunc(tNone, tFuture(tObjIs_THREAD_MUTEX_KEY)), 0);
   ADD_FUNCTION("trylock",f_mutex_trylock,
-               tFunc(tOr(tInt02,tVoid),tObjIs_THREAD_MUTEX_KEY),0);
+               tFunc(tOr(tInt02,tVoid),tOr(tObjIs_THREAD_MUTEX_KEY, tZero)),0);
   ADD_FUNCTION("shared_lock",f_mutex_shared_lock,
-               tOr(tFunc(tOr(tInt02,tVoid) tOr3(tVoid, tIntPos, tFloat),
-                         tObjIs_THREAD_MUTEX_KEY),
-                   tFunc(tInt02 tIntPos tIntPos, tObjIs_THREAD_MUTEX_KEY)), 0);
+               tOr4(tFunc(tOr(tVoid,tInt01) tVoid, tObjIs_THREAD_MUTEX_KEY),
+                    tFunc(tInt2 tVoid, tOr(tObjIs_THREAD_MUTEX_KEY, tZero)),
+                    tFunc(tOr(tInt02,tVoid) tOr(tIntPos,tFloat),
+                          tOr(tObjIs_THREAD_MUTEX_KEY, tZero)),
+                    tFunc(tInt02 tIntPos tIntPos,
+                          tOr(tObjIs_THREAD_MUTEX_KEY, tZero))), 0);
   ADD_FUNCTION("try_shared_lock",f_mutex_try_shared_lock,
-               tFunc(tOr(tInt02,tVoid),tObjIs_THREAD_MUTEX_KEY),0);
+               tFunc(tOr(tInt02,tVoid),tOr(tObjIs_THREAD_MUTEX_KEY, tZero)),0);
   ADD_FUNCTION("future_shared_lock",f_mutex_future_shared_lock,
                tFunc(tNone, tFuture(tObjIs_THREAD_MUTEX_KEY)), 0);
   ADD_FUNCTION("current_locking_thread",f_mutex_locking_thread,
-           tFunc(tNone,tObjIs_THREAD_ID), 0);
+           tFunc(tNone,tOr(tObjIs_THREAD_ID, tZero)), 0);
   ADD_FUNCTION("current_locking_key",f_mutex_locking_key,
-           tFunc(tNone,tObjIs_THREAD_MUTEX_KEY), 0);
-  ADD_FUNCTION("_sprintf",f_mutex__sprintf,tFunc(tInt,tStr),0);
+           tFunc(tNone,tOr(tObjIs_THREAD_MUTEX_KEY, tZero)), 0);
+  ADD_FUNCTION("_sprintf",f_mutex__sprintf,tFunc(tInt,tOr(tStr, tZero)),0);
   ADD_FUNCTION("condition", f_mutex_cond,
                tFunc(tNone, tObjIs_THREAD_CONDITION), 0);
   set_init_callback(init_mutex_obj);
@@ -5149,7 +5155,7 @@ void th_init(void)
   ADD_FUNCTION("signal",f_cond_signal,tFunc(tNone,tVoid),0);
   ADD_FUNCTION("broadcast",f_cond_broadcast,tFunc(tNone,tVoid),0);
   ADD_FUNCTION("_sprintf", f_cond__sprintf,
-               tFunc(tOr(tInt, tVoid), tStr), ID_PROTECTED);
+               tFunc(tOr(tInt, tVoid), tOr(tStr, tZero)), ID_PROTECTED);
   set_init_callback(init_cond_obj);
   set_exit_callback(exit_cond_obj);
   condition_program = Pike_compiler->new_program;
@@ -5174,7 +5180,7 @@ void th_init(void)
   Pike_compiler->num_generics = Pike_compiler->new_program->num_generics = 1;
   set_init_callback(init_thread_local);
   ADD_FUNCTION("get", f_thread_local_get,
-               tFunc(tNone, tThreadLocalValueType), 0);
+               tFunc(tNone, tOr(tThreadLocalValueType, tZero)), 0);
   ADD_FUNCTION("set", f_thread_local_set,
                tFunc(tSetvar(0, tThreadLocalValueType), tVar(0)), 0);
 #ifdef PIKE_DEBUG
@@ -5214,7 +5220,7 @@ void th_init(void)
   ADD_FUNCTION("wait",f_thread_id_result,tFunc(tNone,tMix),0);
   ADD_FUNCTION("status",f_thread_id_status,tFunc(tNone,tInt),0);
   ADD_FUNCTION("gethrvtime",f_thread_id_gethrvtime,tFunc(tNone,tInt),0);
-  ADD_FUNCTION("_sprintf",f_thread_id__sprintf,tFunc(tInt,tStr),0);
+  ADD_FUNCTION("_sprintf",f_thread_id__sprintf,tFunc(tInt,tOr(tStr, tZero)),0);
   ADD_FUNCTION("id_number",f_thread_id_id_number,tFunc(tNone,tInt),0);
   ADD_FUNCTION("interrupt", f_thread_id_interrupt,
                tFunc(tOr(tVoid,tStr), tVoid), 0);
@@ -5231,7 +5237,7 @@ void th_init(void)
   add_global_program("thread_create", thread_id_prog);
 
   ADD_EFUN("this_thread",f_this_thread,
-           tFunc(tNone,tObjIs_THREAD_ID),
+           tFunc(tNone,tOr(tObjIs_THREAD_ID, tZero)),
            OPT_EXTERNAL_DEPEND);
 
   ADD_EFUN("all_threads",f_all_threads,

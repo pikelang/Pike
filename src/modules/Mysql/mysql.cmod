@@ -1006,7 +1006,7 @@ PIKEFUN int insert_id()
  *!
  *! Returns @expr{0@} (zero) if there was no error.
  */
-PIKEFUN string error(void|int clear)
+PIKEFUN string|zero error(void|int clear)
 {
   const char *error_msg;
   MYSQL *mysql = PIKE_MYSQL->mysql;
@@ -1481,7 +1481,7 @@ PIKEFUN string host_info()
  *! @seealso
  *!   @[statistics()], @[server_info()], @[protocol_info()], @[host_info()]
  */
-PIKEFUN string info()
+PIKEFUN string|zero info()
 {
   MYSQL *mysql;
   const char *info;

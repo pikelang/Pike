@@ -814,7 +814,7 @@ OCIError *get_global_error_handle(void)
       }
     }
 
-    PIKEFUN string _sprintf(int mode, mapping m)
+    PIKEFUN string|zero _sprintf(int mode, mapping m)
       flags ID_PROTECTED;
     {
       char buffer[200];
@@ -922,7 +922,7 @@ OCIError *get_global_error_handle(void)
       assign_svalue(& THIS_DBNULL->type, type);
     }
 
-    PIKEFUN string _sprintf(int mode, mapping o)
+    PIKEFUN string|zero _sprintf(int mode, mapping o)
       flags ID_PROTECTED;
     {
       if(mode != 'O') {

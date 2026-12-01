@@ -1124,9 +1124,9 @@ PIKEFUN int|array(string|float|int) fetch_row()
   ODBC_UNHOLD();
 }
 
-/*! @decl this_program next_result()
+/*! @decl this_program|zero next_result()
  */
-PIKEFUN object next_result()
+PIKEFUN object|zero next_result()
 {
   SQLHSTMT hstmt = PIKE_ODBC_RES->hstmt;
   RETCODE code;
@@ -1246,9 +1246,9 @@ PIKECLASS TypedResult
   {
   }
 
-/*! @decl int|array(string|float|int|object) fetch_row()
+/*! @decl array(string|float|int|object)|zero fetch_row()
  */
-PIKEFUN array(string|float|int|object) fetch_row()
+PIKEFUN array(string|float|int|object)|zero fetch_row()
 {
   ODBC_HOLD_DECLARE();
   SQLHSTMT hstmt;

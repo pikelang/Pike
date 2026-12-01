@@ -617,7 +617,7 @@ PIKECLASS BaseInfo
       push_int(0);
   }
 
-  PIKEFUN string _sprintf (int flag, ...)
+  PIKEFUN string|zero _sprintf (int flag, ...)
     flags ID_STATIC;
   {
     pop_n_elems(args);

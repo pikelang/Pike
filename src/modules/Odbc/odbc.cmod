@@ -503,7 +503,7 @@ EXTRA
  * Pike functions
  */
 
-PIKEFUN string error(void|int clear)
+PIKEFUN string|zero error(void|int clear)
 {
   int clearit = clear && clear->u.integer;
   struct Odbc_odbc_struct *odbc = PIKE_ODBC;
@@ -659,7 +659,7 @@ static void odbc_free_string(struct pike_string *s)
   }
 }
 
-PIKEFUN object big_query(string q)
+PIKEFUN object|zero big_query(string q)
   flags ID_VARIANT;
 {
   ONERROR ebuf;
@@ -722,7 +722,7 @@ PIKEFUN object big_query(string q)
 #endif /* PIKE_DEBUG */
 }
 
-PIKEFUN object big_typed_query(string q)
+PIKEFUN object|zero big_typed_query(string q)
   flags ID_VARIANT;
 {
   ONERROR ebuf;
@@ -786,7 +786,7 @@ PIKEFUN object big_typed_query(string q)
 #endif /* PIKE_DEBUG */
 }
 
-PIKEFUN object list_tables(string|void pattern)
+PIKEFUN object|zero list_tables(string|void pattern)
 {
 #ifdef PIKE_DEBUG
   struct svalue *save_sp = Pike_sp + 1 - args;

@@ -412,7 +412,7 @@ void f_RegGetValue(INT32 args)
   }
 }
 
-/*! @decl array(string) RegGetKeyNames(int hkey, string key)
+/*! @decl array(string)|zero RegGetKeyNames(int hkey, string key)
  *!
  *!   Get a list of value key names from the register.
  *!
@@ -511,7 +511,7 @@ void f_RegGetKeyNames(INT32 args)
   f_aggregate(i);
 }
 
-/*! @decl mapping(string:string|int|array(string)) RegGetValues(int hkey, @
+/*! @decl mapping(string:string|int|array(string))|zero RegGetValues(int hkey, @
  *!                                                             string key, @
  *!                                                 int(0..1)|void no_expand)
  *!
@@ -858,7 +858,7 @@ static void f_sid_account(INT32 args)
 /*! @endclass
  */
 
-/*! @decl UserToken LogonUser(string username, string|zero domain, @
+/*! @decl UserToken|zero LogonUser(string username, string|zero domain, @
  *!                           string password, int|void logon_type, @
  *!                           int|void logon_provider)
  *!
@@ -1344,9 +1344,9 @@ static netapibufferfreetype netapibufferfree;
 HINSTANCE netapilib;
 
 
-/*! @decl string|array(string|int) NetUserGetInfo(string username, @
- *!                                               string|int(0..0) server, @
- *!                                               int|void level)
+/*! @decl string|array(string|int) NetUserGetInfo(string|zero server, @
+ *!                                      string username, @
+ *!                                      int|void level)
  *!
  *!   Get information about a network user.
  *!
@@ -1354,7 +1354,7 @@ HINSTANCE netapilib;
  *!   User name of the user to get information about.
  *!
  *! @param server
- *!   Server the user exists on.
+ *!   Server the user exists on, or zero for the local machine.
  *!
  *! @param level
  *!   Information level. One of:
@@ -1392,7 +1392,7 @@ void f_NetUserGetInfo(INT32 args)
   LPWSTR server, user;
   NET_API_STATUS ret;
 
-  check_all_args(NULL,args,BIT_STRING|BIT_INT, BIT_STRING, BIT_VOID | BIT_INT, 0);
+  check_all_args(NULL,args,BIT_STRING|BIT_ZERO, BIT_STRING, BIT_VOID | BIT_INT, 0);
 
   if(args>2)
     level=sp[2-args].u.integer;
@@ -3724,7 +3724,7 @@ static void f_sctx_getlasterror(INT32 args)
   LocalFree(lpMsgBuf);
 }
 
-/*! @decl string GetComputerName()
+/*! @decl string|zero GetComputerName()
  *!
  *! Retrieves the NetBIOS name of the local computer.
  *!
@@ -3747,7 +3747,7 @@ static void f_GetComputerName(INT32 args)
   push_string(make_shared_binary_string(name, len));
 }
 
-/*! @decl string GetUserName()
+/*! @decl string|zero GetUserName()
  *!
  *! Retrieves the name of the user associated with the current thread.
  *!
@@ -3823,11 +3823,11 @@ void init_nt_system_calls(void)
 
   ADD_FUNCTION("RegGetValues", f_RegGetValues,
                tFunc(tInt tStr tOr(tVoid, tInt01),
-                     tMap(tStr, tOr3(tStr, tInt, tArr(tStr)))),
+                     tOr(tMap(tStr, tOr3(tStr, tInt, tArr(tStr))), tZero)),
                OPT_EXTERNAL_DEPEND);
 
   ADD_FUNCTION("RegGetKeyNames", f_RegGetKeyNames,
-               tFunc(tInt tStr, tArr(tStr)), OPT_EXTERNAL_DEPEND);
+               tFunc(tInt tStr, tOr(tArr(tStr), tZero)), OPT_EXTERNAL_DEPEND);
 
 /* function(void:int) */
 #ifdef HAVE_FREECONSOLE
@@ -3860,7 +3860,7 @@ void init_nt_system_calls(void)
       /* function(string,string,string,int|void,void|int:object) */
       ADD_FUNCTION("LogonUser", f_LogonUser,
                    tFunc(tStr tOr(tStr, tZero) tStr tOr(tInt, tVoid)
-                         tOr(tVoid, tInt), tObj), 0);
+                         tOr(tVoid, tInt), tOr(tObj, tZero)), 0);
 
       /*! @decl constant LOGON32_LOGON_BATCH
        *! @decl constant LOGON32_LOGON_INTERACTIVE
@@ -3961,7 +3961,7 @@ void init_nt_system_calls(void)
 
 	/* function(string,string,int|void:string|array(string|int)) */
 	ADD_FUNCTION("NetUserGetInfo",f_NetUserGetInfo,
-                     tFunc(tStr tOr(tStr, tZero) tOr(tInt, tVoid),
+                     tFunc(tOr(tStr, tZero) tStr tOr(tInt, tVoid),
 			   tOr(tStr,tArr(tOr(tStr,tInt)))),0);
 
 	SIMPCONST(USER_PRIV_GUEST);
@@ -4166,20 +4166,20 @@ void init_nt_system_calls(void)
       ADD_STORAGE(struct sctx_storage);
       ADD_FUNCTION("create",f_sctx_create,tFunc(tStr,tVoid),0);
       ADD_FUNCTION("gen_context",f_sctx_gencontext,
-		   tFunc(tStr,tArr(tOr(tStr,tInt))),0);
+                   tFunc(tStr,tOr(tArr(tOr(tStr,tInt)), tZero)),0);
       ADD_FUNCTION("get_last_context",f_sctx_getlastcontext,
-		   tFunc(tNone,tArr(tOr(tStr,tInt))),0);
+                   tFunc(tNone,tOr(tArr(tOr(tStr,tInt)), tZero)),0);
       ADD_FUNCTION("is_done",f_sctx_isdone,tFunc(tNone,tInt),0);
       ADD_FUNCTION("type",f_sctx_type,tFunc(tNone,tStr),0);
-      ADD_FUNCTION("get_username",f_sctx_getusername,tFunc(tNone,tStr),0);
+      ADD_FUNCTION("get_username",f_sctx_getusername,tFunc(tNone,tOr(tStr, tZero)),0);
       ADD_FUNCTION("get_last_error",f_sctx_getlasterror,tFunc(tNone,tInt),0);
       add_program_constant("SecurityContext",sctx_program=end_program(),0);
     }
   }
 
-  ADD_FUNCTION("GetComputerName",f_GetComputerName,tFunc(tVoid, tStr), 0);
+  ADD_FUNCTION("GetComputerName",f_GetComputerName,tFunc(tVoid, tOr(tStr, tZero)), 0);
 #ifdef HAVE_GETUSERNAME
-  ADD_FUNCTION("GetUserName",f_GetUserName,tFunc(tVoid, tStr), 0);
+  ADD_FUNCTION("GetUserName",f_GetUserName,tFunc(tVoid, tOr(tStr, tZero)), 0);
 #endif /* HAVE_GETUSERNAME */
 
 }

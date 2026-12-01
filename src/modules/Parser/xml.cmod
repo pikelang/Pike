@@ -787,7 +787,7 @@ PIKECLASS Simple
 					 sp-args, sp+1-args, 1), sp+2-args);
   }
 
-  PIKEFUN mapping(string:int(0..1)) get_tag_attribute_cdata(string tag)
+  PIKEFUN mapping(string:int(0..1))|zero get_tag_attribute_cdata(string tag)
   {
     struct svalue *s = low_mapping_lookup(THIS->is_cdata, sp-1);
     if (s && TYPEOF(*s) == T_MAPPING) {
