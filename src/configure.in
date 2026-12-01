@@ -666,7 +666,9 @@ esac
 # Unwrap compiler commands saved by an earlier configure.
 pike_unwrap_smartlink ()
 {
-  echo $1 | sed -e 's/.*smartlink *//' -e 's/^--ccache [[^ ]]*  *//'
+  echo $1 | sed -e 's/.*smartlink *//' \
+    -e 's/^--ccache-rntcl [[^ ]]*  *[[^ ]]*  *[[^ ]]*  *//' \
+    -e 's/^--ccache [[^ ]]*  *//'
 }
 
 REALCC="`pike_unwrap_smartlink "$CC"`"
@@ -867,18 +869,56 @@ if test "x$enable_ccache" = xyes ||
    { test "x$enable_ccache" = xauto && test "x$SLOW_PIKE" = xyes; }; then
   AC_PATH_PROG(CCACHE, ccache)
   if test -n "$CCACHE"; then
-    # Accept a GCC-compatible compiler followed by standalone options
-    # such as -m64. Leave commands like "distcc gcc" as supplied.
-    pike_can_ccache ()
+    pike_ccache_options ()
     {
-      test "$1" = yes &&
-        echo "$2" | $EGREP '^[[^ ]]+( -[[^ ]]+)*$' >/dev/null
+      # Accept a compiler followed by standalone options such as -m64.
+      # Leave commands like "distcc gcc" as supplied.
+      echo "$2" | $EGREP '^[[^ ]]+( -[[^ ]]+)*$' >/dev/null || return 1
+      case "$3" in
+        rntcl|*/rntcl|rntcl64|*/rntcl64)
+          # The POSIX-side ccache sees gcc-style options. Keep objects
+          # from different native compiler versions and targets separate.
+          CCACHE_COMPILERTYPE=gcc "$CCACHE" -k namespace \
+            >/dev/null 2>&1 || return 1
+          cat > conftest.c <<'EOF'
+#ifdef _MSC_FULL_VER
+pike_rntcl_cache _MSC_FULL_VER _MSC_BUILD _M_IX86 _M_X64 _M_AMD64 _M_IA64 _M_ARM _M_ARM64
+#endif
+EOF
+          rm -f conftest.i
+          pike_ccache_target=
+          pike_ccache_debug=
+          if $2 --embed-debug -E -o conftest.i conftest.c \
+               >&AC_FD_CC 2>&1 &&
+             test -s conftest.i; then
+            pike_ccache_debug=embed:
+          else
+            rm -f conftest.i
+            $2 -E -o conftest.i conftest.c >&AC_FD_CC 2>&1 ||
+              rm -f conftest.i
+          fi
+          if test -s conftest.i; then
+            pike_ccache_target=`sed -n 's/^pike_rntcl_cache //p' conftest.i |
+              tr -s ' ' '-'`
+          fi
+          rm -f conftest.c conftest.i
+          test -n "$pike_ccache_target" || return 1
+          echo "--ccache-rntcl $BINDIR/ccache-rntcl $CCACHE" \
+            "$pike_ccache_debug$pike_ccache_target"
+          ;;
+        *)
+          test "$1" = yes || return 1
+          echo "--ccache $CCACHE"
+          ;;
+      esac
     }
-    if pike_can_ccache "$GCC" "$REALCC"; then
-      CC="$SMARTLINK --ccache $CCACHE $REALCC"
+    if pike_cache_options=`pike_ccache_options "$GCC" "$REALCC" "$RAWCC"`; then
+      CC="$SMARTLINK $pike_cache_options $REALCC"
+      PIKE_MSG_NOTE([Enabling ccache for C compilation ($CCACHE).])
     fi
-    if pike_can_ccache "$GXX" "$REALCXX"; then
-      CXX="$SMARTLINK --ccache $CCACHE $REALCXX"
+    if pike_cache_options=`pike_ccache_options "$GXX" "$REALCXX" "$RAWCXX"`; then
+      CXX="$SMARTLINK $pike_cache_options $REALCXX"
+      PIKE_MSG_NOTE([Enabling ccache for C++ compilation ($CCACHE).])
     fi
   fi
 fi

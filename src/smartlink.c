@@ -103,6 +103,8 @@ int main(int argc, char **argv)
   int is_ld = 0;
   int cache_compile = 0;
   char *ccache = NULL;
+  char *ccache_rntcl = NULL;
+  char *ccache_namespace = NULL;
 
   prog_name = argv[0];
 
@@ -111,12 +113,22 @@ int main(int argc, char **argv)
   }
 
   if (!strcmp(argv[1], "-v")) {
-    fprintf(stdout, "Usage:\n\t%s [--ccache path] binary [args]\n",
-            prog_name);
+    fprintf(stdout, "Usage:\n\t%s [--ccache path] binary [args]\n"
+            "\t%s --ccache-rntcl helper path namespace binary [args]\n",
+            prog_name, prog_name);
     exit(0);
   }
 
-  if (!strcmp(argv[1], "--ccache")) {
+  if (!strcmp(argv[1], "--ccache-rntcl")) {
+    if (argc < 6) {
+      fatal("--ccache-rntcl requires a helper, ccache, namespace and compiler\n");
+    }
+    ccache_rntcl = argv[2];
+    ccache = argv[3];
+    ccache_namespace = argv[4];
+    argc -= 4;
+    argv += 4;
+  } else if (!strcmp(argv[1], "--ccache")) {
     if (argc < 4) {
       fatal("--ccache requires a path and compiler\n");
     }
@@ -445,8 +457,15 @@ int main(int argc, char **argv)
 
   if (ccache && cache_compile) {
     /* ccache takes the compiler name before any compiler options. */
-    memmove(new_argv + 1, new_argv, new_argc * sizeof(char *));
-    new_argv[0] = ccache;
+    if (ccache_rntcl) {
+      memmove(new_argv + 3, new_argv, new_argc * sizeof(char *));
+      new_argv[0] = ccache_rntcl;
+      new_argv[1] = ccache;
+      new_argv[2] = ccache_namespace;
+    } else {
+      memmove(new_argv + 1, new_argv, new_argc * sizeof(char *));
+      new_argv[0] = ccache;
+    }
   }
 
   if (getenv("SMARTLINK_DEBUG")) {
@@ -460,7 +479,7 @@ int main(int argc, char **argv)
   }
 
   if (ccache && cache_compile) {
-    execv(ccache, new_argv);
+    execv(new_argv[0], new_argv);
   } else {
     execv(argv[1], new_argv);
   }
