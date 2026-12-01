@@ -35,6 +35,9 @@ array(string) split(string data)
 
   int pos;
   array(string) ret = ({});
+  // Unterminated strings, templates and comments extend to the end
+  // of the input; their scanners stop at len.
+  int len = sizeof(data);
   data += "\0\0\0";
 
   while(1)
@@ -102,39 +105,19 @@ array(string) split(string data)
       break;
 
     case '\'':
-      // We don't need to parse \x12 \x1234 or \x{0} for splitting
-      if( data[pos+1]=='\'' && data[pos+2]=='\'' ) {
-	pos += 2;
-	while( !(data[++pos]=='\'' && data[pos+1]=='\'' && data[pos+2]=='\'') )
-	  if( data[pos]=='\\' ) pos++;
-	pos += 2;
-      }
-      else
-      {
-        while( data[++pos]!='\'' )
-          if( data[pos]=='\\' ) pos++;
-      }
-
-      pos++;
-      break;
-
     case '"':
       // We don't need to parse \x12 \x1234 or \x{0} for splitting
-      if( data[pos+1]=='\"' && data[pos+2]=='\"' ) {
-	pos += 2;
-	while( !(data[++pos]=='\"' && data[pos+1]=='\"' && data[pos+2]=='\"') )
-	  if( data[pos]=='\\' ) pos++;
-	pos += 2;
+      {
+        int quote = data[pos];
+        while( ++pos < len && data[pos]!=quote )
+          if( data[pos]=='\\' ) pos++;
+        pos = min(pos+1, len);
       }
-      else
-	while( data[++pos]!='\"' )
-	  if( data[pos]=='\\' ) pos++;
-      pos++;
       break;
 
     case '`':
       array stack = ({ "template" });
-      while( pos++ < sizeof(data) ) {
+      while( ++pos < len ) {
         switch( data[pos] ) {
         case '`':
           if( data[pos-1]!='\\' && stack[-1] == "template" )
@@ -154,7 +137,7 @@ array(string) split(string data)
         if( !sizeof(stack) )
           break;
       }
-      pos++;
+      pos = min(pos+1, len);
       break;
 
     case '/':
@@ -229,8 +212,12 @@ array(string) split(string data)
         break;
 
       case '*':
-        while( !(data[pos++]=='*' && data[pos]=='/') );
+        // pos is at the '*' of the opening "/*", so start looking
+        // for the terminator after it ("/*/" is not a comment).
         pos++;
+        while( pos < len && !(data[pos]=='*' && data[pos+1]=='/') )
+          pos++;
+        pos = min(pos+2, len);
         break;
       }
       break;

@@ -111,6 +111,25 @@ test_js_token("5.5e3")
 test_equal(Parser.ECMAScript.split("return\r\n/x/g"),
   ({"return", "\r", "\n", "/x/g"}))
 
+dnl Unterminated strings, templates and comments extend to the end of
+dnl input instead of reading past it.
+test_js_token("/* x")
+test_js_token("/* x *")
+test_js_token("/*/ x")
+test_js_token("/**/")
+test_js_token("`abc")
+test_js_token("`a${b")
+test_js_token("`a\\")
+test_js_token("'abc")
+test_js_token("\"abc")
+test_js_token("'a\\")
+test_js_token("\"a\\")
+dnl ''' and """ are not ECMAScript tokens.
+test_equal(Parser.ECMAScript.split("x='''"), ({"x", "=", "''", "'"}))
+test_equal(Parser.ECMAScript.split("'''a'''"), ({"''", "'a'", "''"}))
+test_equal(Parser.ECMAScript.split("\"\"\"a\"\"\""),
+  ({"\"\"", "\"a\"", "\"\""}))
+
 dnl - Parser.HTML
 dnl Tested in src dir.
 
