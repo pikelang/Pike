@@ -88,6 +88,7 @@ mapping(string : DocTokenType) keywordtype =
   "xml" : BRACEKEYWORD,  // well, not really, but....
   "expr" : BRACEKEYWORD,
   "image" : BRACEKEYWORD,
+  "illustration" : BRACEKEYWORD,
 
   "deprecated" : DELIMITERKEYWORD,
   "obsolete" : DELIMITERKEYWORD,

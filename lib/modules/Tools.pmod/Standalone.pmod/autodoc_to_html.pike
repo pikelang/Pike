@@ -849,6 +849,11 @@ string parse_text(Node n, void|String.Buffer ret,
       ret->add( render_tag("img", m, 1) );
       break;
 
+    case "illustration": // Not in XSLT
+      // Only left when the documentation was extracted without an
+      // image directory, so there is no image to show.
+      break;
+
     case "url": // Not in XSLT
       if((c->count_children()!=1 && c->get_node_type()!=XML_ELEMENT) &&
 	 ((flags & (Tools.AutoDoc.FLAG_KEEP_GOING|Tools.AutoDoc.FLAG_DEBUG)) ==
