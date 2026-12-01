@@ -20,14 +20,18 @@ protected void create(program|object|array(program|mixed) ... c) {
   if(!sizeof(c)) error("Too few arguments.\n");
   foreach(c, program|object|array cc) {
     if(objectp(cc)) {
-      mixed mcc;
-      if(!is_crypto([object]cc) && callablep(cc)) {
-	mcc = cc();
-	if(!objectp(mcc) && !is_crypto([object]mcc))
-	  error("Not a crypto object.\n");
-	cc = [object]mcc;
+      object o = [object]cc;
+      // A callable non-cipher (e.g. a cipher module) is called to get
+      // the cipher state object.
+      if(!is_crypto(o) && callablep(o)) {
+        mixed mcc = o();
+        if(!objectp(mcc))
+          error("Not a crypto object.\n");
+        o = [object]mcc;
       }
-      ciphers += ({ [object(.CipherState)]cc });
+      if(!is_crypto(o))
+        error("Not a crypto object.\n");
+      ciphers += ({ [object(.CipherState)]o });
     }
     else if(programp(cc))
       ciphers += ({ ([program(.CipherState)]cc)() });
@@ -41,21 +45,11 @@ protected void create(program|object|array(program|mixed) ... c) {
       error("Wrong type in argument.\n");
   }
 
+  // The block size is the least common multiple of the ciphers'
+  // block sizes.
   foreach(ciphers, .CipherState c) {
-    array(int) a = Math.factor(_block_size);
-    array(int) b = Math.factor(c->block_size());
-    array(int) common = a&b;
-
-    foreach(common, int x) {
-      int pos = search(a,x);
-      if(pos!=-1)
-	a[pos]=1;
-      pos = search(b,x);
-      if(pos!=-1)
-	b[pos]=1;
-    }
-
-    _block_size = `*( @(common+a+b) );
+    int bs = c->block_size();
+    _block_size = _block_size / (int)Gmp.mpz(_block_size)->gcd(bs) * bs;
   }
 
 }

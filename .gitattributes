@@ -159,7 +159,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Crypto.pmod/ECC.pmod mixed_indent
 /lib/modules/Crypto.pmod/PGP.pmod mixed_indent
 /lib/modules/Crypto.pmod/Password.pmod mixed_indent
-/lib/modules/Crypto.pmod/Pipe.pike mixed_indent
 /lib/modules/Crypto.pmod/RSA.pmod mixed_indent
 /lib/modules/Crypto.pmod/SHA1.pmod mixed_indent
 /lib/modules/Crypto.pmod/Substitution.pike mixed_indent

@@ -1597,6 +1597,40 @@ test_eq(
    "F"*16 )
 ]])
 
+// Pipe: the block size is the LCM of the ciphers' block sizes.
+test_any([[
+  class Fake(int bs) {
+    int block_size() { return bs; }
+    int key_size() { return 0; }
+    this_program set_encrypt_key(string k) { return this; }
+    this_program set_decrypt_key(string k) { return this; }
+    string crypt(string s) { return s; }
+    string name() { return "fake"; }
+  };
+  array res = ({});
+  foreach(({ ({ 16, 16 }), ({ 4, 6 }), ({ 12, 18 }), ({ 8, 3, 5 }),
+             ({ 1, 7 }) }), array(int) sizes)
+    res += ({ Crypto.Pipe(@map(sizes, Fake))->block_size() });
+  return equal(res, ({ 16, 12, 36, 120, 7 }));
+]], 1)
+
+// Pipe: a callable that doesn't yield a cipher, or a plain
+// non-cipher object, is rejected up front.
+test_any([[
+  class RetPlain { protected mixed `()() { return class {}(); } };
+  mixed err = catch { Crypto.Pipe(RetPlain()); };
+  return err && has_prefix(describe_error(err), "Not a crypto object");
+]], 1)
+test_any([[
+  class RetMap { protected mixed `()() { return ([]); } };
+  mixed err = catch { Crypto.Pipe(RetMap()); };
+  return err && has_prefix(describe_error(err), "Not a crypto object");
+]], 1)
+test_any([[
+  mixed err = catch { Crypto.Pipe(class {}()); };
+  return err && has_prefix(describe_error(err), "Not a crypto object");
+]], 1)
+
 // Rijndael CBC decrypt
 cond_resolv(Crypto.AES.name, [[
 test_any([[
