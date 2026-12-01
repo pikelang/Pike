@@ -124,6 +124,13 @@ test_js_token("'abc")
 test_js_token("\"abc")
 test_js_token("'a\\")
 test_js_token("\"a\\")
+dnl Escapes in template literals.
+test_equal(Parser.ECMAScript.split("`a\\\\`;"), ({"`a\\\\`", ";"}))
+test_js_token("`a\\``")
+test_js_token("`a\\\\\\``")
+test_equal(Parser.ECMAScript.split("`a\\${b}` c"), ({"`a\\${b}`", " ", "c"}))
+test_equal(Parser.ECMAScript.split("`a${ {x:1}.x }` c"),
+  ({"`a${ {x:1}.x }`", " ", "c"}))
 dnl ''' and """ are not ECMAScript tokens.
 test_equal(Parser.ECMAScript.split("x='''"), ({"x", "=", "''", "'"}))
 test_equal(Parser.ECMAScript.split("'''a'''"), ({"''", "'a'", "''"}))

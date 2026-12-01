@@ -117,22 +117,39 @@ array(string) split(string data)
 
     case '`':
       array stack = ({ "template" });
+      // The stack tracks nesting: "template" for template text,
+      // "expr" for a ${...} substitution and "brace" for a {...}
+      // inside a substitution.
       while( ++pos < len ) {
-        switch( data[pos] ) {
-        case '`':
-          if( data[pos-1]!='\\' && stack[-1] == "template" )
+        if( stack[-1] == "template" ) {
+          switch( data[pos] ) {
+          case '\\':
+            // Skip the escaped character, so that \` and \${ are
+            // literal and \\ does not escape what follows it.
+            pos++;
+            break;
+          case '`':
             stack = stack[..<1];
-          else if( stack[-1] == "expr" )
+            break;
+          case '$':
+            if( data[pos+1]=='{' ) {
+              stack += ({ "expr" });
+              pos++;
+            }
+            break;
+          }
+        } else {
+          switch( data[pos] ) {
+          case '`':
             stack += ({ "template" });
-          break;
-        case '{':
-          if( data[pos-1]=='$' )
-            stack += ({ "expr" });
-          break;
-        case '}':
-          if( data[pos-1]!='\\' && stack[-1] == "expr" )
+            break;
+          case '{':
+            stack += ({ "brace" });
+            break;
+          case '}':
             stack = stack[..<1];
-          break;
+            break;
+          }
         }
         if( !sizeof(stack) )
           break;
