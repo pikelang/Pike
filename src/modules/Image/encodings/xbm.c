@@ -223,12 +223,12 @@ static void image_xbm_decode( INT32 args )
  *! Decodes a XBM image to a mapping.
  *!
  *! @pre{
- *!  Supported options:
- *! ([
- *!    "fg":({fgcolor}),    // Foreground color. Default black
- *!    "bg":({bgcolor}),    // Background color. Default white
- *!    "invert":1,          // Invert the mask
- *!  ])
+ *!     Supported options:
+ *!    ([
+ *!       "fg":({fgcolor}),    // Foreground color. Default black
+ *!       "bg":({bgcolor}),    // Background color. Default white
+ *!       "invert":1,          // Invert the mask
+ *!     ])
  *! @}
  *!
  *! @note
@@ -365,10 +365,10 @@ static void image_xbm__decode( INT32 args )
  *! containing zero or more encoding options.
  *!
  *! @pre{
- *!    normal options:
- *!        "name":"xbm_image_name"
- *!            The name of the XBM. Defaults to 'image'
- *!    @}
+ *! normal options:
+ *!     "name":"xbm_image_name"
+ *!         The name of the XBM. Defaults to 'image'
+ *! @}
  */
 
 static struct pike_string *param_name;

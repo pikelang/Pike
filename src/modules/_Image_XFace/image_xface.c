@@ -426,12 +426,12 @@ static void image_xface_encode(INT32 args)
  *! Decodes an X-Face image header.
  *!
  *! @pre{
- *!        "xsize":int
- *!        "ysize":int
- *!            size of image
- *!        "type":"image/x-xface"
- *!            file type information
- *!    @}
+ *!     "xsize":int
+ *!     "ysize":int
+ *!         size of image
+ *!     "type":"image/x-xface"
+ *!         file type information
+ *! @}
  *!
  *! The @tt{options@} argument may be a mapping
  *! containing zero options.

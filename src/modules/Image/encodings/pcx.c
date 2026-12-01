@@ -390,17 +390,17 @@ static struct pike_string *opt_raw,  *opt_dpy,  *opt_xdpy,  *opt_colortable,
  *! containing zero or more encoding options:
  *!
  *! @pre{
- *!    normal options:
- *!        "raw":1
- *!            Do not RLE encode the image
- *!        "dpy":int
- *!        "xdpy":int
- *!        "ydpy":int
- *!            Image resolution (in pixels/inch, integer numbers)
- *!        "xoffset":int
- *!        "yoffset":int
- *!            Image offset (not used by most programs, but gimp uses it)
- *!    @}
+ *! normal options:
+ *!     "raw":1
+ *!         Do not RLE encode the image
+ *!     "dpy":int
+ *!     "xdpy":int
+ *!     "ydpy":int
+ *!         Image resolution (in pixels/inch, integer numbers)
+ *!     "xoffset":int
+ *!     "yoffset":int
+ *!         Image offset (not used by most programs, but gimp uses it)
+ *! @}
  */
 
 struct options

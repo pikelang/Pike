@@ -529,28 +529,28 @@ IMAGE_THREADS_DISALLOW();
  *! for convenience:
  *!
  *! @pre{
- *!  channel modes; followed by a number of 1-char-per-pixel strings
- *!  or image objects (where red channel will be used),
- *!  or an integer value:
- *!    "grey" : make a grey image (needs 1 source: grey)
- *!    "rgb"  : make an rgb image (needs 3 sources: red, green and blue)
- *!    "cmyk" : make a rgb image from cmyk (cyan, magenta, yellow, black)
- *!    "adjusted_cmyk" : make a rgb image from cmyk
- *!          (cyan, magenta, yellow, black) where the colors aren't
- *!          100% pure (C: 009ee0, M: e2007a, Y: ffec00, K: 1a171b).
- *! "raw"  : make an image from a binary string
+ *! channel modes; followed by a number of 1-char-per-pixel strings
+ *! or image objects (where red channel will be used),
+ *! or an integer value:
+ *!   "grey" : make a grey image (needs 1 source: grey)
+ *!   "rgb"  : make an rgb image (needs 3 sources: red, green and blue)
+ *!   "cmyk" : make a rgb image from cmyk (cyan, magenta, yellow, black)
+ *!   "adjusted_cmyk" : make a rgb image from cmyk
+ *!            (cyan, magenta, yellow, black) where the colors aren't
+ *!            100% pure (C: 009ee0, M: e2007a, Y: ffec00, K: 1a171b).
+ *!   "raw"  : make an image from a binary string
  *!
- *!  generate modes; all extra arguments is given to the
- *!  generation function. These has the same name as the method:
- *!    "@[test],"
- *!    "@[gradients]"
- *!    "@[noise]"
- *!    "@[turbulence]"
- *!    "@[random]"
- *!    "@[randomgrey]"
- *!  specials cases:
- *!    "@[tuned_box]" (coordinates is automatic)
- *!  @}
+ *! generate modes; all extra arguments is given to the
+ *! generation function. These has the same name as the method:
+ *!   "@[test],"
+ *!   "@[gradients]"
+ *!   "@[noise]"
+ *!   "@[turbulence]"
+ *!   "@[random]"
+ *!   "@[randomgrey]"
+ *! specials cases:
+ *!   "@[tuned_box]" (coordinates is automatic)
+ *! @}
  *!
  *! @param image
  *!   Image to clone.
@@ -1846,12 +1846,12 @@ static inline void
  *! @param corner_color
  *!   colors of the corners:
  *!   @pre{
- *!      ({x1y1,x2y1,x1y2,x2y2})
- *!      @}
+ *!   ({x1y1,x2y1,x1y2,x2y2})
+ *!   @}
  *!   each of these is an array of integeres:
  *!   @pre{
- *!      ({r,g,b}) or ({r,g,b,alpha})
- *!      @}
+ *!   ({r,g,b}) or ({r,g,b,alpha})
+ *!   @}
  *!   Default alpha channel value is 0 (opaque).
  *!
  *! @returns
@@ -2772,7 +2772,7 @@ void image_threshold(INT32 args)
  *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
  *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
  *!       ->hsv_to_rgb();
- *!     @}
+ *!  @}
  *!
  *! @returns
  *!   the new image object
@@ -2981,7 +2981,7 @@ void image_rgb_to_hsv(INT32 args)
  *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
  *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
  *!       ->yuv_to_rgb();
- *!     @}
+ *!  @}
  *!
  *! @returns
  *!   the new image object
@@ -3109,7 +3109,7 @@ void image_rgb_to_yuv(INT32 args)
  *! o = given color
  *! d = destination pixel
  *! d.red=d.blue=d.green=
- *!        ((o.red-p.red)²+(o.green-p.green)²+(o.blue-p.blue)²)>>8
+ *!     ((o.red-p.red)²+(o.green-p.green)²+(o.blue-p.blue)²)>>8
  *! @}
  *!
  *! @xml{<table><tr valign='center'>@}
@@ -3488,7 +3488,7 @@ void image_bitscale( INT32 args )
  *!
  *! @pre{
  *!                        2   2
- *!    pixel(x,y)= base+ k ( sum sum pixel(x+k-1,y+l-1)*matrix(k,l) )
+ *! pixel(x,y)= base+ k ( sum sum pixel(x+k-1,y+l-1)*matrix(k,l) )
  *!                       k=0 l=0
  *! @}
  *!
@@ -3498,10 +3498,10 @@ void image_bitscale( INT32 args )
  *! @xml{<table><tr><td rowspan='2'>@}
  *! blur (ie a 2d gauss function):
  *! @pre{
- *!    ({({1,2,1}),
- *!      ({2,5,2}),
- *!      ({1,2,1})})
- *!    @}
+ *! ({({1,2,1}),
+ *!   ({2,5,2}),
+ *!   ({1,2,1})})
+ *! @}
  *! @xml{</td><td>@}
  *! @illustration{
  *!    return lena()->apply_matrix(
@@ -3519,10 +3519,10 @@ void image_bitscale( INT32 args )
  *! @xml{<tr><td>@}
  *! sharpen (k>8, preferably 12 or 16):
  *! @pre{
- *!    ({({-1,-1,-1}),
- *!      ({-1, k,-1}),
- *!      ({-1,-1,-1})})
- *!    @}
+ *! ({({-1,-1,-1}),
+ *!   ({-1, k,-1}),
+ *!   ({-1,-1,-1})})
+ *! @}
  *! @xml{</td><td>@}
  *! @illustration{
  *!    return lena()->apply_matrix(
@@ -3535,10 +3535,10 @@ void image_bitscale( INT32 args )
  *! @xml{<tr><td>@}
  *! edge detect:
  *! @pre{
- *!    ({({1, 1,1}),
- *!      ({1,-8,1}),
- *!      ({1, 1,1})})
- *!    @}
+ *! ({({1, 1,1}),
+ *!   ({1,-8,1}),
+ *!   ({1, 1,1})})
+ *! @}
  *! @xml{</td><td>@}
  *! @illustration{
  *!    return lena()->apply_matrix(
@@ -3551,10 +3551,10 @@ void image_bitscale( INT32 args )
  *! @xml{<tr><td>@}
  *! horisontal edge detect (get the idea):
  *! @pre{
- *!    ({({0, 0,0}),
- *!      ({1,-2,1}),
- *!      ({0, 0,0})})
- *!    @}
+ *! ({({0, 0,0}),
+ *!   ({1,-2,1}),
+ *!   ({0, 0,0})})
+ *! @}
  *! @xml{</td><td>@}
  *! @illustration{
  *!    return lena()->apply_matrix(
@@ -3567,10 +3567,10 @@ void image_bitscale( INT32 args )
  *! @xml{<tr><td rowspan='2'>@}
  *! emboss (might prefer to begin with a @[grey] image):
  *! @pre{
- *!    ({({2, 1, 0}),
- *!      ({1, 0,-1}),
- *!      ({0,-1,-2})}), 128,128,128, 3
- *!    @}
+ *! ({({2, 1, 0}),
+ *!   ({1, 0,-1}),
+ *!   ({0,-1,-2})}), 128,128,128, 3
+ *! @}
  *! @xml{</td><td>@}
  *! @illustration{
  *!    return lena()->apply_matrix(

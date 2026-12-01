@@ -58,7 +58,7 @@ extern struct program *image_program;
  *! has these elements:
  *!
  *! @pre{
- *! "image":object            - image object    \- not decode_header
+ *!    "image":object            - image object    \- not decode_header
  *!    "alpha":object            - decoded alpha   /
  *!
  *!    "type":"image/x-tim"      - image type

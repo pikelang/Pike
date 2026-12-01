@@ -886,16 +886,16 @@ void image_tga_decode( INT32 args )
  *! containing zero or more encoding options:
  *!
  *! @pre{
- *!    normal options:
- *!        "alpha":image object
- *!            Use this image as alpha channel
- *!            (Note: Targa alpha channel is grey.
- *!             The values are calculated by (r+2g+b)/4.)
+ *! normal options:
+ *!     "alpha":image object
+ *!         Use this image as alpha channel
+ *!         (Note: Targa alpha channel is grey.
+ *!          The values are calculated by (r+2g+b)/4.)
  *!
- *!        "raw":1
- *!            Do not RLE encode the image
+ *!     "raw":1
+ *!         Do not RLE encode the image
  *!
- *!    @}
+ *! @}
  */
 
 static struct pike_string *param_raw;

@@ -205,7 +205,7 @@ void my_tt_error(char *where,char *extra,int err)
  *!   @pre{
  *!   advanced options:
  *!       "face":int
- *!        If opening a font collection,  '@tt{.TTC@}',
+ *!           If opening a font collection,  '@tt{.TTC@}',
  *!           this is used to get other fonts than the first.
  *!   @}
  *!
@@ -474,15 +474,15 @@ static void image_ttf_face_flush(INT32 args)
  *! The result from @[names]() is a mapping,
  *! which has any or all of these indices:
  *! @pre{
- *!    "copyright":   ("Copyright the Foo Corporation...bla bla")
- *!    "family":      ("My Little Font")
- *!    "style":       ("Bold")
- *!    "full":        ("Foo: My Little Font: 1998")
- *!    "expose":      ("My Little Font Bold")
- *!    "version":     ("June 1, 1998; 1.00, ...")
- *!    "postscript":  ("MyLittleFont-Bold")
- *!    "trademark":   ("MyLittleFont is a registered...bla bla")
- *!    @}
+ *! "copyright":   ("Copyright the Foo Corporation...bla bla")
+ *! "family":      ("My Little Font")
+ *! "style":       ("Bold")
+ *! "full":        ("Foo: My Little Font: 1998")
+ *! "expose":      ("My Little Font Bold")
+ *! "version":     ("June 1, 1998; 1.00, ...")
+ *! "postscript":  ("MyLittleFont-Bold")
+ *! "trademark":   ("MyLittleFont is a registered...bla bla")
+ *! @}
  *!
  *! This is extracted from the information from _names(),
  *! and fit into pike-strings using unicode or iso-8859-1,
@@ -490,10 +490,10 @@ static void image_ttf_face_flush(INT32 args)
  *!
  *! The result from @[_names]() is a
  *! matrix, on this form: @pre{
- *!         ({ ({ int platform, encoding, language, id, string name }),
- *!            ({ int platform, encoding, language, id, string name }),
+ *!      ({ ({ int platform, encoding, language, id, string name }),
+ *!         ({ int platform, encoding, language, id, string name }),
  *!         ...
- *!         })
+ *!      })
  *! @}
  *!
  *! @returns

@@ -255,7 +255,7 @@ static inline int my_abs(int a) { return (a<0)?-a:a; }
  *!   output in later versions
  *!   @pre{      |      /    -    \
  *!        hue=  0     64   128  192  (=red in an hsv image)
- *!      @}
+ *!   @}
  *!
  *! @seealso
  *!   @[orient], @[orient4]

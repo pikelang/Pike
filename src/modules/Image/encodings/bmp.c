@@ -537,16 +537,16 @@ void img_bmp_encode(INT32 args)
  *! @[decode] gives an image object,
  *! @[_decode] gives a mapping in the format
  *! @pre{
- *!            "type":"image/x-MS-bmp",
- *!            "image":image object,
- *!            "colortable":colortable object (if applicable)
+ *!         "type":"image/x-MS-bmp",
+ *!         "image":image object,
+ *!         "colortable":colortable object (if applicable)
  *!
- *!            "xsize":int,
- *!            "ysize":int,
- *!            "compression":int,
- *!            "bpp":int,
- *!            "windows":int,
- *!    @}
+ *!         "xsize":int,
+ *!         "ysize":int,
+ *!         "compression":int,
+ *!         "bpp":int,
+ *!         "windows":int,
+ *! @}
  *!
  *! mapping (@[_decode], @[decode_header])
  *!

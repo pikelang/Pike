@@ -621,17 +621,17 @@ CHRONO("gif _render_block end");
  *!
  *! Example:
  *! @pre{
- *!    img1=@[Image.Image]([...]);
- *!    img2=@[Image.Image]([...]);
- *!    [...] // make your very-nice images
- *!    nct=@[Image.Colortable]([...]); // make a nice colortable
- *!    write(@[Image.GIF.header_block](xsize,ysize,nct)); // write a GIF header
- *!    write(@[Image.GIF.render_block](img1,nct,0,0,0,10)); // write a render block
- *!    write(@[Image.GIF.render_block](img2,nct,0,0,0,10)); // write a render block
- *!    [...]
- *!    write(@[Image.GIF.end_block]()); // write end block
- *!    // voila! A GIF animation on stdout.
- *!    @}
+ *! img1=@[Image.Image]([...]);
+ *! img2=@[Image.Image]([...]);
+ *! [...] // make your very-nice images
+ *! nct=@[Image.Colortable]([...]); // make a nice colortable
+ *! write(@[Image.GIF.header_block](xsize,ysize,nct)); // write a GIF header
+ *! write(@[Image.GIF.render_block](img1,nct,0,0,0,10)); // write a render block
+ *! write(@[Image.GIF.render_block](img2,nct,0,0,0,10)); // write a render block
+ *! [...]
+ *! write(@[Image.GIF.end_block]()); // write end block
+ *! // voila! A GIF animation on stdout.
+ *! @}
  *!
  *! @illustration{
  *!    object nct=Image.Colortable(lena(),32,({({0,0,0})}));
@@ -655,26 +655,26 @@ CHRONO("gif _render_block end");
  *!    return s;
  *!    @}The above animation is thus created:
  *! @pre{
- *!    object nct=Image.Colortable(lena,32,({({0,0,0})}));
- *!    string s=GIF.header_block(lena->xsize(),lena->ysize(),nct);
- *!    foreach ( ({lena->xsize(),
- *!                (int)(lena->xsize()*0.75),
- *!                (int)(lena->xsize()*0.5),
- *!                (int)(lena->xsize()*0.25),
- *!                (int)(1),
- *!                (int)(lena->xsize()*0.25),
- *!                (int)(lena->xsize()*0.5),
- *!                (int)(lena->xsize()*0.75)}),int xsize)
- *!    {
- *!       object o=lena->scale(xsize,lena->ysize());
- *!       object p=lena->clear(0,0,0);
- *!       p->paste(o,(lena->xsize()-o->xsize())/2,0);
- *!       s+=Image.GIF.render_block(p,nct,0,0,0,25);
- *!    }
- *!    s+=Image.GIF.netscape_loop_block(200);
- *!    s+=Image.GIF.end_block();
- *!    write(s);
- *!    @}
+ *! object nct=Image.Colortable(lena,32,({({0,0,0})}));
+ *! string s=GIF.header_block(lena->xsize(),lena->ysize(),nct);
+ *! foreach ( ({lena->xsize(),
+ *!             (int)(lena->xsize()*0.75),
+ *!             (int)(lena->xsize()*0.5),
+ *!             (int)(lena->xsize()*0.25),
+ *!             (int)(1),
+ *!             (int)(lena->xsize()*0.25),
+ *!             (int)(lena->xsize()*0.5),
+ *!             (int)(lena->xsize()*0.75)}),int xsize)
+ *! {
+ *!    object o=lena->scale(xsize,lena->ysize());
+ *!    object p=lena->clear(0,0,0);
+ *!    p->paste(o,(lena->xsize()-o->xsize())/2,0);
+ *!    s+=Image.GIF.render_block(p,nct,0,0,0,25);
+ *! }
+ *! s+=Image.GIF.netscape_loop_block(200);
+ *! s+=Image.GIF.end_block();
+ *! write(s);
+ *! @}
  *!
  *! @param img
  *!   The image.
@@ -1006,10 +1006,10 @@ CHRONO("gif render_block end");
  *!
  *! Example:
  *! @pre{
- *!    img=@[Image.Image]([...]);
- *!    [...] // make your very-nice image
- *!    write(@[Image.GIF.encode](img)); // write it as GIF on stdout
- *!    @}
+ *! img=@[Image.Image]([...]);
+ *! [...] // make your very-nice image
+ *! write(@[Image.GIF.encode](img)); // write it as GIF on stdout
+ *! @}
  *!
  *! @param img
  *!   The image which to encode.
@@ -1314,32 +1314,32 @@ void image_gif_netscape_loop_block(INT32 args)
  *!
  *! Decodes a GIF image structure down to chunks and
  *! @pre{
- *!    ({int xsize,int ysize,      // 0: size of image drawing area
- *!      int numcol,               // 2: suggested number of colors
- *!      void|string colortable,   // 3: opt. global colortable
- *!      ({ int aspx, int aspy,    // 4,0: aspect ratio or 0, 0 if not set
- *!         int background }),     //   1: index of background color
- *!    @}
+ *! ({int xsize,int ysize,      // 0: size of image drawing area
+ *!   int numcol,               // 2: suggested number of colors
+ *!   void|string colortable,   // 3: opt. global colortable
+ *!   ({ int aspx, int aspy,    // 4,0: aspect ratio or 0, 0 if not set
+ *!      int background }),     //   1: index of background color
+ *! @}
  *! followed by any number these blocks in any order:
  *! @pre{
- *!      ({ GIF.EXTENSION,         //   0: block identifier
- *!         int extension,         //   1: extension number
- *!         string data })         //   2: extension data
+ *!   ({ GIF.EXTENSION,         //   0: block identifier
+ *!      int extension,         //   1: extension number
+ *!      string data })         //   2: extension data
  *!
- *!      ({ GIF.RENDER,            //   0: block identifier
- *!         int x, int y,          //   1: position of render
- *!         int xsize, int ysize,  //   3: size of render
- *!         int interlace,         //   5: interlace flag
- *!         void|string colortbl,  //   6: opt. local colortable
- *!         int lzwsize,           //   7: lzw code size
- *!         string lzwdata })      //   8: packed lzw data
+ *!   ({ GIF.RENDER,            //   0: block identifier
+ *!      int x, int y,          //   1: position of render
+ *!      int xsize, int ysize,  //   3: size of render
+ *!      int interlace,         //   5: interlace flag
+ *!      void|string colortbl,  //   6: opt. local colortable
+ *!      int lzwsize,           //   7: lzw code size
+ *!      string lzwdata })      //   8: packed lzw data
  *! @}
  *! and possibly ended with one of these:
  *! @pre{
- *!      ({ GIF.ERROR_PREMATURE_EOD })   // premature end-of-data
+ *!   ({ GIF.ERROR_PREMATURE_EOD })   // premature end-of-data
  *!
- *!      ({ GIF.ERROR_TOO_MUCH_DATA,     // data following end marker
- *!         string data })               // (rest of file)
+ *!   ({ GIF.ERROR_TOO_MUCH_DATA,     // data following end marker
+ *!      string data })               // (rest of file)
  *!
  *!   ({ GIF.ERROR_UNKNOWN_DATA,      // unknown data
  *!      string data })               // (rest of file)
@@ -1642,37 +1642,37 @@ static void image_gif___decode(INT32 args)
  *! also decode the images in the render chunks.
  *!
  *! @pre{
- *!    ({int xsize,int ysize,    // 0: size of image drawing area
- *!      void|object colortable, // 2: opt. global colortable
- *!      ({ int aspx, int aspy,  // 3 0: aspect ratio or 0, 0 if not set
- *!         int background }),   //   2: index of background color
- *!    @}
+ *! ({int xsize,int ysize,    // 0: size of image drawing area
+ *!   void|object colortable, // 2: opt. global colortable
+ *!   ({ int aspx, int aspy,  // 3 0: aspect ratio or 0, 0 if not set
+ *!      int background }),   //   2: index of background color
+ *! @}
  *! followed by any number these blocks in any order (gce chunks
  *! are decoded and incorporated in the render chunks):
  *! @pre{
- *!      ({ GIF.RENDER,          //   0: block identifier
- *!        int x, int y,         //   1: position of render
- *!        object image,         //   3: render image
- *!        void|object alpha,    //   4: 0 or render alpha channel
- *!        object colortable,    //   5: colortable (may be same as global)
+ *!   ({ GIF.RENDER,          //   0: block identifier
+ *!     int x, int y,         //   1: position of render
+ *!     object image,         //   3: render image
+ *!     void|object alpha,    //   4: 0 or render alpha channel
+ *!     object colortable,    //   5: colortable (may be same as global)
  *!
- *!        int interlace,        //   6: interlace flag
- *!        int trans_index,      //   7: 0 or transparent color index
- *!        int delay,            //   8: 0 or delay in centiseconds
- *!        int user_input,       //   9: user input flag
- *!        int disposal})        //  10: disposal method number (0..7)
+ *!     int interlace,        //   6: interlace flag
+ *!     int trans_index,      //   7: 0 or transparent color index
+ *!     int delay,            //   8: 0 or delay in centiseconds
+ *!     int user_input,       //   9: user input flag
+ *!     int disposal})        //  10: disposal method number (0..7)
  *!
- *!      ({ GIF.EXTENSION,       //   0: block identifier
- *!         int extension,       //   1: extension number
- *!         string data })       //   2: extension data
+ *!   ({ GIF.EXTENSION,       //   0: block identifier
+ *!      int extension,       //   1: extension number
+ *!      string data })       //   2: extension data
  *!
  *! @}
  *! and possibly ended with one of these:
  *! @pre{
- *!      ({ GIF.ERROR_PREMATURE_EOD })   // premature end-of-data
+ *!   ({ GIF.ERROR_PREMATURE_EOD })   // premature end-of-data
  *!
- *!      ({ GIF.ERROR_TOO_MUCH_DATA,     // data following end marker
- *!         string data })               // (rest of file)
+ *!   ({ GIF.ERROR_TOO_MUCH_DATA,     // data following end marker
+ *!      string data })               // (rest of file)
  *!
  *!   ({ GIF.ERROR_UNKNOWN_DATA,      // unknown data
  *!      string data })               // (rest of file)
@@ -1682,19 +1682,19 @@ static void image_gif___decode(INT32 args)
  *! to this program:
  *!
  *! @pre{
- *!    import Image;
+ *! import Image;
  *!
- *!    object my_decode_gif(string data)
- *!    {
- *!       array a=GIF._decode(data);
- *!       object img=image(a[0],a[1]);
- *!       foreach (a[4..],array b)
- *!          if (b[0]==GIF.RENDER)
- *!             if (b[4]) img->paste_alpha(b[3],b[4],b[1],b[2]);
- *!             else img->paste(b[3],b[1],b[2]);
- *!       return img;
- *!    }
- *!    @}
+ *! object my_decode_gif(string data)
+ *! {
+ *!    array a=GIF._decode(data);
+ *!    object img=image(a[0],a[1]);
+ *!    foreach (a[4..],array b)
+ *!       if (b[0]==GIF.RENDER)
+ *!          if (b[4]) img->paste_alpha(b[3],b[4],b[1],b[2]);
+ *!          else img->paste(b[3],b[1],b[2]);
+ *!    return img;
+ *! }
+ *! @}
  *!
  *! @param gifdata
  *!   GIF data (with header and all)
@@ -2323,14 +2323,14 @@ void image_gif_decode_layer(INT32 args)
  *! @tt{_decode@} function.
  *!
  *! @pre{
- *!        "image":the image
- *!        "alpha":the alpha channel
+ *!     "image":the image
+ *!     "alpha":the alpha channel
  *!
- *!        "xsize":int
- *!        "ysize":int
- *!            size of image
- *!        "type":"image/gif"
- *!            file type information as MIME type
+ *!     "xsize":int
+ *!     "ysize":int
+ *!         size of image
+ *!     "type":"image/gif"
+ *!         file type information as MIME type
  *! @}
  *!
  *! @note

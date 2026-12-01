@@ -376,12 +376,12 @@ void img_ras_decode(INT32 args)
  *! containing zero or more encoding options:
  *!
  *! @pre{
- *!    normal options:
+ *! normal options:
  *!
- *!        "palette":colortable object
- *!            Use this as palette for pseudocolor encoding
+ *!     "palette":colortable object
+ *!         Use this as palette for pseudocolor encoding
  *!
- *!    @}
+ *! @}
  */
 
 static void encode_ras_header(struct rasterfile *rs, unsigned char *p)

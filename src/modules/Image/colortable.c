@@ -2937,9 +2937,9 @@ void image_colortable_rigid(INT32 args)
  *! recommended values:
  *!
  *! @pre{
- *!    image size  setup
- *!    100×100            cubicles(4,5,4) (default)
- *!    1000×1000   cubicles(12,12,12) (factor 2 faster than default)
+ *! image size  setup
+ *! 100×100            cubicles(4,5,4) (default)
+ *! 1000×1000   cubicles(12,12,12) (factor 2 faster than default)
  *! @}
  *!
  *! In some cases, the @[full] method is faster.

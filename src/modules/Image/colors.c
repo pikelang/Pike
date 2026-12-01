@@ -19,26 +19,26 @@
  *! @[Image.Color] can be called to make a color object.
  *! @[Image.Color()] takes the following arguments:
  *! @pre{
- *!        Image.Color(string name)          // "red"
- *!        Image.Color(string prefix_string) // "lightblue"
- *!        Image.Color(string hex_name)      // "#ff00ff"
- *!        Image.Color(string cmyk_string)   // "%17,42,0,19.4"
- *!        Image.Color(string hsv_string)    // "@@327,90,32"
- *!        Image.Color(int red, int green, int blue)
+ *!     Image.Color(string name)          // "red"
+ *!     Image.Color(string prefix_string) // "lightblue"
+ *!     Image.Color(string hex_name)      // "#ff00ff"
+ *!     Image.Color(string cmyk_string)   // "%17,42,0,19.4"
+ *!     Image.Color(string hsv_string)    // "@@327,90,32"
+ *!     Image.Color(int red, int green, int blue)
  *!     @}
  *!
  *! The color names available can be listed by using indices
  *! on Image.Color. The colors are available by name directly
  *! as @tt{Image.Color.name@}, too:
  *! @pre{
- *!        ...Image.Color.red...
- *!        ...Image.Color.green...
- *!        or, maybe
- *!        import Image.Color;
- *!        ...red...
- *!        ...green...
- *!        ...lightgreen...
- *!        @}
+ *!     ...Image.Color.red...
+ *!     ...Image.Color.green...
+ *!     or, maybe
+ *!     import Image.Color;
+ *!     ...red...
+ *!     ...green...
+ *!     ...lightgreen...
+ *!     @}
  *!
  *! Giving red, green and blue values is equal to calling
  *! @[Image.Color.rgb]().
@@ -940,15 +940,15 @@ static void image_color_index(INT32 args)
  *! Compares this object to another color,
  *! or color name. Example:
  *! @pre{
- *!    object red=Image.Color.red;
- *!    object other=Image.Color. ...;
- *!    object black=Image.Color.black;
+ *! object red=Image.Color.red;
+ *! object other=Image.Color. ...;
+ *! object black=Image.Color.black;
  *!
- *!    if (red==other) ...
+ *! if (red==other) ...
  *! if (red==({255,0,0})) ...
  *! if (black==0) ...
  *! if (red=="red") ...
- *!    @}
+ *! @}
  *!
  *! @returns
  *!   1 or 0

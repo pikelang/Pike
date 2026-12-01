@@ -86,13 +86,13 @@ struct BMHD {
  *!
  *! Decodes an ILBM image structure down to chunks and
  *! @pre{
- *!    ({int xsize,int ysize,      // 0: size of image drawing area
- *!      string bitmapheader,      // 2: BMHD chunk
- *!      void|string colortable,   // 3: opt. colortable chunk (CMAP)
- *!      void|string colormode,    // 4: opt. colormode chunk (CAMG)
- *!      string body,              // 5: BODY chunk
- *!      mapping more_chunks})     // 6: mapping with other chunks
- *!    @}
+ *! ({int xsize,int ysize,      // 0: size of image drawing area
+ *!   string bitmapheader,      // 2: BMHD chunk
+ *!   void|string colortable,   // 3: opt. colortable chunk (CMAP)
+ *!   void|string colormode,    // 4: opt. colormode chunk (CAMG)
+ *!   string body,              // 5: BODY chunk
+ *!   mapping more_chunks})     // 6: mapping with other chunks
+ *! @}
  *!
  *! @returns
  *!   the above array
@@ -160,12 +160,12 @@ static void image_ilbm___decode(INT32 args)
  *!
  *! Result is a mapping,
  *! @pre{
- *!    ([
- *!       "image": object image,
+ *! ([
+ *!    "image": object image,
  *!
  *!    ... more ...
  *! ])
- *!    @}
+ *! @}
  *!
  *! @tt{image@} is the stored image.
  */
@@ -612,16 +612,16 @@ void img_ilbm_decode(INT32 args)
  *! containing zero or more encoding options:
  *!
  *! @pre{
- *!    normal options:
- *!        "alpha":image object
- *!            Use this image as mask
- *!            (Note: ILBM mask is boolean.
- *!             The values are calculated by (r+2g+b)/4>=128.)
+ *! normal options:
+ *!     "alpha":image object
+ *!         Use this image as mask
+ *!         (Note: ILBM mask is boolean.
+ *!          The values are calculated by (r+2g+b)/4>=128.)
  *!
- *!        "palette":colortable object
- *!            Use this as palette for pseudocolor encoding
+ *!     "palette":colortable object
+ *!         Use this as palette for pseudocolor encoding
  *!
- *!    @}
+ *! @}
  */
 
 static struct pike_string *make_bmhd(struct BMHD *bmhd)
