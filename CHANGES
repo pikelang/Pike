@@ -4,12 +4,6 @@ Pike 9.0: Changes since Pike 8.0
 New language features
 ---------------------
 
-o Local function prototypes.
-
-  A local function can now be declared before its body, e.g. int fn(int n);.
-  This allows mutually recursive local functions. The definition must be in
-  the same block as the prototype and have a compatible function type.
-
 o Hexadecimal floating-point literals.
 
   A hexadecimal significand followed by a binary exponent is now accepted,
@@ -28,7 +22,38 @@ o Support for \u{xxx} and \U{xxx} style Unicode escapes in strings
 
   Eg "\u{10000}" is equivalent to "\U00010000".
 
-o Syntax for annotating classes and symbols added.
+o ** operator added. It's exponentiation and works with most
+  combination of numerical types (int,float,Gmp.mpq,Gmp.mpf,Gmp.mpz)
+
+  For example, 2 ** 3 is 8, and 2 ** 3 ** 2 is 512.
+  `** and ``** operator overloading functions added.
+
+  This introduces one incompatible change: Previously the "pow"
+  function called a "_pow" function in the first argument if it was an
+  object. It has now been changed to also use `** (or, rather, pow()
+  is now implemented using predef::`**()).
+
+o Added unary +. For example, +3 evaluates to 3.
+
+o Binary or between a multiset and UNDEFINED now behaves like
+  binary or between the multiset and the empty multiset. For example,
+  a missing mapping entry leaves the default tags intact:
+
+    mapping(string:multiset(string)) extras = ([]);
+    multiset(string) tags = (< "pike" >) | extras["user"];
+
+o Local function prototypes.
+
+  A local function can now be declared before its body. The definition
+  must be in the same block and have a compatible function type. For example:
+
+    int is_even(int n)
+    {
+      int odd(int i);
+      int even(int i) { return i == 0 || odd(i - 1); }
+      int odd(int i) { return i != 0 && even(i - 1); }
+      return even(n);
+    }
 
 o Syntax for specifying default values for function arguments added.
 
@@ -55,15 +80,61 @@ o Syntax for using multi-assign in function calls.
 
     add(({ 1, 2 }), 3);
 
+o Support for arguments to implicit lambdas added.
+
+  Implicit lambdas now behave as if they were declared as
+  lambda(mixed ... __ARGS__).
+
+  For example, this produces ({ 2, 4, 6 }):
+
+    array doubled = map(({ 1, 2, 3 })) { return 2 * __ARGS__[0]; };
+
+  Support for this feature can be detected with #ifdef __ARGS__.
+
+o Function local function declarations are now statements
+  (and not expressions). This means that there is no longer
+  any need to terminate them with a semicolon.
+
+o Function local class definitions are now statements
+  (and not expressions). This means that there is no longer
+  any need to terminate them with a semicolon.
+
+o The inherit statement's argument is now a proper
+  constant expression. This means that it is possible
+  to dynamically (at compile-time) generate the value
+  to be inherited, eg with Pike.ProxyFactory().
+
 o Support for sub-modules with names with an initial digit.
 
   This allows for module names like Standards.X.509.
+
+o Returning void
+
+  It is now possible to return void responses from void functions.
+
+    void a() { return; }
+    void b() { return a(); }
+
+o Syntax for annotating classes and symbols added.
+
+  For example, Override asks the compiler to check that Child.value
+  overrides an inherited symbol:
+
+    class Parent { int value = 1; }
+
+    class Child {
+      inherit Parent;
+      @Pike.Annotations.Override: int value = 2;
+    }
 
 o Major changes to the compiler type checker.
 
   - The type for the value 0 or UNDEFINED now needs to be
     declared explicitly. For convenience the symbol 'zero'
-    now evaluates to the type 'zero'.
+    now evaluates to the type 'zero'. For example, a string variable
+    that can be cleared to 0 can be declared as string|zero:
+
+      string|zero name = 0;
 
 o '__unknown__' type added.
 
@@ -77,12 +148,14 @@ o '__experimental__' type attribute added.
   This identifier is analogous to __deprecated__, but warns that
   the symbol is experimental rather than deprecated. There are
   also #pragmas {no_,}experimental_warnings that are analogous
-  to the #pragmas {no_,}deprecation_warnings.
+  to the #pragmas {no_,}deprecation_warnings. For example:
+
+    __experimental__ constant preview_api = 1;
 
 o '__factory__' type attribute added.
 
   This identifier is intended for function constants, to allow them
-  to be used as types (then being an alias for their return type.
+  to be used as types (then being an alias for their return type).
   This helps avoiding bugs like (seen in the wild):
 
     mixed err = catch { /* ... */ };
@@ -115,31 +188,9 @@ o Syntax for declaring and using generic types added.
 
 o Added the _Generic() special form for type-based selection, from C11.
 
-o Several modules have been updated to use generic types.
+    #define KIND(X) _Generic((X), int:"integer", default:"other")
 
-  - ADT.CircularList
-
-  - ADT.Heap
-
-  - ADT.Interval
-
-  - ADT.List
-
-  - ADT.LowLevelStack
-
-  - ADT.Scheduler
-
-  - ADT.Set
-
-  - ADT.Stack
-
-  - ADT.Trie
-
-  - Concurrent.Future
-
-  - Concurrent.Promise
-
-  They all default their generics to mixed in order to be backward-compatible.
+  KIND(42) selects "integer", and KIND("x") selects "other".
 
 o 'auto' type added.
 
@@ -148,7 +199,9 @@ o 'auto' type added.
 
   Typical use is as the type for variables in foreach when looping over
   complexly typed values, or as the type in macro-defined functions and
-  similar.
+  similar. For example, the compiler infers an integer type for total:
+
+    auto total = 2 + 3;
 
   auto can be used as return type for a function, it will be the
   type-union of all the types of the return statements in the
@@ -166,17 +219,23 @@ o typeof(X) can now be used as a type.
 
 o Shorthand for int(val..val) added: int(val) .
 
-  A syntax for when the range of an integer type only
-  contains a single value.
+  For example, int(42) answer = 42; declares a variable whose type
+  admits only the integer 42.
 
 o Shorthand for string(val..val) added: string(val) .
 
-  A syntax for when the range of a string type only
-  contains a single value.
+  For example, string('x') padding = "xxx"; declares a string whose
+  characters must all be 'x'.
 
 o Syntax for specifying the length of array and string types.
 
-  Eg string(4bit: 8bit) is 8-bit strings of lengths 0-15.
+  The first argument describes the length. For example:
+
+    array(3: int) rgb = ({ 255, 0, 0 });
+    string(4bit: 8bit) label = "Pike";
+
+  The array has exactly three integers. The string contains between zero
+  and fifteen 8-bit characters.
 
 o Syntax for specifying the type of named constants.
 
@@ -189,117 +248,16 @@ o Backward-compatible syntax for specifying the type of named constants.
   This syntax is intended for use by code that needs to be backward-
   compatible with Pike 8.0 and earlier.
 
-o ** operator added. It's exponentiation and works with most
-  combination of numerical types (int,float,Gmp.mpq,Gmp.mpf,Gmp.mpz)
-
-  `** and ``** operator overloading functions added.
-
-  This introduces one incompatible change: Previously the "pow"
-  function called a "_pow" function in the first argument if it was an
-  object. It has now been changed to also use `** (or, rather, pow()
-  is now implemented using predef::`**()).
-
-o __cast() added.
-
-  This efun performs a cast of a value to a specified type, where the type
-  may be specified either as a type value or as a string. It is intended
-  to help in implementing lfun::cast().
-
-o Binary or between a multiset and UNDEFINED is now behaves like
-  binary or between the multiset and the empty multiset.
-
-o Three pass compiler.
-
-  An extra pass of the compiler has been added. It is used to properly
-  resolve types in forward referring expressions, and is only run when
-  needed.
-
-o The preprocessor (aka cpp()) has several new features:
-
-  - It is now possible to customize the preprocessor and eg add
-    custom directives.
-
-  - Improved white-space fidelity.
-
-    White space characters that aren't '\r' are now kept unmodified in the
-    output. '\r' characters are removed if they are followed immediately
-    by a '\n' character, and are otherwise kept. This change makes cpp()
-    keep indentations, and improves the readability of the output from
-    Tools.Standalone.precompile.
-
-  - Support for C99-style varargs macros.
-
-  - Warn about redefining macros.
-
-    The preprocessor now warns if a macro is redefined with a non-equivalent
-    definition.
-
-  - #elifdef and #elseifdef
-
-    These work as a combined @[#else] and @[#ifdef] without
-    adding an extra level of nesting. Added from C23.
-
-  - #if __has_include()
-
-    This checks whether an include file is available. Added from C23.
-
-  - #embed and #if __has_embed()
-
-    This embeds integers read from an include file and checks whether
-    it is available respectively. Added from C23.
-
-  - #pragma disassemble
-
-    This directive is now available even in pikes compiled --without-debug.
-
-    The byte code output is now interleaved with the generated machine code
-    on selected architectures.
-
-  - #pragma experimental_warnings and #pragma no_experimental_warnings
-
-    These enable/disable warnings for use of experimental symbols
-    (default: enabled).
-
-  - #pragma no_strict_types
-
-    It is now possible to turn off the strict types mode for a section
-    of code.
-
-  - Some macros regarding the version of Unicode used by Pike have
-    been added: __STDC_ISO_10646__ and __UNICODE_VERSION__.
-
-o Complain about redundant backslash escapes.
-
-  The compiler now complains about redundant backslash escapes
-  in literal strings and character constants.
-
 o '__weak__' modifier added.
 
-  It is now possible to declare object variables to have weak references.
+  It is now possible to declare object variables to have weak references:
 
-o Support for arguments to implicit lambdas added.
+    class Cache {
+      __weak__ object|zero recent;
+    }
 
-  Implicit lambdas now behave as if they were declared as
-  lambda(mixed ... __ARGS__).
-
-  Support for this feature can be detected with #ifdef __ARGS__.
-
-o Function local function declarations are now statements
-  (and not expressions). This means that there is no longer
-  any need to terminate them with a semicolon.
-
-o Anonymous class definitions are now always expressions.
-
-o Function local class definitions are now statements
-  (and not expressions). This means that there is no longer
-  any need to terminate them with a semicolon.
-
-o The inherit statement's argument is now a proper
-  constant expression. This means that it is possible
-  to dynamically (at compile-time) generate the value
-  to be inherited, eg with Pike.ProxyFactory().
-
-o Complain about shadowed variant functions.
+  The garbage collector may clear recent when it is the only reference
+  to the object.
 
 o Syntax for generator (and restartable) functions added.
 
@@ -400,32 +358,132 @@ o Syntax for asynchronous functions added.
       f->on_await(continue::this_function);
       mixed x = yield(0);
 
-  - The main() function may return a Concurrent.Future (ie it may
-    be declared __async__) in which case the master object will
-    enter asynchronous mode, and stay around until the object is
-    fulfilled. This is thus similar to main() returning negative.
+  - main() may return a Concurrent.Future, including by being declared
+    __async__. The master runs the default backend until the future is
+    fulfilled. Like a negative return from main(), this keeps Pike running
+    after main() returns.
 
-o Simplified the Iterator API.
+o The preprocessor (aka cpp()) has several new features:
 
-  - Renamed Iterator API functions and made them LFUNs:
+  - It is now possible to customize the preprocessor and eg add
+    custom directives.
 
-    o index() ==> iterator_index()
+  - Improved white-space fidelity.
 
-    o value() ==> iterator_value()
+    White space characters that aren't '\r' are now kept unmodified in the
+    output. '\r' characters are removed if they are followed immediately
+    by a '\n' character, and are otherwise kept. This change makes cpp()
+    keep indentations, and improves the readability of the output from
+    Tools.Standalone.precompile.
 
-    o next() ==> iterator_next()
+  - Support for C99-style varargs macros. For example:
+
+      #define LOG(...) werror(__VA_ARGS__)
+
+    LOG("Read %d bytes.\n", 2) passes both arguments to werror().
+
+  - Warn about redefining macros.
+
+    The preprocessor now warns if a macro is redefined with a non-equivalent
+    definition.
+
+  - #elifdef and #elseifdef
+
+    These work as a combined #else and #ifdef without
+    adding an extra level of nesting. Added from C23.
+
+  - #if __has_include()
+
+    This checks whether an include file is available. Added from C23.
+    For example:
+
+      #if __has_include("optional.h")
+      #include "optional.h"
+      #elifdef USE_FALLBACK
+      constant enabled = 0;
+      #endif
+
+  - #embed and #if __has_embed()
+
+    This embeds integers read from an include file and checks whether
+    it is available respectively. Added from C23. For example, this
+    reads up to 16 bytes from banner.dat into an array, if it is available:
+
+      #if __has_embed("banner.dat")
+      constant banner = ({
+      #embed "banner.dat" limit(16)
+      });
+      #endif
+
+  - #pragma disassemble
+
+    This directive is now available even in pikes compiled --without-debug.
+
+    The byte code output is now interleaved with the generated machine code
+    on selected architectures.
+
+  - #pragma experimental_warnings and #pragma no_experimental_warnings
+
+    These enable/disable warnings for use of experimental symbols
+    (default: enabled).
+
+  - #pragma no_strict_types
+
+    It is now possible to turn off the strict types mode for a section
+    of code.
+
+  - Some macros regarding the version of Unicode used by Pike have
+    been added: __STDC_ISO_10646__ and __UNICODE_VERSION__.
+
+o Complain about redundant backslash escapes.
+
+  The compiler now complains about redundant backslash escapes
+  in literal strings and character constants.
+
+o Complain about shadowed variant functions.
+
+o The compiler accepts C2Y-style octal escapes and case ranges.
+
+  For example, "\o{101}" is "A", and case 1 ... 3: is equivalent to
+  the Pike syntax case 1..3:.
+
+
+Incompatible changes
+--------------------
+
+o Variables that may be set to 0 or UNDEFINED
+  now need to be declared accordingly. Note that this is not needed
+  for code that is compiled in Pike 8.0 or earlier compat mode.
+
+o The new stricter type checker may expose old bugs that the
+  old type checker did not find.
+
+o Named classes are always statements.
+
+  It is no longer possible to define a named
+  class in an expression. Such code has been observed, but none
+  where the name was actually used. Use an anonymous class instead.
+
+o Anonymous classes are always expressions.
+
+  It used to be possible (but typically not useful) to define
+  an anonymous class as a statement. Add a name for the class.
+
+o Iterator API changes.
+
+  - Use the public functions iterator_index(), iterator_value() and
+    iterator_next() in place of the old index(), value() and next()
+    methods. Iterator implementations provide the protected lfuns
+    _iterator_index(), _iterator_value() and _iterator_next().
 
   - Iterators now start at the position before the first element
-    to be iterated over. This position may be the the same
+    to be iterated over. This position may be the same
     position as after the last element.
 
-  - The only function that is required for an Iterator is
-    iterator_next(). It should advance the iterator one
-    element, and return UNDEFINED if the position is now
-    after the last element. It may return any other value
-    otherwise. The returned value will be used in place of
-    the values returned by iterator_index() and/or
-    iterator_value() if they do not exist.
+  - The only required lfun is _iterator_next(). It advances the iterator
+    one element and returns UNDEFINED after the last element. It may
+    return any other value otherwise. That value is used as the index or
+    value when the respective lfun is absent.
 
   - Restartable functions (or any other functions that have state)
     may be used as iterators:
@@ -435,585 +493,47 @@ o Simplified the Iterator API.
       }
       foreach(foo(2);; int val) { werror("val: %d\n", val); }
 
-o Machine code support for more architectures.
+o Floats are no longer by default sorted before added. This may reduce
+  the precision but increases the speed of adding large number of
+  floats by a factor of 500. Applications handling floats with large
+  differences in magnitude need to apply the appropriate sorting
+  before arithmetics. As `+ was the only operator that performed
+  sorting, and functions like Array.sum did not, this was already a
+  concern.
 
-  There's now machine code support for arm32 and arm64.
+o Returning UNDEFINED from `+ and ``+ is not allowed and will cause an
+  exception.
 
-o Fixed multiple integer over- and underflow bugs.
+o glob() has changed.
 
-o Extended sscanf %O
+  The main incompatibilities are that [ and \ are now special
+  characters in the pattern, and if you check the return value against
+  1 instead of checking if it's true, and use an array as the first
+  argument you will have to change your code.
 
-  sscanf() is now able to parse all base types that sprintf %O can
-  output. It can now also parse most literal constants pike accepts,
-  including integers prefixed with 0x and 0b, and floating point
-  numbers in scientific notation.
+  This is in order to extend the glob function to cover what
+  'standard' glob functions do:
 
-o Returning void
+  - glob() now accepts quotes (eg \* to match a single *) and
+    handles ranges (eg [abc] for a, b or c, [a-z0-9] for a single
+    character between a and z or 0-9).
 
-  It is now possible to return void responses from void functions.
+  - You can also negate a range using ^ or ! (eg [^a-zA-Z]).
 
-    void a() { return; }
-    void b() { return a(); }
+  - When the first argument (the pattern) to glob is an array, glob now
+    returns the pattern in the array that matched.
 
-o Cleaned up expression grammar.
+o hash() has been changed to use siphash. The old hash function is
+  available under the name hash_8_0(). Note that this is not a
+  cryptographic hash function.
 
-  The base expression grammar now mirrors that of the C-standard.
+o Errorcodes on NT are now unified.
 
-  This makes it easier to understand what the various expression
-  productions mean.
+  In cases where there is both an errorcode System.Exxx and a
+  System.WSAExxx the runtime will now always return the former.
+  This applies to eg System.ECONNRESET/System.WSAECONNRESET.
 
-o Added the unary +-operator (noop).
-
-
-Bug fixes
----------
-
-o System.Memory and Stdio.Buffer
-
-  Freeing or replacing memory used by a Stdio.Buffer now raises an error,
-  preventing access to freed storage. Explicit destruction of the
-  System.Memory object preserves the memory until the last buffer stops
-  using it, at which point it is released.
-
-o Postgres
-
-  Queries returning rows now return a usable result instead of failing
-  with "Bad result.". Freeing results no longer reports "Too many arguments".
-
-  Result references to their connections are now visible to the garbage
-  collector, allowing connection/result cycles to be collected. Results
-  also handle explicitly destructed connections without using their mutexes.
-
-o Gdbm
-
-  Assigning values through db[key] now works. indices() and values() now
-  return the database's keys and values instead of reporting an array-size
-  error.
-
-o Odbc
-
-  Connections opened with create_dsn() now detect the driver's character
-  width correctly. String columns no longer return raw UTF-16 bytes or
-  trailing garbage with affected drivers.
-
-o Parser.HTML
-
-  The garbage collector now tracks callback results waiting in the mixed
-  mode output queue. Cycles through these results, including references
-  back to the parser, can now be collected.
-
-o Debug.size_object()
-
-  Fixed a leaked node reference when traversing a nonempty multiset.
-  Freeing the multiset could subsequently abort a debug build.
-
-o predef::m_delete()
-
-  The expected-value argument is now checked for non-object values too.
-  Missing mapping entries return UNDEFINED instead of crashing.
-
-o Mappings
-
-  Destruct callbacks triggered by m_clear() now see an empty mapping
-  instead of freed values. Growth of weak mappings leaves weak-entry
-  cleanup to the garbage collector, avoiding callbacks that could see
-  or modify a partly rebuilt mapping.
-
-o Stdio.UDP
-
-  Read callbacks now receive the backend's current errno in debug builds,
-  instead of retaining an error from an earlier operation.
-
-o Image
-
-  Validate _decode() input after waiting for drawing threads, so a caller
-  changing the input array during the wait cannot cause a crash.
-
-o Odbc
-
-  Release connection mutexes after their last result or active call is
-  finished, including explicit destruction and error paths. Locking
-  declarations remain compatible with older C compilers.
-
-o Signals
-
-  Preserve notifications when the signal queue fills. Child exit statuses
-  are reaped and reported in interpreter context instead of passing
-  through a bounded pipe that could lose them and leave wait() stalled.
-
-o Gmp
-
-  Fixed incorrect bignum results for overflowing negative integer products
-  on AMD64. Conversion of signed double-width products now propagates the
-  borrow between words and avoids signed negation overflow.
-
-o Stdio.File
-
-  Descriptor-passing reads no longer discard descriptors because of stale
-  errno values or process the same control message twice after an exact-size
-  read. Concurrent and interrupted writes preserve newly queued descriptors
-  and correctly merge unsent descriptor queues.
-
-  Successful reads and EOF no longer report stale errno values. Reads
-  into buffers now preserve actual read errors and retry interrupted reads.
-
-  Fixed socket duplication on Windows to use the Winsock duplication
-  API. This prevents close errors and missing EOF notifications that
-  could hang subprocess output handling, notably under Wine.
-
-  Fixed a fatal error when interrupting or killing a thread blocked in
-  file I/O. Busy-thread cleanup now handles exceptions from interrupt
-  checks without unlinking the thread twice.
-
-  Fixed a race on POSIX and Windows where an interrupt arriving just
-  before a blocking call could leave the thread stuck in I/O. Wakeup
-  retries now continue until Pike handles the interrupt, and stop before
-  subsequent I/O.
-
-o NetUtils
-
-  Windows interface discovery now uses Winsock address and netmask queries
-  instead of relying on netstat output, which is unavailable under Wine.
-  Empty interface output is also handled without an indexing error.
-
-o Nettle
-
-  Fixed allocator mismatches when Pike and Nettle link separate static
-  GMP instances. Both now use Pike's GMP memory callbacks, preventing
-  crashes in elliptic-curve operations and TLS on Windows with dlmalloc.
-
-  Added support for Nettle 4.0, including its changed digest and HMAC
-  interfaces, SHA3 initialization, and removal of generic AES contexts.
-  Pike's truncated digest and authentication-tag APIs remain supported.
-  Also corrected CMAC state creation and update chaining.
-
-o GI
-
-  Constants declared with GObject or interface types now resolve to zero
-  instead of being dereferenced as object instances. This fixes crashes
-  when loading typelibs containing magic pointer constants, such as
-  Gdk 2.0's GDK_NO_BG.
-
-  The installer processes GTK events through Pike's default backend when
-  HAVE_BACKEND_INTEGRATION is available, avoiding context accessor
-  functions missing from older GLib typelibs.
-
-  Added get_default_main_context() to obtain a context wrapper directly
-  through GLib's C API even when its accessor functions are absent from
-  the typelib.
-
-  Boolean callback results are now returned to GLib, allowing idle and
-  timeout sources to remove themselves. Narrow return values from older
-  GI versions are handled correctly on 64-bit big-endian systems.
-
-o Concurrent.Future
-
-  delay() now preserves an explicitly assigned backend throughout its
-  internal callback chain, avoiding a dependency on the default backend.
-
-o predef::backtrace()
-
-  Improved handling of frames whose arguments are not fully initialized.
-
-o predef::{en,de}code_value()
-
-  Several fixes related to encoding and decoding of programs.
-
-o predef::getcwd()
-
-  Fixed a memory leak in the current directory cache.
-
-o ADT.CircularList
-
-  Fixed long standing buffer underrun issue.
-
-o Calendar
-
-  Hour, Minute, Second and Fraction factories in YMD calendars now declare
-  the extended YMD result types, matching the objects they create.
-
-o Charset
-
-  - Corrected the CODAR-U (ISO-IR 59) mapping. Arabic presentation forms
-    now decode to ordinary Unicode characters and combining sequences;
-    hamza and several letter mappings have also been corrected. The
-    encoding is many-to-one and is not fully reversible.
-
-  - Updated Unicode translation table for ISO IR-181 to follow n1818.
-
-  - The encoders now support encoding of characters outside the BMP.
-
-o Cpp
-
-  - Fixed line numbering issue when handling multi-line comments
-    in arguments to macros.
-
-  - Improved cleanup when preprocessor callbacks throw errors.
-
-o Compiler
-
-  - Recursive type comparisons now use the recursion fallback even when
-    an earlier comparison of the same types has been cached.
-
-  - Avoid a compiler crash when a constant follows an earlier compilation
-    error, including local, typed and explicitly soft-cast constants.
-
-  - Class self-references, sibling classes and qualified class values now
-    resolve to lexical programs in annotations and import expressions.
-    this_program also works in explicit constant expressions. Local
-    constructor constants retain their runtime parent bindings, avoiding
-    "Parent lost, cannot clone program" errors when cloning nested classes.
-
-  - Folding a constant logical AND preserves the left operand when it
-    short-circuits, even if the operand types are disjoint.
-
-  - Hexadecimal floating-point conversion now uses Pike's bundled double
-    converter to avoid incorrect rounding near halfway values and
-    subnormal boundaries with older libc versions.
-
-  - Constant folding preserves explicit casts to mixed when argument
-    lists are checked again after optimization. This prevents erroneous
-    argument-type errors for cast array, mapping and multiset expressions.
-
-  - sizeof() of a variadic multiplication no longer produces an invalid
-    call or drops spliced operands. The size optimization requires exactly
-    two arguments, including when arguments are supplied through splices.
-
-  - Negating a propagated -2147483648 no longer wraps on 32-bit x86,
-    SPARC and PowerPC. Signed-minimum negated immediates use the generic
-    opcode for bignum promotion; 64-bit SPARC widens before negating.
-    AMD64 local additions of this immediate also avoid an overflowing
-    sign reversal when restoring a local before arithmetic replay.
-
-  - Preserve inferred type-variable bindings from fully matching union
-    branches. This fixes lost character ranges in string joins involving
-    both wide and ASCII strings.
-
-  - Syntax errors in constant initializers, e.g. "constant x = ;", now
-    produce compilation errors instead of crashing during error recovery.
-
-  - Array, mapping and multiset literals no longer reuse equal mutable
-    containers obtained through compile-time lookup in another object.
-    Later changes to those containers no longer affect literal values.
-
-  - Compiling arithmetic with -2147483648 no longer hangs on AMD64.
-    Signed-minimum immediates are emitted without overflowing negation;
-    subtraction uses its C fallback when sign flipping is unrepresentable.
-
-  - Inheritance errors involving unfinished programs now identify the base's
-    source location and show the references that started nested compilations.
-    This helps locate circular dependencies introduced through type references.
-
-  - Compile-time lookup with '.' preserves the declared types of indexed
-    values, including custom attributes and deprecation warnings.
-
-  - Constants initialized with anonymous classes or enums retain their
-    declared visibility instead of becoming implicitly private.
-
-  - Enum types no longer implicitly include zero when none of their
-    enumerators has that value.
-
-  - Getter return types are now inferred correctly when the getter has
-    optional parameters. Argument-type filtering handles named and
-    attributed types consistently, and internal helpers retain generic
-    operator-overload information and count required arguments correctly.
-
-  - Invalid operator arguments involving factory functions, e.g.
-    "text" / Regexp(pattern), now produce compilation errors instead of
-    aborting the compiler.
-
-  - Constant integers outside the 32-bit signed range no longer
-    get their types mapped to int(-0x80000000) or int(0x7fffffff),
-    (depending on sign) but instead keep the generic int type.
-    This fixes issues where the type resolution system derived
-    erroneous types from the truncated types.
-
-  - Under some circumstances the compiler would insert erroneous
-    F_ESCAPE_CATCH opcodes. This could cause very strange
-    runtime errors.
-
-  - The compiler could get confused by combinations of labels
-    with inline functions or constant expressions.
-
-  - The type checker now checks that operator assignment
-    expressions are valid.
-
-  - The safe-indexing operators (->?, [?] and (?)) now short-circuit
-    the expression when the operand is false. Previously later unsafe
-    operators were still applied.
-
-  - The compiler now allows some C2Y syntax.
-
-  - Fixed allocation of parent information for nested classes.
-
-o Crypto & Nettle
-
-  - Fixed POLY1305 and UMAC32 MAC calculation.
-
-  - IGE and ABC cipher modes now use the entire initialization vector.
-
-  - Fixed reference handling in PCBC mode.
-
-  - HKDF.extract() now returns the extracted key, and HKDF.expand()
-    rejects output lengths exceeding the limit in RFC 5869.
-
-  - AES128_CTR_DRBG now checks that it has been seeded before use.
-
-o Image.JPEG
-
-  Fixed a remaining 64-bit portability issue in image transformations.
-
-o Parser.ECMAScript
-
-  Fixed handling of template strings containing nested expressions.
-
-o Runtime
-
-  - Fixed AMD64 machine-code array indexing with local operands, including
-    crashes on invalid operand types, out-of-bounds reads with large
-    negative indices, and leaked array references.
-
-  - The runtime could get confused by PROGRAM_DESTRUCT_IMMEDIATE
-    objects having destruct callbacks under some circumstances.
-
-  - A signal handler for SIGCHLD is now always installed. On some
-    operating systems (eg FreeBSD) system calls are apparently
-    not interrupted when ignored signals are received. By always
-    installing a SIGCHLD signal handler, we can guarantee that
-    pthread_kill(THREAD, SIGCHLD) will interrupt the specified thread.
-
-  - Added clear_signal_mask() to allow a second delivery of a signal while
-    its current Pike callback is still running.
-
-  - Fixed garbage collection destruction order when several strong
-    references point to the same object.
-
-  - Improved hashing of functions belonging to the same object.
-
-o Operator functions
-
-  - Calling operator functions with more than two arguments will now
-    work correctly for objects, where previously only the first two
-    objects where added.
-
-  - When adding arrays, multisets and mappings, UNDEFINED will now
-    always be ignored. Previously it was only ignored when first in the
-    argument list, otherwise an exception would be thrown.
-
-  - Adding UNDEFINED with UNDEFINED now results in UNDEFINED
-    (rather than 0).
-
-  - The LFUNs will now be called with a consistent number of
-    arguments. Pike implementations rarely implemented varargs on
-    operator LFUNs, so this change should address many potential hidden
-    errors.
-
-  - Most operators that use LFUNs now have types that check
-    that the arguments to the corresponding LFUN are correct.
-
-o ADT.OrderedMapping
-
-  Adding duplicate keys now replaces the existing keys.
-
-o GTK2
-
-  Support GTK2.8 and earlier again.
-
-  RcStyle()->set_ythickness() now accepts its integer argument correctly.
-
-  Fixed list and tree insertion after a sibling, text iterator comparison,
-  and the AboutDialog documenters setter. GTK2.Image.get_animation() now
-  returns zero when no animation is present. GDK2.Region.intersect() now
-  computes the intersection, and Pango.TabArray.get_tabs() returns all
-  entries.
-
-o Pike.Backend
-
-  Use a separate kqueue exception filter for out-of-band reads when
-  available (eg on OpenBSD). Urgent-data callbacks now work while
-  ordinary data is queued, and are restored correctly after fork().
-
-  The kqueue backend now reports failed nonblocking connections as
-  errors even when the kernel returns only a write event. Previously
-  these could invoke the success callback on eg OpenBSD.
-
-  Backend callbacks throwing errors could cause backends to
-  enter a state where they got stuck throwing "Backend already
-  running - cannot reenter.". This was typically triggered via
-  the Stdio.sendfile() result callback.
-
-o Process.Process
-
-  Fixed forkd startup and request handoff races between concurrent callers.
-  Request channels remain open until acknowledged, and failed submissions
-  and helper death before acknowledgement report errors instead of hanging.
-  Forkd status reporting is deferred out of native process callbacks to
-  prevent interrupted packet construction and duplicate terminal packets.
-
-  Unexpected closure of the forkd connection now completes unfinished
-  processes with status 255 and notifies the callback once. wait() returns
-  the completed result, and polling stops after closure. A previously
-  received exit status is preserved. Closure during a callback is deferred
-  until buffered forkd packets have been processed.
-
-o Protocols.HTTP.Server
-
-  The server module will now read payloads for HTTP PUT requests, just
-  as any other method. Previously it would stop reading the body and
-  it was up to the caller to read enough data from the socket and
-  combine with already read data.
-
-  Setting "connection" header in the "extra_heads" to Request object
-  method response_and_finish() will now control if keep-alive should be
-  used or not. Otherwise it will be decided by the clients request
-  headers, as previously.
-
-  The headers "content-type", "content-range", "content-length",
-  "server", "date" and "last-modified" will not be added or
-  overwritten if provided in the "extra_heads".
-
-  Header names in "extra_heads" will not have their case modified.
-
-  Improved validation of request framing and generated headers to
-  protect against request smuggling and header injection. Request size
-  limits now also apply to chunked requests, and request headers are
-  limited to 16 KB.
-
-  Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
-  chunked response headers and TLS renegotiation.
-
-o Protocols.HTTP.Query
-
-  Fixed timeout calculation for asynchronous requests.
-
-o SSL
-
-  Improved session reuse and handling of session tickets, key exchange
-  errors and the maximum fragment length extension.
-
-  - The default signature algorithms of SSL.Context now include Ed448
-    when Crypto.ECC.Curve448 is available.
-
-  - TLS 1.2 clients now accept server key exchanges signed with
-    EdDSA, as sent by servers with Ed25519 and Ed448 certificates.
-
-  - TLS 1.2 servers with Ed25519 and Ed448 certificates now sign
-    with EdDSA, and Ed448 certificates no longer need the x448 group.
-
-  - Servers now choose key exchanges by the type of the certificate's
-    own key, not the type of the key that signed it. Eg ECDSA
-    certificates issued by RSA CAs now work.
-
-  - TLS 1.2 servers now match certificates signed with RSA and
-    SHA-512 against the client's rsa_pkcs1_sha512 signature
-    algorithm. A server with RSA certificates signed with SHA-256 and
-    SHA-512 now sends the one the client lists, whatever order they
-    were added in.
-
-o SSL.File: Propagate fatal alerts to close and write callbacks.
-
-  SSL did not call the close_callback on SSL.File()s that connect outgoing
-  and abort the handshake by sending fatal alerts to the server.
-
-  Fatal alerts generated locally (ie due to broken data from peer)
-  are now signalled on the close and write callbacks with errno set
-  to ECONNABORTED and fatal alerts received from the peer have errno
-  set to ECONNRESET.
-
-o Standards.IIM
-
-  IPTC values are decoded independently, preserving ISO-2022 charset
-  declarations. Malformed UTF-8 values fall back to ISO-8859-1 without
-  affecting the decoding of other values in the same file.
-
-o Standards.JSON and Standards.JSON5
-
-  encode() now allows other threads to run every now and then.
-
-o Standards.PEM, Standards.PKCS and Standards.X509
-
-  Improved handling of malformed PEM data, unknown certificate OIDs
-  and curves, and invalid RSA keys. Fixed PKCS.PFX decoding and X.509
-  certificate date encoding for 2050 and later.
-
-o Standards.URI
-
-  URIs containing CR, LF or NUL are now rejected.
-
-o Stdio.File, Stdio.Port
-
-  Work around OpenBSD hangs in blocking TCP connect() and accept(),
-  including the TCP socketpair fallback. The C implementation now uses
-  nonblocking system calls internally while preserving blocking behavior
-  for Pike callers.
-
-  This defaults to OpenBSD. Use --enable-socket-wakeup-workaround or
-  --disable-socket-wakeup-workaround to override it.
-
-o Windows long paths.
-
-  pike.exe declares long-path awareness. On Windows 10 version 1607 and
-  later, supported Win32 filesystem operations can use long paths when
-  the host has enabled the LongPathsEnabled policy.
-
-  To enable the machine-wide setting from an elevated prompt during
-  installation, run:
-
-    msiexec /i Pike.msi PIKE_ENABLE_LONG_PATHS=1
-
-  By default the MSI leaves this setting alone. Repair and uninstall
-  leave the setting under the administrator's control.
-
-o Stdio.File: Support concurrent close() during read() and write().
-
-  Previously this had an inconsistent behavior.
-
-o Stdio.Port
-
-  Improved handling of accept callbacks that have been destructed or
-  throw errors.
-
-o Thread
-
-  - interrupt() now passes along the supplied message.
-
-  - Fixed a condition variable race on NT.
-
-o Tools.Standalone.autodoc_to_split_html
-
-  - Fixed some navigation issues for enums.
-
-  - Fixed rendering of non-inherited symbols when there is a circular inherit.
-
-  - Avoid invalid simplification of references.
-
-o Tools.Standalone.pv
-
-  Support Gtk 3.0 and Gtk 4.0 via the GI module.
-
-
-Incompatible changes
---------------------
-
-o Require GMP 4.1 or later.
-
-  Support for compiling Pike without bignums or with ancient
-  GMP has been removed.
-
-o As mentioned above; variables that may be set to 0 or UNDEFINED
-  now need to be declared accordingly. Note that this is not needed
-  for code that is compiled in Pike 8.0 or earlier compat mode.
-
-o The new stricter type checker may expose old bugs that the
-  old type checker did not find.
-
-o Iterator API changed. See "Simplified the Iterator API" above.
-
-o Concurrent
-
-  Pike 8.0 compatibility mode provides AggregateState as an extension point
-  for aggregation diagnostics. It uses the Pike 9.0 AggregatedPromise
-  implementation and supports subclasses that customize diagnostic output.
+o Gz.crc32 and Nettle.crc32c now only return positive results.
 
 o Fuse
 
@@ -1021,6 +541,8 @@ o Fuse
   Several Operations callbacks now receive the handle returned by
   open() or opendir(). The readdir() callback API has been extended
   with directory offsets and optional file information.
+
+o Some GL constants have been renamed to match the documentation.
 
 o Regexp.PCRE
 
@@ -1032,7 +554,7 @@ o Regexp.PCRE
 o Serializer
 
   The serialization API has changed in several ways.
-  See "New modules and functions"/"Serializer" below.
+  See "Enhancements to existing modules and functions"/"Serializer" below.
 
 o Sql.Sql is no longer a wrapper class, but a function.
 
@@ -1066,6 +588,13 @@ o Stdio.Port now has a default id of itself (as documented).
 
   Previously the default id for Stdio.Port objects was 0.
 
+o Stdio.UDP()->send() no longer throws errors on EMSGSIZE and EWOULDBLOCK.
+
+o String.trim_all_whites() renamed String.trim().
+
+o RegGetValue(), RegGetKeyNames(), RegGetKeyValues(), openlog(),
+  syslog() and closelog() have been moved to System.
+
 o Thread.Farm()->run() et al now return Concurrent.Future objects.
 
   Previously they returned Thread.Farm.Result objects (which had
@@ -1078,77 +607,19 @@ o Thread.Mutex()->lock() and Thread.Condition()->wait() et al.
   signal handler context. Previously such code was prone to
   cause dead-locks. See also Pike.signal_contextp() below.
 
-o Named classes are always statements.
-
-  As mentioned above, it is no longer possible to define a named
-  class in an expression. Such code has been observed, but none
-  where the name was actually used. Use an anonymous class instead.
-
-o Anonymous classes are always expressions.
-
-  It used to be possible (but typically not useful) to define
-  an anonymous class as a statement. Add a name for the class.
-
-o Errorcodes on NT are now unified.
-
-  In cases where there is both an errorcode System.Exxx and a
-  System.WSAExxx the runtime will now always return the former.
-  This applies to eg System.ECONNRESET/System.WSAECONNRESET.
-
-o Gz.crc32 and Nettle.crc32c now only return positive results.
-
-o glob() has changed.
-
-  The main incompatibilities are that [ and \ are now special
-  characters in the pattern, and if you check the return value against
-  1 instead of checking if it's true, and use an array as the first
-  argument you will have to change your code.
-
-  This is in order to extend the glob function to cover what
-  'standard' glob functions do:
-
-  - glob() now accepts quotes (eg \* to match a single *) and
-    handles ranges (eg [abc] for a, b or c, [a-z0-9] for a single
-    character between a and z or 0-9).
-
-  - You can also negate a range using ^ or ! (eg [^a-zA-Z]).
-
-  - When the first argument (the pattern) to glob is an array, glob now
-    returns the pattern in the array that matched.
-
-o hash() has been changed to use siphash. The old hash function is
-  available under the name hash_8_0(). Note that this is not a
-  cryptographic hash function.
-
-o Stdio.UDP()->send() no longer throws errors on EMSGSIZE and EWOULDBLOCK.
-
 o When a thread exits by throwing, the thrown value is propagated to
   wait() which in turn will throw the value further. Previously it
   was sent directly to master()->handle_error().
-
-o String.trim_all_whites() renamed String.trim().
-
-o Floats are no longer by default sorted before added. This may reduce
-  the precision but increases the speed of adding large number of
-  floats by a factor of 500. Applications handling floats with large
-  differences in magnitude need to apply the appropriate sorting
-  before arithmetics. As `+ was the only operator that performed
-  sorting, and functions like Array.sum did not, this was already a
-  concern.
-
-o Returning UNDEFINED from `+ and ``+ is not allowed and will cause an
-  exception.
-
-o RegGetValue(), RegGetKeyNames(), RegGetKeyValues(), openlog(),
-  syslog() and closelog() have been moved to System.
-
-o Some GL constants have been renamed to match the documentation.
 
 o See also the section about Removed features and modules.
 
 
 New modules and functions
 -------------------------
+
+o predef::clear_signal_mask()
+
+  Allows another delivery of a signal while its Pike callback is running.
 
 o predef::m_add()
 
@@ -1158,6 +629,11 @@ o predef::tzname()
 
   Returns an array with the names of the non-dst and dst timezones.
 
+o ADT.Scheduler & ADT.TreeScheduler
+
+  These are variants of ADT.Heap where elements typically aren't
+  removed from the heap.
+
 o annotations(), lfun::_annotations() and ::_annotations()
 
   Inspect annotations on symbols, in the same order as indices(). Each
@@ -1165,21 +641,6 @@ o annotations(), lfun::_annotations() and ::_annotations()
   repeated values are preserved. Optional recursive collection includes
   annotations from enclosing inherits. Objects can overload _annotations();
   ::_annotations() provides access to the built-in implementation.
-
-o Program.annotations()
-
-  Returns class annotations as an array, or zero if there are none.
-  An optional flag excludes annotations added through inherits.
-
-o Program.inherit_annotations()
-
-  Returns the annotations on each direct inherit, in the order used by
-  Program.inherit_list().
-
-o ADT.Scheduler & ADT.TreeScheduler
-
-  These are variants of ADT.Heap where elements typically aren't
-  removed from the heap.
 
 o Apple.Keychain
 
@@ -1190,31 +651,11 @@ o __builtin.Sql
 
   Generic base classes for Sql API modules.
 
-o Filesystem.Zip
+o __cast() added.
 
-  New filesystem class with support for operation on Zip files.
-
-o Function.bind()
-
-  Partially evaluate a function. Similar to Function.curry, but with
-  better granularity.
-
-o GI.repository
-
-  Implementation of GObject-Introspection. Indexing this module
-  will load (and compile) the corresponding GObject namespace.
-  This adds support for eg Gtk 4.0.
-
-o Image.AVIF
-
-  Support for the AV1 Image Format (aka AVIF).
-
-o Standards.HPack (RFC 7541)
-o Stdio.FakePipe
-
-  A simulated Stdio.Pipe.
-
-o Parser.Markdown
+  This efun performs a cast of a value to a specified type, where the type
+  may be specified either as a type value or as a string. It is intended
+  to help in implementing lfun::cast().
 
 o Crypto.AES.OCB etc
 
@@ -1240,14 +681,36 @@ o Crypto.SHA256.balloon() (and others)
   This is a memory-hard password hashing algorithm. It requires Nettle 3.9
   or later.
 
-o GL
+o Filesystem.Zip
 
-  Added some missing functions.
+  New filesystem class with support for operation on Zip files.
+
+o Function.bind()
+
+  Partially evaluate a function. Similar to Function.curry, but with
+  better granularity.
+
+o GI.get_default_main_context()
+
+  Returns a context wrapper through GLib's C API, including when its
+  accessor functions are absent from the typelib.
+
+o GI.repository
+
+  Implementation of GObject-Introspection. Indexing this module
+  will load (and compile) the corresponding GObject namespace.
+  This adds support for eg Gtk 4.0.
+
+o Image.AVIF
+
+  Support for the AV1 Image Format (aka AVIF).
 
 o Parser.ECMAScript
 
   This module simply provides a token splitter for
   ECMAScript/JavaScript.
+
+o Parser.Markdown
 
 o Parser.Typelib
 
@@ -1278,16 +741,6 @@ o Pike.DestructImmediate
   than at some arbitrary time "soon"). This class should be used
   for any classes that are (or hold) locks or similar.
 
-o Pike.NoExplicitDestruct
-
-  Objects of classes that inherit Pike.NoExplicitDestruct reject explicit
-  destruct() calls. Normal cleanup through reference counting and garbage
-  collection is unaffected. The restriction also propagates when inheriting
-  native classes with the PROGRAM_NO_EXPLICIT_DESTRUCT flag.
-
-  Thread.Thread now inherits Pike.NoExplicitDestruct instead of setting
-  the restriction directly.
-
 o Pike.InhibitDestruct
 
   Objects of classes that inherit Pike.InhibitDestruct may
@@ -1308,6 +761,16 @@ o Pike.LiveBacktraceFrame
   to eg examine (and change) local variables, and is intended
   for debugger use.
 
+o Pike.NoExplicitDestruct
+
+  Objects of classes that inherit Pike.NoExplicitDestruct reject explicit
+  destruct() calls. Normal cleanup through reference counting and garbage
+  collection is unaffected. The restriction also propagates when inheriting
+  native classes with the PROGRAM_NO_EXPLICIT_DESTRUCT flag.
+
+  Thread.Thread now inherits Pike.NoExplicitDestruct instead of setting
+  the restriction directly.
+
 o Pike.ProxyFactory()
 
   This is a function that generates a proxy class for objects
@@ -1318,38 +781,37 @@ o Pike.signal_contextp()
   This function returns whether the current thread is running
   in a signal handler context or not.
 
-o Process.Process
+o Program.annotations()
 
-  Support using Stdio.Fd for "cwd" and "chroot" on OSes that
-  have fchdir(2).
+  Returns class annotations as an array, or zero if there are none.
+  An optional flag excludes annotations added through inherits.
 
-o Protocols.LysKOM
+o Program.inherit_annotations()
 
-  Updated to protocol version 11.
+  Returns the annotations on each direct inherit, in the order used by
+  Program.inherit_list().
+
+o Protocols.Bittorrent.DHT
+
+o Protocols.HTTP2
 
 o Regexp.PCRE2
 
   Support libpcre2, including wide strings and JIT compilation through
   the Studied class. The old PCRE module is available as Regexp.PCRE1.
 
-o Web.Auth & Web.Api
-o Web.EngineIO & Web.SocketIO
-o Protocols.HTTP2
-o Bittorrent.DHT
-o Standards.MsgPack
+o Standards.HPack (RFC 7541)
 
 o Standards.JSONPath
 
   Implementation of the RFC 9535 standard for addressing stuff
   in JSON data.
 
-o System.Memory
+o Standards.MsgPack
 
-  Support mmapping of devices on relevant platforms.
+o Stdio.FakePipe
 
-o System
-
-  Added set_file_atime() and set_file_mtime() as per documentation.
+  A simulated Stdio.Pipe.
 
 o Stdio.PROP_INTERRUPTIBLE
 
@@ -1357,6 +819,10 @@ o Stdio.PROP_INTERRUPTIBLE
   On Windows this selects native pipes using CancelSynchronousIo(),
   available starting with Vista / Server 2008. Socket-based pipes do not
   provide this capability there. Existing pipe() defaults are unchanged.
+
+o System
+
+  Added set_file_atime() and set_file_mtime() as per documentation.
 
 o Thread.THREAD_SUPPORTS_IO_INTERRUPTS
 
@@ -1366,86 +832,13 @@ o Thread.THREAD_SUPPORTS_IO_INTERRUPTS
   for I/O to complete. On Windows this uses CancelSynchronousIo(), detected
   at runtime and available starting with Vista / Server 2008.
 
-o Thread.Mutex
+o Web.Auth & Web.Api
 
-  - Implemented support for multiple readers / single writer
-    operation by adding shared_lock() and try_shared_lock().
-
-  - Asynchronous locking added with future_lock() and
-    future_shared_lock().
+o Web.EngineIO & Web.SocketIO
 
 
-New features
-------------
-
-o Math.Transforms.FFT
-
-  Support FFTW 3.x, while retaining support for FFTW 2.x. Fix the mirrored
-  real part of forward transforms, avoid rounding results to single
-  precision, and reject empty or malformed input safely. The two output
-  arrays contain real and imaginary parts, as clarified in the documentation.
-
-o Command-line options
-
-  - It is now possible to define function-style macros with the
-    command-line option '-D'. Eg:
-
-      $ pike '-DFOO(X)=X'
-
-o Compiler and runtime performance
-
-  Arrays of constant strings infer their element type directly from the
-  argument union, avoiding repeated generic type binding. This speeds up
-  compilation of large string tables while preserving custom attribute
-  callbacks.
-
-  Integer type unions can share an unchanged suffix directly after checking
-  its boundary, avoiding repeated traversal and temporary references. This
-  reduces compilation time for large unions of disjoint integer ranges.
-
-  Executable-memory allocation now uses larger chunks and skips free
-  lists that cannot satisfy a request. This reduces compilation slowdown
-  after many programs have been compiled and freed in a long-running
-  process.
-
-  Builtin arithmetic on two known integers computes its result type
-  directly, preserving integer ranges while avoiding general overload
-  resolution during compilation. Integer comparisons also bypass overload
-  resolution, including unions and intersections known to be compatible
-  with integers.
-
-  Addition to local object variables can use destructive addition when
-  unaliased. This avoids repeated buffer copying in String.Buffer loops.
-
-  String slicing keeps suffix allocation out of the common lookup and
-  copying path, avoiding unnecessary register saves during ordinary slices.
-
-  Binary expressions now use the declared operator precedence directly,
-  avoiding parser reductions through every binary precedence level.
-
-  Parser.HTML uses cached delimiter and whitespace tables to speed up
-  scans of byte strings. Wide-string scans retain the general scanner.
-
-  The x86 CRC string hasher uses a fast path for strings shorter than eight
-  bytes, avoiding alignment handling while preserving hash values.
-
-  Sorting now skips already ordered subranges of at least 17 elements.
-  This avoids unnecessary quicksort partitioning for ordered data and
-  sorted runs, including integer, string and object arrays.
-
-  Reduced type checking overhead by caching type operations and avoiding
-  unnecessary temporary types and mappings. Also reduced function call
-  frame allocation overhead and recursion during local variable binding.
-
-  Switch statements with small integer case ranges now use mapping lookup
-  when there are at least 16 case endpoints and expanding the ranges would
-  grow the lookup table by at most 16 times.
-
-o Runtime support for C11-threads
-
-  - The runtime will now use C11 threads on non NT if pthreads
-    are not available. This is mostly relevant for platforms
-    that are both not NT and not POSIX-based.
+Enhancements to existing modules and functions
+----------------------------------------------
 
 o predef::backtrace()
 
@@ -1492,6 +885,13 @@ o predef::sprintf()
     the field width. This allows wrapping text without padding each line
     to the full column width, using eg "%;*-=s".
 
+o predef::sscanf()
+
+  sscanf() is now able to parse all base types that sprintf %O can
+  output. It can now also parse most literal constants pike accepts,
+  including integers prefixed with 0x and 0b, and floating point
+  numbers in scientific notation.
+
 o ADT.CircularList
 
   Added replace_{back,front}().
@@ -1525,11 +925,13 @@ o Calendar.mkrules
 
   - Fix issue with %s in zone abbreviation.
 
-o CompilerEnvironment()->lock()
+o Concurrent
 
-  Access to the compiler lock.
+  Pike 8.0 compatibility mode provides AggregateState as an extension point
+  for aggregation diagnostics. It uses the Pike 9.0 AggregatedPromise
+  implementation and supports subclasses that customize diagnostic output.
 
-o Concurent.Future
+o Concurrent.Future
 
   - Improved signal-safety.
 
@@ -1564,6 +966,36 @@ o Fuse
 
   - Many Operations callbacks are now optional.
 
+o Generic types in modules
+
+  - ADT.CircularList
+
+  - ADT.Heap
+
+  - ADT.Interval
+
+  - ADT.List
+
+  - ADT.LowLevelStack
+
+  - ADT.Scheduler
+
+  - ADT.Set
+
+  - ADT.Stack
+
+  - ADT.Trie
+
+  - Concurrent.Future
+
+  - Concurrent.Promise
+
+  They all default their generics to mixed in order to be backward-compatible.
+
+o GL
+
+  Added some missing functions.
+
 o Gmp
 
   - Gmp.mpf now uses MPFR when available, providing exact precision
@@ -1571,19 +1003,9 @@ o Gmp
 
   - Improved support for GMP 5.0 and later.
 
-o Graphics.Graph
-
-  Fix rendering of line-style legend plupps.
-
-o GTK2
-
-  Multiple runtime fixes.
-
 o Image.ANY
 
-  - Fixed detection of XWD.
-
-  - Added detection of NEOChrome format.
+  Added detection of NEOChrome format.
 
 o Image.DSI
 
@@ -1626,9 +1048,9 @@ o MasterObject
 
   - cast_to_program() and cast_to_object() should now be thread safe.
 
-  - main() may now return a Concurrent.Future object, in which case
-    the default backend will be started, and the pike interpreter
-    will terminate when the Concurrent.Future object is fulfilled.
+o Math.Transforms.FFT
+
+  Support FFTW 3.x while retaining support for FFTW 2.x.
 
 o Mysql.SqlTable
 
@@ -1652,11 +1074,6 @@ o Mysql.SqlTable
     This makes it easier to make wrappers for db_conn that wrap
     big_query() et al.
 
-o Netutils
-
-  Support ip(8) in addition to ifconfig(8). Some distributions of Linux
-  no longer provide ifconfig(8) by default, so support ip(8) too.
-
 o Nettle.BlockCipher16
 
   - Add support for RFC 5649-style key wrapping.
@@ -1664,6 +1081,11 @@ o Nettle.BlockCipher16
   - Move RFC3394 support to wrap_key() and unwrap_key().
 
   - The submodule KW is no more. Its API was not suitable for use.
+
+o NetUtils
+
+  Support ip(8) in addition to ifconfig(8). Some distributions of Linux
+  no longer provide ifconfig(8) by default, so support ip(8) too.
 
 o Parser.Markdown
 
@@ -1686,6 +1108,11 @@ o Pike.get_runtime_info
   - "running_on_valgrind" contains the number of nested valgrinds
     the runtime is running under (if any).
 
+o Process.Process
+
+  Support using Stdio.Fd for "cwd" and "chroot" on OSes that
+  have fchdir(2).
+
 o Protocols.DNS
 
   - Protocols.DNS now supports encoding and decoding CAA RRs.
@@ -1693,6 +1120,10 @@ o Protocols.DNS
   - Classes derived from Protocols.DNS.server may now override
     report_decode_error() and handle_decode_error() to change how
     errors while decoding a DNS packet are reported and handled.
+
+o Protocols.LysKOM
+
+  Updated to protocol version 11.
 
 o Protocols.WebSocket
 
@@ -1854,13 +1285,13 @@ o Standards.PKCS
 
   Support PKCS#8 private keys.
 
-o Standards.UUID.UUID
-
-  Stricter parsing of hexadecimal UUIDs.
-
 o Stdio.Fd
 
   - Support changing directory relative to an open file.
+
+o Stdio.File: Support concurrent close() during read() and write().
+
+  Previously this had an inconsistent behavior.
 
 o String
 
@@ -1875,7 +1306,9 @@ o System.LookupAccountName(), etc [NT]
   Several NT-specific functions now support wide strings
   as arguments and as output.
 
-o The self testing framework now supports *.test-files.
+o System.Memory
+
+  Support mmapping of devices on relevant platforms.
 
 o Thread
 
@@ -1889,16 +1322,14 @@ o Thread
     that they are used together with. This ensures that the correct
     Thread.Mutex is aways used.
 
-o Thread.Farm
-
-  Errors thrown via run_async() are now reported.
-
 o Thread.Mutex
 
-  Add future_{,shared_}lock().
+  - Implemented support for multiple readers / single writer
+    operation by adding shared_lock() and try_shared_lock().
 
-  These return a Concurrent.Future(<Thread.MutexKey>) corresponding
-  to the respective {,shared_}lock().
+  - Asynchronous locking added with future_lock() and
+    future_shared_lock(). They return a Concurrent.Future(<Thread.MutexKey>)
+    corresponding to lock() and shared_lock(), respectively.
 
 o Tools.Hilfe
 
@@ -1925,6 +1356,10 @@ o Tools.Standalone.precompile
   - Attempt to keep comments in place for EXTRA. This fixes some issues
     where autodoc comments were moved around.
 
+o Tools.Standalone.pv
+
+  Support Gtk 3.0 and Gtk 4.0 via the GI module.
+
 o Unicode 18.0.0.
 
 o Unicode.is_whitespace()
@@ -1933,22 +1368,602 @@ o Unicode.is_whitespace()
   character or not.
 
 
+Compiler and runtime improvements
+---------------------------------
+
+o Three pass compiler.
+
+  An extra pass of the compiler has been added. It is used to properly
+  resolve types in forward referring expressions, and is only run when
+  needed.
+
+o Cleaned up expression grammar.
+
+  The base expression grammar now mirrors that of the C-standard.
+
+  This makes it easier to understand what the various expression
+  productions mean.
+
+o Compiler and runtime performance
+
+  Arrays of constant strings infer their element type directly from the
+  argument union, avoiding repeated generic type binding. This speeds up
+  compilation of large string tables while preserving custom attribute
+  callbacks.
+
+  Integer type unions can share an unchanged suffix directly after checking
+  its boundary, avoiding repeated traversal and temporary references. This
+  reduces compilation time for large unions of disjoint integer ranges.
+
+  Executable-memory allocation now uses larger chunks and skips free
+  lists that cannot satisfy a request. This reduces compilation slowdown
+  after many programs have been compiled and freed in a long-running
+  process.
+
+  Builtin arithmetic on two known integers computes its result type
+  directly, preserving integer ranges while avoiding general overload
+  resolution during compilation. Integer comparisons also bypass overload
+  resolution, including unions and intersections known to be compatible
+  with integers.
+
+  Addition to local object variables can use destructive addition when
+  unaliased. This avoids repeated buffer copying in String.Buffer loops.
+
+  String slicing keeps suffix allocation out of the common lookup and
+  copying path, avoiding unnecessary register saves during ordinary slices.
+
+  Binary expressions now use the declared operator precedence directly,
+  avoiding parser reductions through every binary precedence level.
+
+  Parser.HTML uses cached delimiter and whitespace tables to speed up
+  scans of byte strings. Wide-string scans retain the general scanner.
+
+  The x86 CRC string hasher uses a fast path for strings shorter than eight
+  bytes, avoiding alignment handling while preserving hash values.
+
+  Sorting now skips already ordered subranges of at least 17 elements.
+  This avoids unnecessary quicksort partitioning for ordered data and
+  sorted runs, including integer, string and object arrays.
+
+  Reduced type checking overhead by caching type operations and avoiding
+  unnecessary temporary types and mappings. Also reduced function call
+  frame allocation overhead and recursion during local variable binding.
+
+  Switch statements with small integer case ranges now use mapping lookup
+  when there are at least 16 case endpoints and expanding the ranges would
+  grow the lookup table by at most 16 times.
+
+o Machine code support for more architectures.
+
+  There's now machine code support for arm32 and arm64.
+
+o Runtime support for C11-threads
+
+  - The runtime will now use C11 threads on non NT if pthreads
+    are not available. This is mostly relevant for platforms
+    that are both not NT and not POSIX-based.
+
+o CompilerEnvironment()->lock()
+
+  Access to the compiler lock.
+
+o Command-line options
+
+  - It is now possible to define function-style macros with the
+    command-line option '-D'. Eg:
+
+      $ pike '-DFOO(X)=X'
+
+
+Bug fixes
+---------
+
+o predef::backtrace()
+
+  Improved handling of frames whose arguments are not fully initialized.
+
+o predef::getcwd()
+
+  Fixed a memory leak in the current directory cache.
+
+o predef::m_delete()
+
+  The expected-value argument is now checked for non-object values too.
+  Missing mapping entries return UNDEFINED instead of crashing.
+
+o predef::{en,de}code_value()
+
+  Several fixes related to encoding and decoding of programs.
+
+o ADT.CircularList
+
+  Fixed long standing buffer underrun issue.
+
+o ADT.OrderedMapping
+
+  Adding duplicate keys now replaces the existing keys.
+
+o Calendar
+
+  Hour, Minute, Second and Fraction factories in YMD calendars now declare
+  the extended YMD result types, matching the objects they create.
+
+o Charset
+
+  - Corrected the CODAR-U (ISO-IR 59) mapping. Arabic presentation forms
+    now decode to ordinary Unicode characters and combining sequences;
+    hamza and several letter mappings have also been corrected. The
+    encoding is many-to-one and is not fully reversible.
+
+  - Updated Unicode translation table for ISO IR-181 to follow n1818.
+
+  - The encoders now support encoding of characters outside the BMP.
+
+o Compiler
+
+  - Avoid a compiler crash when a constant follows an earlier compilation
+    error, including local, typed and explicitly soft-cast constants.
+
+  - Syntax errors in constant initializers, e.g. "constant x = ;", now
+    produce compilation errors instead of crashing during error recovery.
+
+  - Constants initialized with anonymous classes or enums retain their
+    declared visibility instead of becoming implicitly private.
+
+  - Class self-references, sibling classes and qualified class values now
+    resolve to lexical programs in annotations and import expressions.
+    this_program also works in explicit constant expressions. Local
+    constructor constants retain their runtime parent bindings, avoiding
+    "Parent lost, cannot clone program" errors when cloning nested classes.
+
+  - Inheritance errors involving unfinished programs now identify the base's
+    source location and show the references that started nested compilations.
+    This helps locate circular dependencies introduced through type references.
+
+  - Compile-time lookup with '.' preserves the declared types of indexed
+    values, including custom attributes and deprecation warnings.
+
+  - Fixed allocation of parent information for nested classes.
+
+  - Recursive type comparisons now use the recursion fallback even when
+    an earlier comparison of the same types has been cached.
+
+  - Preserve inferred type-variable bindings from fully matching union
+    branches. This fixes lost character ranges in string joins involving
+    both wide and ASCII strings.
+
+  - Enum types no longer implicitly include zero when none of their
+    enumerators has that value.
+
+  - Getter return types are now inferred correctly when the getter has
+    optional parameters. Argument-type filtering handles named and
+    attributed types consistently, and internal helpers retain generic
+    operator-overload information and count required arguments correctly.
+
+  - Invalid operator arguments involving factory functions, e.g.
+    "text" / Regexp(pattern), now produce compilation errors instead of
+    aborting the compiler.
+
+  - Constant integers outside the 32-bit signed range no longer
+    get their types mapped to int(-0x80000000) or int(0x7fffffff),
+    (depending on sign) but instead keep the generic int type.
+    This fixes issues where the type resolution system derived
+    erroneous types from the truncated types.
+
+  - The type checker now checks that operator assignment
+    expressions are valid.
+
+  - Folding a constant logical AND preserves the left operand when it
+    short-circuits, even if the operand types are disjoint.
+
+  - Constant folding preserves explicit casts to mixed when argument
+    lists are checked again after optimization. This prevents erroneous
+    argument-type errors for cast array, mapping and multiset expressions.
+
+  - sizeof() of a variadic multiplication no longer produces an invalid
+    call or drops spliced operands. The size optimization requires exactly
+    two arguments, including when arguments are supplied through splices.
+
+  - Array, mapping and multiset literals no longer reuse equal mutable
+    containers obtained through compile-time lookup in another object.
+    Later changes to those containers no longer affect literal values.
+
+  - The safe-indexing operators (->?, [?] and (?)) now short-circuit
+    the expression when the operand is false. Previously later unsafe
+    operators were still applied.
+
+  - Hexadecimal floating-point conversion now uses Pike's bundled double
+    converter to avoid incorrect rounding near halfway values and
+    subnormal boundaries with older libc versions.
+
+  - Negating a propagated -2147483648 no longer wraps on 32-bit x86,
+    SPARC and PowerPC. Signed-minimum negated immediates use the generic
+    opcode for bignum promotion; 64-bit SPARC widens before negating.
+    AMD64 local additions of this immediate also avoid an overflowing
+    sign reversal when restoring a local before arithmetic replay.
+
+  - Compiling arithmetic with -2147483648 no longer hangs on AMD64.
+    Signed-minimum immediates are emitted without overflowing negation;
+    subtraction uses its C fallback when sign flipping is unrepresentable.
+
+  - Under some circumstances the compiler would insert erroneous
+    F_ESCAPE_CATCH opcodes. This could cause very strange
+    runtime errors.
+
+  - The compiler could get confused by combinations of labels
+    with inline functions or constant expressions.
+
+o Concurrent.Future
+
+  delay() now preserves an explicitly assigned backend throughout its
+  internal callback chain, avoiding a dependency on the default backend.
+
+o Cpp
+
+  - Fixed line numbering issue when handling multi-line comments
+    in arguments to macros.
+
+  - Improved cleanup when preprocessor callbacks throw errors.
+
+o Crypto & Nettle
+
+  - Fixed POLY1305 and UMAC32 MAC calculation.
+
+  - IGE and ABC cipher modes now use the entire initialization vector.
+
+  - Fixed reference handling in PCBC mode.
+
+  - HKDF.extract() now returns the extracted key, and HKDF.expand()
+    rejects output lengths exceeding the limit in RFC 5869.
+
+  - AES128_CTR_DRBG now checks that it has been seeded before use.
+
+o Debug.size_object()
+
+  Fixed a leaked node reference when traversing a nonempty multiset.
+  Freeing the multiset could subsequently abort a debug build.
+
+o Fixed multiple integer over- and underflow bugs.
+
+o Gdbm
+
+  Assigning values through db[key] now works. indices() and values() now
+  return the database's keys and values instead of reporting an array-size
+  error.
+
+o Gmp
+
+  Fixed incorrect bignum results for overflowing negative integer products
+  on AMD64. Conversion of signed double-width products now propagates the
+  borrow between words and avoids signed negation overflow.
+
+o Graphics.Graph
+
+  Fix rendering of line-style legend plupps.
+
+o GTK2
+
+  Support GTK2.8 and earlier again.
+
+  RcStyle()->set_ythickness() now accepts its integer argument correctly.
+
+  Fixed list and tree insertion after a sibling, text iterator comparison,
+  and the AboutDialog documenters setter. GTK2.Image.get_animation() now
+  returns zero when no animation is present. GDK2.Region.intersect() now
+  computes the intersection, and Pango.TabArray.get_tabs() returns all
+  entries.
+
+o Image
+
+  Validate _decode() input after waiting for drawing threads, so a caller
+  changing the input array during the wait cannot cause a crash.
+
+o Image.ANY
+
+  Fixed detection of XWD.
+
+o Image.JPEG
+
+  Fixed a remaining 64-bit portability issue in image transformations.
+
+o Mappings
+
+  Destruct callbacks triggered by m_clear() now see an empty mapping
+  instead of freed values. Growth of weak mappings leaves weak-entry
+  cleanup to the garbage collector, avoiding callbacks that could see
+  or modify a partly rebuilt mapping.
+
+o Math.Transforms.FFT
+
+  Fixed the mirrored real part of forward transforms and preserved precision
+  beyond single precision. Empty or malformed inputs are rejected safely.
+
+  The two output arrays contain the real and imaginary parts, respectively.
+
+o Nettle
+
+  Fixed allocator mismatches when Pike and Nettle link separate static
+  GMP instances. Both now use Pike's GMP memory callbacks, preventing
+  crashes in elliptic-curve operations and TLS on Windows with dlmalloc.
+
+  Corrected CMAC state creation and update chaining.
+
+o NetUtils
+
+  Windows interface discovery now uses Winsock address and netmask queries
+  instead of relying on netstat output, which is unavailable under Wine.
+  Empty interface output is also handled without an indexing error.
+
+o Odbc
+
+  Connections opened with create_dsn() now detect the driver's character
+  width correctly. String columns no longer return raw UTF-16 bytes or
+  trailing garbage with affected drivers.
+
+  Release connection mutexes after their last result or active call is
+  finished, including explicit destruction and error paths. Locking
+  declarations remain compatible with older C compilers.
+
+o Operator functions
+
+  - Calling operator functions with more than two arguments will now
+    work correctly for objects, where previously only the first two
+    objects where added.
+
+  - When adding arrays, multisets and mappings, UNDEFINED will now
+    always be ignored. Previously it was only ignored when first in the
+    argument list, otherwise an exception would be thrown.
+
+  - Adding UNDEFINED with UNDEFINED now results in UNDEFINED
+    (rather than 0).
+
+  - The LFUNs will now be called with a consistent number of
+    arguments. Pike implementations rarely implemented varargs on
+    operator LFUNs, so this change should address many potential hidden
+    errors.
+
+  - Most operators that use LFUNs now have types that check
+    that the arguments to the corresponding LFUN are correct.
+
+o Parser.ECMAScript
+
+  Fixed handling of template strings containing nested expressions.
+
+o Parser.HTML
+
+  The garbage collector now tracks callback results waiting in the mixed
+  mode output queue. Cycles through these results, including references
+  back to the parser, can now be collected.
+
+o Pike.Backend
+
+  Use a separate kqueue exception filter for out-of-band reads when
+  available (eg on OpenBSD). Urgent-data callbacks now work while
+  ordinary data is queued, and are restored correctly after fork().
+
+  The kqueue backend now reports failed nonblocking connections as
+  errors even when the kernel returns only a write event. Previously
+  these could invoke the success callback on eg OpenBSD.
+
+  Backend callbacks throwing errors could cause backends to
+  enter a state where they got stuck throwing "Backend already
+  running - cannot reenter.". This was typically triggered via
+  the Stdio.sendfile() result callback.
+
+o Postgres
+
+  Queries returning rows now return a usable result instead of failing
+  with "Bad result.". Freeing results no longer reports "Too many arguments".
+
+  Result references to their connections are now visible to the garbage
+  collector, allowing connection/result cycles to be collected. Results
+  also handle explicitly destructed connections without using their mutexes.
+
+o Process.Process
+
+  Fixed forkd startup and request handoff races between concurrent callers.
+  Request channels remain open until acknowledged, and failed submissions
+  and helper death before acknowledgement report errors instead of hanging.
+  Forkd status reporting is deferred out of native process callbacks to
+  prevent interrupted packet construction and duplicate terminal packets.
+
+  Unexpected closure of the forkd connection now completes unfinished
+  processes with status 255 and notifies the callback once. wait() returns
+  the completed result, and polling stops after closure. A previously
+  received exit status is preserved. Closure during a callback is deferred
+  until buffered forkd packets have been processed.
+
+o Protocols.HTTP.Query
+
+  Fixed timeout calculation for asynchronous requests.
+
+o Protocols.HTTP.Server
+
+  The server module will now read payloads for HTTP PUT requests, just
+  as any other method. Previously it would stop reading the body and
+  it was up to the caller to read enough data from the socket and
+  combine with already read data.
+
+  Setting "connection" header in the "extra_heads" to Request object
+  method response_and_finish() will now control if keep-alive should be
+  used or not. Otherwise it will be decided by the clients request
+  headers, as previously.
+
+  The headers "content-type", "content-range", "content-length",
+  "server", "date" and "last-modified" will not be added or
+  overwritten if provided in the "extra_heads".
+
+  Header names in "extra_heads" will not have their case modified.
+
+  Improved validation of request framing and generated headers to
+  protect against request smuggling and header injection. Request size
+  limits now also apply to chunked requests, and request headers are
+  limited to 16 KB.
+
+  Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
+  chunked response headers and TLS renegotiation.
+
+o Runtime
+
+  - Fixed AMD64 machine-code array indexing with local operands, including
+    crashes on invalid operand types, out-of-bounds reads with large
+    negative indices, and leaked array references.
+
+  - The runtime could get confused by PROGRAM_DESTRUCT_IMMEDIATE
+    objects having destruct callbacks under some circumstances.
+
+  - A signal handler for SIGCHLD is now always installed. On some
+    operating systems (eg FreeBSD) system calls are apparently
+    not interrupted when ignored signals are received. By always
+    installing a SIGCHLD signal handler, we can guarantee that
+    pthread_kill(THREAD, SIGCHLD) will interrupt the specified thread.
+
+  - Fixed garbage collection destruction order when several strong
+    references point to the same object.
+
+  - Improved hashing of functions belonging to the same object.
+
+o Signals
+
+  Preserve notifications when the signal queue fills. Child exit statuses
+  are reaped and reported in interpreter context instead of passing
+  through a bounded pipe that could lose them and leave wait() stalled.
+
+o SSL
+
+  Improved session reuse and handling of session tickets, key exchange
+  errors and the maximum fragment length extension.
+
+  - The default signature algorithms of SSL.Context now include Ed448
+    when Crypto.ECC.Curve448 is available.
+
+  - TLS 1.2 clients now accept server key exchanges signed with
+    EdDSA, as sent by servers with Ed25519 and Ed448 certificates.
+
+  - TLS 1.2 servers with Ed25519 and Ed448 certificates now sign
+    with EdDSA, and Ed448 certificates no longer need the x448 group.
+
+  - Servers now choose key exchanges by the type of the certificate's
+    own key, not the type of the key that signed it. Eg ECDSA
+    certificates issued by RSA CAs now work.
+
+  - TLS 1.2 servers now match certificates signed with RSA and
+    SHA-512 against the client's rsa_pkcs1_sha512 signature
+    algorithm. A server with RSA certificates signed with SHA-256 and
+    SHA-512 now sends the one the client lists, whatever order they
+    were added in.
+
+o SSL.File: Propagate fatal alerts to close and write callbacks.
+
+  SSL did not call the close_callback on SSL.File()s that connect outgoing
+  and abort the handshake by sending fatal alerts to the server.
+
+  Fatal alerts generated locally (ie due to broken data from peer)
+  are now signalled on the close and write callbacks with errno set
+  to ECONNABORTED and fatal alerts received from the peer have errno
+  set to ECONNRESET.
+
+o Standards.IIM
+
+  IPTC values are decoded independently, preserving ISO-2022 charset
+  declarations. Malformed UTF-8 values fall back to ISO-8859-1 without
+  affecting the decoding of other values in the same file.
+
+o Standards.JSON and Standards.JSON5
+
+  encode() now allows other threads to run every now and then.
+
+o Standards.PEM, Standards.PKCS and Standards.X509
+
+  Improved handling of malformed PEM data, unknown certificate OIDs
+  and curves, and invalid RSA keys. Fixed PKCS.PFX decoding and X.509
+  certificate date encoding for 2050 and later.
+
+o Standards.URI
+
+  URIs containing CR, LF or NUL are now rejected.
+
+o Standards.UUID.UUID
+
+  Stricter parsing of hexadecimal UUIDs.
+
+o Stdio.File
+
+  Descriptor-passing reads no longer discard descriptors because of stale
+  errno values or process the same control message twice after an exact-size
+  read. Concurrent and interrupted writes preserve newly queued descriptors
+  and correctly merge unsent descriptor queues.
+
+  Successful reads and EOF no longer report stale errno values. Reads
+  into buffers now preserve actual read errors and retry interrupted reads.
+
+  Fixed socket duplication on Windows to use the Winsock duplication
+  API. This prevents close errors and missing EOF notifications that
+  could hang subprocess output handling, notably under Wine.
+
+  Fixed a fatal error when interrupting or killing a thread blocked in
+  file I/O. Busy-thread cleanup now handles exceptions from interrupt
+  checks without unlinking the thread twice.
+
+  Fixed a race on POSIX and Windows where an interrupt arriving just
+  before a blocking call could leave the thread stuck in I/O. Wakeup
+  retries now continue until Pike handles the interrupt, and stop before
+  subsequent I/O.
+
+o Stdio.File, Stdio.Port
+
+  Work around OpenBSD hangs in blocking TCP connect() and accept(),
+  including the TCP socketpair fallback. The C implementation now uses
+  nonblocking system calls internally while preserving blocking behavior
+  for Pike callers.
+
+  This defaults to OpenBSD. Use --enable-socket-wakeup-workaround or
+  --disable-socket-wakeup-workaround to override it.
+
+o Stdio.Port
+
+  Improved handling of accept callbacks that have been destructed or
+  throw errors.
+
+o Stdio.UDP
+
+  Read callbacks now receive the backend's current errno in debug builds,
+  instead of retaining an error from an earlier operation.
+
+o System.Memory and Stdio.Buffer
+
+  Freeing or replacing memory used by a Stdio.Buffer now raises an error,
+  preventing access to freed storage. Explicit destruction of the
+  System.Memory object preserves the memory until the last buffer stops
+  using it, at which point it is released.
+
+o Thread
+
+  - interrupt() now passes along the supplied message.
+
+  - Fixed a condition variable race on NT.
+
+o Thread.Farm
+
+  Errors thrown via run_async() are now reported.
+
+
 Deprecated symbols and modules
 ------------------------------
 
-o Sql.mysql_result and Sql.mysqls_result have been deprecated.
-  Use Sql.Result instead.
-
 o call_function() has been deprecated. Use `()() instead.
-
-o Stdio.Buffer()->match has been deprecated.
-  Use Stdio.Buffer()->sscanf() instead.
 
 o Fuse.Operations.utime() has been deprecated. Use utimens() instead.
 
 o Regexp.PCRE2.Widestring and Regexp.PCRE2.StudiedWidestring are
   deprecated compatibility classes. The ordinary classes now handle
   all string widths.
+
+o Sql.mysql_result and Sql.mysqls_result have been deprecated.
+  Use Sql.Result instead.
+
+o Stdio.Buffer()->match has been deprecated.
+  Use Stdio.Buffer()->sscanf() instead.
 
 
 Removed features and modules
@@ -1979,6 +1994,14 @@ o Object destructor callbacks may now run during pop_stack() and
   pop_n_elems(). This means that code must be prepared for arbitrary
   state changes after having called them.
 
+o The GC marker hash table has been removed. For types which require
+  GC markers, they are now allocated as part of the data type. Such
+  structures must now start with GC_MARKER_MEMBERS (which includes
+  eg the refs field). See "gc_header.h" for details.
+
+  This change significantly improves GC performance (up to a factor
+  of 2 in some situations).
+
 o Removed add_function, pike_add_function, pike_add_function2,
   simple_add_variable, map_variable and MAP_VARIABLE. This removes the
   remaining few API:s where text types were used. Use ADD_FUNCTION and
@@ -1990,10 +2013,18 @@ o PIKE_MAP_VARIABLE_SIZED() and quick_map_variable_sized() check that a
   when available. PIKE_MAP_VARIABLE() and quick_map_variable() remain
   available for existing native modules and older Pike headers.
 
+o There's now support to block mapping hashtables from being shrunk
+  on map_delete().
+
 o Removed the functions my_rand and my_srand. Use the random functions
   on the stack for _random lfuns, the push_random_string or look up
   the random function from get_builtin_constants(). For deterministic
   pseudo random, create a private Random.Deterministic object.
+
+o guaranteed_memset() is replaced with secure_zero() which fills a
+  buffer with zero. On x86 SSE2 is used to zero the memory without
+  loading it into the CPU cache, as this function is typically used
+  before calling free() on memory with cryptographic key data.
 
 o The preprocessor has been converted into a cmod, and been modified
   to use more standard Pike datatypes.
@@ -2001,22 +2032,6 @@ o The preprocessor has been converted into a cmod, and been modified
 o The preprocessor-specific hashtable implementation has been removed.
 
 o The gdb_backtraces() function is now available also --without-debug.
-
-o There's now support to block mapping hashtables from being shrunk
-  on map_delete().
-
-o guaranteed_memset() is replaced with secure_zero() which fills a
-  buffer with zero. On x86 SSE2 is used to zero the memory without
-  loading it into the CPU cache, as this function is typically used
-  before calling free() on memory with cryptographic key data.
-
-o The GC marker hash table has been removed. For types which require
-  GC markers, they are now allocated as part of the data type. Such
-  structures must now start with GC_MARKER_MEMBERS (which includes
-  eg the refs field). See "gc_header.h" for details.
-
-  This change significantly improves GC performance (up to a factor
-  of 2 in some situations).
 
 o Several header files have been renamed to avoid conflicts with
   system header files:
@@ -2033,10 +2048,6 @@ o Several header files have been renamed to avoid conflicts with
 Documentation
 -------------
 
-o RFC references added.
-
-o Character encoding issues fixed.
-
 o Added @enum/@endenum markup.
 
 o Support undocumented enums with documented constants.
@@ -2051,21 +2062,33 @@ o Added @requires markup for platform, architecture and optional
   feature requirements in AutoDoc. The requirements are retained
   in XML and shown in generated HTML documentation.
 
+o Add some support for documenting annotations.
+
+o Tools.Standalone.autodoc_to_split_html
+
+  - Fixed some navigation issues for enums.
+
+  - Fixed rendering of non-inherited symbols when there is a circular inherit.
+
+  - Avoid invalid simplification of references.
+
+o RFC references added.
+
+o Character encoding issues fixed.
+
 o Lots of previously undocumented symbols are now documented.
 
   ADT.Interval now documents endpoint types, open and closed boundaries,
   interval operators and membership, with examples and notes on existing
   endpoint limitations.
 
-o Add some support for documenting annotations.
-
 o Lots of broken cross-references have been fixed.
 
 o Some documentation has been regenerated and updated.
 
   Native module declarations and documentation now describe nullable
-  results and argument/return types more accurately, including GTK2, GI,
-  Cairo, Nettle, Gmp, SQL drivers, regular expressions and XML/HTML parsers.
+  results and argument/return types more accurately, including GTK2, Cairo,
+  Nettle, Gmp, SQL drivers, regular expressions and XML/HTML parsers.
 
   SDL.Event.poll() is documented as checking for a pending event.
   SDL.Event.get() removes the next event, if any, and stores it in the object.
@@ -2076,6 +2099,31 @@ o Updated the language grammar, Autodoc and testsuite chapters.
 Building and installing
 -----------------------
 
+o Require GMP 4.1 or later.
+
+  Support for compiling Pike without bignums or with older GMP versions
+  has been removed.
+
+o Nettle 3.5 and 4.0 are now supported.
+
+  Nettle 4.0 support covers the changed digest and HMAC interfaces,
+  SHA3 initialization, and removal of generic AES contexts. Pike's
+  truncated digest and authentication-tag APIs remain supported.
+
+o C99 assumed
+
+  The configure tests will not check for functions defined in C99
+  anymore and C99 compiler support is assumed.
+
+o GCC 15.2.1 and later are supported.
+
+  GCC 15.2.1 exposed an incorrect malloc attribute on the buffer_alloc()
+  helpers. They return pointers into existing storage, so the attribute
+  let GCC optimize away writes to opcode records in --with-debug-malloc
+  builds. Removing the attribute fixes the build (issue #10209).
+
+o Improved support for cross-compiling, GNU Hurd and BSD systems.
+
 o Configure now checks the POSIX level supported by the system headers,
   preferring the header visibility level where available, as on FreeBSD.
   This avoids unsupported XPG8 settings on Solaris, which selected the
@@ -2085,30 +2133,36 @@ o Configure now checks the POSIX level supported by the system headers,
 o Descriptor passing builds on older Solaris systems whose socket headers
   provide CMSG_DATA but lack CMSG_LEN.
 
-o Windows binary installer packaging calculates the payload offset from the
-  executable and replaces the output only after successful assembly.
-
-o GMP 4.1 or later is now required.
-
-o Nettle 3.5 and 4.0 are now supported.
-
-o C99 assumed
-
-  The configure tests will not check for functions defined in C99
-  anymore and C99 compiler support is assumed.
-
-o GCC 15.2.1 supported.
-
-o Improved support for cross-compiling, GNU Hurd and BSD systems.
-
 o Added --with-local-prefix to configure a directory for site-local
   include files and modules, shared by installations of Pike.
 
 o The installer accepts --no-dump to skip dumping the master and
   Pike modules.
 
-o Added a release_checks make target for checking release data and
-  consistency. Xenofarm now runs these checks too.
+o The graphical installer supports GTK 3 and GTK 4 through GI.
+
+o Windows binary installer packaging calculates the payload offset from the
+  executable and replaces the output only after successful assembly.
+
+o Windows long paths.
+
+  pike.exe declares long-path awareness. On Windows 10 version 1607 and
+  later, supported Win32 filesystem operations can use long paths when
+  the host has enabled the LongPathsEnabled policy.
+
+  To enable the machine-wide setting from an elevated prompt during
+  installation, run:
+
+    msiexec /i Pike.msi PIKE_ENABLE_LONG_PATHS=1
+
+  By default the MSI leaves this setting alone. Repair and uninstall
+  leave the setting under the administrator's control.
+
+
+Testing and release tools
+-------------------------
+
+o The self testing framework now supports *.test-files.
 
 o The testsuite supports multiple and nested conditional requirements
   for individual tests.
@@ -2116,6 +2170,9 @@ o The testsuite supports multiple and nested conditional requirements
 o Added make verify_all to run slow and very slow tests even on systems
   detected as slow. The test runner's --run-very-slow-tests option enables
   the otherwise skipped very slow tests.
+
+o Added a release_checks make target for checking release data and
+  consistency. Xenofarm now runs these checks too.
 
 
 Issues fixed
