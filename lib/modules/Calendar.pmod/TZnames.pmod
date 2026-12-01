@@ -8,7 +8,7 @@
 // by mkrules.pike.
 // ----------------------------------------------------------------
 
-//! This module contains listnings of available timezones,
+//! This module contains listings of available timezones,
 //! in some different ways
 
 #pike __REAL_VERSION__
@@ -77,9 +77,9 @@ array(string) zonenames()
 //!
 //! It looks like this:
 //! @pre{
-//! ([ "America": ({ "Los_Angeles", "Chicago", @i{[...]@} }),
-//!    "Europe":  ({ "Stockholm", @i{[...]@} }),
-//! @i{[...]@} }),
+//! ([ "America": ({ "Adak", "Anchorage", @i{[...]@} }),
+//!    "Europe":  ({ "Amsterdam", @i{[...]@} }),
+//!    @i{[...]@} }),
 //! @}
 //!
 //! Please note that loading all the timezones can take some
@@ -197,16 +197,19 @@ mapping zones =
 //!
 //! It looks like this:
 //! @pre{
-//!    ([ "CET": ({ "Europe/Stockholm", @i{[...]@} }),
-//!       "CST": ({ "America/Chicago", "Australia/Adelaide", @i{[...]@} }),
+//! ([ "CET": ({ "Africa/Algiers", "Africa/Ceuta", @i{[...]@} }),
+//!    "CST": ({ "America/Atikokan", "America/Bahia_Banderas", @i{[...]@} }),
 //!    @i{[...]@} }),
-//!    @}
+//! @}
+//!
+//! The zones for each abbreviation are sorted alphabetically.
 //!
 //! Note this: Just because it's noted "CST" doesn't mean it's a
-//! unique timezone. There is about 7 *different* timezones that
-//! uses "CST" as abbreviation; not at the same time,
-//! though, so the DWIM routines checks this before
-//! it's satisfied. Same with some other timezones.
+//! unique timezone. Over 50 regional timezones have used
+//! "CST" as abbreviation, for several different UTC offsets;
+//! not all at the same time, though, so the DWIM routines
+//! prefer a zone that uses the abbreviation at the given time.
+//! Same with some other timezones.
 //!
 //! For most timezones, there is a number of region timezones that for the
 //! given time are equal. This is because region timezones include rules

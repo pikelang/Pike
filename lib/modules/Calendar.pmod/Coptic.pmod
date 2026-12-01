@@ -8,7 +8,7 @@
 //!
 //! @note
 //! The (default) names of the months
-//! are different then other the emacs calendar;
+//! are different from the ones in the Emacs calendar;
 //! I do not know which ones are used - the difference
 //! seem to be only the transcription of the phonetic sounds
 //! (B <-> P, etc).

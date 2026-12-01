@@ -19,7 +19,7 @@ Calendar.Ruleset default_rules=Calendar.default_rules;
 
 //! This is the base class (usually implemented by e.g. Calendar
 //! subclasses like Calendar.Second) for any time measurement and
-//! calendrar information. It defines all the things you can do
+//! calendar information. It defines all the things you can do
 //! with a time range or any time period.
 //!
 //! A TimeRange doubles as both a fixed period in
@@ -45,7 +45,7 @@ class TimeRange
 //!
 //! Create the timerange from a julian day, the
 //! standardized method of counting days. If
-//! the timerange is more then a day, it will
+//! the timerange is more than a day, it will
 //! at least enclose the day.
 
 //! @decl void create(TimeRange from)
@@ -56,7 +56,7 @@ class TimeRange
 //! one calendar to another. Note that the ruleset will be
 //! transferred to the new object, so this method
 //! can't be used to convert between timezones
-//! or languges - use @[set_timezone],
+//! or languages - use @[set_timezone],
 //! @[set_language] or @[set_ruleset]
 //! to achieve this.
 //!
@@ -181,16 +181,16 @@ class TimeRange
 //!
 //! Recommended use are like this:
 //! @pre{
-//!       // loop over the 5th of the next 10 months
-//!       TimeRange month=Month()+1;
-//!       TimeRange orig_day=month()->day(5);
-//!       for (int i=0; i<10; i++)
-//!       {
-//!          month++;
-//!          TimeRange day=month->place(orig_day);
-//!          @i{...use day...@}
-//!       }
-//!    @}
+//!    // loop over the 5th of the next 10 months
+//!    TimeRange month=Month()+1;
+//!    TimeRange orig_day=month->day(5);
+//!    for (int i=0; i<10; i++)
+//!    {
+//!       month++;
+//!       TimeRange day=month->place(orig_day);
+//!       @i{...use day...@}
+//!    }
+//! @}
 
 // virtual
    protected this_program _add(int n,this_program step);
@@ -235,25 +235,30 @@ class TimeRange
 //! These functions does use @[add] to really
 //! do the job:
 //! @pre{
-//!    t+n         t->add(n)             t is a time period
-//!    t-n         t->add(-n)            offset is a time period
-//!    t+offset    t->add(1,offset)      n is an integer
-//!    t-offset    t->add(-1,offset)
-//!    n+t         t->add(n)
-//!    n-t         illegal
-//!    offset+t    offset->add(1,t)      | note this!
-//!    offset-t    offset->add(-1,t)     |
-//!    @}
+//! t+n         t->add(n)             t is a time period
+//! t-n         t->add(-n)            offset is a time period
+//! t+offset    t->add(1,offset)      n is an integer
+//! t-offset    t->add(-1,offset)
+//! n+t         t->add(n)
+//! n-t         illegal
+//! offset+t    offset->add(1,t)      | note this!
+//! offset-t    offset->add(-1,t)     |
+//! @}
 //!
 //! Mathematic rules:
 //! @pre{
-//!    x+(t-x) == t    x is an integer or a time period
-//!    (x+t)-x == t    t is a time period
-//!    (t+x)-x == t
-//!    o-(o-t) == t    o is a time period
+//! n+(t-n) == t    n is an integer
+//! (n+t)-n == t    t is a time period
+//! (t+n)-n == t
+//! (t-n)+n == t
+//! (t+o)-o == t    o is a time period
+//! (t-o)+o == t
 //! t++ == t+1
 //! t-- == t-1
-//!    @}
+//! @}
+//!
+//! Note that @expr{o+t@} moves @expr{o@}, so for instance
+//! @expr{(o+t)-o@} is not @expr{t@}.
 //!
 //! @note
 //!   a-b does not give the distance between the start of a and b.
@@ -291,7 +296,7 @@ class TimeRange
 //! @decl TimeRange next()
 //! @decl TimeRange prev()
 //!
-//! Next and prev are compatible and convinience functions;
+//! Next and prev are compatible and convenience functions;
 //! @tt{a->next()@} is exactly the same as @tt{a+1@};
 //! @tt{a=a->next()@} is @tt{a++@}.
 
@@ -309,7 +314,7 @@ class TimeRange
 //!
 //! This changes the amount of time in
 //! the time period. @tt{t*17@} is
-//! the same as doing @tt{t->@[set_size](t,17)@}.
+//! the same as doing @tt{t->@[set_size](17,t)@}.
 
    protected TimeRange ``* (int n) {return `* (n);}
    protected TimeRange `*(int|float n)
@@ -318,17 +323,18 @@ class TimeRange
    }
 
 //! @decl array(TimeRange) `/(int|float n)
-//! @decl array(TimeRange) split(int|float n, void|TimeRange with)
+//! @decl array(TimeRange) split(int|float n, void|TimeRange|program with)
 //!
 //! This divides the called timerange into
 //! n pieces. The returned timerange type
 //! is not necessarily of the same type as the called one.
-//! If the optional timerange is specified then the resulting timeranges
+//! If the optional timerange (or timerange class, like
+//! @expr{Calendar.Hour@}) is specified then the resulting timeranges
 //! will be multiples of that range (except for the last one).
 //!
-//! known bugs:
-//! These are currently not defined for
-//! @[supertimeranges].
+//! @bugs
+//!   These are currently not defined for
+//!   @[SuperTimeRange]s.
 
 //! @decl int `/(TimeRange with)
 //! @decl int how_many(TimeRange with)
@@ -439,8 +445,8 @@ class TimeRange
 //! This gives back the zero-sized beginning
 //! or end of the called time period.
 //!
-//! rule:
-//! @tt{range(t->beginning(),t->end())==t@}
+//! For any time period @expr{t@}:
+//! @expr{t->beginning()->range(t->end())==t@}
 
    TimeRange beginning();
    TimeRange end();
@@ -454,13 +460,14 @@ class TimeRange
 //!
 //! @pre{
 //! >- the past          the future -<
-//!     |--called--|         |--other--|
+//!  |--called--|         |--other--|
 //!  >------------ range -----------<
 //!             >--space--<
 //!  >----- distance -----<
-//!     @}
+//!  @}
 //!
-//! See also: add, TimeRanges.range, TimeRanges.space, TimeRanges.distance
+//! @seealso
+//!   @[add]
 
 // virtual
    TimeRange distance(TimeRange to);
@@ -485,6 +492,9 @@ class TimeRange
 //! @decl int(0..1) is_next_to(TimeRange what);
 //! @decl int(0..1) succeeds(TimeRange what);
 //! @decl int(0..1) strictly_succeeds(TimeRange what);
+//! @decl int(0..1) touches(TimeRange what);
+//! @decl int(0..1) starts_with(TimeRange what);
+//! @decl int(0..1) ends_with(TimeRange what);
 //!
 //! These methods exists to compare two periods
 //! of time on the timeline.
@@ -497,14 +507,14 @@ class TimeRange
 //!  |----A----|              A strictly preceeds B,
 //!               |----B----| A preceeds B
 //!
-//!  |----A----|              A strictly preceeds B, A preceeds B,
-//!            |----B----|    A is previous to B, A touches B
+//!  |----A----|              A preceeds B, A is previous to B,
+//!            |----B----|    A touches B
 //!
 //!      |----A----|          A preceeds B,
 //!            |----B----|    A overlaps B, A touches B
 //!
-//!      |-------A-------|    A preceeds B, A ends with B
-//!            |----B----|    A overlaps B, A contains B, A touches B,
+//!      |-------A-------|    A preceeds B, A ends with B,
+//!            |----B----|    A overlaps B, A contains B, A touches B
 //!
 //!      |-------A-------|    A preceeds B,  A succeeds B,
 //!          |---B---|        A overlaps B, A contains B, A touches B
@@ -512,14 +522,14 @@ class TimeRange
 //!         |----A----|       A overlaps B, A touches B, A contains B
 //!         |----B----|       A equals B, A starts with B, A ends with B
 //!
-//!      |-------A-------|    A succeeds B, A starts with B
+//!      |-------A-------|    A succeeds B, A starts with B,
 //!      |----B----|          A overlaps B, A contains B, A touches B
 //!
 //!            |----A----|    A succeeds B,
 //!      |----B----|          A overlaps B, A touches B
 //!
-//!            |----A----|    A strictly succeeds B, A succeeds B
-//!  |----B----|              A is next to B, A touches B
+//!            |----A----|    A succeeds B, A is next to B,
+//!  |----B----|              A touches B
 //!
 //!              |----A----|  A strictly succeeds B,
 //!  |----B----|              A succeeds B
@@ -615,7 +625,7 @@ class TimeRange
    int(0..1) is_next_to(TimeRange what)
    {
       array(int(-1..1)) a=_compare(what);
-      return a[END_BEGIN]==0;
+      return a[BEGIN_END]==0;
    }
 
    int(0..1) succeeds(TimeRange what)
@@ -653,7 +663,7 @@ class TimeRange
 //! @decl int(0..1) `<(TimeRange compared_to)
 //! @decl int(0..1) `>(TimeRange compared_to)
 //!
-//! These operators sorts roughty on the
+//! These operators sorts roughly on the
 //! periods place in time. The major use
 //! might be to get multiset to work,
 //! besides sorting events clearly defined in time.
@@ -677,25 +687,15 @@ class TimeRange
    }
 
 //! @decl int(0..1) `==(TimeRange compared_to)
-//! @decl int(0..1) _equal(TimeRange compared_to)
-//!
-//! These two overloads the operator @tt{`==@} and
-//! the result of the @tt{equal@} function.
 //!
 //! a@tt{==@}b is considered true if the two
-//! timeranges are of the same type, have the same rules
-//! (language, timezone, etc) and are the same timerange.
+//! timeranges have the same rules (language, timezone, etc)
+//! and are the same timerange, as tested by the @[equals] method.
 //!
-//! @tt{equal(@}a@tt{,@}b@tt{)@} are considered
-//! true if a and b are the same timerange, exactly the same
-//! as the @[equals] method.
+//! @tt{equal(@}a@tt{,@}b@tt{)@} gives the same result.
 //!
 //! The @tt{__hash@} method is also present,
 //! to make timeranges possible to use as keys in mappings.
-//!
-//! known bugs:
-//! _equal is not currently possible to overload,
-//! due to weird bugs, so equal uses `== for now.
 
    protected int(0..1) `==(mixed what)
    {
@@ -714,13 +714,14 @@ class TimeRange
 //!
 //! Gives the cut on the called time period
 //! with another time period. The result is
-//! zero if the two periods doesn't overlap.
+//! @[nulltimerange] (which is false) if the two periods
+//! don't overlap.
 //! @pre{
 //! >- the past          the future -<
-//!     |-------called-------|
-//!          |-------other--------|
+//!  |-------called-------|
+//!       |-------other--------|
 //!       >----- cut -----<
-//!     @}
+//!  @}
 
    protected TimeRange|zero ``& (TimeRange with, mixed... extra)
     {return `& (with, @extra);}
@@ -755,10 +756,10 @@ class TimeRange
 //! and another time period.
 //! @pre{
 //! >- the past          the future -<
-//!     |-------called-------|
-//!          |-------other--------|
+//!  |-------called-------|
+//!       |-------other--------|
 //!  <----------union---------->
-//!     @}
+//!  @}
 
    protected TimeRange ``| (TimeRange with, mixed... extra) {return `| (with, @extra);}
    protected TimeRange `|(TimeRange with,mixed ...extra)
@@ -791,14 +792,14 @@ class TimeRange
 //!
 //! Gives the exclusive-or on the called time period
 //! and another time period, ie the union without
-//! the cut. The result is zero if the
-//! two periods were the same.
+//! the cut. The result is @[nulltimerange] (which is false)
+//! if the two periods were the same.
 //! @pre{
 //! >- the past          the future -<
-//!     |-------called-------|
-//!          |-------other--------|
+//!  |-------called-------|
+//!       |-------other--------|
 //!  <----|               |---->   - exclusive or
-//!     @}
+//!  @}
 
    protected TimeRange ``^ (TimeRange with, mixed... extra) {return `^ (with, @extra);}
    protected TimeRange `^(TimeRange with,mixed ... extra)
@@ -849,14 +850,14 @@ class TimeRange
 //! This subtracts a period of time from another;
 //! @pre{
 //! >- the past          the future -<
-//!    |-------called-------|
-//!         |-------other--------|
+//! |-------called-------|
+//!      |-------other--------|
 //! <---->  <- called->subtract(other)
 //!
-//!    |-------called-------|
-//!         |---third---|
+//! |-------called-------|
+//!      |---third---|
 //! <---->           <---> <- called->subtract(third)
-//!    @}
+//! @}
 
    TimeRange subtract(TimeRange what,mixed ... extra)
    {
@@ -901,12 +902,12 @@ class TimeRange
    }
 
 //! @decl TimeRange set_ruleset(Ruleset r)
-//! @decl TimeRange ruleset(Ruleset r)
+//! @decl Ruleset ruleset()
 //!
 //! Set or get the current ruleset.
 //!
 //! @note
-//!   this may include timezone shanges,
+//!   this may include timezone changes,
 //!   and change the time of day.
 
    this_program set_ruleset(Calendar.Ruleset r);
@@ -1165,12 +1166,12 @@ class cSuperTimeRange
    {
       switch (t)
       {
-	 case 'O':
-	    return "SuperTimeRange("+
-	       map(parts,"_sprintf",'O')*", "+")";
-	 case 't':
-	    return "SuperTimeRange("+
-	       map(parts,"_sprintf",'t')*", "+")";
+         case 'O':
+            // _sprintf() is protected in the parts, so use sprintf().
+            return "SuperTimeRange("+
+               map(parts, lambda(TimeRange p) {
+                            return sprintf("%O", p);
+                          })*", "+")";
       }
       return ::_sprintf(t);
    }

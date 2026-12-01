@@ -28,8 +28,8 @@ class Event
   //! This constant may be used to identify an event object.
    constant is_event=1;
 
-  //! This calculates the next or previous occurance of the event,
-  //! from the given timerange's start, including any event occuring
+  //! This calculates the next or previous occurrence of the event,
+  //! from the given timerange's start, including any event occurring
   //! at the start if that flag is set.
   //!
   //! It returns zero if there is no next event.
@@ -140,7 +140,7 @@ class Day_Event
   //! This constant may be used to identify @[Day_Event] objects.
    constant is_day_event=1;
 
-  //! Returned from @[scan_jd] if the even searched for did not
+  //! Returned from @[scan_jd] if the event searched for did not
   //! exist.
    constant NODAY=-1;
 
@@ -610,8 +610,8 @@ class Gregorian_Fixed
    }
 }
 
-//! A set date of year, counting leap day in February,
-//! used for the Gregorian fixed events in the events list.
+//! A set date of year in the Julian calendar, counting leap day in
+//! February, used for the Julian fixed events in the events list.
 //! @seealso
 //!   @[Gregorian_Fixed]
 class Julian_Fixed
@@ -1221,7 +1221,20 @@ class Monthday_Weekday_Relative
 
    int n,inclusive;
 
-  //!
+  //! @param id
+  //!   The id of the event.
+  //! @param name
+  //!   The name of the event.
+  //! @param md
+  //! @param mn
+  //!   The month day and month of the date the event is relative to.
+  //! @param _wd
+  //!   The weekday, 1 for Monday to 7 for Sunday.
+  //! @param _n
+  //!   Which of these weekdays from the date it is; negative for
+  //!   weekdays before the date and positive for weekdays after it.
+  //! @param _inclusive
+  //!   If set, the date itself counts if it is the right weekday.
    protected void create(string id,string name,int(1..31) md,int(1..12) mn,
 	       int(1..7) _wd,int _n,void|int(0..1) _inclusive)
    {
@@ -1477,7 +1490,9 @@ class TZShift_Event
 			from,-1,including);
    }
 
-  //!
+  //! Find the next or previous change of @[tz] from @[from], using
+  //! @[scan_history] for timezones with historic rules and
+  //! @[scan_rule] otherwise.
    protected Calendar.TimeRanges.TimeRange
      scan_shift(Calendar.Rule.Timezone tz,
 		Calendar.TimeRanges.TimeRange from,
@@ -1488,7 +1503,9 @@ class TZShift_Event
       return scan_rule(tz,from,direction,including);
    }
 
-  //!
+  //! Find the next or previous change of a timezone with historic
+  //! rules, considering both its list of shifts and the rule that
+  //! is in effect.
    protected Calendar.TimeRanges.TimeRange
      scan_history(Calendar.Rule.Timezone tz,
 		  Calendar.TimeRanges.TimeRange from,
@@ -1537,7 +1554,9 @@ class TZShift_Event
 	 return atr;
    }
 
-  //!
+  //! Find the next or previous daylight saving change of a
+  //! timezone rule. Returns zero for timezones without daylight
+  //! saving.
    protected object(Calendar.TimeRanges.TimeRange)|zero
      scan_rule(Calendar.Rule.Timezone tz,
 	       Calendar.TimeRanges.TimeRange from,

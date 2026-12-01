@@ -3,41 +3,41 @@
 //! This module contains all the predefined timezones.
 //! Index it with whatever timezone you want to use.
 //!
-//! Example:
-//! @tt{Calendar.Calendar my_cal=
-//! Calendar.ISO->set_timezone(Calendar.Timezone["Europe/Stockholm"]);
-//! @}
+//! @example
+//! @code
+//!   Calendar.Calendar my_cal=
+//!     Calendar.ISO->set_timezone(Calendar.Timezone["Europe/Stockholm"]);
+//! @endcode
 //!
 //! A simpler way of selecting timezones might be
 //! to just give the string to
-//! @[set_timezone];
-//! @[it] indexes by itself:
+//! @[Calendar.Time.set_timezone], which
+//! indexes this module by itself:
 //!
-//! @tt{Calendar.Calendar my_cal=
-//! Calendar.ISO->set_timezone("Europe/Stockholm");
-//! @}
+//! @code
+//!   Calendar.Calendar my_cal=
+//!     Calendar.ISO->set_timezone("Europe/Stockholm");
+//! @endcode
 //!
 //! @note
 //!   Do not confuse this module with @[Rule.Timezone],
 //!   which is the base class of a timezone object.
 //!
-//!   @tt{"CET"@} and some other standard abbreviations work too,
-//!   but not all of them (due to more then one country using them).
+//!   @tt{"CET"@} and some other standard abbreviations work too.
+//!   Abbreviations that are used by more than one region give one
+//!   of the zones that use it, see @[TZnames.abbr2zones].
 //!
-//!   Do not call @[set_timezone]
+//!   Do not call @[Calendar.Time.set_timezone]
 //!   too often, rather remember the result if possible. It may take
 //!   some time to initialize a timezone object.
 //!
-//!   There are about 504 timezones with 127 different daylight
-//!   saving rules. Most of them historic.
+//!   There are over 400 timezones with more than 100 different
+//!   daylight saving rules. Most of them historic.
 //!
-//!   The timezone information comes from
-//!   @url{ftp://elsie.nci.nih.gov/pub/@}
-//!   and are not made up from scratch. Timezone bugs may be reported
-//!   to the timezone mailing list,
-//!   tz@@elsie.nci.nih.gov,
-//!   preferable with a @tt{cc@} to
-//!   mirar+pike@@mirar.org. /Mirar
+//!   The timezone information comes from the IANA time zone
+//!   database, @url{https://www.iana.org/time-zones@}, and is not
+//!   made up from scratch. Errors in the timezone data may be
+//!   reported to the tz mailing list, tz@@iana.org.
 //!
 //! @seealso
 //!   @[TZnames]
@@ -57,9 +57,8 @@
 //! way of finding a better timezone to use.
 //!
 //! This timezone is limited by @[localtime] and
-//! libc to the range of @tt{time_t@},
-//! which is a MAXINT on most systems - 13 Dec 1901 20:45:52
-//! to 19 Jan 2038 3:14:07, UTC.
+//! libc to the range of @tt{time_t@}. With a 32-bit @tt{time_t@},
+//! that is 13 Dec 1901 20:45:52 to 19 Jan 2038 3:14:07, UTC.
 
 #charset utf-8
 #pike __REAL_VERSION__

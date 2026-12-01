@@ -346,26 +346,25 @@ class TimeofDay
 //! @[number_of_hours]() simple counts the
 //! number of hours containing the called time period.
 //!
-//! Note:
-//! The called object doesn't have to
-//! *fill* all the hours it will send back, it's
-//! enough if it exist in those hours:
+//! @note
+//!   The called object doesn't have to
+//!   *fill* all the hours it will send back, it's
+//!   enough if it exist in those hours:
 //!
 //! @pre{
-//!        > object h=Calendar.Time.Hour();
-//!        Result: Hour(265567)
-//!        > h->hours();
-//!        Result: ({ /* 1 element */
-//!                    Hour(265567)
-//!                })
-//!        > h+=Calendar.Time.Minute();
-//!        Result: Minute(265567:01+60m)
-//!        > h->hours();
-//!        Result: ({ /* 2 elements */
-//!                    Hour(265567),
-//!                    Hour(265568)
-//!                })
-//!        @}
+//!     > object h=Calendar.dwim_time("2001-01-10 10:00")->hour();
+//!     > h->hours();
+//!     Result: ({ /* 1 element */
+//!                 Hour(Wed 10 Jan 2001 10:00 CET)
+//!             })
+//!     > h+=Calendar.Minute();
+//!     Result: Minute(Wed 10 Jan 2001 10:01 CET - 11:01 CET)
+//!     > h->hours();
+//!     Result: ({ /* 2 elements */
+//!                 Hour(Wed 10 Jan 2001 10:00 CET),
+//!                 Hour(Wed 10 Jan 2001 11:00 CET)
+//!             })
+//! @}
 
 
 
@@ -405,7 +404,7 @@ class TimeofDay
 //! so @tt{->minute(2)@} gives the third minute within
 //! the range.
 //!
-//! An Minute is in the Calendar perspective as any other
+//! A Minute is in the Calendar perspective as any other
 //! time range not only 60 seconds, but also one
 //! of the (normally) 60 minutes of the @[Hour], precisely.
 //!
@@ -631,9 +630,9 @@ class TimeofDay
 //! julian day standard says .00 is midday, 12:00 pm.
 //!
 //! @note
-//!   Normal pike (ie, 32 bit) floats (without --with-double-precision)
-//!   has a limit of about 7 digits, and since we are about
-//!   julian day 2500000, the precision on time of day is very limited.
+//!   Since julian days are around 2500000, the precision on time
+//!   of day is limited by the float precision. With the normal
+//!   64-bit floats of Pike it is about 50 microseconds.
 
    float julian_day()
    {
@@ -676,23 +675,23 @@ class TimeofDay
 //! This gives back a mapping with the relevant
 //! time information (representing the start of the period);
 //! @pre{
-//!     ([ "year":     int        // year number (2000 AD=2000, 1 BC==0)
-//!        "month":    int(1..)   // month of year
-//!        "day":      int(1..)   // day of month
-//!        "yearday":  int(1..)   // day of year
-//!        "week":     int(1..)   // week of year
-//!        "week_day": int(1..)   // day of week (depending on calendar)
+//!  ([ "year":     int        // year number (2000 AD=2000, 1 BC==0)
+//!     "month":    int(1..)   // month of year
+//!     "day":      int(1..)   // day of month
+//!     "yearday":  int(1..)   // day of year
+//!     "week":     int(1..)   // week of year
+//!     "week_day": int(1..)   // day of week (depending on calendar)
 //!
-//!        "hour":     int(0..)   // hour of day, including dst
-//!        "minute":   int(0..59) // minute of hour
-//!        "second":   int(0..59) // second of minute
-//!        "fraction": float      // fraction of second
-//!        "timezone": int        // offset to utc, including dst
+//!     "hour":     int(0..)   // hour of day, including dst
+//!     "minute":   int(0..59) // minute of hour
+//!     "second":   int(0..59) // second of minute
+//!     "fraction": float      // fraction of second
+//!     "timezone": int        // offset to utc, including dst
 //!
-//!        "unix":     int        // unix time
-//!        "julian":   float      // julian day
-//!     ]);
-//!    @}
+//!     "unix":     int        // unix time
+//!     "julian":   float      // julian day
+//!  ]);
+//! @}
 
    mapping datetime()
    {
@@ -711,63 +710,77 @@ class TimeofDay
 
 // --- string format ----
 
-//! @decl string format_iso_ymd();
-//! @decl string format_ymd();
-//! @decl string format_ymd_short();
-//! @decl string format_ymd_xshort();
-//! @decl string format_iso_week();
-//! @decl string format_iso_week_short();
-//! @decl string format_week();
-//! @decl string format_week_short();
-//! @decl string format_month();
-//! @decl string format_month_short();
-//! @decl string format_iso_time();
-//! @decl string format_time();
-//! @decl string format_time_short();
-//! @decl string format_iso_short();
-//! @decl string format_time_xshort();
-//! @decl string format_mtime();
-//! @decl string format_xtime();
-//! @decl string format_tod();
-//! @decl string format_xtod();
-//! @decl string format_mod();
-//! @decl string format_nice();
-//! @decl string format_nicez();
+//! @decl string format_iso_ymd()
+//! @decl string format_ext_ymd()
+//! @decl string format_ymd()
+//! @decl string format_ymd_short()
+//! @decl string format_ymd_xshort()
+//! @decl string format_mdy()
+//! @decl string format_iso_week()
+//! @decl string format_iso_week_short()
+//! @decl string format_week()
+//! @decl string format_week_short()
+//! @decl string format_month()
+//! @decl string format_month_short()
+//! @decl string format_iso_time()
+//! @decl string format_ext_time()
+//! @decl string format_ext_time_short()
+//! @decl string format_ctime()
+//! @decl string format_http()
+//! @decl string format_time()
+//! @decl string format_time_short()
+//! @decl string format_time_xshort()
+//! @decl string format_iso_short()
+//! @decl string format_mtime()
+//! @decl string format_xtime()
+//! @decl string format_tod()
+//! @decl string format_tod_short()
+//! @decl string format_todz()
+//! @decl string format_todz_iso()
+//! @decl string format_xtod()
+//! @decl string format_mod()
+//! @decl string format_nice()
+//! @decl string format_nicez()
+//! @decl string format_smtp()
+//! @decl string format_commonlog()
 //!
-//! Format the object into nice strings;
+//! Format the object into nice strings. These are the formats
+//! of the second 2 Jun 2000 20:53:14 in the Europe/Stockholm timezone:
 //! @pre{
-//!    iso_ymd        "2000-06-02 (Jun) -W22-5 (Fri)" [2]
-//!    ext_ymd        "Friday, 2 June 2000" [2]
+//! iso_ymd        "2000-06-02 (Jun) -W22-5 (Fri)" [2]
+//! ext_ymd        "Friday, 2 June 2000" [2]
 //! ymd            "2000-06-02"
 //! ymd_short      "20000602"
 //! ymd_xshort     "000602" [1]
-//!    iso_week       "2000-W22"
-//!    iso_week_short "2000W22"
-//!    week           "2000-w22" [2]
-//!    week_short     "2000w22" [2]
-//!    month          "2000-06"
-//!    month_short    "200006" [1]
-//!    iso_time       "2000-06-02 (Jun) -W22-5 (Fri) 20:53:14 UTC+1" [2]
-//!    ext_time       "Friday, 2 June 2000, 20:53:14" [2]
-//!    ctime          "Fri Jun  4 20:53:14 2000\n" [2] [3]
-//!    http           "Fri, 02 Jun 2000 19:53:14 GMT" [4]
+//! mdy            "6/2/00" [1]
+//! iso_week       "2000-W22"
+//! iso_week_short "200022"
+//! week           "2000-w22" [2]
+//! week_short     "2000w22" [2]
+//! month          "2000-06"
+//! month_short    "200006" [1]
+//! iso_time       "2000-06-02 (Jun) -W22-5 (Fri) 20:53:14 UTC+2" [2]
+//! ext_time       "Friday, 2 June 2000 20:53:14" [2]
+//! ext_time_short "Fri, 2 Jun 2000 20:53:14 CEST" [2]
+//! ctime          "Fri Jun  2 20:53:14 2000\n" [2] [3]
+//! http           "Fri, 02 Jun 2000 18:53:14 GMT" [4]
 //! time           "2000-06-02 20:53:14"
-//!    time_short     "20000602 20:53:14"
-//!    time_xshort    "000602 20:53:14"
-//!    iso_short      "20000602T20:53:14"
+//! time_short     "20000602 20:53:14"
+//! time_xshort    "000602 20:53:14"
+//! iso_short      "20000602T20:53:14"
 //! mtime          "2000-06-02 20:53"
 //! xtime          "2000-06-02 20:53:14.000000"
-//! todz           "20:53:14 CET"
-//! todz_iso       "20:53:14 UTC+1"
 //! tod            "20:53:14"
 //! tod_short      "205314"
+//! todz           "20:53:14 CEST"
+//! todz_iso       "20:53:14 UTC+2"
 //! xtod           "20:53:14.000000"
 //! mod            "20:53"
-//! nice           "2 Jun 20:53", "2 Jun 2000 20:53:14" [2][5]
-//! nicez          "2 Jun 20:53 CET" [2][5]
-//! smtp           "Fri, 2 Jun 2000 20:53:14 +0100" [6]
-//! commonlog      "02/Jun/2000:20:53:14 +0100" [2]
-//!    @}
+//! nice           "2 Jun 2000 20:53:14" [2] [5]
+//! nicez          "2 Jun 2000 20:53:14 CEST" [2] [5]
+//! smtp           "Fri, 2 Jun 2000 20:53:14 +0200" [6]
+//! commonlog      "02/Jun/2000:20:53:14 +0200" [2]
+//! @}
 //! @tt{[1]@} note conflict (think 1 February 2003)
 //!
 //! @tt{[2]@} language dependent
@@ -783,6 +796,10 @@ class TimeofDay
 //! for yesterday, tomorrow and other years
 //!
 //! @tt{[6]@} as seen in Date: headers in mails
+//!
+//! The iso variants aim to be compliant with ISO-8601,
+//! except @tt{iso_week_short@}, which isn't the ISO 8601
+//! basic format (@tt{2000W22@}).
 
    string format_ext_ymd();
    string format_iso_ymd();
@@ -859,7 +876,7 @@ class TimeofDay
    {
       if (!base) make_base();
       return replace(base->format_ext_time_short(),
-		     "00:00:00 GMT",format_todz());
+                     base->format_todz(),format_todz());
    }
 
    string format_commonlog()
@@ -1062,6 +1079,8 @@ class TimeofDay
 //-----------------------------------------------------------------
 
 //! @class SuperTimeRange
+//! A time period with holes, with methods for getting its time of
+//! day units.
 
 //-----------------------------------------------------------------
 
@@ -1099,7 +1118,7 @@ class cSuperTimeRange
 //! Similar to @[TimeofDay], the Time::SuperTimeRange
 //! has a number of methods for digging out time parts of the
 //! range. Since a @[SuperTimeRange] is a bit more
-//! complex - the major reason for its existance it that it
+//! complex - the major reason for its existence is that it
 //! contains holes, this calculation is a bit more advanced too.
 //!
 //! If a range contains the seconds, say, 1..2 and 4..5,
@@ -1272,6 +1291,7 @@ class cNullTimeRange
 //------------------------------------------------------------------------
 
 //! @class Hour
+//! The time period of an hour.
 
 //------------------------------------------------------------------------
 
@@ -1390,6 +1410,7 @@ class cHour
 //------------------------------------------------------------------------
 
 //! @class Minute
+//! The time period of a minute.
 
 //------------------------------------------------------------------------
 
@@ -1503,6 +1524,7 @@ class cMinute
 //------------------------------------------------------------------------
 
 //! @class Second
+//! The time period of a second.
 
 //------------------------------------------------------------------------
 
@@ -1617,7 +1639,7 @@ class cSecond
 
 //! @class Fraction
 //! A Fraction is a part of a second, and/or a time period
-//! with higher resolution then a second.
+//! with higher resolution than a second.
 //!
 //! It contains everything that is possible to do with a
 //! @[Second], and also some methods of grabbing
@@ -1625,7 +1647,7 @@ class cSecond
 //!
 //! @note
 //!   Internally, the fraction time period is measured in
-//!   nanoseconds. A shorter or more precise time period then
+//!   nanoseconds. A shorter or more precise time period than
 //!   in nanoseconds is not possible within the current Fraction class.
 
 //------------------------------------------------------------------------
@@ -1647,7 +1669,7 @@ class cFraction
 //! @decl void create()
 //! @decl void create("unix",int|float unixtime)
 //! @decl void create("unix",int|float unixtime,int|float len)
-//! @decl void create(int y,int m,int d,int h,int m,int s,int ns)
+//! @decl void create(int y,int mo,int d,int h,int mi,int s,int ns)
 //!
 //! It is possible to create a Fraction in three ways,
 //! either "now" with no arguments or
@@ -1656,10 +1678,9 @@ class cFraction
 //!
 //! If created from unix time, both the start of the period
 //! and the size of the period can be given in floats,
-//! both representing seconds. Note that the default
-//! float precision in pike is rather low (same as 'float' in C,
-//! the 32 bit floating point precision, normally about 7 digits),
-//! so beware that the resolution might bite you. (Internally
+//! both representing seconds. Note that a float has about
+//! 15 significant digits, so the resolution of unix times as
+//! floats is a fraction of a microsecond. (Internally
 //! in a Fraction, the representation is an integer.)
 //!
 //! If created without explicit length, the fraction will always be
@@ -2090,7 +2111,7 @@ class cFraction
 //! @endclass
 
 //------------------------------------------------------------------------
-//  global convinience functions
+//  global convenience functions
 //------------------------------------------------------------------------
 
 //! @decl TimeofDay now()
@@ -2103,7 +2124,6 @@ TimeofDay now()
    return Fraction();
 }
 
-//! @decl Calendar set_timezone(Timezone tz)
 //! @decl Calendar set_timezone(string|Timezone tz)
 //! @decl Timezone timezone()
 //!
@@ -2111,12 +2131,12 @@ TimeofDay now()
 //! @[set_timezone] returns a new calendar object,
 //! as the called calendar but with another set of rules.
 //!
-//! Example:
+//! @example
 //! @pre{
-//! > Calendar.now();
-//! Result: Fraction(Fri 2 Jun 2000 18:03:22.010300 CET)
-//! > Calendar.set_timezone(Calendar.Timezone.UTC)->now();
-//! Result: Fraction(Fri 2 Jun 2000 16:03:02.323912 UTC)
+//! > Calendar.Second("unix", 959962002);
+//! Result: Second(Fri 2 Jun 2000 18:06:42 CEST)
+//! > Calendar.set_timezone(Calendar.Timezone.UTC)->Second("unix", 959962002);
+//! Result: Second(Fri 2 Jun 2000 16:06:42 UTC)
 //! @}
 
 this_program set_timezone(string|Calendar.Rule.Timezone tz)

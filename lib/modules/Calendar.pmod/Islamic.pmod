@@ -9,7 +9,7 @@
 //! someone can confirm (or deny) accuracy better than that,
 //! please contact me so I can change this statement.
 //!
-//! It's vaugely based on rules presented in algorithms by
+//! It's vaguely based on rules presented in algorithms by
 //! Dershowitz, Reingold and Clamen, 'Calendrical Calculations'.
 //! It is the same that's used in Emacs calendar mode.
 //!
@@ -20,7 +20,7 @@
 //! really starts at sunset and not midnight,
 //! the hours of the day is not correct. Also don't know
 //! what to call years before 1 - go for "BH"; positive
-//! years are "AH", anno Hegirac.
+//! years are "AH", anno Hegirae.
 
 inherit Calendar.YMD:YMD;
 

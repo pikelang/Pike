@@ -49,7 +49,9 @@ this_program set_timezone(string|Calendar.Rule.Timezone t)
    return r;
 }
 
-//!
+//! Set the language to use, either as a language object or by its
+//! name or code, like @expr{"sv"@} or @expr{"swedish"@}. An unknown
+//! language name gives the default (ISO) language.
 this_program set_language(string|Calendar.Rule.Language lang)
 {
    this_program r=clone();
@@ -64,20 +66,43 @@ this_program set_language(string|Calendar.Rule.Language lang)
    return r;
 }
 
-//! Sets the guess-mapping for timezones. Default is the mapping:
+//! Sets the guess-mapping for timezones, used by @[YMD.parse] for
+//! timezone abbreviations that are used by more than one region.
+//! It maps an abbreviation or name to a timezone or to another
+//! abbreviation. The default is:
 //!
-//! @xml{<matrix>
-//! <r><c><b>Abbreviation</b></c><c><b>Interpretation</b></c>
-//!   <c><b>UTC</b></c></r>
-//! <r><c>AMT</c><c>America/Manaus</c><c>UTC-4</c></r>
-//! <r><c>AST</c><c>America/Curacao</c><c>UTC-4</c></r>
-//! <r><c>CDT</c><c>America/Costa_Rica</c><c>UTC-5</c></r>
-//! <r><c>CST</c><c>America/El Salvador</c><c>UTC-6</c></r>
-//! <r><c>EST</c><c>America/Panama</c><c>UTC-5</c></r>
-//! <r><c>GST</c><c>Asia/Dubai</c><c>UTC+4</c></r>
-//! <r><c>IST</c><c>Asia/Jerusalem</c><c>UTC+2</c></r>
-//! <r><c>WST</c><c>Australia/Perth</c><c>UTC+8</c></r>
-//! </matrix>@}
+//! @mapping
+//!   @member string "AMT"
+//!     @expr{"America/Manaus"@} (UTC-4)
+//!   @member string "AST"
+//!     @expr{"America/Curacao"@} (UTC-4)
+//!   @member string "CDT"
+//!     @expr{"America/Costa_Rica"@} (UTC-6, but zones that
+//!     use CDT at the time are preferred, see @[YMD.parse])
+//!   @member string "CST"
+//!     @expr{"America/El_Salvador"@} (UTC-6)
+//!   @member string "EST"
+//!     @expr{"America/Panama"@} (UTC-5)
+//!   @member string "GST"
+//!     @expr{"Asia/Dubai"@} (UTC+4)
+//!   @member string "IST"
+//!     @expr{"Asia/Jerusalem"@} (UTC+2)
+//!   @member string "WST"
+//!     @expr{"Australia/Perth"@} (UTC+8)
+//!   @member string "Pacific Daylight Time"
+//!   @member string "Pacific Standard Time"
+//!   @member string "Central Daylight Time"
+//!   @member string "Central Standard Time"
+//!   @member string "Eastern Daylight Time"
+//!   @member string "Eastern Standard Time"
+//!     The abbreviations @expr{"PDT"@}, @expr{"PST"@},
+//!     @expr{"CDT"@}, @expr{"CST"@}, @expr{"EDT"@} and
+//!     @expr{"EST"@} respectively.
+//!   @member string "MEZ"
+//!   @member string "MESZ"
+//!     The German abbreviations, @expr{"CET"@} and @expr{"CEST"@}
+//!     respectively.
+//! @endmapping
 //!
 //! @seealso
 //!   @[YMD.parse]
@@ -88,7 +113,7 @@ this_program set_abbr2zone(mapping(string:string) abbr2zone)
    return r;
 }
 
-//!
+//! Set the language or timezone, depending on the type of @[rule].
 this_program set_rule(Calendar.Rule.Language|Calendar.Rule.Timezone rule)
 {
    this_program r=clone();
@@ -97,7 +122,7 @@ this_program set_rule(Calendar.Rule.Language|Calendar.Rule.Timezone rule)
    return r;
 }
 
-//!
+//! Create a copy of this ruleset.
 this_program clone()
 {
    this_program r=this_program();
@@ -107,7 +132,8 @@ this_program clone()
    return r;
 }
 
-//!
+//! Two rulesets are equal if they have the same timezone and
+//! language.
 protected int(0..1) `==(this_program other)
 {
    if (!objectp(other)) return 0;
