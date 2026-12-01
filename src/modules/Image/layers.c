@@ -497,10 +497,10 @@ struct layer_mode_desc
    {"logic_strict_more",lm_logic_strict_more,0, NULL,
     "logic: D=white and opaque if all L>S, black and transparent otherwise"},
    {"logic_strict_less_equal",lm_logic_strict_less_or_equal,0, NULL,
-    "logic: D=white and opaque if all L<=L, "
+    "logic: D=white and opaque if all L<=S, "
     "black and transparent otherwise"},
    {"logic_strict_more_equal",lm_logic_strict_more_or_equal,0, NULL,
-    "logic: D=white and opaque if all L>=L, "
+    "logic: D=white and opaque if all L>=S, "
     "black and transparent otherwise"},
 } ;
 
