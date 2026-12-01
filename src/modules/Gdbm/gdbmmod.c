@@ -126,9 +126,28 @@ static void string_to_datum(datum *d, struct pike_string *s,
   d->dsize = s->len;
 }
 
-void gdbmmod_fatal(const char *err)
+/* No fatal error callback is passed to gdbm_open(). It would be
+ * called from inside gdbm, without the interpreter lock and with
+ * gdbm_lock held, so it can neither throw a Pike error nor return to
+ * Pike in any other way. Since gdbm 1.13 a fatal error instead marks
+ * the database as needing recovery, and the failing call and all
+ * later calls on it return an error. Older versions of gdbm print the
+ * error and exit, as they always did after calling the callback. */
+
+/* Lookups return a NULL datum both when the key is missing and on
+ * errors. Must be called with gdbm_lock held, right after the call. */
+static int lookup_error(datum ret)
 {
-  Pike_error("GDBM: %s\n",err);
+  int err;
+  if (ret.dptr) return GDBM_NO_ERROR;
+  err = gdbm_errno;
+  if (err == GDBM_ITEM_NOT_FOUND) return GDBM_NO_ERROR;
+  return err;
+}
+
+static void throw_gdbm_error(const char *what, int err)
+{
+  Pike_error("%s: %d: %s.\n", what, err, gdbm_strerror(err));
 }
 
 /*! @module Gdbm
@@ -150,6 +169,12 @@ void gdbmmod_fatal(const char *err)
  *!
  *! Keys and data are byte strings. Wide strings are rejected with an
  *! error.
+ *!
+ *! If gdbm runs into a fatal error, such as an I/O error or a
+ *! corrupt database file, the failing call throws an error. Later
+ *! calls on the same @[DB] object also fail, and the database has to
+ *! be reopened. With versions of gdbm older than 1.13, gdbm instead
+ *! prints the error and terminates the process.
  *!
  */
 
@@ -223,6 +248,7 @@ static void gdbmmod_create(INT32 args)
     GDBM_FILE tmp;
     struct pike_string *tmp2;
     int rwmode = GDBM_WRCREAT|GDBM_NOLOCK;
+    int err = GDBM_NO_ERROR;
 
     if(TYPEOF(sp[-args]) != T_STRING || sp[-args].u.string->size_shift ||
        string_has_null(sp[-args].u.string))
@@ -244,7 +270,8 @@ static void gdbmmod_create(INT32 args)
 
     THREADS_ALLOW();
     mt_lock(& gdbm_lock);
-    tmp=gdbm_open(tmp2->str, 512, rwmode, 00666, gdbmmod_fatal);
+    tmp=gdbm_open(tmp2->str, 512, rwmode, 00666, NULL);
+    if (!tmp) err = gdbm_errno;
     mt_unlock(& gdbm_lock);
     THREADS_DISALLOW();
 
@@ -256,8 +283,7 @@ static void gdbmmod_create(INT32 args)
     this->dbf=tmp;
 
     if(!this->dbf)
-      Pike_error("Failed to open GDBM database: %d: %s.\n",
-		 gdbm_errno, gdbm_strerror(gdbm_errno));
+      throw_gdbm_error("Failed to open GDBM database", err);
   }
 }
 
@@ -268,12 +294,13 @@ static void gdbmmod_create(INT32 args)
  *!
  *! Return the data associated with the key @[key] in the database.
  *! If there was no such key in the database, @expr{UNDEFINED@} is
- *! returned.
+ *! returned. An error is thrown if the database can't be read.
  */
 static void gdbmmod_fetch(INT32 args)
 {
   struct gdbm_glue *this=THIS;
   datum key,ret;
+  int err;
 
   if(!args)
     Pike_error("Too few arguments to gdbm->fetch()\n");
@@ -288,9 +315,14 @@ static void gdbmmod_fetch(INT32 args)
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
+  gdbm_errno = GDBM_NO_ERROR;
   ret=gdbm_fetch(this->dbf, key);
+  err = lookup_error(ret);
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (err != GDBM_NO_ERROR)
+    throw_gdbm_error("Failed to fetch from GDBM database", err);
 
   pop_n_elems(args);
   if(ret.dptr)
@@ -349,7 +381,7 @@ static void gdbmmod_m_delete(INT32 args)
 {
   struct gdbm_glue *this=THIS;
   datum key, ret;
-  int failed = 0;
+  int failed = 0, err;
 
   if(args < 1 || TYPEOF(sp[-args]) != T_STRING)
   {
@@ -365,11 +397,16 @@ static void gdbmmod_m_delete(INT32 args)
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
+  gdbm_errno = GDBM_NO_ERROR;
   ret=gdbm_fetch(this->dbf, key);
+  err = lookup_error(ret);
   if( ret.dptr && gdbm_delete(this->dbf, key) )
     failed = 1;
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (err != GDBM_NO_ERROR)
+    throw_gdbm_error("Failed to fetch from GDBM database", err);
 
   if (failed) {
     free(ret.dptr);
@@ -420,15 +457,21 @@ static void gdbmmod_firstkey(INT32 args)
 {
   struct gdbm_glue *this=THIS;
   datum ret;
+  int err;
   pop_n_elems(args);
 
   if(!this->dbf) Pike_error("GDBM database not open.\n");
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
+  gdbm_errno = GDBM_NO_ERROR;
   ret=gdbm_firstkey(this->dbf);
+  err = lookup_error(ret);
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (err != GDBM_NO_ERROR)
+    throw_gdbm_error("Failed to get the first key from GDBM database", err);
 
   if(ret.dptr)
   {
@@ -472,6 +515,7 @@ static void gdbmmod_nextkey(INT32 args)
 {
   struct gdbm_glue *this=THIS;
   datum key,ret;
+  int err;
   if(!args)
     Pike_error("Too few arguments to gdbm->nextkey()\n");
 
@@ -485,9 +529,14 @@ static void gdbmmod_nextkey(INT32 args)
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
+  gdbm_errno = GDBM_NO_ERROR;
   ret=gdbm_nextkey(this->dbf, key);
+  err = lookup_error(ret);
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (err != GDBM_NO_ERROR)
+    throw_gdbm_error("Failed to get the next key from GDBM database", err);
 
   pop_n_elems(args);
   if(ret.dptr)
@@ -579,8 +628,7 @@ static void gdbmmod_store(INT32 args)
   THREADS_DISALLOW();
 
   if(ret == -1) {
-    Pike_error("Failed to store in GDBM database: %d: %s.\n",
-               err, gdbm_strerror(err));
+    throw_gdbm_error("Failed to store in GDBM database", err);
   } else if (ret == 1) {
     Pike_error("Duplicate key.\n");
   }
