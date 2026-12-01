@@ -385,7 +385,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/BMMLParser.pike mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/CExtractor.pmod mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/DocParser.pmod mixed_indent
-/lib/modules/Tools.pmod/AutoDoc.pmod/MirarDocParser.pike mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/PikeExtractor.pmod mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/PikeObjects.pmod mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/PikeParser.pike mixed_indent

@@ -95,15 +95,6 @@ traditional_manual:
 	@test -d traditional_manual/images || mkdir traditional_manual/images
 
 
-# Development targets
-
-touch-mirardoc:
-	@touch `grep -r \\*\\*\! ../src/modules/* | cut -d: -f1 | \
-	  uniq`
-	@touch `grep -r "//\! module" ../lib/modules/* | cut -d: -f1 | \
-	  uniq`
-
-
 # Cleanup
 
 clean:
