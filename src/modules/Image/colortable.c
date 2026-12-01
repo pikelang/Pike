@@ -4452,6 +4452,11 @@ static void image_colortable_greyp( INT32 args )
    push_int(bw);
 }
 
+/*
+**! method string|int(0..0) _sprintf(int format,mapping flags)
+**!   Formats the color table for <tt>%O</tt> or <tt>%t</tt>.
+**!   Returns zero for other formats.
+*/
 static void image_colortable__sprintf( INT32 args )
 {
   int x;
@@ -4519,7 +4524,7 @@ void init_image_colortable(void)
    ADD_FUNCTION("_encode", image_colortable__encode,tFunc(tNone,tStr),0);
    ADD_FUNCTION("_decode", image_colortable__decode,tFunc(tStr,tVoid),0);
    ADD_FUNCTION("_sprintf", image_colortable__sprintf,
-                tFunc(tInt tMapping, tString ), 0 );
+                tFunc(tInt tMapping, tOr(tString, tZero) ), 0 );
    /* function(void:void)|"
 		"function(array(array(int)|string|object):void)|"
 		"function(object,void|int,mixed ...:void)|"

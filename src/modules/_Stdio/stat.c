@@ -1083,7 +1083,7 @@ void init_stdio_stat(void)
    ADD_FUNCTION("cast",stat_cast,tFunc(tStr,tOr(tMapping,tArray)),ID_PROTECTED);
    ADD_FUNCTION("_equal", stat__equal, tFunc(tMix,tInt01), ID_PROTECTED);
    ADD_FUNCTION("_sprintf",stat__sprintf,
-		tFunc(tInt tOr(tVoid,tMapping),tString),0);
+                tFunc(tInt tOr(tVoid,tMapping),tOr(tString, tZero)),0);
    ADD_FUNCTION("_indices",stat_indices,
 		tFunc(tNone,tArr(tOr(tString,tInt))),0);
    ADD_FUNCTION("_values",stat_values,

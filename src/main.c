@@ -106,6 +106,101 @@ static const char *master_file_location = _master_location + CONSTANT_STRLEN(MAS
 #define startup_free free
 #endif
 
+#ifdef USE_JEMALLOC_EXTENT_FIT_WORKAROUND
+#ifdef HAVE___JE_MALLCTL
+#define STARTUP_MALLCTL __je_mallctl
+#else
+#define STARTUP_MALLCTL mallctl
+#endif
+extern int STARTUP_MALLCTL(const char *, void *, size_t *, void *, size_t);
+extern char **environ;
+
+/* jemalloc 5.1.0 may leave freed extents unused until decay purges them,
+ * exhausting the address-space limit. Its extent-fit option is read at
+ * allocator startup, before main() on dynamically linked NetBSD builds.
+ */
+static void tune_jemalloc(char **argv)
+{
+  static const char conf_name[] = "MALLOC_CONF=";
+  static const char option[] = "lg_extent_max_active_fit:";
+  static const char setting[] = "lg_extent_max_active_fit:30";
+  struct rlimit limit;
+  const char *version;
+  const char *options = NULL;
+  const char *entry;
+  size_t size, fit, count, conf_index = 0, options_length = 0;
+  char **new_env;
+  char *new_conf;
+  int fd;
+
+#ifdef HAVE_ISSETUGID
+  if (issetugid()) return;
+#endif
+  if (getrlimit(RLIMIT_AS, &limit) || limit.rlim_cur == RLIM_INFINITY)
+    return;
+
+  size = sizeof(version);
+  if (STARTUP_MALLCTL("version", &version, &size, NULL, 0) ||
+      strncmp(version, "5.1.0", 5) || (version[5] && version[5] != '-'))
+    return;
+
+  size = sizeof(fit);
+  if (STARTUP_MALLCTL("opt.lg_extent_max_active_fit", &fit, &size, NULL, 0) ||
+      fit != 6)
+    return;
+
+  for (count = 0; environ[count]; count++) {
+    if (!options && !strncmp(environ[count], conf_name,
+                              CONSTANT_STRLEN(conf_name))) {
+      options = environ[count] + CONSTANT_STRLEN(conf_name);
+      conf_index = count;
+    }
+  }
+  if (options) {
+    /* Honor explicit settings, including the default value. The same
+     * check prevents another exec if the new allocator ignores our option.
+     */
+    entry = options;
+    while (entry) {
+      if (!strncmp(entry, option, CONSTANT_STRLEN(option))) return;
+      entry = strchr(entry, ',');
+      if (entry) entry++;
+    }
+    options_length = strlen(options);
+  } else {
+    conf_index = count;
+  }
+
+  /* This procfs entry identifies the running executable even if its
+   * original pathname now names a different file.
+   */
+  fd = open("/proc/curproc/file", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return;
+
+  /* Keep the current environment intact if exec fails. */
+  new_env = startup_malloc((count + 2) * sizeof(*new_env));
+  new_conf = startup_malloc(sizeof(conf_name) + options_length +
+                            sizeof(setting));
+  if (new_env && new_conf) {
+    memcpy(new_env, environ, count * sizeof(*new_env));
+    memcpy(new_conf, conf_name, CONSTANT_STRLEN(conf_name));
+    size = CONSTANT_STRLEN(conf_name);
+    if (options_length) {
+      memcpy(new_conf + size, options, options_length);
+      size += options_length;
+      new_conf[size++] = ',';
+    }
+    memcpy(new_conf + size, setting, sizeof(setting));
+    new_env[conf_index] = new_conf;
+    new_env[options ? count : count + 1] = NULL;
+    fexecve(fd, argv, new_env);
+  }
+  close(fd);
+  if (new_conf) startup_free(new_conf);
+  if (new_env) startup_free(new_env);
+}
+#endif /* USE_JEMALLOC_EXTENT_FIT_WORKAROUND */
+
 static void set_master(const char *file)
 {
   size_t length = strlen(file) + 1;
@@ -391,6 +486,9 @@ int main(int argc, char **argv)
   JMP_BUF back;
   int e, num;
   char *p;
+#ifdef USE_JEMALLOC_EXTENT_FIT_WORKAROUND
+  tune_jemalloc(argv);
+#endif
 #ifdef PIKE_EXTRA_DEBUG
   if (sizeof(void *) == 8) {
     /* 64-bit Solaris 10 in Xenofarm fails with SIGPIPE.

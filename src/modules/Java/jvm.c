@@ -4022,7 +4022,7 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("`==", f_jobj_eq, tFunc(tMix,tInt01), ID_PROTECTED);
   ADD_FUNCTION("__hash", f_jobj_hash, tFunc(tNone,tInt), ID_PROTECTED);
   ADD_FUNCTION("is_instance_of", f_jobj_instance, tFunc(tObj,tInt01), 0);
-  ADD_FUNCTION("monitor_enter", f_monitor_enter, tFunc(tNone,tObj), 0);
+  ADD_FUNCTION("monitor_enter", f_monitor_enter, tFunc(tNone,tOr(tObj, tZero)), 0);
   ADD_FUNCTION("get_object_class", f_jobj_get_class, tFunc(tNone,tObj), 0);
   set_init_callback(init_jobj_struct);
   set_exit_callback(exit_jobj_struct);
@@ -4040,16 +4040,16 @@ PIKE_MODULE_INIT
 	       tFunc(tObj,tInt), 0);
   ADD_FUNCTION("throw_new", f_throw_new, tFunc(tStr,tVoid), 0);
   ADD_FUNCTION("alloc", f_alloc, tFunc(tNone,tObj), 0);
-  ADD_FUNCTION("new_array", f_new_array, tFunc(tInt tOr(tObj,tVoid),tObj), 0);
-  ADD_FUNCTION("get_method", f_get_method, tFunc(tStr tStr,tObj), 0);
+  ADD_FUNCTION("new_array", f_new_array, tFunc(tInt tOr3(tObj,tVoid,tZero),tOr(tObj, tZero)), 0);
+  ADD_FUNCTION("get_method", f_get_method, tFunc(tStr tStr,tOr(tObj, tZero)), 0);
   ADD_FUNCTION("get_static_method", f_get_static_method,
-	       tFunc(tStr tStr,tObj), 0);
-  ADD_FUNCTION("get_field", f_get_field, tFunc(tStr tStr,tObj), 0);
+               tFunc(tStr tStr,tOr(tObj, tZero)), 0);
+  ADD_FUNCTION("get_field", f_get_field, tFunc(tStr tStr,tOr(tObj, tZero)), 0);
   ADD_FUNCTION("get_static_field", f_get_static_field,
-	       tFunc(tStr tStr,tObj), 0);
+               tFunc(tStr tStr,tOr(tObj, tZero)), 0);
 #ifdef SUPPORT_NATIVE_METHODS
   ADD_FUNCTION("register_natives", f_register_natives,
-	       tFunc(tArr(tArr(tOr(tStr,tFunction))),tObj), 0);
+               tFunc(tArr(tArr(tOr(tStr,tFunction))),tOr(tObj, tZero)), 0);
 #endif /* SUPPORT_NATIVE_METHODS */
   jclass_program = end_program();
   jclass_program->flags |= PROGRAM_DESTRUCT_IMMEDIATE;
@@ -4068,7 +4068,7 @@ PIKE_MODULE_INIT
 	       tFunc(tInt tOr(tInt,tVoid), tMix), ID_PROTECTED);
   ADD_FUNCTION("`[]=", f_javaarray_setelt, tFunc(tInt tMix,tMix), ID_PROTECTED);
   ADD_FUNCTION("_indices", f_javaarray_indices, tFunc(tNone,tArr(tInt)), ID_PROTECTED);
-  ADD_FUNCTION("_values", f_javaarray_values, tFunc(tNone,tArray), ID_PROTECTED);
+  ADD_FUNCTION("_values", f_javaarray_values, tFunc(tNone,tOr(tArray, tZero)), ID_PROTECTED);
   jarray_program = end_program();
   jarray_program->flags |= PROGRAM_DESTRUCT_IMMEDIATE;
 
@@ -4159,8 +4159,8 @@ PIKE_MODULE_INIT
   ADD_STORAGE(struct jvm_storage);
   ADD_FUNCTION("create", f_create, tFunc(tOr(tStr,tVoid),tVoid), ID_PROTECTED);
   ADD_FUNCTION("get_version", f_get_version, tFunc(tNone,tInt), 0);
-  ADD_FUNCTION("find_class", f_find_class, tFunc(tStr,tObj), 0);
-  ADD_FUNCTION("define_class", f_define_class, tFunc(tStr tObj tStr,tObj), 0);
+  ADD_FUNCTION("find_class", f_find_class, tFunc(tStr,tOr(tObj, tZero)), 0);
+  ADD_FUNCTION("define_class", f_define_class, tFunc(tStr tObj tStr,tOr(tObj, tZero)), 0);
   ADD_FUNCTION("exception_check", f_exception_check, tFunc(tNone,tInt), 0);
   ADD_FUNCTION("exception_occurred", f_exception_occurred,
 	       tFunc(tNone,tObj), 0);

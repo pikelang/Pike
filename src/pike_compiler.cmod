@@ -3806,10 +3806,11 @@ static void compile_compiler(void)
 	       tFunc(tOr(tStr, tVoid) tOr(tObj, tVoid)
 		     tOr(tInt, tVoid) tOr(tInt, tVoid)
 		     tOr(tPrg(tObj), tVoid) tOr(tObj, tVoid),
-		     tPrg(tObj)), 0);
+                     tOr(tPrg(tObj), tZero)), 0);
 
   ADD_FUNCTION("resolv", f_compilation_env_resolv,
-	       tFunc(tStr tStr tObj, tMix), 0);
+               tFunc(tStr tStr tOr3(tObj, tVoid, tZero)
+                     tOr3(tObj, tVoid, tZero), tMix), 0);
 
   low_start_new_program(p2, COMPILER_PASS_FIRST, NULL, 0, NULL);
 
@@ -3832,10 +3833,10 @@ static void compile_compiler(void)
 		      tStr tStr, tMix, tVoid),0);
 
   ADD_FUNCTION("compile", f_compilation_compile,
-	       tFunc(tNone, tPrg(tObj)), 0);
+               tFunc(tNone, tOr(tPrg(tObj), tZero)), 0);
 
   ADD_FUNCTION("resolv", f_compilation_resolv,
-	       tFunc(tStr tStr tObj, tMix), 0);
+               tFunc(tStr, tMix), 0);
 
   ADD_FUNCTION("create", f_compilation_create,
 	       tFunc(tOr(tStr, tVoid) tOr(tObj, tVoid)
@@ -3845,20 +3846,20 @@ static void compile_compiler(void)
 
   ADD_FUNCTION("get_compilation_handler",
 	       f_compilation_get_compilation_handler,
-	       tFunc(tInt tInt, tObj), 0);
+               tFunc(tInt tInt, tOr(tObj, tZero)), 0);
 
   ADD_FUNCTION("get_default_module", f_compilation_get_default_module,
-	       tFunc(tNone, tOr(tMap(tStr, tMix), tObj)), 0);
+               tFunc(tNone, tOr(tOr(tMap(tStr, tMix), tObj), tZero)), 0);
 
   ADD_FUNCTION("change_compiler_compatibility",
 	       f_compilation_change_compiler_compatibility,
 	       tFunc(tInt tInt, tVoid), 0);
 
   ADD_FUNCTION("handle_inherit", f_compilation_handle_inherit,
-	       tFunc(tStr, tPrg(tObj)), 0);
+               tFunc(tStr, tOr(tPrg(tObj), tZero)), 0);
 
   ADD_FUNCTION("handle_import", f_compilation_handle_import,
-	       tFunc(tStr, tPrg(tObj)), 0);
+               tFunc(tStr, tOr(tPrg(tObj), tZero)), 0);
 
   ADD_FUNCTION("pop_type_attribute", f_compilation_pop_type_attribute,
 	       tFunc(tStr tType(tMix) tType(tMix)
@@ -3877,7 +3878,7 @@ static void compile_compiler(void)
   ADD_FUNCTION("apply_attribute_constant",
 	       f_compilation_apply_attribute_constant,
 	       tFunc(tStr tMix tType(tMix) tType(tFunction) tMapping,
-		     tType(tFunction)), 0);
+                     tOr(tType(tFunction), tZero)), 0);
 
   ADD_FUNCTION("eval_type_attribute", f_compilation_eval_type_attribute,
 	       tFunc(tStr tType(tMix) tMapping, tOr(tType(tMix), tZero)), 0);
@@ -3956,17 +3957,17 @@ static void compile_compiler(void)
 
   ADD_FUNCTION("get_compilation_handler",
 	       f_compilation_env_get_compilation_handler,
-	       tFunc(tInt tInt, tObj), 0);
+               tFunc(tInt tInt, tOr(tObj, tZero)), 0);
 
   ADD_FUNCTION("get_default_module",
 	       f_compilation_env_get_default_module,
-	       tFunc(tNone, tOr(tMap(tStr, tMix), tObj)), 0);
+               tFunc(tNone, tOr(tOr(tMap(tStr, tMix), tObj), tZero)), 0);
 
   ADD_FUNCTION("handle_inherit", f_compilation_env_handle_inherit,
-	       tFunc(tStr tStr tOr(tObj, tVoid), tPrg(tObj)), 0);
+               tFunc(tStr tStr tOr(tObj, tVoid), tOr(tPrg(tObj), tZero)), 0);
 
   ADD_FUNCTION("handle_import", f_compilation_env_handle_import,
-	       tFunc(tStr tStr tOr(tObj, tVoid), tPrg(tObj)), 0);
+               tFunc(tStr tStr tOr(tObj, tVoid), tOr(tPrg(tObj), tZero)), 0);
 
   /* Reporter */
   start_new_program();
@@ -4251,7 +4252,7 @@ PIKECLASS placeholder
     ref_push_object(Pike_fp->current_object);
   }
 
-  PIKEFUN string _sprintf(int c, mapping|void opts)
+  PIKEFUN string|zero _sprintf(int c, mapping|void opts)
   {
     if (c != 'O') {
       push_int(0);
@@ -4363,7 +4364,7 @@ PIKECLASS Implements
     }
   }
 
-  PIKEFUN string _sprintf(int c, mapping|void opts)
+  PIKEFUN string|zero _sprintf(int c, mapping|void opts)
     flags ID_PROTECTED;
   {
     if (c != 'O') {
@@ -4399,7 +4400,7 @@ PIKECLASS InheritedClass
   /*! @decl @@Inherited
    */
 
-  PIKEFUN string _sprintf(int c, mapping|void opts)
+  PIKEFUN string|zero _sprintf(int c, mapping|void opts)
     flags ID_PROTECTED;
   {
     if (c != 'O') {
@@ -4509,7 +4510,7 @@ PIKECLASS OverrideClass
     push_undefined();
   }
 
-  PIKEFUN string _sprintf(int c, mapping|void opts)
+  PIKEFUN string|zero _sprintf(int c, mapping|void opts)
     flags ID_PROTECTED;
   {
     if (c != 'O') {

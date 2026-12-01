@@ -16994,6 +16994,14 @@ test_eq(utf8_to_string ("\u00fe\u0082\u0080\u0080\u0080\u0080\u0080", 1), "\U800
 // validate_utf8
 test_true(validate_utf8("foo"))
 test_false(validate_utf8("bl\u00e4"))
+test_eval_error([[
+  function validate = validate_utf8;
+  return validate(0);
+]])
+test_eval_error([[
+  function validate = validate_utf8;
+  return validate(UNDEFINED);
+]])
 test_true(validate_utf8("bl\303\244"))
 test_false(validate_utf8([string(8bit)](mixed)"\77077"))
 test_true(validate_utf8("\347\270\277"))

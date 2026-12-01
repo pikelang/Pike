@@ -314,6 +314,15 @@ if_autoconf(2,50,[
 ])
 AC_SUBST(SLOW_PIKE)
 
+AC_ARG_ENABLE(ccache, MY_DESCR([--enable-ccache],
+  [use ccache for compilation (default: auto on slow machines)]),
+  [], [enable_ccache=auto])
+
+AC_ARG_ENABLE(jemalloc-fit-workaround,
+  MY_DESCR([--enable-jemalloc-fit-workaround],
+    [tune jemalloc 5.1.0 under an address-space limit (default: auto on NetBSD)]),
+  [], [enable_jemalloc_fit_workaround=auto])
+
 #############################################################################
 
 # ABI selection.
@@ -844,13 +853,29 @@ else # force_smartlink_script_only
      AC_MSG_RESULT($SMARTLINK)
 fi # force_smartlink_script_only
 
-CC="$SMARTLINK $REALCC"
-pike_cv_prog_CC="$CC"
-
 # Strip smartlink and arguments from $CXX
 REALCXX="`echo $CXX|sed -e 's/.*smartlink *//'`"
 RAWCXX="`echo $REALCXX|sed -e 's/ .*//g'`"
+
+CC="$SMARTLINK $REALCC"
 CXX="$SMARTLINK $REALCXX"
+if test "x$enable_ccache" = xyes ||
+   { test "x$enable_ccache" = xauto && test "x$SLOW_PIKE" = xyes; }; then
+  AC_PATH_PROG(CCACHE, ccache)
+  if test -n "$CCACHE"; then
+    # Older ccache versions expect a GCC-compatible compiler. Leave
+    # compiler commands with arguments or wrappers as supplied.
+    case "$GCC:$REALCC" in
+      yes:|yes:*" "*) ;;
+      yes:*) CC="$SMARTLINK --ccache $CCACHE $REALCC" ;;
+    esac
+    case "$GXX:$REALCXX" in
+      yes:|yes:*" "*) ;;
+      yes:*) CXX="$SMARTLINK --ccache $CCACHE $REALCXX" ;;
+    esac
+  fi
+fi
+pike_cv_prog_CC="$CC"
 pike_cv_prog_CXX="$CXX"
 
 AC_SUBST(SMARTLINK)
@@ -4784,6 +4809,35 @@ AC_CHECK_FUNCS( \
  host_get_clock_service \
  arc4random \
 )
+
+check_jemalloc_extent_fit=no
+case "$enable_jemalloc_fit_workaround" in
+  auto)
+    case "$pike_cv_sys_os" in
+      NetBSD*) check_jemalloc_extent_fit=yes ;;
+    esac
+    ;;
+  yes) check_jemalloc_extent_fit=yes ;;
+  no) ;;
+  *)
+    AC_MSG_ERROR([--enable-jemalloc-fit-workaround expects yes, no or auto])
+    ;;
+esac
+
+if test "x$check_jemalloc_extent_fit" = xyes &&
+   test "x$enable_dlmalloc" != xyes &&
+   test "x$enable_binary" != xno; then
+  AC_CHECK_FUNCS([fexecve issetugid])
+  AC_CHECK_FUNCS([__je_mallctl mallctl], [break])
+  if test "x$ac_cv_func_fexecve:$ac_cv_func_getrlimit" = xyes:yes &&
+     { test "x$ac_cv_func___je_mallctl" = xyes ||
+       test "x$ac_cv_func_mallctl" = xyes; }; then
+    AC_DEFINE(USE_JEMALLOC_EXTENT_FIT_WORKAROUND, 1,
+      [Define to tune jemalloc 5.1.0 under an address-space limit.])
+  elif test "x$enable_jemalloc_fit_workaround" = xyes; then
+    AC_MSG_ERROR([jemalloc extent-fit tuning requires fexecve, getrlimit and mallctl])
+  fi
+fi
 
 if test "x$with_poll:$ac_cv_func_poll" = "xyes:yes"; then
   AC_DEFINE(HAVE_AND_USE_POLL)

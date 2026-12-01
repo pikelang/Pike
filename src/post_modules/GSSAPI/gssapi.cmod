@@ -1374,7 +1374,7 @@ PIKECLASS Name
     } END_GSS_BUFFER (d_name);
   }
 
-  PIKEFUN string _sprintf (int flag, ...)
+  PIKEFUN string|zero _sprintf (int flag, ...)
     flags ID_PROTECTED;
   {
     pop_n_elems (args);
@@ -2268,7 +2268,7 @@ PIKECLASS Cred
     PUSH_TIME (time);
   }
 
-  PIKEFUN string _sprintf (int flag, ...)
+  PIKEFUN string|zero _sprintf (int flag, ...)
     flags ID_PROTECTED;
   {
     pop_n_elems (args);
@@ -2928,7 +2928,7 @@ PIKECLASS Context
     RETURN THIS->last_confidential;
   }
 
-  PIKEFUN string _sprintf (int flag, ...)
+  PIKEFUN string|zero _sprintf (int flag, ...)
     flags ID_PROTECTED;
   {
     pop_n_elems (args);

@@ -101,6 +101,8 @@ int main(int argc, char **argv)
   int linking = 1;	/* Maybe */
   int compiling = 1;	/* Maybe */
   int is_ld = 0;
+  int cache_compile = 0;
+  char *ccache = NULL;
 
   int verbose = !!getenv("SMARTLINK_DEBUG");
 
@@ -111,11 +113,18 @@ int main(int argc, char **argv)
   }
 
   if (!strcmp(argv[1], "-v")) {
-    fprintf(stdout,
-	    "Usage:\n"
-	    "\t%s binary [args]\n",
-	    argv[0]);
+    fprintf(stdout, "Usage:\n\t%s [--ccache path] binary [args]\n",
+            prog_name);
     exit(0);
+  }
+
+  if (!strcmp(argv[1], "--ccache")) {
+    if (argc < 4) {
+      fatal("--ccache requires a path and compiler\n");
+    }
+    ccache = argv[2];
+    argc -= 2;
+    argv += 2;
   }
 
   if (putenv("LD_PXDB=/dev/null")) {
@@ -256,8 +265,9 @@ int main(int argc, char **argv)
 	continue;	/* Skip */
       } else if (((argv[i][1] == 'c') || (argv[i][1] == 'E')) &&
 		 (!argv[i][2])) {
-	/* Not linking */
-	linking = 0;
+        /* Not linking */
+        linking = 0;
+        if (argv[i][1] == 'c') cache_compile = 1;
 #ifndef USE_Wl
       }	else if (is_ld && (argv[i][1] == 'W') && (argv[i][2] == 'l') &&
                  (argv[i][3] == ',')) {
@@ -441,6 +451,12 @@ int main(int argc, char **argv)
   }
 #endif
 
+  if (ccache && cache_compile) {
+    /* ccache takes the compiler name before any compiler options. */
+    memmove(new_argv + 1, new_argv, new_argc * sizeof(char *));
+    new_argv[0] = ccache;
+  }
+
   if (verbose) {
     int i = 0;
     fprintf(stderr, "SMARTLINK:");
@@ -451,7 +467,11 @@ int main(int argc, char **argv)
     fprintf(stderr, "\n");
   }
 
-  execv(argv[1], new_argv);
-  fprintf(stderr, "%s: exec of %s failed!\n", argv[0], argv[1]);
+  if (ccache && cache_compile) {
+    execv(ccache, new_argv);
+  } else {
+    execv(argv[1], new_argv);
+  }
+  fprintf(stderr, "%s: exec of %s failed!\n", prog_name, new_argv[0]);
   exit(1);
 }

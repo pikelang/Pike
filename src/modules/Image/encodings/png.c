@@ -187,8 +187,8 @@ static void image_png__chunk(INT32 args)
 }
 
 
-/*! @decl array __decode(string data)
- *! @decl array __decode(string data, int dontcheckcrc)
+/*! @decl array|zero __decode(string data)
+ *! @decl array|zero __decode(string data, int dontcheckcrc)
  *! 	Splits a PNG file into chunks.
  *!
  *! @returns
@@ -1968,7 +1968,7 @@ void init_image_png(void)
    {
      ADD_FUNCTION2("_chunk",image_png__chunk,tFunc(tStr tStr,tStr),0,
 		  OPT_TRY_OPTIMIZE);
-     ADD_FUNCTION2("__decode",image_png___decode,tFunc(tStr,tArray),0,
+     ADD_FUNCTION2("__decode",image_png___decode,tFunc(tStr,tOr(tArray, tZero)),0,
 		   OPT_TRY_OPTIMIZE);
 
      ADD_FUNCTION2("decode_header",image_png_decode_header,

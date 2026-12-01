@@ -1896,7 +1896,7 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("``%", f_cval_rmod, tFunc(tMix,tMix), ID_PROTECTED);
 /*   ADD_FUNCTION("`+=", f_cval_inc, tFunc(tMix,tMix), 0); */
 /*   ADD_FUNCTION("_is_type", f_cval__is_type, tFunc(tMix,tMix), 0); */
-  ADD_FUNCTION("_sprintf", f_cval__sprintf, tFunc(tInt tMapping, tString),
+  ADD_FUNCTION("_sprintf", f_cval__sprintf, tFunc(tInt tMapping, tOr(tString, tZero)),
                ID_PROTECTED);
 /*   ADD_FUNCTION("_equal", f_cval__equal, tFunc(tMix,tMix), 0); */
 /*   ADD_FUNCTION("_m_delete", f_cval__m_delete, tFunc(tMix,tMix), 0); */
@@ -1938,7 +1938,7 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("GetTypeInfo", f_get_typeinfo, tFunc(tObj,tMix), 0);
   ADD_FUNCTION("GetConstants", f_get_constants,
                tFunc(tOr(tObj,tStr),tMapping), 0);
-  ADD_FUNCTION("_sprintf", f_com__sprintf, tFunc(tInt tMapping, tStr),
+  ADD_FUNCTION("_sprintf", f_com__sprintf, tFunc(tInt tMapping, tOr(tStr, tZero)),
                ID_PROTECTED);
 
 #endif /* HAVE_COM */

@@ -876,13 +876,13 @@ static void exit_layer(struct object *UNUSED(dummy))
 }
 
 /*
-**! method object set_image(object(Image.Image)	image)
-**! method object set_image(object(Image.Image)	image,object(Image.Image) alpha_channel)
+**! method object set_image()
+**! method object set_image(object(Image.Image)|int(0..0) image)
+**! method object set_image(object(Image.Image)|int(0..0) image,object(Image.Image)|int(0..0) alpha_channel)
 **! method object|int(0) image()
 **! method object|int(0) alpha()
 **!	Set/change/get image and alpha channel for the layer.
-**!	You could also cancel the channels giving 0
-**!	instead of an image object.
+**!	Omit an argument or pass 0 to clear its channel.
 **! note:
 **!	image and alpha channel must be of the same size,
 **!	or canceled.
@@ -3254,6 +3254,11 @@ void image_layer_autocrop(INT32 args)
 }
 
 
+/*
+**! method string|int(0..0) _sprintf(int format,mapping flags)
+**!   Formats the layer for <tt>%O</tt> or <tt>%t</tt>.
+**!   Returns zero for other formats.
+*/
 static void image_layer__sprintf( INT32 args )
 {
   int x;
@@ -3311,7 +3316,7 @@ void init_image_layers(void)
 
 
    ADD_FUNCTION("_sprintf",image_layer__sprintf,
-                tFunc(tInt tMapping,tString),ID_PROTECTED);
+                tFunc(tInt tMapping,tOr(tString, tZero)),ID_PROTECTED);
    ADD_FUNCTION("cast",image_layer_cast,
                 tFunc(tString,tOr(tMapping,tString)),ID_PROTECTED);
 
@@ -3323,7 +3328,7 @@ void init_image_layers(void)
 
    ADD_FUNCTION("set_offset",image_layer_set_offset,tFunc(tInt tInt,tObj),0);
    ADD_FUNCTION("set_image",image_layer_set_image,
-		tFunc(tOr(tObj,tVoid) tOr(tObj,tVoid),tObj),0);
+                tFunc(tOr3(tObj,tVoid,tZero) tOr3(tObj,tVoid,tZero),tObj),0);
    ADD_FUNCTION("set_fill",image_layer_set_fill,
 		tFunc(tOr(tObj,tVoid) tOr(tObj,tVoid),tObj),0);
    ADD_FUNCTION("set_mode",image_layer_set_mode,tFunc(tStr,tObj),0);

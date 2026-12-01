@@ -1297,7 +1297,7 @@ PIKECLASS file_line_iterator
       return;
    }
 
-  PIKEFUN string(8bit) _iterator_value()
+  PIKEFUN string(8bit)|zero _iterator_value()
     flags ID_PROTECTED;
     {
       if (THIS->current) {
@@ -1317,7 +1317,7 @@ PIKECLASS file_line_iterator
       }
     }
 
-    PIKEFUN string(8bit) value()	/* Compat. */
+  PIKEFUN string(8bit)|zero value()	/* Compat. */
     {
       if (THIS->current) {
 	ref_push_string(THIS->current);

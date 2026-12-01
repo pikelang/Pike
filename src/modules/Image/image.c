@@ -4573,6 +4573,11 @@ void image_cast(INT32 args)
      push_undefined();
 }
 
+/*
+**! method string|int(0..0) _sprintf(int format,mapping flags)
+**!   Formats the image for <tt>%O</tt> or <tt>%t</tt>.
+**!   Returns zero for other formats.
+*/
 static void image__sprintf( INT32 args )
 {
   int x;
@@ -4898,7 +4903,7 @@ void init_image_image(void)
 
    ADD_STORAGE(struct image);
 
-   ADD_FUNCTION("_sprintf", image__sprintf, tFunc(tInt , tString), 0 );
+   ADD_FUNCTION("_sprintf", image__sprintf, tFunc(tInt , tOr(tString, tZero)), 0 );
    ADD_FUNCTION("_size_object", image__size_object, tFunc(tVoid,tInt), 0);
 
    ADD_FUNCTION("_encode", image__encode, tFunc(tVoid,tArray), 0 );

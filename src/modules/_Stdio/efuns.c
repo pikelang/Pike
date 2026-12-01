@@ -1755,7 +1755,7 @@ void init_stdio_efuns(void)
 #if defined(HAVE_STATVFS) || defined(HAVE_STATFS) || defined(HAVE_USTAT) || defined(__NT__)
 
 /* function(string:mapping(string:string|int)) */
-  ADD_EFUN("filesystem_stat", f_filesystem_stat,tFunc(tStr,tMap(tStr,tOr(tStr,tInt))), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN("filesystem_stat", f_filesystem_stat,tFunc(tStr,tOr(tMap(tStr,tOr(tStr,tInt)), tZero)), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 #endif /* HAVE_STATVFS || HAVE_STATFS */
 
 /* function(:int) */

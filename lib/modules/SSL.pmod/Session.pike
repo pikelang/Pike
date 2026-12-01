@@ -771,19 +771,10 @@ array(State) new_server_states(.Connection con,
 				string(8bit) server_random,
 				ProtocolVersion version)
 {
-  // NB: The clone calls below trigger a spurious "Type mismatch in
-  //     argument 1 to clone call" warning under strict_types: State
-  //     and Session have a circular type dependency (a State has a
-  //     Session, and Session creates States), so when this file is
-  //     checked, State's create(Connection) signature hasn't been
-  //     fully resolved yet and the clone call is seen as accepting
-  //     unconstrained varargs instead. Confirmed harmless; fixing it
-  //     properly would require either a deeper compiler fix to how
-  //     clone calls on program constants are argument-checked, or
-  //     migrating State.pike to strict_types (which on its own
-  //     cascades into 60+ unrelated warnings there).
-  State write_state = State(con);
-  State read_state = State(con);
+  // A State holds a Session. During circular type resolution,
+  // State's create() signature can still be incomplete.
+  State write_state = ([function(.Connection:State)]State)(con);
+  State read_state = ([function(.Connection:State)]State)(con);
   array(string) keys = generate_keys(client_random, server_random, version);
 
   object(Cipher.CipherSpec)|zero spec = cipher_spec;
@@ -863,10 +854,9 @@ array(State) new_client_states(.Connection con,
 				string(8bit) server_random,
 				ProtocolVersion version)
 {
-  // NB: See the note in new_server_states() above about the spurious
-  //     "Type mismatch in argument 1 to clone call" warning here.
-  State write_state = State(con);
-  State read_state = State(con);
+  // See new_server_states() for the constructor type.
+  State write_state = ([function(.Connection:State)]State)(con);
+  State read_state = ([function(.Connection:State)]State)(con);
   array(string) keys = generate_keys(client_random, server_random, version);
 
   object(Cipher.CipherSpec)|zero spec = cipher_spec;

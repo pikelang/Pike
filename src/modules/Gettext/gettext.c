@@ -177,7 +177,8 @@ void f_textdomain(INT32 args)
   push_text(returnstring);
 }
 
-/*! @decl string bindtextdomain(string|void domainname, string|void dirname)
+/*! @decl string|zero bindtextdomain(string|void|zero domainname, @
+ *!                                string|void dirname)
  *!
  *! Binds the path predicate for a message @[domainname] domainname to
  *! the directory name specified by @[dirname].
@@ -480,7 +481,7 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("dcgettext", f_dcgettext, tFunc(tStr tStr tInt,tStr),
 	       OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("bindtextdomain", f_bindtextdomain,
-	       tFunc(tOr(tStr,tVoid) tOr(tStr,tVoid), tOr(tStr,tVoid)),
+               tFunc(tOr3(tStr,tVoid,tZero) tOr(tStr,tVoid), tOr(tStr,tZero)),
 	       OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("textdomain", f_textdomain, tFunc(tOr(tStr, tVoid),tStr),
 	       OPT_EXTERNAL_DEPEND);
