@@ -175,6 +175,7 @@ int main(int argc, array(string) argv)
 
   string target="exe";
   int debug,share,dynamic;
+  int embed_debug;
   string output, wantfile, crt_lib;
 
   array opts=Getopt.find_all_options(argv, aggregate(
@@ -182,6 +183,7 @@ int main(int argc, array(string) argv)
     ({"oper_asm",Getopt.NO_ARG, ({"-S"}) }),
     ({"oper_comp",Getopt.NO_ARG, ({"-c"}) }),	
     ({"verbose",Getopt.NO_ARG, ({"-v"}) }),	
+    ({"embed_debug",Getopt.NO_ARG, ({"--embed-debug"}) }),
     ({"debug",
 #ifdef OLD_VC
       Getopt.MAY_HAVE_ARG,
@@ -272,17 +274,13 @@ int main(int argc, array(string) argv)
 	  cflags+=({ "-c" });
 	  break;
 
-	case "debug":
-	  cflags+=({
-#ifdef OLD_VC
-	    "-Z7",   // This flag is of no use if -Zi is given.
-#endif
-            "-Zi",   // Requires serialized access to the compiler PDB.
-//	    "-FR",   // This flag confuses libtool
-//	    "-Yd",
-	  });
-	  debug=1;
-	  break;
+        case "embed_debug":
+          embed_debug = 1;
+          break;
+
+        case "debug":
+          debug = 1;
+          break;
 	  
 	case "optimize":
 #ifdef OLD_VC
@@ -498,7 +496,10 @@ int main(int argc, array(string) argv)
     crt_lib = "libcmt.lib";
   }
 
-  if (debug && target != "-") {
+  if (debug)
+    cflags += ({ embed_debug ? "-Z7" : "-Zi" });
+
+  if (debug && !embed_debug && target != "-") {
     // cl.exe uses a shared compiler PDB in the working directory. Use a
     // sidecar: the compiler may replace the PDB itself. Never unlink this
     // file, since waiters must continue to lock the same inode. Different

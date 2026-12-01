@@ -14,6 +14,15 @@ for arg do
     -E) printf 'preprocessed\n'; exit 0 ;;
   esac
 done
+if [ -n "$TEST_EMBEDDED" ]; then
+  for arg do
+    case "$arg" in
+      -Zi) echo 'Unexpected compiler PDB' >&2; exit 9 ;;
+      -Z7) embedded=yes ;;
+    esac
+  done
+  if [ "$embedded" != yes ]; then exit 10; fi
+fi
 if ! mkdir active; then echo 'Concurrent PDB access' >&2; exit 8; fi
 printf '%s start\n' "$TEST_GROUP" >> "$TEST_EVENTS"
 sleep 0.1
@@ -30,7 +39,7 @@ done
   mapping env = getenv() + ([ "REMOTE_METHOD": "wine",
     "PATH": directory + ":" + getenv("PATH"),
     "TEST_EVENTS": directory + "/events", "RNTCL_AS": "",
-    "TEST_FAIL": "" ]);
+    "TEST_FAIL": "", "TEST_EMBEDDED": "" ]);
   Stdio.File log = Stdio.File(directory + "/log", "wct");
   array(object) processes = ({});
   int tests;
@@ -85,6 +94,17 @@ done
     destruct(key);
     file->close();
     tests++;
+
+    mkdir(directory + "/embedded");
+    result = Process.run(
+      ({ master()->_pike_file_name, driver,
+         "-g", "--embed-debug", "-c", "source.c" }),
+      ([ "cwd": directory + "/embedded",
+         "env": env + ([ "TEST_GROUP": "embedded", "TEST_EMBEDDED": "1" ]) ]));
+    if (result->exitcode || file_stat(directory + "/embedded/.rntcl-pdb.lock"))
+      error("Compilation with embedded debug information failed: %O\n",
+            result);
+    tests++;
     foreach (({ "one", "two" }), string group) {
       for (int i; i < 8; i++)
         if (Stdio.read_file(sprintf("%s/%s/part%d.o", directory, group, i))
@@ -94,7 +114,7 @@ done
   };
   foreach (processes, object process) process->wait();
   log->close();
-  foreach (({ "one", "two" }), string group) {
+  foreach (({ "one", "two", "embedded" }), string group) {
     foreach (get_dir(directory + "/" + group) || ({}), string file)
       rm(directory + "/" + group + "/" + file);
     rm(directory + "/" + group);
