@@ -431,6 +431,12 @@ image
    optional attributes width, height and file, where file is the path to
    the normalized-filename file.
 
+illustration
+   Pike code that generates an image, see @illustration in keywords.txt.
+   When the documentation is extracted with an image directory, the
+   code is run, the image is saved in the image directory, and the
+   illustration is replaced with an <image> that refers to it.
+
 matrix
    A table of values. May only contain <r>-tags.
 

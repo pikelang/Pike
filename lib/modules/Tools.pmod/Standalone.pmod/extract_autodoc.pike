@@ -780,6 +780,6 @@ string|zero extract(string filename, string imgdest,
   if(sizeof(result) && imgdest)
     result = Tools.AutoDoc.ProcessXML.moveImages(result,
 						 combine_path(filename, ".."),
-						 imgdest, !verbosity);
+                                                 imgdest, !verbosity, imgsrc);
   return result+"\n";
 }

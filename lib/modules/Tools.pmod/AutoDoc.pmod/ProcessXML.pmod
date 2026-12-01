@@ -243,12 +243,200 @@ string extractXML(string filename, int|void pikeMode, string|void type,
 }
 
 //========================================================================
+// ILLUSTRATIONS
+//========================================================================
+
+// The code of an @illustration{@} is compiled as the body of render()
+// in this class. It provides the same environment as illustrations in
+// MirarDoc, so that they can be moved to AutoDoc unchanged.
+protected constant illustration_template = #"// Illustration.
+"#"#pike __REAL_VERSION__
+"#"#line " + sprintf("%d %q", __LINE__ + 1, __FILE__) + #"
+
+  // The directory with the images used by illustrations.
+  protected string image_dir;
+
+  protected void create(string dir)
+  {
+    image_dir = dir;
+  }
+
+  string fix_image_path(string name)
+  {
+    return combine_path(image_dir, name);
+  }
+
+  Image.Image load(string name)
+  {
+    if (!Stdio.exist(name)) name = fix_image_path(name);
+    return Image.load(name);
+  }
+
+  Image.Layer load_layer(string name)
+  {
+    if (!Stdio.exist(name)) name = fix_image_path(name);
+    return Image.load_layer(name);
+  }
+
+  Image.Image lena()
+  {
+    return load(\"image_ill.pnm\");
+  }
+
+  // Image.Color is a module, so its order isn't stable.
+  array indices(mixed x)
+  {
+    if (x == Image.Color) return sort(predef::indices(x));
+    return predef::indices(x);
+  }
+
+  array values(mixed x)
+  {
+    if (x == Image.Color) {
+      array res = predef::values(x);
+      sort(predef::indices(x), res);
+      return res;
+    }
+    return predef::values(x);
+  }
+
+  mixed render()
+  {
+";
+
+protected class IllustrationHandler
+{
+  array(string) messages = ({});
+
+  void compile_error(string file, int line, string msg)
+  {
+    messages += ({ sprintf("%s:%d: %s\n", file, line, msg) });
+  }
+
+  void compile_warning(string file, int line, string msg)
+  {
+    messages += ({ sprintf("%s:%d: Warning: %s\n", file, line, msg) });
+  }
+}
+
+// Returns the encoded image and its file name extension.
+protected array(string) encode_illustration(mixed res)
+{
+  if (stringp(res)) {
+    // Already encoded.
+    if (has_prefix(res, "GIF8")) return ({ res, "gif" });
+    if (has_prefix(res, "\x89PNG")) return ({ res, "png" });
+    if (has_prefix(res, "\xff\xd8\xff")) return ({ res, "jpeg" });
+    error("Unknown image format in string returned by illustration.\n");
+  }
+
+  object(Image.Image)|zero img;
+  object(Image.Image)|zero alpha;
+  if (mappingp(res)) {
+    img = res->image;
+    alpha = res->alpha;
+  } else if (objectp(res) &&
+             Program.inherits(object_program(res), Image.Layer)) {
+    img = res->image();
+    alpha = res->alpha();
+  } else {
+    img = res;
+  }
+  if (!objectp(img) || !Program.inherits(object_program(img), Image.Image))
+    error("Illustration returned %O, expected an image.\n", res);
+  if (alpha)
+    return ({ Image.PNG.encode(img, ([ "alpha":alpha ])), "png" });
+  return ({ Image.PNG.encode(img), "png" });
+}
+
+//! Run the code of an illustration and return the generated image.
+//!
+//! @param code
+//!   The body of a function that returns the image. It can return an
+//!   @[Image.Image], an @[Image.Layer], a mapping with the indices
+//!   @expr{"image"@} and optionally @expr{"alpha"@}, or a string with
+//!   an encoded GIF, PNG or JPEG image. Images that aren't already
+//!   encoded are encoded as PNG.
+//!
+//!   The code can use @expr{lena()@} to get a test image, and
+//!   @expr{load()@}, @expr{load_layer()@} and
+//!   @expr{fix_image_path()@} to access images in @[imageDir].
+//!   @expr{indices()@} and @expr{values()@} of @[Image.Color] are
+//!   sorted on the color name.
+//!
+//!   While the illustration is compiled and run, @[random()] and
+//!   @[random_string()] are replaced with @[Random.Deterministic]
+//!   seeded with 0, so that the same image is generated every time.
+//!
+//! @param imageDir
+//!   The directory with the images that the illustration can load.
+//!
+//! @param where
+//!   Name of the illustration, used in error messages.
+//!
+//! @returns
+//!   Returns an array with the encoded image and the file name
+//!   extension for its format.
+//!
+//! @throws
+//!   Throws an error with the compiler messages if the code can't be
+//!   compiled, and if the code fails or doesn't return an image.
+array(string) makeIllustration(string code, string imageDir,
+                               string|void where)
+{
+  where = where || "illustration";
+  IllustrationHandler handler = IllustrationHandler();
+  program|zero p;
+  array(string) res;
+
+  // Use the same pseudo random sequence every time, so that the
+  // generated images don't change between builds. This has to replace
+  // the global constants, since C code like the dithering in
+  // Image.Colortable looks them up when it runs.
+  Random.Interface rnd = Random.Deterministic(0);
+  mapping(string:mixed) saved = ([]);
+  foreach (({ "random", "random_string" }), string name) {
+    saved[name] = all_constants()[name];
+    add_constant(name, rnd[name]);
+  }
+  mixed err = catch {
+      p = compile_string(illustration_template +
+                         sprintf("#line 1 %q\n", where) +
+                         code + "\n;\n  }\n", where, handler);
+    };
+  mixed run_err = !err && p && catch {
+      res = encode_illustration(p(imageDir)->render());
+    };
+  foreach (saved; string name; mixed val)
+    add_constant(name, val);
+
+  if (err || !p)
+    error("Failed to compile %s:\n%s", where,
+          sizeof(handler->messages) ? handler->messages * "" :
+          describe_error(err));
+  if (!run_err) return res;
+  err = run_err;
+  // Find the failing line in the illustration code.
+  string line = "";
+  if (arrayp(err) && sizeof(err) > 1 && arrayp(err[1])) {
+    foreach (reverse(err[1]), mixed frame) {
+      if (arrayp(frame) && sizeof(frame) > 1 && frame[0] == where) {
+        line = sprintf(" near line %d", frame[1]);
+        break;
+      }
+    }
+  }
+  error("Illustration %s failed%s: %s", where, line, describe_error(err));
+}
+
+//========================================================================
 // IMAGES MOVED TO CANONICAL FILES
 //========================================================================
 
 #define CONCAT_CHAR "."
 
-//!   Copy all images to canonical files in a flat directory.
+//!   Copy all images to canonical files in a flat directory, and
+//!   generate the images of all illustrations there.
 //! @param docXMLFile
 //!   The contents of the XML file. The XML file is the result of extraction
 //!   from a single C or Pike file, for example the result of calling
@@ -261,19 +449,27 @@ string extractXML(string filename, int|void pikeMode, string|void type,
 //!   The directory where the images should be copied.
 //! @param quiet
 //!   Quiet operation.
+//! @param illustrationDir
+//!   The directory with the images that illustrations can load, see
+//!   @[makeIllustration()]. Defaults to @[imageSourceDir].
 //! @returns
-//!   The XML file contents (with decorated <image>-tags)
+//!   The XML file contents (with decorated <image>-tags). Illustrations
+//!   are replaced with <image>-tags for the generated images.
 string moveImages(string docXMLFile,
                   string imageSourceDir,
                   string imageDestDir,
-		  int|void quiet)
+                  int|void quiet,
+                  string|void illustrationDir)
 {
-  if(!has_value(docXMLFile, "<image")) return docXMLFile;
+  if(!has_value(docXMLFile, "<image") &&
+     !has_value(docXMLFile, "<illustration")) return docXMLFile;
 
   array(string) parents = ({});
   int counter = 0;
   array(int) docgroupcounters = ({}); // docgroup on top level is impossible
   string cwd = getcwd();
+  string position = "";
+  illustrationDir = combine_path(cwd, illustrationDir || imageSourceDir);
   SimpleNode n;
   mixed err = catch {
       n = simple_parse_input(docXMLFile)->get_first_element();
@@ -295,6 +491,17 @@ string moveImages(string docXMLFile,
 
           case "docgroup":
             ++docgroupcounters[-1];
+            // The doc comes before the source-position of the documented
+            // symbols, so look it up here for error messages.
+            foreach (n->get_children(), SimpleNode c) {
+              if (c->get_node_type() != XML_ELEMENT) continue;
+              object(SimpleNode)|zero p = c->get_first_element("source-position");
+              mapping(string:string) a = p && p->get_attributes();
+              if (a && a->file) {
+                position = a->file + ":" + (a["first-line"] || "?");
+                break;
+              }
+            }
             if (attr["homogen-name"])
               parents += ({ attr["homogen-name"] });
             else {
@@ -365,6 +572,35 @@ string moveImages(string docXMLFile,
 	    }
             args->file = canonicalName + "." + formatExt;
             break;
+
+          case "illustration": {
+            string canonicalName =
+              (parents + ({ (string) ++counter })) * CONCAT_CHAR;
+            string where = canonicalName;
+            if (sizeof(position))
+              where += " (documentation at " + position + ")";
+            [string data, string formatExt] =
+              makeIllustration(n->value_of_node(), illustrationDir, where);
+            string destFilename = imageDestDir + "/" + canonicalName
+              + "." + formatExt;
+            if (!quiet)
+              werror("generating [%s]\n", destFilename);
+            if (Stdio.write_file(destFilename, data) != sizeof(data))
+              processError("Could not write %s: %s", destFilename,
+                           strerror(errno()));
+
+            // Replace the illustration with the generated image.
+            mapping args = n->get_attributes();
+            object(Image.Image)|zero o = Image.load(destFilename);
+            if (o && o->xsize() && o->ysize()) {
+              args->width = (string)o->xsize();
+              args->height = (string)o->ysize();
+            }
+            args->file = canonicalName + "." + formatExt;
+            n->set_tag_name("image");
+            n->replace_children(({ SimpleTextNode(args->file) }));
+            break;
+          }
         }
       }
     },
