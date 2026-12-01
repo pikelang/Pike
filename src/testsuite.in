@@ -618,6 +618,22 @@ test_any([[
   return equal(difference("abcdab", "ab"), ({ "cd", "abcdab", "ab" }));
 ]], 1)
 
+// Binary multiplication promotes overflow while leaving both operands intact.
+test_any([[
+  array product(mixed a, mixed b) { return ({ a * b, a, b }); }
+  array values = ({ UNDEFINED, 0, 1, -1, 2, -2, Int.NATIVE_MIN,
+                    Int.NATIVE_MAX, 1 << 90, -(1 << 90) });
+  foreach (values, int a) foreach (values, int b) {
+    int expected = (int)(Gmp.mpz(a) * Gmp.mpz(b));
+    array result = product(a, b);
+    if (!equal(result, ({ expected, a, b })) ||
+        zero_type(result[1]) != zero_type(a) ||
+        zero_type(result[2]) != zero_type(b))
+      return 0;
+  }
+  return equal(product("ab", 3), ({ "ababab", "ab", 3 }));
+]], 1)
+
 // The left operand can name a version from before the right operand's
 // increments. Subtraction must publish that version on an overflow exit.
 test_any([[

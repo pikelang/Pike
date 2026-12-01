@@ -37,6 +37,7 @@
  * PIKE_ARM64_MOD_INT=1 enables the corresponding integer remainder.
  *
  * PIKE_ARM64_SUBTRACT=1 enables checked two-operand integer subtraction.
+ * PIKE_ARM64_MULTIPLY=1 enables checked two-operand integer multiplication.
  *
  * naming conventions:
  *
@@ -2106,7 +2107,32 @@ MACRO void arm64_debug_instr_prologue_2(PIKE_INSTR_T instr, INT32 arg1, INT32 ar
 #define arm64_debug_instr_prologue_0(a) do { } while(0)
 #endif
 
-static void arm64_subtract_ints(void)
+/* Update left with the product or branch to fallback on overflow. */
+static void arm64_multiply_regs(enum arm64_register left,
+                                enum arm64_register right,
+                                struct label *fallback)
+{
+  /* A signed product fits when its upper bits are the sign extension
+   * of the low native-width result. */
+#if SIZEOF_INT_TYPE == 4
+  arm64_add_to_program(gen_multiply_reg(ARM_SMULL, left, left, right));
+  arm64_add_to_program(gen_bitfield_reg_imm(ARM_BITFIELD_SBFM,
+                                          right, left, 0, 31, 1));
+  cmp_reg_reg(left, right);
+#else
+  {
+    enum arm64_register high = ra_alloc_any();
+    arm64_add_to_program(gen_multiply_reg(ARM_SMULH, high, left, right));
+    arm64_add_to_program(gen_multiply_reg(ARM_MUL64, left, left, right));
+    arm64_add_to_program(set_64bit(gen_arith_reg_reg(ARM_ARITH_SUBS,
+      ARM_REG_ZERO, high, left, 63)) | ARM_SHIFT_ASR);
+    ra_free(high);
+  }
+#endif
+  b_imm_cond(label_dist(fallback), ARM_COND_NE);
+}
+
+static void arm64_binary_integer(unsigned int opcode)
 {
   const INT32 left_offset = -2*(INT32)sizeof(struct svalue);
   const INT32 right_offset = -(INT32)sizeof(struct svalue);
@@ -2126,12 +2152,16 @@ static void arm64_subtract_ints(void)
 
   load_svalue_int(left, ARM_REG_PIKE_SP, left_offset);
   load_svalue_int(right, ARM_REG_PIKE_SP, right_offset);
+  if (opcode == F_MULTIPLY) {
+    arm64_multiply_regs(left, right, &fallback);
+  } else {
 #if SIZEOF_INT_TYPE == 4
-  subs32_reg_reg(left, left, right);
+    subs32_reg_reg(left, left, right);
 #else
-  subs64_reg_reg(left, left, right);
+    subs64_reg_reg(left, left, right);
 #endif
-  b_imm_cond(label_dist(&fallback), ARM_COND_VS);
+    b_imm_cond(label_dist(&fallback), ARM_COND_VS);
+  }
   store_svalue_int(left, ARM_REG_PIKE_SP, left_offset);
   ra_free(right);
   ra_free(left);
@@ -2140,7 +2170,7 @@ static void arm64_subtract_ints(void)
 
   /* The helper sees both original operands and the original stack pointer. */
   label_generate(&fallback);
-  arm64_call_c_opcode_slowpath(F_SUBTRACT);
+  arm64_call_c_opcode_slowpath(opcode);
   label_generate(&done);
 }
 
@@ -2432,12 +2462,16 @@ static void low_ins_f_byte(unsigned int opcode)
       arm64_maybe_update_pc();
       arm64_call_efun(f_add, 2);
       return;
-  case F_SUBTRACT: {
-    static int enabled = -1;
-    if (enabled < 0) enabled = getenv("PIKE_ARM64_SUBTRACT") != NULL;
-    if (!enabled) break;
+  case F_SUBTRACT:
+  case F_MULTIPLY: {
+    static int subtract = -1, multiply = -1;
+    int *enabled = opcode == F_SUBTRACT ? &subtract : &multiply;
+    if (*enabled < 0)
+      *enabled = getenv(opcode == F_SUBTRACT ?
+                       "PIKE_ARM64_SUBTRACT" : "PIKE_ARM64_MULTIPLY") != NULL;
+    if (!*enabled) break;
     arm64_debug_instr_prologue_0(opcode);
-    arm64_subtract_ints();
+    arm64_binary_integer(opcode);
     return;
   }
   case F_ADD_INTS:
@@ -2704,24 +2738,7 @@ static void arm64_multiply_int(INT32 factor)
 
   load_svalue_int(value, ARM_REG_PIKE_SP, offset);
   arm64_mov_int(rhs, (INT64)factor);
-  /* A signed product fits when its upper bits are the sign extension
-   * of the low native-width result. */
-#if SIZEOF_INT_TYPE == 4
-  arm64_add_to_program(gen_multiply_reg(ARM_SMULL, value, value, rhs));
-  arm64_add_to_program(gen_bitfield_reg_imm(ARM_BITFIELD_SBFM,
-                                          rhs, value, 0, 31, 1));
-  cmp_reg_reg(value, rhs);
-#else
-  {
-    enum arm64_register high = ra_alloc_any();
-    arm64_add_to_program(gen_multiply_reg(ARM_SMULH, high, value, rhs));
-    arm64_add_to_program(gen_multiply_reg(ARM_MUL64, value, value, rhs));
-    arm64_add_to_program(set_64bit(gen_arith_reg_reg(ARM_ARITH_SUBS,
-      ARM_REG_ZERO, high, value, 63)) | ARM_SHIFT_ASR);
-    ra_free(high);
-  }
-#endif
-  b_imm_cond(label_dist(&fallback), ARM_COND_NE);
+  arm64_multiply_regs(value, rhs, &fallback);
   store_svalue_int(value, ARM_REG_PIKE_SP, offset);
   ra_free(rhs);
   ra_free(value);
