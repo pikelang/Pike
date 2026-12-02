@@ -1254,7 +1254,15 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
     snapshot_start = sparc_integer_code_words();
     sparc_integer_snapshot(&p, &p.step[i].before);
     size.snapshots += sparc_integer_code_words() - snapshot_start;
-    sparc_integer_branch(&slow[p.step[i].first], 0x10800000);
+    if (sparc_integer_code_words() > snapshot_start) {
+      struct program *program = Pike_compiler->new_program;
+      PIKE_OPCODE_T store = program->program[--program->num_program];
+      /* The last snapshot store runs before replay in the ba delay slot. */
+      sparc_integer_branch_start(&slow[p.step[i].first], 0x10800000);
+      add_to_program(store);
+    } else {
+      sparc_integer_branch(&slow[p.step[i].first], 0x10800000);
+    }
   }
   size.overflow = sparc_integer_code_words() - section;
   if (constant_entry) {
