@@ -39,6 +39,10 @@
  * A vectored far call uses LDX/JMPL/delay, with the original delay action
  * and actual JMPL PC retained. The table is static process-owned data.
  *
+ * PIKE_SPARC_INLINE_LOOP=1 enables experimental SPARC64 countdown
+ * lowering in release builds. The C opcode handles boxed counters
+ * and backedges that need to run the evaluator callbacks.
+ *
  * Negation uses SUBcc from G0; partial sums use O3 and leave argument banks
  * intact until every ADDcc overflow check succeeds.
  *
@@ -1143,6 +1147,70 @@ void ins_f_byte(unsigned int opcode)
   ins_sparc_debug();
   low_ins_f_byte(opcode, 0);
 }
+
+#if defined(PIKE_BYTECODE_SPARC64) && !defined(PIKE_DEBUG)
+INT32 sparc_ins_f_jump_to(unsigned int opcode, INT32 target)
+{
+  static int enabled = -1;
+  const INT32 counter = -(INT32)sizeof(struct svalue);
+  const INT32 type = counter + (INT32)OFFSETOF(svalue, tu);
+  const INT32 value = counter + (INT32)OFFSETOF(svalue, u.integer);
+  INT32 boxed, exhausted, poll, skip, displacement;
+
+  if (opcode != F_LOOP || target < 0 || sizeof(INT_TYPE) != 8) return -1;
+  if (MAKE_TYPE_WORD(PIKE_T_INT, NUMBER_NUMBER) != 0) return -1;
+  /* The backedge uses a signed 22-bit word displacement. Allow room for
+   * the instructions emitted before the branch. */
+  if (PIKE_PC - (size_t)target >= (1U << 21) - 64) return -1;
+  if (enabled < 0) enabled = getenv("PIKE_SPARC_INLINE_LOOP") != NULL;
+  if (!enabled) return -1;
+
+  sparc_instrs_entry();
+  LOAD_PIKE_INTERPRETER();
+  SPARC_FLUSH_UNSTORED();
+  LOAD_PIKE_SP();
+  /* Both the slow call and following opcodes can use this source PC. */
+  sparc_update_pc();
+
+  SPARC_LDUW(SPARC_REG_O0, SPARC_REG_PIKE_SP, type, 1);
+  boxed = PIKE_PC;
+  add_to_program(0x0ac00000 | (SPARC_REG_O0 << 14)); /* brnz,pn */
+  SPARC_LDX(SPARC_REG_O1, SPARC_REG_PIKE_SP, value, 1);
+  exhausted = PIKE_PC;
+  add_to_program(0x04c00000 | (SPARC_REG_O1 << 14)); /* brlez,pn */
+  SPARC_NOOP();
+
+  /* Leave the stack and counter intact when the C opcode must poll. */
+  SET_REG(SPARC_REG_O2, (ptrdiff_t)&fast_check_threads_counter);
+  SPARC_LDUW(SPARC_REG_O3, SPARC_REG_O2, 0, 1);
+  SPARC_ADD(SPARC_REG_O3, SPARC_REG_O3, 1, 1);
+  SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, 256, 1);
+  poll = PIKE_PC;
+  add_to_program(0x16400000); /* bge,pn %icc */
+  SPARC_ADD(SPARC_REG_O1, SPARC_REG_O1, -1, 1);
+  SPARC_STW(SPARC_REG_O3, SPARC_REG_O2, 0, 1);
+
+  /* SPARC_BA's forward-only mask omits the displacement sign bit. */
+  add_to_program(0x10800000 | (((unsigned INT32)target - PIKE_PC) & 0x3fffff));
+  SPARC_STX(SPARC_REG_O1, SPARC_REG_PIKE_SP, value, 1);
+
+  upd_pointer(exhausted, read_pointer(exhausted) | (PIKE_PC - exhausted));
+  SPARC_ADD(SPARC_REG_PIKE_SP, SPARC_REG_PIKE_SP, counter, 1);
+  skip = PIKE_PC;
+  SPARC_BA(0, 0);
+  SPARC_STX(SPARC_REG_PIKE_SP, SPARC_REG_PIKE_IP,
+            OFFSETOF(Pike_interpreter_struct, stack_pointer), 1);
+
+  upd_pointer(boxed, read_pointer(boxed) | (PIKE_PC - boxed));
+  upd_pointer(poll, read_pointer(poll) | (PIKE_PC - poll));
+  low_ins_f_byte(F_LOOP, 0);
+  displacement = PIKE_PC;
+  ins_pointer(-1);
+  upd_pointer(skip, read_pointer(skip) | (PIKE_PC - skip));
+  sparc_flush_codegen_state();
+  return displacement;
+}
+#endif
 
 void ins_f_byte_with_arg(unsigned int a, INT32 b)
 {

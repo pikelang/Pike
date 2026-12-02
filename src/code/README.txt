@@ -202,6 +202,12 @@ Optional macros:
 	branch_check_threads_etc should be compiled in whenever the
 	branch is taken.
 
+  int INS_F_JUMP_TO(unsigned int op, INT32 target)
+    Alternative to INS_F_JUMP for jumps without opcode arguments.
+    The target is its offset in the program if it has already been
+    emitted, or -1 otherwise. The return value and the contracts
+    for UPDATE_F_JUMP and READ_F_JUMP are the same as for INS_F_JUMP.
+
   int INS_F_JUMP_WITH_ARG(unsigned int op, unsigned INT32 arg,
 			  int backward_jump)
 	Similar to INS_F_JUMP(), but called for instructions that take

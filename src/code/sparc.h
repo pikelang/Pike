@@ -88,6 +88,16 @@ void sparc_update_pc(void);
 #define ins_data(VAL)	  add_to_program((INT32)(VAL))
 #define read_program_data(PTR, OFF)	((INT32)((PTR)[OFF]))
 
+#if defined(PIKE_BYTECODE_SPARC64) && !defined(PIKE_DEBUG)
+INT32 sparc_ins_f_jump_to(unsigned int opcode, INT32 target);
+#define INS_F_JUMP_TO sparc_ins_f_jump_to
+/* F_LOOP retains the ordinary relative displacement for the C fallback. */
+#define READ_F_JUMP(OFF) \
+  ((INT32)((unsigned INT32)read_pointer(OFF) + (unsigned INT32)(OFF)))
+#define UPDATE_F_JUMP(OFF, TARGET) \
+  upd_pointer(OFF, (unsigned INT32)(TARGET) - (unsigned INT32)(OFF))
+#endif
+
 #define READ_INCR_BYTE(PC)	(((PC)++)[0])
 
 #define RELOCATE_program(P, NEW)	do {			\

@@ -225,6 +225,10 @@ static inline int integer_region_candidate(unsigned int op)
 }
 #endif
 
+#if defined(INS_F_JUMP) && !defined(INS_F_JUMP_TO)
+#define INS_F_JUMP_TO(OPCODE, TARGET) INS_F_JUMP((OPCODE), (TARGET) != -1)
+#endif
+
 INT32 assemble(int store_linenumbers)
 {
   INT32 entry_point;
@@ -804,8 +808,8 @@ INT32 assemble(int store_linenumbers)
       switch(instrs[c->opcode - F_OFFSET].flags & I_IS_MASK)
       {
       case I_ISPTRJUMP:
-#ifdef INS_F_JUMP
-	tmp=INS_F_JUMP(c->opcode, (labels[c->arg] != -1));
+#ifdef INS_F_JUMP_TO
+        tmp = INS_F_JUMP_TO(c->opcode, labels[c->arg]);
 	if(tmp != -1)
 	{
 	  UPDATE_F_JUMP(tmp, jumps[c->arg]);
@@ -997,7 +1001,7 @@ INT32 assemble(int store_linenumbers)
 	Pike_fatal("Hyperspace error: unknown jump point %ld(%ld) at %d (pc=%x).\n",
                    (long)e, (long)max_label, labels[e], jumps[e]);
 #endif
-#ifdef INS_F_JUMP
+#ifdef INS_F_JUMP_TO
       if(jumps[e] < 0)
       {
 	tmp = READ_F_JUMP(~jumps[e]);
