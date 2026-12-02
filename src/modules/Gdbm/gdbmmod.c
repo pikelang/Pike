@@ -910,6 +910,12 @@ PIKE_MODULE_INIT
 {
 #if defined(HAVE_GDBM_H) && defined(HAVE_LIBGDBM)
   struct program *db;
+#if defined(GDBM_VERSION_MAJOR) && defined(GDBM_VERSION_MINOR) && \
+    (GDBM_VERSION_MAJOR > 1 || \
+     (GDBM_VERSION_MAJOR == 1 && GDBM_VERSION_MINOR >= 15))
+  /* GDBM 1.15 introduced validation of on-disk bucket headers. */
+  add_integer_constant("__HAVE_BUCKET_VALIDATION__", 1, 0);
+#endif
   start_new_program();
   ADD_STORAGE(struct gdbm_glue);
 
