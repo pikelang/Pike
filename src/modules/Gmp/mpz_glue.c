@@ -2273,7 +2273,7 @@ static void mpzmod_random(INT32 args)
     apply_svalue(&sp[-2], 1);
     if (TYPEOF(sp[-1]) != T_STRING)
       Pike_error("random_string(%"PRINTSIZET"u) returned non string.\n", bytes);
-    if (sp[-1].u.string->len != bytes ||
+    if ((size_t)sp[-1].u.string->len != bytes ||
         sp[-1].u.string->size_shift != 0)
       Pike_error("Wrong size random string generated.\n");
 

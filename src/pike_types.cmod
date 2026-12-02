@@ -15016,7 +15016,7 @@ static void low_make_pike_type(unsigned char *type_string,
 	  (type_string[1] & 0x04)
 #endif /* PIKE_BYTEORDER == 1234 */
 	  ) {
-	int len;
+        size_t len;
 	char tmp;
 	if (size_shift == 1) {
 	  for (len = 0; len < bytes; len += 2) {

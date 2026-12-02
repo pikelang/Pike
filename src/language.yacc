@@ -4829,7 +4829,7 @@ string_segment: TOK_STRING
 	ID_FROM_INT(Pike_compiler->new_program, f->current_function_number);
       if (!id->name->size_shift) {
         size_t len;
-	if ((len = strlen(id->name->str)) == id->name->len) {
+        if ((len = strlen(id->name->str)) == (size_t)id->name->len) {
 	  /* Most common case. */
 	  $$ = mkstrnode(id->name);
 	} else {
