@@ -4374,14 +4374,16 @@ do_lfun_modulo:
 
   case T_FLOAT:
   {
-    FLOAT_TYPE foo;
-    if(Pike_sp[-1].u.float_number == 0.0)
+    FLOAT_TYPE dividend = Pike_sp[-2].u.float_number;
+    FLOAT_TYPE divisor = Pike_sp[-1].u.float_number;
+    FLOAT_TYPE quotient;
+
+    if (divisor == 0.0)
       OP_MODULO_BY_ZERO_ERROR("`%");
+    quotient = (FLOAT_TYPE)(dividend / divisor);
+    Pike_sp[-2].u.float_number =
+      (FLOAT_TYPE)(dividend - divisor * floor(quotient));
     Pike_sp--;
-    foo = (FLOAT_TYPE)(Pike_sp[-1].u.float_number / Pike_sp[0].u.float_number);
-    foo = (FLOAT_TYPE)(Pike_sp[-1].u.float_number -
-                       Pike_sp[0].u.float_number * floor(foo));
-    Pike_sp[-1].u.float_number=foo;
     return;
   }
   case T_INT:
