@@ -65,7 +65,10 @@ if [ "x$REMOTE_METHOD" = "xwine" ]; then
     # Default to using the default wine filesystem mapping.
     NTDRIVE=${NTDRIVE-z:}
     NTMOUNT=${NTMOUNT-/}
-    NTHOST="`hostname`-wine"
+    case "$PIKE_BUILD_ARCH" in
+      x86_64|amd64|x64) NTHOST="$(hostname)-wine64" ;;
+      *) NTHOST="$(hostname)-wine" ;;
+    esac
 elif [ "x$REMOTE_METHOD" = "xwsl" ]; then
     NTDRIVE=${NTDRIVE-c:}
     if [ -z "${NTMOUNT+x}" ]; then
