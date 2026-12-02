@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# $Id: isainfo,v 1.1 2006/04/08 17:33:50 grubba Exp $
+# $Id$
 
 . $NTTOOLS
 
@@ -76,7 +76,7 @@ FALLBACK_CPU=
 case "$NT_CPU" in
   i?86)
     ;;
-  amd64)
+  amd64|x86_64)
     BITS=64
     FALLBACK_CPU="i386"
     ;;
