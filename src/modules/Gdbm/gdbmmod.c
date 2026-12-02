@@ -25,11 +25,16 @@ static PIKE_MUTEX_T gdbm_lock STATIC_MUTEX_INIT;
 #define sp Pike_sp
 static struct program *iterator;
 static struct program *db_program;
+/* Threads: dbf is only read or changed with gdbm_lock held. The
+ * functions below read it once, after taking the lock, and a NULL
+ * dbf means that the database has been closed. Since close() also
+ * takes gdbm_lock, a database can't be closed while it is in use. */
 struct gdbm_glue
 {
   GDBM_FILE dbf;
   struct pike_string *iter;
-  /* Only used by Iterator: the DB object being iterated over. */
+  /* Only used by Iterator: the DB object being iterated over. An
+   * Iterator has no dbf of its own, it uses the one of its DB. */
   struct object *db;
 };
 
@@ -37,23 +42,32 @@ struct gdbm_glue
 
 static void do_free(void)
 {
-  if(THIS->dbf)
-  {
-    GDBM_FILE dbf;
-    dbf=THIS->dbf;
-    THIS->dbf=0;
+  struct gdbm_glue *this = THIS;
 
-    THREADS_ALLOW();
-    mt_lock(& gdbm_lock);
-    gdbm_close(dbf);
-    mt_unlock(& gdbm_lock);
-    THREADS_DISALLOW();
+  THREADS_ALLOW();
+  mt_lock(& gdbm_lock);
+  if (this->dbf) {
+    gdbm_close(this->dbf);
+    this->dbf = NULL;
   }
-  if(THIS->iter)
+  mt_unlock(& gdbm_lock);
+  THREADS_DISALLOW();
+
+  if(this->iter)
   {
-    free_string(THIS->iter);
-    THIS->iter=0;
+    free_string(this->iter);
+    this->iter=0;
   }
+}
+
+/* The gdbm_glue that holds the dbf to use: the current DB, or for an
+ * Iterator, the DB it iterates over. */
+static struct gdbm_glue *db_glue(void)
+{
+  struct gdbm_glue *this = THIS;
+  if (!this->db) return this;
+  if (!this->db->prog) Pike_error("GDBM database not open.\n");
+  return get_storage(this->db, db_program);
 }
 
 /* Compat with old gdbm. */
@@ -298,9 +312,10 @@ static void gdbmmod_create(INT32 args)
  */
 static void gdbmmod_fetch(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *g = db_glue();
+  GDBM_FILE dbf;
   datum key,ret;
-  int err;
+  int err = GDBM_NO_ERROR;
 
   if(!args)
     Pike_error("Too few arguments to gdbm->fetch()\n");
@@ -308,19 +323,20 @@ static void gdbmmod_fetch(INT32 args)
   if(TYPEOF(sp[-args]) != T_STRING)
     Pike_error("Bad argument 1 to gdbm->fetch()\n");
 
-  if(!THIS->dbf)
-    Pike_error("GDBM database not open.\n");
-
   string_to_datum(&key, sp[-args].u.string, "fetch", 1, args);
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
-  gdbm_errno = GDBM_NO_ERROR;
-  ret=gdbm_fetch(this->dbf, key);
-  err = lookup_error(ret);
+  if ((dbf = g->dbf)) {
+    gdbm_errno = GDBM_NO_ERROR;
+    ret=gdbm_fetch(dbf, key);
+    err = lookup_error(ret);
+  }
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
 
+  if (!dbf)
+    Pike_error("GDBM database not open.\n");
   if (err != GDBM_NO_ERROR)
     throw_gdbm_error("Failed to fetch from GDBM database", err);
 
@@ -342,25 +358,27 @@ static void gdbmmod_fetch(INT32 args)
  */
 static void gdbmmod_delete(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *g = db_glue();
+  GDBM_FILE dbf;
   datum key;
-  int ret;
+  int ret = -1;
   if(!args)
     Pike_error("Too few arguments to gdbm->delete()\n");
 
   if(TYPEOF(sp[-args]) != T_STRING)
     Pike_error("Bad argument 1 to gdbm->delete()\n");
 
-  if(!this->dbf)
-    Pike_error("GDBM database not open.\n");
-
   string_to_datum(&key, sp[-args].u.string, "delete", 1, args);
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
-  ret=gdbm_delete(this->dbf, key);
+  if ((dbf = g->dbf))
+    ret=gdbm_delete(dbf, key);
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (!dbf)
+    Pike_error("GDBM database not open.\n");
 
   pop_n_elems(args);
   push_int( ret==0 );
@@ -379,9 +397,10 @@ static void gdbmmod_delete(INT32 args)
  */
 static void gdbmmod_m_delete(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *g = db_glue();
+  GDBM_FILE dbf;
   datum key, ret;
-  int failed = 0, err;
+  int failed = 0, err = GDBM_NO_ERROR;
 
   if(args < 1 || TYPEOF(sp[-args]) != T_STRING)
   {
@@ -390,20 +409,22 @@ static void gdbmmod_m_delete(INT32 args)
     return;
   }
 
-  if(!this->dbf)
-    Pike_error("GDBM database not open.\n");
-
   string_to_datum(&key, sp[-args].u.string, "_m_delete", 1, args);
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
-  gdbm_errno = GDBM_NO_ERROR;
-  ret=gdbm_fetch(this->dbf, key);
-  err = lookup_error(ret);
-  if( ret.dptr && gdbm_delete(this->dbf, key) )
-    failed = 1;
+  if ((dbf = g->dbf)) {
+    gdbm_errno = GDBM_NO_ERROR;
+    ret=gdbm_fetch(dbf, key);
+    err = lookup_error(ret);
+    if( ret.dptr && gdbm_delete(dbf, key) )
+      failed = 1;
+  }
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (!dbf)
+    Pike_error("GDBM database not open.\n");
 
   if (err != GDBM_NO_ERROR)
     throw_gdbm_error("Failed to fetch from GDBM database", err);
@@ -455,20 +476,24 @@ static void gdbmmod_m_delete(INT32 args)
 
 static void gdbmmod_firstkey(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *g = db_glue();
+  GDBM_FILE dbf;
   datum ret;
-  int err;
+  int err = GDBM_NO_ERROR;
   pop_n_elems(args);
-
-  if(!this->dbf) Pike_error("GDBM database not open.\n");
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
-  gdbm_errno = GDBM_NO_ERROR;
-  ret=gdbm_firstkey(this->dbf);
-  err = lookup_error(ret);
+  if ((dbf = g->dbf)) {
+    gdbm_errno = GDBM_NO_ERROR;
+    ret=gdbm_firstkey(dbf);
+    err = lookup_error(ret);
+  }
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (!dbf)
+    Pike_error("GDBM database not open.\n");
 
   if (err != GDBM_NO_ERROR)
     throw_gdbm_error("Failed to get the first key from GDBM database", err);
@@ -513,27 +538,30 @@ static void gdbmmod_firstkey(INT32 args)
 
 static void gdbmmod_nextkey(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *g = db_glue();
+  GDBM_FILE dbf;
   datum key,ret;
-  int err;
+  int err = GDBM_NO_ERROR;
   if(!args)
     Pike_error("Too few arguments to gdbm->nextkey()\n");
 
   if(TYPEOF(sp[-args]) != T_STRING)
     Pike_error("Bad argument 1 to gdbm->nextkey()\n");
 
-  if(!THIS->dbf)
-    Pike_error("GDBM database not open.\n");
-
   string_to_datum(&key, sp[-args].u.string, "nextkey", 1, args);
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
-  gdbm_errno = GDBM_NO_ERROR;
-  ret=gdbm_nextkey(this->dbf, key);
-  err = lookup_error(ret);
+  if ((dbf = g->dbf)) {
+    gdbm_errno = GDBM_NO_ERROR;
+    ret=gdbm_nextkey(dbf, key);
+    err = lookup_error(ret);
+  }
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (!dbf)
+    Pike_error("GDBM database not open.\n");
 
   if (err != GDBM_NO_ERROR)
     throw_gdbm_error("Failed to get the next key from GDBM database", err);
@@ -592,10 +620,11 @@ static void gdbmmod_nextkey(INT32 args)
 
 static void gdbmmod_store(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *g = db_glue();
+  GDBM_FILE dbf;
   datum key,data;
   int method = GDBM_REPLACE;
-  int ret, err = 0;
+  int ret = 0, err = 0;
   if(args<2)
     Pike_error("Too few arguments to gdbm->store()\n");
 
@@ -614,18 +643,20 @@ static void gdbmmod_store(INT32 args)
     }
   }
 
-  if(!THIS->dbf)
-    Pike_error("GDBM database not open.\n");
-
   string_to_datum(&key, sp[-args].u.string, "store", 1, args);
   string_to_datum(&data, sp[1-args].u.string, "store", 2, args);
 
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
-  ret=gdbm_store(this->dbf, key, data, method);
-  if (ret == -1) err = gdbm_errno;
+  if ((dbf = g->dbf)) {
+    ret=gdbm_store(dbf, key, data, method);
+    if (ret == -1) err = gdbm_errno;
+  }
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (!dbf)
+    Pike_error("GDBM database not open.\n");
 
   if(ret == -1) {
     throw_gdbm_error("Failed to store in GDBM database", err);
@@ -669,16 +700,20 @@ static void gdbmmod_store_compat(INT32 args)
 
 static void gdbmmod_reorganize(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
-  int ret;
+  struct gdbm_glue *g = db_glue();
+  GDBM_FILE dbf;
+  int ret = -1;
   pop_n_elems(args);
 
-  if(!THIS->dbf) Pike_error("GDBM database not open.\n");
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
-  ret=gdbm_reorganize(this->dbf);
+  if ((dbf = g->dbf))
+    ret=gdbm_reorganize(dbf);
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (!dbf)
+    Pike_error("GDBM database not open.\n");
   push_int(ret);
 }
 
@@ -692,28 +727,21 @@ static void gdbmmod_reorganize(INT32 args)
 
 static void gdbmmod_sync(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *g = db_glue();
+  GDBM_FILE dbf;
   pop_n_elems(args);
-  if(!THIS->dbf) Pike_error("GDBM database not open.\n");
+
   THREADS_ALLOW();
   mt_lock(& gdbm_lock);
-  gdbm_sync(this->dbf);
+  if ((dbf = g->dbf))
+    gdbm_sync(dbf);
   mt_unlock(& gdbm_lock);
   THREADS_DISALLOW();
+
+  if (!dbf)
+    Pike_error("GDBM database not open.\n");
 }
 
-
-/* An Iterator doesn't own a GDBM_FILE, it uses the one of the DB it
- * was created from. Fetch it again before each use, since the DB may
- * have been closed or destructed. */
-static void iter_refresh_dbf(struct gdbm_glue *it)
-{
-  struct gdbm_glue *db = NULL;
-  if (!it->db) return;  /* Called on a DB, e.g. from _indices(). */
-  if (it->db->prog)
-    db = get_storage(it->db, db_program);
-  it->dbf = db ? db->dbf : NULL;
-}
 
 static void gdbmmod_iter_first(INT32 args)
 {
@@ -729,7 +757,6 @@ static void gdbmmod_iter_next(INT32 UNUSED(args))
 {
   struct gdbm_glue *this=THIS;
 
-  iter_refresh_dbf(this);
   if(!this->iter) {
     gdbmmod_firstkey(0);
   } else {
@@ -761,7 +788,6 @@ static void gdbmmod_iter_value(INT32 UNUSED(args))
   struct gdbm_glue *this=THIS;
   if( this->iter )
   {
-    iter_refresh_dbf(this);
     ref_push_string( this->iter );
     gdbmmod_fetch(1);
   }
@@ -824,7 +850,6 @@ static void gdbmmod_get_iterator(INT32 args)
   pop_n_elems(args);
   o = clone_object( iterator, 0 );
   it = (struct gdbm_glue *)o->storage;
-  it->dbf = THIS->dbf;
   it->iter = NULL;
   add_ref(it->db = Pike_fp->current_object);
   push_object(o);
@@ -858,7 +883,6 @@ static void exit_gdbm_iterator(struct object *UNUSED(o))
   if( THIS->db )
     free_object( THIS->db );
   THIS->db = NULL;
-  THIS->dbf = NULL;
 }
 
 static void gc_check_gdbm_iterator(struct object *UNUSED(o))
@@ -926,7 +950,7 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("close",gdbmmod_close,tFunc(tNone,tVoid),0);
   /* function(string, string, int(0..1)|void: int) */
   ADD_FUNCTION("store", gdbmmod_store_compat,
-	       tFunc(tStr8 tStr8 tOr(tInt01, tVoid), tInt), 0);
+               tFunc(tStr8 tStr8 tOr(tInt01, tVoid), tInt), 0);
   /* function(string, string, int(0..1)|void: string) */
   ADD_FUNCTION("`[]=", gdbmmod_index_assign,
                tFunc(tStr8 tSetvar(0, tStr8) tOr(tMix, tVoid) tOr(tInt, tVoid),
@@ -961,11 +985,11 @@ PIKE_MODULE_INIT
   ADD_STORAGE(struct gdbm_glue);
   ADD_FUNCTION("first", gdbmmod_iter_first, tFunc(tNone,tVoid), 0);
   ADD_FUNCTION("_iterator_next",  gdbmmod_iter_next,
-	       tFunc(tNone, tOr(tStr8,tZero)), ID_PROTECTED);
+               tFunc(tNone, tOr(tStr8,tZero)), ID_PROTECTED);
   ADD_FUNCTION("_iterator_index", gdbmmod_iter_index, tFunc(tNone,tStr8),
-	       ID_PROTECTED);
+               ID_PROTECTED);
   ADD_FUNCTION("_iterator_value", gdbmmod_iter_value, tFunc(tNone,tStr8),
-	       ID_PROTECTED);
+               ID_PROTECTED);
   set_exit_callback(exit_gdbm_iterator);
   set_gc_check_callback(gc_check_gdbm_iterator);
   set_gc_recurse_callback(gc_recurse_gdbm_iterator);
