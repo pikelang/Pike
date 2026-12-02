@@ -1,0 +1,92 @@
+Wine and Visual C++ for nt-tools
+================================
+
+The tested setup uses Wine 11 and a 64-bit prefix. Wine's WoW64 support
+runs the 32-bit Visual C++ 2010 Express compiler in that prefix. Ensure
+wine and winetricks are on PATH.
+
+From the nt-tools checkout, initialize a separate prefix as follows.
+
+    NT_TOOLS=$(pwd -P)
+    export WINEPREFIX="$HOME/.wine-pike" WINEARCH=win64
+    wineboot -i
+    winetricks -q vc2010express
+
+Winetricks fetches VS2010Express1.iso and checks its SHA-256 against
+a9d5dcdf55e539a06547a8ebbc63d55dc167113e09ee9e42096ab9098313039b.
+The VS installer may report errors in its optional IDE or SQL components;
+check the compiler with the commands below before relying on the prefix.
+
+In ~/.init_ntrc, configure the empty WIN_ARCH setting to select Wine
+and this prefix. Set WINEPATH, INCLUDE, and LIB for VC10 and Windows
+SDK 7.0A. Use PIKE_BUILD_ARCH=i386 for the x86 target. Run commands
+through init_nt to load the settings and find the nt-tools wrappers.
+
+    WIN_ARCH= "$NT_TOOLS/init_nt" rntcl -v -c source.c
+
+init_nt defaults WINEDLLOVERRIDES to msvcr100=n,b for Wine. With Wine 11,
+VC10's ordinary fatal-error handling can crash in the built-in msvcr100.
+The resulting internal compiler error can delay failed configure probes.
+The native runtime installed with VC10 avoids this failure. Wine's
+built-in runtime remains a fallback when the native DLL is unavailable.
+Explicit WINEDLLOVERRIDES settings are preserved. Include msvcr100=n,b
+locally when setting other DLL overrides.
+
+The Wine command wrapper sets LC_ALL=C.UTF-8 for Wine subprocesses.
+Xenofarm and configure scripts reset LC_ALL or LC_CTYPE to C after
+.init_ntrc has been read; Wine then cannot create non-ASCII filenames
+on the Unix filesystem. Setting the locale at the Wine invocation keeps
+those build-script assignments from overriding it. Set NT_WINE_LOCALE
+in .init_ntrc if the host needs another installed UTF-8 locale, such as
+en_US.UTF-8. The calling build process retains its original locale.
+
+Check failure handling as well as successful compilation:
+
+    printf '%s\n' '#include <nt_tools_missing_header.h>' >wine-missing.c
+    WIN_ARCH= "$NT_TOOLS/init_nt" rntcl -E wine-missing.c
+
+This should report C1083 (missing include file) promptly, without an
+internal compiler error.
+
+For a compile, link, and execution smoke test:
+
+    cd "$(mktemp -d)"
+    printf '%s\n' '#include <stdio.h>' '#include <windows.h>' \
+      'int main(void) { printf("pid=%lu\n",' \
+      '  (unsigned long)GetCurrentProcessId()); return 0; }' >wine-smoke.c
+    printf '%s\n' '#include <fcntl.h>' 'int _fmode = _O_BINARY;' >binmode.c
+    WIN_ARCH= "$NT_TOOLS/init_nt" rntcl -c binmode.c -o BINMODE.o
+    WIN_ARCH= "$NT_TOOLS/init_nt" rntcl -o wine-smoke wine-smoke.c
+    WIN_ARCH= "$NT_TOOLS/init_nt" sprsh "$PWD/wine-smoke.exe"
+
+The executable should print a process ID. For debug builds that use a
+shared PDB, rntcl serializes compiler access within each build directory.
+
+64-bit builds
+-------------
+
+Set PIKE_BUILD_ARCH=x86_64 when invoking init_nt in Wine mode:
+
+    WIN_ARCH= PIKE_BUILD_ARCH=x86_64 \
+      "$NT_TOOLS/init_nt" rntcl -o probe probe.c
+
+An example location for x64 VC10 and SDK 7.1 is C:\pike-vc10-x64.
+The x64 VC library directory supplies BINMODE.OBJ. Resource linking uses
+the x64 msvcr100_clr0400.dll provided by .NET 4 in this Wine prefix.
+Use a separate build directory from x86. Optional x64 dependency paths
+are C:\pike-deps-x64 and C:\pike-gtk-x64.
+
+The x64 target reports a -wine64 hostname suffix through nt-tools.
+Use that hostname for x64 Xenofarm test entries and project filters.
+
+WiX 3
+-----
+
+For example, unpack WiX 3.14.1 under C:\wix3. In ~/.init_ntrc, add that
+directory to WINEPATH and set CANDLE and LIGHT for configure. Buffer the
+launcher help output so configure can read the version line without
+closing a pipe that WiX is still writing to. Pass -sval to Light under
+Wine because MSI validation there fails with LGHT0216 (error 0x65B).
+Run MSI validation on Windows when needed.
+
+Candle and Light were tested with an x64 MSI through init_nt.
