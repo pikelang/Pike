@@ -1234,9 +1234,10 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
   }
   section = sparc_integer_code_words();
   for (i = 0; i < p.count; i++) {
-    size_t snapshot_start;
-    if (p.value[p.step[i].result].kind == PIKE_SSA_INTEGER_CONSTANT) continue;
-    if (integer_stack_bitwise(p.value[p.step[i].result].kind)) continue;
+    const struct pikecode_ssa_integer_value *value = &p.value[p.step[i].result];
+    size_t snapshot_start, snapshot_words;
+    if (value->kind == PIKE_SSA_INTEGER_CONSTANT) continue;
+    if (integer_stack_bitwise(value->kind)) continue;
     if ((p.write_only || p.global_input == 2) && !profile) continue;
     sparc_integer_bind(&overflow[i]);
     sparc_integer_count(profile, PIKE_SSA_INTEGER_OVERFLOWS);
@@ -1253,8 +1254,24 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
     }
     snapshot_start = sparc_integer_code_words();
     sparc_integer_snapshot(&p, &p.step[i].before);
-    size.snapshots += sparc_integer_code_words() - snapshot_start;
-    if (sparc_integer_code_words() > snapshot_start) {
+    snapshot_words = sparc_integer_code_words() - snapshot_start;
+    if (!profile && snapshot_words > 1 && overflow[i].count == 1 &&
+        (value->kind == PIKE_SSA_INTEGER_ADD ||
+         value->kind == PIKE_SSA_INTEGER_SUBTRACT)) {
+      struct program *program = Pike_compiler->new_program;
+      INT32 branch = overflow[i].use[0];
+      if (program->program[branch + 1] == 0x01000000) { /* nop */
+        PIKE_OPCODE_T *snapshot = program->program + snapshot_start;
+        /* An annulled conditional branch runs its slot only on overflow. */
+        program->program[branch] |= 0x20000000;
+        program->program[branch + 1] = snapshot[0];
+        snapshot_words--;
+        memmove(snapshot, snapshot + 1, snapshot_words * sizeof(*snapshot));
+        program->num_program--;
+      }
+    }
+    size.snapshots += snapshot_words;
+    if (snapshot_words) {
       struct program *program = Pike_compiler->new_program;
       PIKE_OPCODE_T store = program->program[--program->num_program];
       /* The last snapshot store runs before replay in the ba delay slot. */
