@@ -846,9 +846,11 @@ static void socket_query_address(INT32 args)
     return;
   }
 #endif
-  len = strlen(buffer);
-  snprintf(buffer + len, sizeof(buffer) - len, " %d",
-           (int)(ntohs(addr.ipv4.sin_port)));
+  {
+    size_t addr_len = strlen(buffer);
+    snprintf(buffer + addr_len, sizeof(buffer) - addr_len,
+             " %d", (int)ntohs(addr.ipv4.sin_port));
+  }
 
   push_text(buffer);
 }

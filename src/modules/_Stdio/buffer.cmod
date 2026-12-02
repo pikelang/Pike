@@ -1561,8 +1561,12 @@ PIKECLASS Buffer
     }
     else
     {
+      size_t bits;
       convert_stack_top_to_bignum();
-      width = (mpz_sizeinbase( (void*)i->u.object->storage, 2)+7)/8;
+      bits = mpz_sizeinbase((void *)i->u.object->storage, 2);
+      if ((bits - 1) / 8 >= INT_MAX)
+        Pike_error("Integer is too large to add to the buffer.\n");
+      width = (int)((bits - 1) / 8 + 1);
       io_add_int( THIS, width, len_width );
       io_add_bignum( THIS, i->u.object, width );
       pop_stack(); /* o. */
