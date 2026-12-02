@@ -266,7 +266,7 @@ static void memory_shm( INT32 args )
     pop_n_elems(args);
 
     handle = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
-			       0, THIS->size, id);
+                               (DWORD)((UINT64)THIS->size >> 32), (DWORD)THIS->size, id);
     if( handle != NULL )
     {
       THIS->extra = (void*)handle;
