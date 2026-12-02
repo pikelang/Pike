@@ -65,6 +65,12 @@ shared PDB, rntcl serializes compiler access within each build directory.
 64-bit builds
 -------------
 
+Visual C++ 2010 Express supplies the x86 compiler. The Windows SDK 7.1
+x64 ISO (GRMSDKX_EN_DVD.iso) supplies the native x64 VC10 compiler,
+linker, and CRT libraries in its vc_stdamd64 package. Use the SDK
+headers and x64 Windows libraries for that target.
+https://www.microsoft.com/en-us/download/details.aspx?id=8442
+
 Set PIKE_BUILD_ARCH=x86_64 when invoking init_nt in Wine mode:
 
     WIN_ARCH= PIKE_BUILD_ARCH=x86_64 \
