@@ -10,7 +10,8 @@
 
 #ifdef HAVE_X86_ASM
 
-#if !defined (CL_X86_ASM_STYLE) && !defined (GCC_X86_ASM_STYLE)
+#if !defined (CL_X86_ASM_STYLE) && !defined (GCC_X86_ASM_STYLE) && \
+    !defined (CL_X86_64_INTRINSICS)
 #error Dont know how to inline assembler with this compiler
 #endif
 
@@ -30,7 +31,14 @@ PMOD_EXPORT void x86_get_cpuid(int oper, INT32 *cpuid_ptr)
  * edx -> cpuid_ptr[2]
  * ecx -> cpuid_ptr[3] */
 {
-#ifdef CL_X86_ASM_STYLE
+#ifdef CL_X86_64_INTRINSICS
+  int regs[4];
+  __cpuid(regs, oper);
+  cpuid_ptr[0] = regs[0];
+  cpuid_ptr[1] = regs[1];
+  cpuid_ptr[2] = regs[3];
+  cpuid_ptr[3] = regs[2];
+#elif defined(CL_X86_ASM_STYLE)
   __asm {
     mov eax, oper;
     mov edi, cpuid_ptr;
