@@ -925,6 +925,11 @@ o Calendar.mkrules
 
   - Fix issue with %s in zone abbreviation.
 
+  - The generator and runtime timezone parser now honor weekday-based
+    transition dates and signed offsets. Abbreviations using %z include
+    the actual daylight-saving offset and retain seconds when needed.
+    The generator stops before replacing its output if an input is invalid.
+
 o Concurrent
 
   Pike 8.0 compatibility mode provides AggregateState as an extension point
