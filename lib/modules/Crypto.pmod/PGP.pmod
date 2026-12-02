@@ -25,7 +25,7 @@ protected mapping decode_public_key(Stdio.Buffer b)
   r->version = b->read_int8();
   r->tstamp  = b->read_int32();
   if( r->version < 4 )
-    r->validity = b->read16();
+    r->validity = b->read_int16();
   r->type    = b->read_int8();
 
   switch(r->type) {
@@ -243,7 +243,7 @@ mapping(string:string|mapping|array) decode(string s)
       if(!arrayp(r[id]))
         r[id] = ({ r[id], val });
       else
-        r[id] += ({ r[id] });
+        r[id] += ({ val });
     }
     else
       r[id] = val;
@@ -326,9 +326,9 @@ string sha_sign(string text, mixed key) {
 			  time(), "12345678", 17, 2, 0);
     string t;
     t = r->digits(256);
-    hash += sprintf("%2c%s", (sizeof(t)<<3)-7, t);
+    hash += sprintf("%2c%s", r->size(2), t);
     t = s->digits(256);
-    hash += sprintf("%2c%s", (sizeof(t)<<3)-7, t);
+    hash += sprintf("%2c%s", s->size(2), t);
   }
   else
     error("Only DSA keys supported.\n");
