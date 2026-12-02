@@ -382,8 +382,7 @@ static void mapping_rehash_backwards_evil(struct mapping_data *md,
     *k=*from;
 
     /* link */
-    h=k->hval;
-    h&=md->hashsize - 1;
+    h=(unsigned INT32)(k->hval & (md->hashsize - 1));
     k->next=md->hash[h];
     md->hash[h]=k;
 
@@ -479,8 +478,7 @@ static void mapping_rehash_backwards_good(struct mapping_data *md,
     assign_svalue_no_free(&k->val, &from->val);
 
     /* link */
-    h=k->hval;
-    h&=md->hashsize - 1;
+    h=(unsigned INT32)(k->hval & (md->hashsize - 1));
     k->next=md->hash[h];
     md->hash[h]=k;
 

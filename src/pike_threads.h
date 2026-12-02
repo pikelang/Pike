@@ -70,7 +70,7 @@ struct thread_state {
 
 
 /* Prototypes begin here */
-PMOD_EXPORT int low_nt_create_thread(unsigned stack_size,
+PMOD_EXPORT int low_nt_create_thread(size_t stack_size,
                                      unsigned (TH_STDCALL *func)(void *),
                                      void *arg,
                                      unsigned *id);

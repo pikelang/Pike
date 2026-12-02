@@ -1126,7 +1126,7 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	case T_INT:
 	  if(SUBTYPEOF(Pike_sp[-1]) == NUMBER_UNDEFINED)
 	  {
-	    int to_change = buffer_content_length(&data->buf);
+            size_t to_change = buffer_content_length(&data->buf);
 	    struct svalue tmp = entry_id;
 
 	    EDB(5,fprintf(stderr, "%*s(UNDEFINED)\n", data->depth, ""));
@@ -1483,7 +1483,7 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 
 	    /* Find insertion point of next inherit. */
 	    if (inherit_num < p->num_inherits) {
-	      d_max = p->inherits[inherit_num].identifier_ref_offset;
+              d_max = (int)p->inherits[inherit_num].identifier_ref_offset;
 	    }
 
 	    EDB (4, fprintf (stderr, "%*sencode: inherit_num: %d, d_max: %d\n",
