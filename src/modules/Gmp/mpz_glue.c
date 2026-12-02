@@ -850,7 +850,8 @@ static void mpzmod__sprintf(INT32 args)
     {
       INT_TYPE neg = mpz_sgn (THIS) < 0;
       unsigned char *dst;
-      size_t pos, length = mpz_size (THIS);
+      mp_size_t pos;
+      size_t length = mpz_size (THIS);
       mpz_t tmp;
       MP_INT *n;
       INT_TYPE i;
@@ -2204,7 +2205,7 @@ static void mpzmod_random(INT32 args)
 {
   struct object *res;
   MP_INT *mpz_res;
-  unsigned bits, bytes;
+  size_t bits, bytes;
   mp_limb_t mask;
   int i, fast=0;
   DECLARE_THIS();
@@ -2268,11 +2269,11 @@ static void mpzmod_random(INT32 args)
     // could be smarter here, but it's easy to introduce bias by
     // mistake.
 
-    push_int((int)bytes);
+    push_int(bytes);
     apply_svalue(&sp[-2], 1);
     if (TYPEOF(sp[-1]) != T_STRING)
-      Pike_error("random_string(%u) returned non string.\n", bytes);
-    if ((unsigned)sp[-1].u.string->len != bytes ||
+      Pike_error("random_string(%"PRINTSIZET"u) returned non string.\n", bytes);
+    if (sp[-1].u.string->len != bytes ||
         sp[-1].u.string->size_shift != 0)
       Pike_error("Wrong size random string generated.\n");
 

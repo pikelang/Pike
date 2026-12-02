@@ -242,7 +242,7 @@ PIKECLASS mpf
       /* Hmm, maybe I should have used a string builder instead? */
       mp_exp_t expptr;
       char *tmp=mpf_get_str(0, &expptr, 10, 0, THISMPF);
-      int len=strlen(tmp);
+      ptrdiff_t len = strlen(tmp);
       struct pike_string *ret=begin_shared_string(len + 32);
       char *out = (char *)STR0(ret);
       char *outbase=out;
@@ -397,8 +397,12 @@ PIKECLASS mpf
 	  if((s->u.object->prog == mpzmod_program) ||
              (s->u.object->prog == bignum_program))
 	  {
-	    prec=mpz_size(OBTOMPZ(s->u.object)) *
-	      sizeof(mp_limb_t) * CHAR_BITS;
+            size_t limbs = mpz_size(OBTOMPZ(s->u.object));
+            if (limbs > ULONG_MAX / (sizeof(mp_limb_t) * CHAR_BITS)) {
+              MPF_ERROR("Integer is too large to convert to Gmp.mpf.\n");
+              return 0;
+            }
+            prec = (unsigned long)limbs * (sizeof(mp_limb_t) * CHAR_BITS);
 	    break;
 	  }
 
