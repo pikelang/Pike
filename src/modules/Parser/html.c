@@ -2203,7 +2203,7 @@ in_quote_cont:
 	  DEBUG_MARK_SPOT("scan_forward_arg: entity start char",
 			  destp[0],*d_p);
 	  if (what == SCAN_ARG_ENT_BREAK) {
-	    if (quote) *quote = i;
+            if (quote) *quote = (int)i;
 	    return 2;
 	  }
 	  else {

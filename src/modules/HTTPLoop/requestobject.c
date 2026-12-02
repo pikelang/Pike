@@ -525,7 +525,7 @@ static void actually_send(struct send_args *a)
     'r', 'v', 'e', 'r', ' ', 'E', 'r', '\0',
   };
   struct iovec headers[1] = { { NULL, 0 } };
-  size_t num_headers = 0;
+  int num_headers = 0;
   ptrdiff_t fail;
   INT64 sent = 0;
   foo[9] = 0;

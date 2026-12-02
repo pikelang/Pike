@@ -149,7 +149,7 @@ static void f_linkfarm_memsize( INT32 args )
  *! Returns the in-memory size of the linkfarm
  */
 {
-  int size = HSIZE*sizeof(void *);
+  size_t size = HSIZE*sizeof(void *);
   int i;
   struct hash *h;
   struct linkfarm *t = THIS;
