@@ -663,11 +663,19 @@ case "$pike_cv_sys_os" in
    ;;
 esac
 
+# Unwrap compiler commands saved by an earlier configure.
+pike_unwrap_smartlink ()
+{
+  echo $1 | sed -e 's/.*smartlink *//' \
+    -e 's/^--ccache-rntcl [[^ ]]*  *[[^ ]]*  *[[^ ]]*  *//' \
+    -e 's/^--ccache [[^ ]]*  *//'
+}
+
+REALCC="`pike_unwrap_smartlink "$CC"`"
+RAWCC="`echo $REALCC|sed -e 's/ .*//g'`"
+
 # Skip if user does not wish to use smartlink binary.
 if test "x$force_smartlink_script_only" = "x"; then
-# Strip smartlink and arguments from $CC
-REALCC="`echo $CC|sed -e 's/.*smartlink *//'`";
-RAWCC="`echo $REALCC|sed -e 's/ .*//g'`"
 
 
 # FIXME: Add proper tests
@@ -849,12 +857,10 @@ fi
 else # force_smartlink_script_only
      AC_MSG_CHECKING(for smartlink build script)
      SMARTLINK="$BINDIR/smartlink"
-     REALCC="$CC"
      AC_MSG_RESULT($SMARTLINK)
 fi # force_smartlink_script_only
 
-# Strip smartlink and arguments from $CXX
-REALCXX="`echo $CXX|sed -e 's/.*smartlink *//'`"
+REALCXX="`pike_unwrap_smartlink "$CXX"`"
 RAWCXX="`echo $REALCXX|sed -e 's/ .*//g'`"
 
 CC="$SMARTLINK $REALCC"
@@ -863,16 +869,57 @@ if test "x$enable_ccache" = xyes ||
    { test "x$enable_ccache" = xauto && test "x$SLOW_PIKE" = xyes; }; then
   AC_PATH_PROG(CCACHE, ccache)
   if test -n "$CCACHE"; then
-    # Older ccache versions expect a GCC-compatible compiler. Leave
-    # compiler commands with arguments or wrappers as supplied.
-    case "$GCC:$REALCC" in
-      yes:|yes:*" "*) ;;
-      yes:*) CC="$SMARTLINK --ccache $CCACHE $REALCC" ;;
-    esac
-    case "$GXX:$REALCXX" in
-      yes:|yes:*" "*) ;;
-      yes:*) CXX="$SMARTLINK --ccache $CCACHE $REALCXX" ;;
-    esac
+    pike_ccache_options ()
+    {
+      # Accept a compiler followed by standalone options such as -m64.
+      # Leave commands like "distcc gcc" as supplied.
+      echo "$2" | $EGREP '^[[^ ]]+( -[[^ ]]+)*$' >/dev/null || return 1
+      case "$3" in
+        rntcl|*/rntcl|rntcl64|*/rntcl64)
+          # The POSIX-side ccache sees gcc-style options. Keep objects
+          # from different native compiler versions and targets separate.
+          CCACHE_COMPILERTYPE=gcc "$CCACHE" -k namespace \
+            >/dev/null 2>&1 || return 1
+          cat > conftest.c <<'EOF'
+#ifdef _MSC_FULL_VER
+pike_rntcl_cache _MSC_FULL_VER _MSC_BUILD _M_IX86 _M_X64 _M_AMD64 _M_IA64 _M_ARM _M_ARM64
+#endif
+EOF
+          rm -f conftest.i
+          pike_ccache_target=
+          pike_ccache_debug=
+          if $2 --embed-debug -E -o conftest.i conftest.c \
+               >&AC_FD_CC 2>&1 &&
+             test -s conftest.i; then
+            pike_ccache_debug=embed:
+          else
+            rm -f conftest.i
+            $2 -E -o conftest.i conftest.c >&AC_FD_CC 2>&1 ||
+              rm -f conftest.i
+          fi
+          if test -s conftest.i; then
+            pike_ccache_target=`sed -n 's/^pike_rntcl_cache //p' conftest.i |
+              tr -s ' ' '-'`
+          fi
+          rm -f conftest.c conftest.i
+          test -n "$pike_ccache_target" || return 1
+          echo "--ccache-rntcl $BINDIR/ccache-rntcl $CCACHE" \
+            "$pike_ccache_debug$pike_ccache_target"
+          ;;
+        *)
+          test "$1" = yes || return 1
+          echo "--ccache $CCACHE"
+          ;;
+      esac
+    }
+    if pike_cache_options=`pike_ccache_options "$GCC" "$REALCC" "$RAWCC"`; then
+      CC="$SMARTLINK $pike_cache_options $REALCC"
+      PIKE_MSG_NOTE([Enabling ccache for C compilation ($CCACHE).])
+    fi
+    if pike_cache_options=`pike_ccache_options "$GXX" "$REALCXX" "$RAWCXX"`; then
+      CXX="$SMARTLINK $pike_cache_options $REALCXX"
+      PIKE_MSG_NOTE([Enabling ccache for C++ compilation ($CCACHE).])
+    fi
   fi
 fi
 pike_cv_prog_CC="$CC"
@@ -9181,10 +9228,13 @@ pike_cv_prog_CC="${CC}"
 
 # Autoconf 2.50 and later stupidity...
 if_autoconf(2,50,[
-  # Ensure that the propagated CC (if any) is up to date.
-  # Otherwise the sub-configures will attempt to use eg
-  # -R with the raw compiler, which only works on Solaris.
-  ac_configure_args=`echo " $ac_configure_args " | sed -e "s% 'CC=$REALCC' % 'CC=$CC' %g" -e "s% 'CC=$RAWCC' % 'CC=$CC' %g"`
+  # Propagate the configured compiler commands in place of any overrides.
+  # The sub-configures need smartlink for flags such as -R.
+  ac_configure_args=`echo " $ac_configure_args " | sed \
+    -e "s% 'CC=${ac_env_CC_value-}' % 'CC=$CC' %g" \
+    -e "s% 'CC=$REALCC' % 'CC=$CC' %g" \
+    -e "s% 'CC=$RAWCC' % 'CC=$CC' %g" \
+    -e "s% 'CXX=${ac_env_CXX_value-}' % 'CXX=$CXX' %g"`
 
   if test "x$enable_binary" = "xno"; then
     # --disable-binary

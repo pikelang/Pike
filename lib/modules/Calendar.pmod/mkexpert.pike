@@ -115,18 +115,21 @@ mapping|array|string generate_expert_tree(array(object) zones)
     return zones[0]->zoneid;
   }
   // FIXME: Do we need to also incorporate summer-time transitions?
-  array(int) times = Array.uniq(sort(zones->shifts * ({})));
+  array(int) times = ({});
+  foreach (zones, object zone)
+    if (arrayp(zone->shifts)) times += zone->shifts;
+  if (!sizeof(times)) {
+    times = ({ 0 });
+  } else {
+    times = Array.uniq(sort(times));
 
-  // Add sentinels one year before and one year after the endpoints.
-  times = ({ times[0]-31557600 }) + times + ({ times[-1] + 31557600 });
-
-  // Move the probes to between the transitions for improved robustness.
-  // Updates to the tables have been known to move around transitions.
-  foreach(times; int i; int t) {
-    if (!i) continue;
-    times[i-1] = (times[i-1] + t)/2;
+    // Add sentinels one year before and after the endpoints, then probe
+    // between transitions to tolerate small changes to the transition times.
+    times = ({ times[0]-31557600 }) + times + ({ times[-1]+31557600 });
+    foreach (times; int i; int t)
+      if (i) times[i-1] = (times[i-1] + t)/2;
+    times = times[..<1];
   }
-  times = times[..sizeof(times)-2];
 
   int l, h = sizeof(times);
   int start;

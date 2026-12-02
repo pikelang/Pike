@@ -3163,9 +3163,9 @@ static void low_or_pike_types(struct pike_type *t1,
  *          3 zero is implicit and integers are regarded as masks (cf enums).
  */
 static int lower_or_pike_types(struct pike_type *t1,
-			       struct pike_type *t2,
-			       int zero_implied,
-			       int elem_on_stack)
+                               struct pike_type *t2,
+                               int zero_implied, int elem_on_stack,
+                               struct pike_type **mapping_order)
 {
   int ret = 0;
   struct pike_type *t = NULL;
@@ -3385,6 +3385,7 @@ static int lower_or_pike_types(struct pike_type *t1,
     } else if ((zero_implied & 1) && (t->type == T_ZERO)) {
       /* The zero is implied. */
     } else {
+      *mapping_order = NULL;
       push_finished_type(t);
     }
   } else if (t == top) {
@@ -3478,7 +3479,12 @@ static int lower_or_pike_types(struct pike_type *t1,
       free_type(top);
       break;
     case T_MAPPING:
+      /* A join can replace the type on the stack. Use the original top
+       * mapping, held by an input, as its ordering key. A temporary
+       * address can change which mappings are adjacent for the next join.
+       */
       if (t->car == top->car) {
+        if (!*mapping_order) *mapping_order = top;
 	Pike_compiler->type_stackp--;
 	push_finished_type(t->car);
 	low_or_pike_types(t->cdr, top->cdr, zero_implied);
@@ -3486,6 +3492,7 @@ static int lower_or_pike_types(struct pike_type *t1,
 	free_type(top);
 	break;
       } else if (t->cdr == top->cdr) {
+        if (!*mapping_order) *mapping_order = top;
 	Pike_compiler->type_stackp--;
 	push_finished_type(t->cdr);
 	low_or_pike_types(t->car, top->car, zero_implied);
@@ -3495,12 +3502,13 @@ static int lower_or_pike_types(struct pike_type *t1,
       }
       /* FALLTHRU */
     default:
-      if (t < top) {
+      if (t < (*mapping_order ? *mapping_order : top)) {
 	Pike_compiler->type_stackp--;
 	push_finished_type(t);
 	push_finished_type(top);
 	free_type(top);
       } else {
+        *mapping_order = NULL;
 	push_finished_type(t);
       }
       break;
@@ -3553,6 +3561,7 @@ static struct pike_type *matching_or_tail(struct pike_type *input,
 static void check_integer_or_tail(struct pike_type *tail)
 {
   int on_stack = 0, count;
+  struct pike_type *mapping_order = NULL;
   type_stack_mark();
   while (tail) {
     struct pike_type *item = tail, *next = NULL;
@@ -3561,7 +3570,7 @@ static void check_integer_or_tail(struct pike_type *tail)
       item = tail->car;
       next = tail->cdr;
     }
-    lower_or_pike_types(item, NULL, 0, on_stack);
+    lower_or_pike_types(item, NULL, 0, on_stack, &mapping_order);
     if (Pike_compiler->type_stackp != before + 1 ||
         *Pike_compiler->type_stackp != item)
       Pike_fatal("Unnormalized shared integer union tail.\n");
@@ -3645,6 +3654,7 @@ static void low_or_pike_types(struct pike_type *t1,
     struct pike_type *left = t1, *right = t2;
     struct pike_type *tail = NULL;
     int matched = 0;
+    struct pike_type *mapping_order = NULL;
     type_stack_mark();
     while (t1 && t2) {
       struct pike_type *a = t1;
@@ -3674,7 +3684,7 @@ static void low_or_pike_types(struct pike_type *t1,
 	Pike_fatal("Invalid type to lower_or_pike_types!\n");
       }
 #endif
-      val = lower_or_pike_types(a, b, zero_implied, on_stack);
+      val = lower_or_pike_types(a, b, zero_implied, on_stack, &mapping_order);
       if (val <= 0) t1 = n1;
       if (val >= 0) t2 = n2;
       on_stack = 1;
@@ -3693,7 +3703,7 @@ static void low_or_pike_types(struct pike_type *t1,
           item = rest->car;
           next = rest->cdr;
         }
-        lower_or_pike_types(item, NULL, zero_implied, on_stack);
+        lower_or_pike_types(item, NULL, zero_implied, on_stack, &mapping_order);
         if (!zero_implied && next && item->type == T_INT &&
             (rest->flags & PT_FLAG_INT_COMPAT) &&
             Pike_compiler->type_stackp == before + 1 &&
@@ -3766,12 +3776,13 @@ static void low_or_pike_types(struct pike_type *t1,
   }
   else {
     int val;
+    struct pike_type *mapping_order = NULL;
     type_stack_mark();
-    val = lower_or_pike_types(t1, t2, zero_implied, 0);
+    val = lower_or_pike_types(t1, t2, zero_implied, 0, &mapping_order);
     if (val < 0) {
-      lower_or_pike_types(NULL, t2, zero_implied, 1);
+      lower_or_pike_types(NULL, t2, zero_implied, 1, &mapping_order);
     } else if (val > 0) {
-      lower_or_pike_types(t1, NULL, zero_implied, 1);
+      lower_or_pike_types(t1, NULL, zero_implied, 1, &mapping_order);
     } else {
       pop_stack_mark();
       return;

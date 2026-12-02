@@ -1,7 +1,17 @@
 #!/bin/sh
 
 CACHE_COMPILER=""
-if test "x$1" = x--ccache; then
+CACHE_RNTCL=""
+if test "x$1" = x--ccache-rntcl; then
+  if test "$#" -lt 5; then
+    echo "$0: --ccache-rntcl requires a helper, ccache, namespace and compiler" >&2
+    exit 1
+  fi
+  CACHE_RNTCL="$2"
+  CACHE_COMPILER="$3"
+  CACHE_NAMESPACE="$4"
+  shift 4
+elif test "x$1" = x--ccache; then
   if test "$#" -lt 3; then
     echo "$0: --ccache requires a path and compiler" >&2
     exit 1
@@ -268,6 +278,9 @@ case "$UNAME" in
 # Used to be eval, but then quoting won't work.
 # /grubba 1998-12-16
 if test -n "$CACHE_COMPILER" && test "x$CACHE_COMPILE" = xyes; then
+  if test -n "$CACHE_RNTCL"; then
+    exec "$CACHE_RNTCL" "$CACHE_COMPILER" "$CACHE_NAMESPACE" "$LINKER" $LDOPTS
+  fi
   "$CACHE_COMPILER" "$LINKER" $LDOPTS
 else
   $LINKER $LDOPTS
