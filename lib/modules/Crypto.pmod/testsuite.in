@@ -999,6 +999,45 @@ test_true( DSB->get_q()->gcdext2 )
 test_true( DSB->get_g()->gcdext2 )
 test_true( DSB->get_x()->gcdext2 )
 test_true( DSB->get_y()->gcdext2 )
+
+// Crypto.PGP.sha_sign
+test_do([[
+  add_constant("PGP_PUB", lambda(Crypto.DSA k) {
+    string mpi(Gmp.mpz n) { return sprintf("%2c%s", n->size(2), n->digits(256)); };
+    return Crypto.PGP.encode(0b100110, sprintf("%c%4c%c", 4, time(), 17) +
+                             mpi(k->get_p()) + mpi(k->get_q()) +
+                             mpi(k->get_g()) + mpi(k->get_y()));
+  });
+]])
+test_any([[
+  foreach(({ DSA, DSB }), Crypto.DSA k) {
+    string pub = PGP_PUB(k);
+    for(int i; i<10; i++)
+      if(!Crypto.PGP.verify_signature("hello", Crypto.PGP.sha_sign("hello", k), pub))
+        return 0;
+  }
+  return 1;
+]], 1)
+test_any([[
+  foreach(({ DSA, DSB }), Crypto.DSA k) {
+    string pub = PGP_PUB(k);
+    for(int i; i<10; i++)
+      if(Crypto.PGP.verify_signature("hellO", Crypto.PGP.sha_sign("hello", k), pub))
+        return 0;
+  }
+  return 1;
+]], 1)
+test_any([[
+  mapping s = Crypto.PGP.decode(Crypto.PGP.sha_sign("hello", DSA))->signature;
+  return s->version == 3 && s->type == 17 && s->digest_algorithm == 2 &&
+    s->key_id == "\0"*8;
+]], 1)
+test_eq( Crypto.PGP.decode(Crypto.PGP.sha_sign("hello", DSA, "ABCDEFGH"))->signature->key_id,
+         "ABCDEFGH" )
+test_eval_error( Crypto.PGP.sha_sign("hello", DSA, "short") )
+test_eval_error( Crypto.PGP.sha_sign("hello", Crypto.RSA()) )
+test_do( add_constant("PGP_PUB") )
+
 test_do( add_constant("DSB") )
 test_do( add_constant("DSA") )
 ]])
