@@ -580,7 +580,7 @@ float_fallback:
     if (dec_fract >= 1) {
       mpz_t den, f;
       int strings = 0;
-      mp_bitcnt_t twos, fives, prec;
+      unsigned long twos, fives, prec;
 
       /* Remove from the denominator all factors 2 and 5, which are
        * the only ones we can compensate for with a decimal
