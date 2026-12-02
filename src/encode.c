@@ -786,6 +786,9 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
         if (i != (INT32)i)
         {
           MP_INT tmp;
+#if SIZEOF_INT_TYPE > SIZEOF_LONG
+          int neg = i < 0;
+#endif
 
           code_entry(TAG_OBJECT, 2, data);
           ETRACE({
@@ -802,8 +805,6 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	   * a proper pike_string anyway.
 	   */
 #if SIZEOF_INT_TYPE > SIZEOF_LONG
-          int neg = i < 0;
-
           if (neg) i = -i;
           mpz_init (&tmp);
           mpz_import (&tmp, 1, 1, SIZEOF_INT_TYPE, 0, 0, &i);
