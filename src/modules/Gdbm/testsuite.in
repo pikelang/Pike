@@ -211,6 +211,44 @@ test_any_equal([[
   return res;
 ]], ({ 1, 1, 1 }))
 
+dnl Closing a database while other threads use it gives "not open"
+dnl errors in those threads instead of crashing.
+cond_resolv(Thread.Thread, [[
+  test_any([[
+    string path = "gdbm_close_race.gdbm";
+    int other_errors;
+    for (int r = 0; r < 50; r++) {
+      rm(path);
+      object db = Gdbm.DB(path);
+      for (int i = 0; i < 100; i++) db->store("k" + i, "v" + i);
+      array threads = ({});
+      for (int t = 0; t < 4; t++)
+        threads += ({ Thread.Thread(lambda() {
+          for (int i = 0; i < 1000; i++) {
+            mixed err = catch {
+              switch (i % 4) {
+              case 0: db->fetch("k" + (i % 100)); break;
+              case 1: db->store("x" + i, "y"); break;
+              case 2: foreach(db; string k; string v) break; break;
+              case 3: db->firstkey(); break;
+              }
+            };
+            if (err) {
+              if (!has_value(describe_error(err), "not open"))
+                other_errors++;
+              return;
+            }
+          }
+        }) });
+      sleep(0.001 * random(5));
+      db->close();
+      threads->wait();
+    }
+    rm(path);
+    return other_errors;
+  ]], 0)
+]])
+
 cond_end // Gdbm
 
 END_MARKER
