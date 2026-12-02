@@ -1,6 +1,8 @@
 #charset utf-8
 #pike __REAL_VERSION__
 
+#include "tzoffset.h"
+
 // ----------------------------------------------------------------
 // Daylight-saving and war time rules
 //
@@ -43,28 +45,37 @@ class TZRules
    protected int offset_to_utc;
    string name;
 
-   protected function(string:string) tzformat;
+   protected function(string,int,int:string) tzformat;
    protected array names;
 
    protected void create(int offset,string _name)
    {
       offset_to_utc=offset;
       name=_name;
-      if (has_value(name, "/"))
+      if (has_value(name, "%z"))
+         tzformat = lambda(string s, int east, int save) {
+            return replace(name, "%z", format_tz_offset(east));
+         };
+      else if (has_value(name, "/"))
       {
          names=name/"/";
-         tzformat=lambda(string s)
+         tzformat=lambda(string s, int east, int save)
                   {
-                     if (s=="") return names[0]; else return names[1];
+                     return names[!!save];
                   };
       }
       else
-         tzformat=lambda(string s) { return sprintf(name,s); };
+         tzformat=lambda(string s, int east, int save) { return sprintf(name,s); };
    }
 
 // the Rule:
 // which julian day does dst start and end this year?
    protected array(array(string|int)) jd_year_periods(int jd);
+
+   int utc_at_wall_until(int wall)
+   {
+      return wall_until(wall, offset_to_utc, jd_year_periods);
+   }
 
 // is (midnight) this julian day dst?
    array tz_jd(int jd)
@@ -80,26 +91,20 @@ class TZRules
          i++;
       }
 
-      return ({offset_to_utc-a[i][2],tzformat(a[i][3])});
+      int offset = offset_to_utc - a[i][2];
+      return ({ offset, tzformat(a[i][3], -offset, a[i][2]) });
    }
 
 // is this unixtime (utc) dst?
    array tz_ux(int ux)
    {
-      int jd=2440588+ux/86400;
-      array(array(string|int)) a=jd_year_periods(jd);
-
-      int i=0,n=sizeof(a)-1;
-      while (i<n)
-      {
-         array b=a[i+1];
-         if (jd<b[0]-1) break;
-         if (jd<b[0]+1 &&
-             ux<(b[0]-2440588)*86400+b[1]) break;
-         i++;
-      }
-
-      return ({offset_to_utc-a[i][2],tzformat(a[i][3])});
+      int jd = 2440588 + ux / 86400;
+      array year = gregorian_yjd(jd);
+      array(string|int) active = utc_rule_period(ux, jd, year[1], year[2],
+                                                 jd_year_periods);
+      int save = [int]active[2];
+      int offset = offset_to_utc - save;
+      return ({ offset, tzformat([string]active[3], -offset, save) });
    }
 
    protected string _sprintf(int t)
@@ -1080,11 +1085,11 @@ class Brazil
                      ({FIXED(276)  ,UO+39600  ,3600 ,""    })});// Oct 3
          case 1932:
             return ({({0           ,0         ,3600 ,""    }),
-                     ({FIXED(92)   ,UO-3600   ,0    ,""    }),  // Apr 1
+                     ({FIXED(91)   ,UO+82800  ,0    ,""    }),  // Mar 31
                      ({FIXED(277)  ,UO+0      ,3600 ,""    })});// Oct 3
          case 1933:
             return ({({0           ,0         ,3600 ,""    }),
-                     ({FIXED(91)   ,UO-3600   ,0    ,""    })});// Apr 1
+                     ({FIXED(90)   ,UO+82800  ,0    ,""    })});// Mar 31
          case 1949:
             return ({({0           ,0         ,0    ,""    }),
                      ({FIXED(335)  ,UO+0      ,3600 ,""    })});// Dec 1
@@ -1094,25 +1099,31 @@ class Brazil
                      ({FIXED(335)  ,UO+0      ,3600 ,""    })});// Dec 1
          case 1951..1952:
             return ({({0           ,0         ,3600 ,""    }),
-                     ({FIX_L(91)   ,UO-3600   ,0    ,""    }),  // Apr 1
+                     ({FIX_L(90)   ,UO+82800  ,0    ,""    }),  // Mar 31
                      ({FIX_L(335)  ,UO+0      ,3600 ,""    })});// Dec 1
+         case 1953:
+            return ({({0           ,0         ,3600 ,""    }),
+                     ({FIXED(59)   ,UO+82800  ,0    ,""    })});// Feb 28
          case 1963:
             return ({({0           ,0         ,0    ,""    }),
                      ({FIXED(343)  ,UO+0      ,3600 ,""    })});// Dec 9
          case 1965:
             return ({({0           ,0         ,0    ,""    }),
                      ({FIXED(31)   ,UO+0      ,3600 ,""    }),  // Jan 31
-                     ({FIXED(90)   ,UO-3600   ,0    ,""    }),  // Mar 31
-                     ({FIXED(335)  ,UO+0      ,3600 ,""    })});// Dec 1
-         case 1966..1967:
+                     ({FIXED(90)   ,UO+82800  ,0    ,""    }),  // Mar 31
+                     ({FIXED(334)  ,UO+86400  ,3600 ,""    })});// Nov 30
+         case 1966:
+            return ({({0           ,0         ,3600 ,""    }),
+                     ({FIXED(60)   ,UO+0      ,0    ,""    }),  // Mar 1
+                     ({FIXED(305)  ,UO+0      ,3600 ,""    })});// Nov 1
+         case 1967:
             return ({({0           ,0         ,3600 ,""    }),
                      ({FIXED(60)   ,UO-3600   ,0    ,""    }),  // Mar 1
                      ({FIXED(305)  ,UO+0      ,3600 ,""    })});// Nov 1
-         case 1953:
          case 1964:
          case 1968:
             return ({({0           ,0         ,3600 ,""    }),
-                     ({FIX_L(60)   ,UO-3600   ,0    ,""    })});// Mar 1
+                     ({FIXED(61)   ,UO-3600   ,0    ,""    })});// Mar 1
          case 1985:
             return ({({0           ,0         ,0    ,""    }),
                      ({FIXED(306)  ,UO+0      ,3600 ,""    })});// Nov 2
@@ -1743,7 +1754,14 @@ class Cuba
             return ({({0           ,0         ,0    ,"S"   }),
                      ({FIXED(92)   ,UO+0      ,3600 ,"D"   }),  // Apr 1
                      ({LDAY (312,7),UO+0      ,0    ,"S"   })});// Nov Sun>=1
-         case 2013..:
+         case 2026:
+            return ({({0           ,0         ,0    ,"S"   }),
+                     ({LDAY (73,7) ,UO+0      ,3600 ,"D"   })});// Mar Sun>=8
+         case 2027:
+            return ({({0           ,0         ,3600 ,"D"   }),
+                     ({LDAY (311,7),UO+0      ,0    ,"S"   })});// Nov Sun>=1
+         case 2013..2025:
+         case 2028..:
             return ({({0           ,0         ,0    ,"S"   }),
                      ({LDAYL(73,7) ,UO+0      ,3600 ,"D"   }),  // Mar Sun>=8
                      ({LDAYL(311,7),UO+0      ,0    ,"S"   })});// Nov Sun>=1
