@@ -479,7 +479,7 @@ static void image_xwd_encode(INT32 args)
    header->bitmap_bit_order = 0;
    header->bitmap_pad = 0;
    header->bits_per_pixel = sizeof(rgb_group) * 8;
-   header->bytes_per_line = img->xsize * sizeof(rgb_group);
+   header->bytes_per_line = img->xsize * (unsigned INT32)sizeof(rgb_group);
    header->visual_class = 4;				/* TrueColor. */
    header->red_mask = 0xff<<((PIKE_BYTEORDER != 1234)*16);
    header->green_mask = 0xff00;

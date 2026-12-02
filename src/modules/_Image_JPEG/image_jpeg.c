@@ -575,11 +575,13 @@ static void my_skip_input_data(struct jpeg_decompress_struct *cinfo,
 {
    struct my_source_mgr *sm=(struct my_source_mgr *)cinfo->src;
 
-   if (((unsigned long)num_bytes)>sm->pub.bytes_in_buffer)
-      num_bytes=sm->pub.bytes_in_buffer;
+   size_t skip = num_bytes > 0 ? (size_t)num_bytes : 0;
 
-   sm->pub.next_input_byte += (size_t) num_bytes;
-   sm->pub.bytes_in_buffer -= (size_t) num_bytes;
+   if (skip > sm->pub.bytes_in_buffer)
+      skip = sm->pub.bytes_in_buffer;
+
+   sm->pub.next_input_byte += skip;
+   sm->pub.bytes_in_buffer -= skip;
 }
 
 static void my_term_source(struct jpeg_decompress_struct *UNUSED(cinfo))

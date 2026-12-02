@@ -932,7 +932,7 @@ static void image_create_method(INT32 args)
    else if (sp[-args].u.string==s_raw)
    {
      struct pike_string *s;
-     int size;
+     size_t size;
      char *dst;
      if( args!=2 || TYPEOF(sp[1-args])!=T_STRING ||
          sp[1-args].u.string->size_shift)
@@ -940,7 +940,7 @@ static void image_create_method(INT32 args)
 
      s = sp[1-args].u.string;
      size = sizeof(rgb_group)*THIS->xsize*THIS->ysize;
-     if( s->len > size )
+     if ((size_t)s->len > size)
        SIMPLE_ARG_ERROR("create",2,"String size too large.");
 
      THIS->img = xalloc(size+RGB_VEC_PAD);

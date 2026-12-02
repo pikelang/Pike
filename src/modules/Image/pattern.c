@@ -561,7 +561,7 @@ void image_random(INT32 args)
 {
    struct object *o;
    struct image *img;
-   INT32 n=THIS->xsize*THIS->ysize*sizeof(COLORTYPE)*3;
+   size_t n = (size_t)THIS->xsize * THIS->ysize * sizeof(COLORTYPE) * 3;
 
    select_random_string(args);
    push_int( n );
