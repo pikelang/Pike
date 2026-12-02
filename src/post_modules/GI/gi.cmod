@@ -1348,6 +1348,9 @@ static void push_gi_argument_array(void *arg, GITypeInfo *info,
         length = g_value_get_ulong(&vlength);
       } else
         Pike_error("Can't push array of unknown length\n");
+      if (length > MAX_INT32)
+        Pike_error("Array has too many elements.\n");
+      check_stack((ptrdiff_t)length);
       item_info = g_type_info_get_param_type(info, 0);
       if (g_type_info_get_tag(item_info) == GI_TYPE_TAG_INTERFACE) {
         ONERROR onerror;
@@ -1367,7 +1370,7 @@ static void push_gi_argument_array(void *arg, GITypeInfo *info,
     Pike_error("Can't push array type %d\n", (int)g_type_info_get_array_type(info));
   }
 
-  f_aggregate(length);
+  f_aggregate((INT32)length);
 }
 
 static void push_gi_argument(GIArgument *arg, GITypeInfo *info)
