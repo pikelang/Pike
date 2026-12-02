@@ -213,152 +213,129 @@ mapping zones =
 mapping abbr2zones =
 ([
    "+00": ({"Africa/Casablanca", "Africa/El_Aaiun", "Antarctica/Troll",
-       "Atlantic/Azores", "Atlantic/Cape_Verde", "Etc/GMT+1",
-       "Africa/Bissau", "America/Scoresbysund", "Atlantic/Reykjavik",
-       "Atlantic/Madeira", "Atlantic/Canary"}),
+       "Atlantic/Azores", "America/Scoresbysund", "Atlantic/Reykjavik",
+       "Atlantic/Madeira"}),
    "+0020": ({"Africa/Accra", "Europe/Amsterdam"}),
    "+0030": ({"Africa/Accra", "Africa/Lagos"}),
-   "+01": ({"Africa/Casablanca", "Africa/El_Aaiun", "Etc/GMT-1"}),
+   "+01": ({"Etc/GMT-1", "Africa/Casablanca", "Africa/El_Aaiun",
+       "Atlantic/Azores", "Atlantic/Madeira"}),
    "+0120": ({"Europe/Amsterdam"}),
-   "+0130": ({"Africa/Lagos", "Africa/Windhoek"}),
-   "+02": ({"Antarctica/Troll", "Etc/GMT-1", "Etc/GMT-2", "Europe/Ulyanovsk",
-       "Europe/Samara", "Africa/Casablanca", "Africa/El_Aaiun"}),
+   "+0130": ({"Africa/Windhoek"}),
+   "+02": ({"Antarctica/Troll", "Etc/GMT-2", "Africa/Casablanca",
+       "Africa/El_Aaiun", "Europe/Ulyanovsk", "Europe/Samara"}),
    "+0220": ({"Europe/Zaporozhye"}),
-   "+0230": ({"Africa/Mogadishu", "Africa/Kampala", "Africa/Nairobi",
-       "Africa/Windhoek"}),
+   "+0230": ({"Africa/Mogadishu", "Africa/Kampala", "Africa/Nairobi"}),
    "+0245": ({"Africa/Dar_es_Salaam", "Africa/Kampala", "Africa/Nairobi"}),
    "+03": ({"Antarctica/Syowa", "Asia/Aden", "Asia/Amman", "Asia/Baghdad",
        "Asia/Bahrain", "Asia/Damascus", "Asia/Kuwait", "Asia/Qatar",
-       "Asia/Riyadh", "Etc/GMT-2", "Etc/GMT-3", "Europe/Istanbul",
-       "Europe/Minsk", "Asia/Famagusta", "Europe/Saratov",
-       "Europe/Astrakhan", "Europe/Ulyanovsk", "Europe/Kaliningrad",
-       "Europe/Samara", "Asia/Yerevan", "Asia/Baku", "Asia/Tbilisi",
-       "Asia/Atyrau", "Asia/Oral", "Europe/Kirov", "Europe/Volgograd"}),
-   "+0330": ({"Asia/Tehran", "Asia/Bahrain", "Africa/Nairobi"}),
-   "+0345": ({"Africa/Nairobi"}),
-   "+04": ({"Asia/Amman", "Asia/Baghdad", "Asia/Baku", "Asia/Damascus",
-       "Asia/Dubai", "Asia/Muscat", "Asia/Qatar", "Asia/Riyadh",
-       "Asia/Tbilisi", "Asia/Yerevan", "Etc/GMT-3", "Etc/GMT-4",
-       "Europe/Astrakhan", "Europe/Istanbul", "Europe/Minsk",
+       "Asia/Riyadh", "Etc/GMT-3", "Europe/Istanbul", "Europe/Minsk",
+       "Asia/Famagusta", "Europe/Saratov", "Europe/Astrakhan",
+       "Europe/Ulyanovsk", "Europe/Kaliningrad", "Europe/Samara",
+       "Asia/Tbilisi", "Asia/Yerevan", "Asia/Baku", "Asia/Atyrau",
+       "Asia/Oral", "Europe/Kirov", "Europe/Volgograd"}),
+   "+0330": ({"Asia/Tehran", "Asia/Bahrain"}),
+   "+04": ({"Asia/Baghdad", "Asia/Baku", "Asia/Dubai", "Asia/Muscat",
+       "Asia/Tbilisi", "Asia/Yerevan", "Etc/GMT-4", "Europe/Astrakhan",
        "Europe/Samara", "Europe/Saratov", "Europe/Ulyanovsk", "Indian/Mahe",
        "Indian/Mauritius", "Indian/Reunion", "Europe/Volgograd",
-       "Asia/Famagusta", "Europe/Kaliningrad", "Asia/Aqtau", "Asia/Atyrau",
-       "Asia/Oral", "Europe/Kirov", "Asia/Aqtobe", "Asia/Qostanay",
-       "Asia/Yekaterinburg", "Asia/Qyzylorda", "Asia/Bahrain",
-       "Asia/Ashgabat", "Asia/Tehran", "Asia/Kabul", "Asia/Samarkand"}),
+       "Asia/Aqtau", "Asia/Atyrau", "Asia/Oral", "Europe/Kirov",
+       "Asia/Aqtobe", "Asia/Ashgabat", "Asia/Qostanay", "Asia/Yekaterinburg",
+       "Asia/Qyzylorda", "Europe/Istanbul", "Asia/Tehran", "Asia/Bahrain",
+       "Asia/Qatar", "Asia/Kabul", "Asia/Samarkand"}),
    "+0430": ({"Asia/Kabul", "Asia/Tehran"}),
    "+05": ({"Antarctica/Mawson", "Antarctica/Vostok", "Asia/Almaty",
        "Asia/Aqtau", "Asia/Aqtobe", "Asia/Ashgabat", "Asia/Atyrau",
-       "Asia/Baku", "Asia/Dubai", "Asia/Dushanbe", "Asia/Oral",
-       "Asia/Qostanay", "Asia/Qyzylorda", "Asia/Samarkand", "Asia/Tashkent",
-       "Asia/Tbilisi", "Asia/Yekaterinburg", "Asia/Yerevan", "Etc/GMT-4",
-       "Etc/GMT-5", "Europe/Astrakhan", "Europe/Samara", "Europe/Saratov",
-       "Europe/Ulyanovsk", "Indian/Kerguelen", "Indian/Maldives",
-       "Indian/Mauritius", "Europe/Volgograd", "Antarctica/Davis",
-       "Indian/Chagos", "Europe/Kirov", "Asia/Omsk", "Asia/Kashgar",
-       "Asia/Qatar", "Asia/Karachi", "Asia/Bishkek", "Asia/Tehran",
-       "Europe/Moscow", "Asia/Kabul"}),
-   "+0530": ({"Asia/Colombo", "Asia/Kabul", "Asia/Thimphu", "Asia/Kathmandu",
-       "Asia/Karachi", "Asia/Kolkata", "Asia/Dhaka", "Asia/Kashgar"}),
+       "Asia/Baku", "Asia/Dushanbe", "Asia/Oral", "Asia/Qostanay",
+       "Asia/Qyzylorda", "Asia/Samarkand", "Asia/Tashkent",
+       "Asia/Yekaterinburg", "Asia/Yerevan", "Etc/GMT-5", "Indian/Kerguelen",
+       "Indian/Maldives", "Indian/Mauritius", "Antarctica/Davis",
+       "Europe/Astrakhan", "Europe/Samara", "Europe/Saratov",
+       "Europe/Ulyanovsk", "Asia/Bishkek", "Asia/Tbilisi", "Indian/Chagos",
+       "Asia/Omsk", "Europe/Kirov", "Europe/Volgograd", "Asia/Kashgar",
+       "Asia/Tehran", "Asia/Karachi", "Europe/Moscow"}),
+   "+0530": ({"Asia/Colombo", "Asia/Thimphu", "Asia/Kathmandu",
+       "Asia/Karachi", "Asia/Dhaka", "Asia/Kashgar"}),
    "+0545": ({"Asia/Kathmandu"}),
-   "+06": ({"Antarctica/Mawson", "Antarctica/Vostok", "Asia/Almaty",
-       "Asia/Aqtau", "Asia/Aqtobe", "Asia/Ashgabat", "Asia/Atyrau",
-       "Asia/Bishkek", "Asia/Dhaka", "Asia/Dushanbe", "Asia/Omsk",
-       "Asia/Oral", "Asia/Qostanay", "Asia/Qyzylorda", "Asia/Samarkand",
-       "Asia/Tashkent", "Asia/Thimphu", "Asia/Urumqi", "Asia/Yekaterinburg",
-       "Etc/GMT-5", "Etc/GMT-6", "Indian/Chagos", "Indian/Maldives",
-       "Asia/Novosibirsk", "Asia/Tomsk", "Asia/Barnaul", "Antarctica/Davis",
-       "Asia/Novokuznetsk", "Asia/Colombo", "Asia/Krasnoyarsk", "Asia/Hovd",
-       "Asia/Karachi"}),
-   "+0630": ({"Asia/Colombo", "Asia/Yangon", "Indian/Cocos", "Asia/Thimphu",
-       "Asia/Kathmandu", "Asia/Karachi", "Asia/Dhaka", "Asia/Kolkata"}),
-   "+0645": ({"Asia/Kathmandu"}),
-   "+07": ({"Antarctica/Davis", "Asia/Bangkok", "Asia/Barnaul",
-       "Asia/Bishkek", "Asia/Dhaka", "Asia/Hanoi", "Asia/Ho_Chi_Minh",
-       "Asia/Hovd", "Asia/Krasnoyarsk", "Asia/Novokuznetsk",
-       "Asia/Novosibirsk", "Asia/Omsk", "Asia/Phnom_Penh", "Asia/Thimphu",
-       "Asia/Tomsk", "Asia/Urumqi", "Asia/Vientiane", "Etc/GMT-6",
-       "Etc/GMT-7", "Indian/Chagos", "Indian/Christmas", "Asia/Almaty",
-       "Asia/Qostanay", "Antarctica/Vostok", "Asia/Qyzylorda",
-       "Asia/Yekaterinburg", "Antarctica/Mawson", "Asia/Colombo",
-       "Asia/Irkutsk", "Asia/Dushanbe", "Asia/Aqtau", "Asia/Aqtobe",
-       "Asia/Atyrau", "Asia/Oral", "Asia/Samarkand", "Asia/Chongqing",
-       "Asia/Ulaanbaatar", "Asia/Tashkent", "Asia/Singapore",
-       "Asia/Kuala_Lumpur"}),
+   "+06": ({"Asia/Bishkek", "Asia/Dhaka", "Asia/Omsk", "Asia/Thimphu",
+       "Asia/Urumqi", "Etc/GMT-6", "Indian/Chagos", "Asia/Almaty",
+       "Asia/Qostanay", "Asia/Qyzylorda", "Asia/Novosibirsk", "Asia/Tomsk",
+       "Asia/Barnaul", "Asia/Yekaterinburg", "Asia/Novokuznetsk",
+       "Europe/Samara", "Antarctica/Mawson", "Asia/Colombo", "Asia/Aqtobe",
+       "Asia/Atyrau", "Asia/Aqtau", "Asia/Oral", "Asia/Krasnoyarsk",
+       "Asia/Samarkand", "Asia/Tashkent", "Asia/Dushanbe", "Asia/Ashgabat",
+       "Europe/Astrakhan", "Europe/Kirov", "Europe/Ulyanovsk",
+       "Europe/Saratov", "Europe/Volgograd", "Asia/Hovd"}),
+   "+0630": ({"Asia/Yangon", "Indian/Cocos", "Asia/Colombo", "Asia/Dhaka",
+       "Asia/Karachi", "Asia/Kolkata"}),
+   "+07": ({"Antarctica/Davis", "Asia/Bangkok", "Asia/Barnaul", "Asia/Dhaka",
+       "Asia/Hanoi", "Asia/Ho_Chi_Minh", "Asia/Hovd", "Asia/Krasnoyarsk",
+       "Asia/Novokuznetsk", "Asia/Novosibirsk", "Asia/Phnom_Penh",
+       "Asia/Tomsk", "Asia/Vientiane", "Etc/GMT-7", "Indian/Christmas",
+       "Antarctica/Vostok", "Asia/Omsk", "Asia/Yekaterinburg", "Asia/Almaty",
+       "Asia/Qyzylorda", "Asia/Irkutsk", "Asia/Bishkek", "Asia/Dushanbe",
+       "Asia/Tashkent", "Asia/Chongqing", "Asia/Ulaanbaatar",
+       "Asia/Kuala_Lumpur", "Asia/Singapore"}),
    "+0720": ({"Asia/Kuala_Lumpur", "Asia/Singapore", "Asia/Jakarta"}),
-   "+0730": ({"Asia/Yangon", "Asia/Colombo", "Asia/Kuala_Lumpur",
-       "Asia/Singapore", "Asia/Jakarta", "Asia/Pontianak", "Asia/Dhaka",
-       "Asia/Brunei", "Asia/Kuching"}),
-   "+08": ({"Antarctica/Casey", "Antarctica/Davis", "Asia/Bangkok",
-       "Asia/Barnaul", "Asia/Brunei", "Asia/Ho_Chi_Minh", "Asia/Hovd",
-       "Asia/Irkutsk", "Asia/Krasnoyarsk", "Asia/Kuala_Lumpur",
-       "Asia/Kuching", "Asia/Novokuznetsk", "Asia/Novosibirsk",
-       "Asia/Singapore", "Asia/Tomsk", "Asia/Ulaanbaatar", "Etc/GMT-7",
-       "Etc/GMT-8", "Antarctica/Vostok", "Asia/Chita", "Asia/Omsk",
-       "Asia/Dili", "Asia/Khandyga", "Asia/Yakutsk", "Asia/Vientiane",
-       "Asia/Hanoi", "Asia/Jakarta", "Asia/Pontianak", "Asia/Phnom_Penh",
-       "Asia/Makassar", "Asia/Ust-Nera"}),
-   "+0820": ({"Asia/Singapore", "Asia/Jakarta"}),
-   "+0830": ({"Asia/Singapore", "Asia/Harbin", "Asia/Jakarta",
-       "Asia/Pontianak", "Asia/Kuching"}),
+   "+0730": ({"Asia/Kuala_Lumpur", "Asia/Singapore", "Asia/Jakarta",
+       "Asia/Pontianak", "Asia/Brunei", "Asia/Kuching"}),
+   "+08": ({"Antarctica/Casey", "Asia/Brunei", "Asia/Hovd", "Asia/Irkutsk",
+       "Asia/Kuala_Lumpur", "Asia/Kuching", "Asia/Singapore",
+       "Asia/Ulaanbaatar", "Etc/GMT-8", "Asia/Chita", "Asia/Krasnoyarsk",
+       "Asia/Barnaul", "Asia/Novokuznetsk", "Asia/Novosibirsk", "Asia/Omsk",
+       "Asia/Tomsk", "Asia/Dili", "Asia/Khandyga", "Asia/Yakutsk",
+       "Asia/Ho_Chi_Minh", "Asia/Vientiane", "Asia/Hanoi", "Asia/Jakarta",
+       "Asia/Pontianak", "Asia/Phnom_Penh", "Asia/Makassar", "Asia/Ust-Nera"}),
+   "+0820": ({"Asia/Kuching"}),
+   "+0830": ({"Asia/Harbin"}),
    "+0845": ({"Australia/Eucla"}),
-   "+09": ({"Antarctica/Casey", "Asia/Chita", "Asia/Dili", "Asia/Irkutsk",
-       "Asia/Khandyga", "Asia/Kuching", "Asia/Singapore", "Asia/Ulaanbaatar",
-       "Asia/Yakutsk", "Etc/GMT-8", "Etc/GMT-9", "Pacific/Palau",
-       "Asia/Krasnoyarsk", "Asia/Vladivostok", "Asia/Ho_Chi_Minh",
-       "Asia/Macau", "Asia/Ust-Nera", "Asia/Harbin", "Asia/Jakarta",
-       "Asia/Pontianak", "Asia/Makassar", "Asia/Kuala_Lumpur",
-       "Pacific/Nauru", "Asia/Hanoi", "Asia/Phnom_Penh", "Asia/Vientiane",
-       "Asia/Sakhalin", "Pacific/Bougainville", "Pacific/Chuuk",
-       "Pacific/Kosrae", "Pacific/Pohnpei", "Asia/Yangon", "Asia/Jayapura",
-       "Pacific/Guam", "Pacific/Saipan", "Pacific/Kwajalein",
-       "Pacific/Majuro"}),
+   "+09": ({"Asia/Chita", "Asia/Dili", "Asia/Khandyga", "Asia/Ulaanbaatar",
+       "Asia/Yakutsk", "Etc/GMT-9", "Pacific/Palau", "Asia/Irkutsk",
+       "Asia/Krasnoyarsk", "Asia/Novokuznetsk", "Asia/Tomsk", "Asia/Barnaul",
+       "Asia/Novosibirsk", "Asia/Vladivostok", "Asia/Ust-Nera",
+       "Asia/Harbin", "Asia/Macau", "Asia/Jakarta", "Asia/Makassar",
+       "Asia/Pontianak", "Asia/Kuala_Lumpur", "Asia/Kuching",
+       "Asia/Singapore", "Pacific/Nauru", "Asia/Hanoi", "Asia/Ho_Chi_Minh",
+       "Asia/Phnom_Penh", "Asia/Vientiane", "Asia/Sakhalin",
+       "Pacific/Bougainville", "Pacific/Chuuk", "Pacific/Kosrae",
+       "Pacific/Pohnpei", "Asia/Yangon", "Asia/Jayapura", "Pacific/Guam",
+       "Pacific/Saipan", "Pacific/Kwajalein", "Pacific/Majuro"}),
    "+0930": ({"Asia/Jayapura"}),
    "+0945": ({"Australia/Eucla"}),
-   "+10": ({"Antarctica/DumontDUrville", "Asia/Chita", "Asia/Dili",
-       "Asia/Khandyga", "Asia/Ust-Nera", "Asia/Vladivostok", "Asia/Yakutsk",
-       "Etc/GMT-10", "Etc/GMT-9", "Pacific/Chuuk", "Pacific/Palau",
-       "Pacific/Port_Moresby", "Asia/Magadan", "Asia/Sakhalin",
-       "Pacific/Bougainville", "Asia/Irkutsk", "Asia/Srednekolymsk",
-       "Asia/Macau", "Asia/Jakarta", "Asia/Makassar", "Asia/Pontianak",
-       "Asia/Kuching", "Asia/Singapore", "Pacific/Nauru", "Asia/Ho_Chi_Minh",
-       "Pacific/Kosrae", "Asia/Yangon", "Asia/Jayapura", "Pacific/Guam",
-       "Pacific/Kwajalein", "Pacific/Majuro", "Pacific/Pohnpei"}),
-   "+1030": ({"Australia/Lord_Howe", "Asia/Jayapura"}),
+   "+10": ({"Antarctica/DumontDUrville", "Asia/Ust-Nera", "Asia/Vladivostok",
+       "Etc/GMT-10", "Pacific/Chuuk", "Pacific/Port_Moresby", "Asia/Magadan",
+       "Asia/Sakhalin", "Pacific/Bougainville", "Asia/Chita",
+       "Asia/Khandyga", "Asia/Yakutsk", "Asia/Irkutsk", "Asia/Srednekolymsk",
+       "Asia/Macau", "Pacific/Kosrae", "Pacific/Kwajalein", "Pacific/Majuro",
+       "Pacific/Pohnpei"}),
+   "+1030": ({"Australia/Lord_Howe"}),
    "+11": ({"Asia/Magadan", "Asia/Sakhalin", "Asia/Srednekolymsk",
-       "Asia/Ust-Nera", "Asia/Vladivostok", "Etc/GMT-10", "Etc/GMT-11",
-       "Pacific/Bougainville", "Pacific/Efate", "Pacific/Guadalcanal",
-       "Pacific/Kosrae", "Pacific/Norfolk", "Pacific/Noumea",
-       "Pacific/Pohnpei", "Pacific/Port_Moresby", "Antarctica/Casey",
-       "Asia/Chita", "Asia/Khandyga", "Asia/Yakutsk", "Asia/Anadyr",
+       "Australia/Lord_Howe", "Etc/GMT-11", "Pacific/Bougainville",
+       "Pacific/Efate", "Pacific/Guadalcanal", "Pacific/Kosrae",
+       "Pacific/Norfolk", "Pacific/Noumea", "Pacific/Pohnpei",
+       "Antarctica/Casey", "Asia/Ust-Nera", "Asia/Vladivostok",
+       "Asia/Khandyga", "Asia/Chita", "Asia/Yakutsk", "Asia/Anadyr",
        "Asia/Kamchatka", "Pacific/Kwajalein", "Pacific/Majuro"}),
    "+1112": ({"Pacific/Norfolk"}),
    "+1130": ({"Australia/Lord_Howe", "Pacific/Norfolk", "Pacific/Nauru"}),
-   "+12": ({"Asia/Anadyr", "Asia/Kamchatka", "Asia/Magadan", "Asia/Sakhalin",
-       "Asia/Srednekolymsk", "Etc/GMT-11", "Etc/GMT-12",
-       "Pacific/Bougainville", "Pacific/Efate", "Pacific/Fiji",
-       "Pacific/Funafuti", "Pacific/Guadalcanal", "Pacific/Kosrae",
-       "Pacific/Kwajalein", "Pacific/Majuro", "Pacific/Nauru",
-       "Pacific/Norfolk", "Pacific/Noumea", "Pacific/Tarawa", "Pacific/Wake",
-       "Pacific/Wallis", "Antarctica/Casey", "Asia/Ust-Nera",
-       "Asia/Vladivostok", "Asia/Khandyga"}),
-   "+1212": ({"Pacific/Norfolk"}),
+   "+12": ({"Asia/Anadyr", "Asia/Kamchatka", "Etc/GMT-12", "Pacific/Efate",
+       "Pacific/Fiji", "Pacific/Funafuti", "Pacific/Kwajalein",
+       "Pacific/Majuro", "Pacific/Nauru", "Pacific/Norfolk",
+       "Pacific/Noumea", "Pacific/Tarawa", "Pacific/Wake", "Pacific/Wallis",
+       "Asia/Magadan", "Asia/Srednekolymsk", "Asia/Ust-Nera",
+       "Asia/Khandyga", "Asia/Sakhalin", "Asia/Vladivostok",
+       "Pacific/Kosrae"}),
    "+1215": ({"Pacific/Chatham"}),
    "+1220": ({"Pacific/Tongatapu"}),
-   "+1230": ({"Pacific/Norfolk", "Pacific/Nauru"}),
+   "+1230": ({"Pacific/Norfolk"}),
    "+1245": ({"Pacific/Chatham"}),
-   "+13": ({"Asia/Anadyr", "Asia/Kamchatka", "Etc/GMT-12", "Etc/GMT-13",
-       "Pacific/Apia", "Pacific/Fakaofo", "Pacific/Fiji", "Pacific/Kanton",
-       "Pacific/Kwajalein", "Pacific/Nauru", "Pacific/Tarawa",
-       "Pacific/Tongatapu", "Asia/Magadan", "Asia/Srednekolymsk",
-       "Asia/Ust-Nera", "Pacific/Kosrae"}),
-   "+1315": ({"Pacific/Chatham"}),
-   "+1320": ({"Pacific/Tongatapu"}),
+   "+13": ({"Etc/GMT-13", "Pacific/Apia", "Pacific/Fakaofo", "Pacific/Fiji",
+       "Pacific/Kanton", "Pacific/Tongatapu", "Asia/Anadyr",
+       "Asia/Kamchatka", "Asia/Magadan", "Asia/Srednekolymsk",
+       "Asia/Ust-Nera", "Asia/Sakhalin"}),
    "+1345": ({"Pacific/Chatham"}),
-   "+14": ({"Etc/GMT-13", "Etc/GMT-14", "Pacific/Apia", "Pacific/Fakaofo",
-       "Pacific/Kanton", "Pacific/Kiritimati", "Pacific/Tongatapu",
-       "Asia/Anadyr"}),
-   "+15": ({"Etc/GMT-14", "Pacific/Kiritimati"}),
+   "+14": ({"Etc/GMT-14", "Pacific/Apia", "Pacific/Kiritimati",
+       "Pacific/Tongatapu", "Asia/Anadyr", "Asia/Kamchatka"}),
+   "+15": ({"Asia/Anadyr"}),
    "-00": ({"Factory", "Pacific/Enderbury", "Antarctica/Troll",
        "Antarctica/Vostok", "Antarctica/Rothera", "Antarctica/Davis",
        "Antarctica/Casey", "Antarctica/Palmer", "Antarctica/Syowa",
@@ -368,34 +345,28 @@ mapping abbr2zones =
        "America/Iqaluit", "Pacific/Kanton", "America/Pangnirtung",
        "America/Cambridge_Bay"}),
    "-0040": ({"Africa/Freetown"}),
-   "-01": ({"America/Noronha", "America/Nuuk", "America/Scoresbysund",
-       "Atlantic/Azores", "Atlantic/Cape_Verde", "Atlantic/Jan_Mayen",
-       "Atlantic/South_Georgia", "Etc/GMT+1", "Etc/GMT+2", "Africa/El_Aaiun",
-       "Africa/Bissau", "Africa/Freetown", "Atlantic/Reykjavik",
-       "Atlantic/Madeira", "Africa/Nouakchott", "Africa/Bamako",
-       "Africa/Conakry", "Atlantic/Canary", "Africa/Banjul", "Africa/Dakar",
+   "-01": ({"America/Nuuk", "America/Scoresbysund", "Atlantic/Azores",
+       "Atlantic/Cape_Verde", "Atlantic/Jan_Mayen", "Etc/GMT+1",
+       "Africa/Casablanca", "Africa/El_Aaiun", "America/Noronha",
+       "Africa/Bissau", "Atlantic/Reykjavik", "Atlantic/Madeira",
+       "Africa/Nouakchott", "Africa/Bamako", "Africa/Conakry",
+       "Atlantic/Canary", "Africa/Banjul", "Africa/Freetown", "Africa/Dakar",
        "Africa/Niamey"}),
-   "-0130": ({"America/Paramaribo", "America/Montevideo"}),
-   "-0145": ({"America/Guyana"}),
-   "-02": ({"America/Araguaina", "America/Argentina/Buenos_Aires",
-       "America/Argentina/Catamarca", "America/Argentina/Cordoba",
+   "-0130": ({"America/Montevideo"}),
+   "-02": ({"America/Argentina/Buenos_Aires", "America/Argentina/Cordoba",
+       "America/Argentina/Tucuman", "America/Miquelon", "America/Montevideo",
+       "America/Noronha", "America/Nuuk", "America/Sao_Paulo",
+       "America/Scoresbysund", "Atlantic/South_Georgia", "Etc/GMT+2",
+       "America/Araguaina", "America/Bahia", "America/Argentina/Catamarca",
        "America/Argentina/Jujuy", "America/Argentina/La_Rioja",
        "America/Argentina/Mendoza", "America/Argentina/Rio_Gallegos",
        "America/Argentina/Salta", "America/Argentina/San_Juan",
-       "America/Argentina/San_Luis", "America/Argentina/Tucuman",
-       "America/Argentina/Ushuaia", "America/Asuncion", "America/Bahia",
-       "America/Belem", "America/Cayenne", "America/Coyhaique",
-       "America/Fortaleza", "America/Maceio", "America/Miquelon",
-       "America/Montevideo", "America/Noronha", "America/Nuuk",
-       "America/Paramaribo", "America/Punta_Arenas", "America/Recife",
-       "America/Santarem", "America/Sao_Paulo", "America/Scoresbysund",
-       "Antarctica/Palmer", "Antarctica/Rothera", "Atlantic/South_Georgia",
-       "Atlantic/Stanley", "Etc/GMT+2", "Etc/GMT+3", "America/Guyana",
-       "America/Danmarkshavn", "Atlantic/Cape_Verde",
-       "America/Argentina/ComodRivadavia", "America/Rosario",
-       "Atlantic/Azores"}),
-   "-0230": ({"America/Caracas", "America/Paramaribo", "America/Montevideo"}),
-   "-0245": ({"America/Guyana"}),
+       "America/Argentina/Ushuaia", "America/Argentina/San_Luis",
+       "America/Fortaleza", "America/Maceio", "America/Recife",
+       "America/Argentina/ComodRivadavia", "America/Danmarkshavn",
+       "America/Rosario", "America/Belem", "Atlantic/Stanley",
+       "Antarctica/Palmer", "Atlantic/Cape_Verde", "Atlantic/Azores"}),
+   "-0230": ({"America/Montevideo"}),
    "-03": ({"America/Araguaina", "America/Argentina/Buenos_Aires",
        "America/Argentina/Catamarca", "America/Argentina/ComodRivadavia",
        "America/Argentina/Cordoba", "America/Argentina/Jujuy",
@@ -404,58 +375,52 @@ mapping abbr2zones =
        "America/Argentina/San_Juan", "America/Argentina/San_Luis",
        "America/Argentina/Tucuman", "America/Argentina/Ushuaia",
        "America/Asuncion", "America/Bahia", "America/Belem",
-       "America/Boa_Vista", "America/Campo_Grande", "America/Caracas",
-       "America/Cayenne", "America/Coyhaique", "America/Cuiaba",
-       "America/Fortaleza", "America/Guyana", "America/La_Paz",
-       "America/Maceio", "America/Manaus", "America/Miquelon",
-       "America/Montevideo", "America/Paramaribo", "America/Porto_Velho",
+       "America/Campo_Grande", "America/Cayenne", "America/Coyhaique",
+       "America/Cuiaba", "America/Fortaleza", "America/Maceio",
+       "America/Miquelon", "America/Montevideo", "America/Paramaribo",
        "America/Punta_Arenas", "America/Recife", "America/Rosario",
        "America/Santarem", "America/Santiago", "America/Sao_Paulo",
        "Antarctica/Palmer", "Antarctica/Rothera", "Atlantic/Stanley",
-       "Etc/GMT+3", "Etc/GMT+4", "America/Nuuk", "America/Eirunepe",
-       "America/Rio_Branco", "America/Danmarkshavn"}),
-   "-0330": ({"America/Caracas", "America/Barbados"}),
+       "Etc/GMT+3", "America/Nuuk", "America/Boa_Vista",
+       "America/Danmarkshavn", "America/Manaus", "America/Guyana",
+       "America/Porto_Velho"}),
+   "-0330": ({"America/Paramaribo", "America/Barbados", "America/Montevideo"}),
+   "-0345": ({"America/Guyana"}),
    "-04": ({"America/Boa_Vista", "America/Bogota", "America/Campo_Grande",
-       "America/Caracas", "America/Cuiaba", "America/Eirunepe",
-       "America/Guayaquil", "America/Guyana", "America/La_Paz",
-       "America/Lima", "America/Manaus", "America/Porto_Velho",
-       "America/Rio_Branco", "America/Santiago", "Etc/GMT+4", "Etc/GMT+5",
-       "America/Santarem", "America/Argentina/Mendoza",
-       "America/Argentina/San_Juan", "America/Argentina/San_Luis",
+       "America/Caracas", "America/Cuiaba", "America/Guayaquil",
+       "America/Guyana", "America/La_Paz", "America/Lima", "America/Manaus",
+       "America/Porto_Velho", "America/Santiago", "Etc/GMT+4",
+       "America/Coyhaique", "America/Asuncion", "America/Punta_Arenas",
+       "Antarctica/Palmer", "America/Eirunepe", "America/Rio_Branco",
+       "Atlantic/Stanley", "America/Argentina/San_Luis", "America/Santarem",
+       "America/Argentina/Mendoza", "America/Argentina/San_Juan",
        "America/Argentina/Catamarca", "America/Argentina/ComodRivadavia",
        "America/Argentina/La_Rioja", "America/Argentina/Rio_Gallegos",
        "America/Argentina/Ushuaia", "America/Argentina/Tucuman",
-       "America/Argentina/Cordoba", "America/Argentina/Salta",
-       "America/Argentina/Jujuy", "Pacific/Galapagos", "America/Asuncion",
-       "America/Argentina/Buenos_Aires", "America/Coyhaique",
-       "America/Punta_Arenas", "America/Rosario", "Antarctica/Palmer",
-       "Atlantic/Stanley", "America/Cayenne", "America/Montevideo"}),
-   "-0430": ({"America/Santo_Domingo", "America/Aruba", "America/Curacao"}),
+       "America/Argentina/Buenos_Aires", "America/Argentina/Cordoba",
+       "America/Argentina/Jujuy", "America/Argentina/Salta",
+       "America/Rosario", "America/Cayenne", "America/Montevideo"}),
+   "-0430": ({"America/Caracas", "America/Santo_Domingo", "America/Aruba",
+       "America/Curacao"}),
    "-05": ({"America/Bogota", "America/Eirunepe", "America/Guayaquil",
-       "America/Lima", "America/Rio_Branco", "Etc/GMT+5", "Etc/GMT+6",
-       "Pacific/Easter", "Pacific/Galapagos", "America/Coyhaique",
-       "America/Punta_Arenas", "America/Santiago"}),
+       "America/Lima", "America/Rio_Branco", "Etc/GMT+5", "Pacific/Easter",
+       "Pacific/Galapagos", "America/Coyhaique", "America/Punta_Arenas",
+       "America/Santiago"}),
    "-0530": ({"America/Belize"}),
-   "-06": ({"Etc/GMT+6", "Etc/GMT+7", "Pacific/Easter", "Pacific/Galapagos"}),
-   "-0630": ({"Pacific/Pitcairn"}),
-   "-07": ({"Etc/GMT+7", "Etc/GMT+8", "Pacific/Pitcairn", "Pacific/Easter"}),
-   "-0730": ({"Pacific/Marquesas", "Pacific/Pitcairn"}),
-   "-08": ({"Etc/GMT+8", "Etc/GMT+9", "Pacific/Gambier", "Pacific/Pitcairn"}),
-   "-0830": ({"Pacific/Marquesas", "Pacific/Rarotonga"}),
-   "-0840": ({"Pacific/Kiritimati"}),
-   "-09": ({"Etc/GMT+10", "Etc/GMT+9", "Pacific/Gambier",
-       "Pacific/Rarotonga", "Pacific/Tahiti", "Pacific/Kiritimati"}),
-   "-0920": ({"Pacific/Niue"}),
-   "-0930": ({"Pacific/Rarotonga", "Pacific/Apia"}),
-   "-0940": ({"Pacific/Kiritimati"}),
-   "-10": ({"Etc/GMT+10", "Etc/GMT+11", "Pacific/Niue", "Pacific/Rarotonga",
-       "Pacific/Tahiti", "Pacific/Fakaofo", "Pacific/Kanton",
-       "Pacific/Kiritimati", "Pacific/Apia", "Pacific/Midway"}),
-   "-1020": ({"Pacific/Niue"}),
-   "-1030": ({"Pacific/Apia"}),
-   "-11": ({"Etc/GMT+11", "Etc/GMT+12", "Pacific/Niue", "Pacific/Fakaofo",
-       "Pacific/Kanton", "Pacific/Kwajalein", "Pacific/Apia",
-       "Pacific/Midway"}),
+   "-06": ({"Etc/GMT+6", "Pacific/Easter", "Pacific/Galapagos"}),
+   "-07": ({"Etc/GMT+7", "Pacific/Easter"}),
+   "-08": ({"Etc/GMT+8", "Pacific/Pitcairn"}),
+   "-0830": ({"Pacific/Pitcairn"}),
+   "-09": ({"Etc/GMT+9", "Pacific/Gambier"}),
+   "-0930": ({"Pacific/Marquesas", "Pacific/Rarotonga"}),
+   "-10": ({"Etc/GMT+10", "Pacific/Rarotonga", "Pacific/Tahiti",
+       "Pacific/Apia", "Pacific/Kiritimati", "Pacific/Midway"}),
+   "-1030": ({"Pacific/Rarotonga"}),
+   "-1040": ({"Pacific/Kiritimati"}),
+   "-11": ({"Etc/GMT+11", "Pacific/Niue", "Pacific/Fakaofo", "Pacific/Apia",
+       "Pacific/Kanton", "Pacific/Midway"}),
+   "-1120": ({"Pacific/Niue"}),
+   "-1130": ({"Pacific/Apia"}),
    "-12": ({"Etc/GMT+12", "Pacific/Kwajalein", "Pacific/Kanton",
        "Pacific/Enderbury"}),
    "ACDT": ({"Australia/Adelaide", "Australia/Broken_Hill",
@@ -466,8 +431,8 @@ mapping abbr2zones =
    "ADMT": ({"Africa/Addis_Ababa", "Africa/Asmara"}),
    "ADT": ({"America/Barbados", "America/Glace_Bay", "America/Goose_Bay",
        "America/Halifax", "America/Moncton", "America/Thule",
-       "Atlantic/Bermuda", "America/Martinique", "America/Anchorage",
-       "America/Blanc-Sablon", "America/Puerto_Rico"}),
+       "Atlantic/Bermuda", "America/Martinique", "America/Blanc-Sablon",
+       "America/Anchorage", "America/Puerto_Rico"}),
    "AEDT": ({"Antarctica/Macquarie", "Australia/Brisbane",
        "Australia/Currie", "Australia/Hobart", "Australia/Lindeman",
        "Australia/Melbourne", "Australia/Sydney"}),
@@ -490,8 +455,8 @@ mapping abbr2zones =
    "AMT": ({"Europe/Amsterdam", "America/Asuncion", "Europe/Athens",
        "Africa/Asmara"}),
    "APT": ({"America/Glace_Bay", "America/Goose_Bay", "America/Halifax",
-       "America/Moncton", "Atlantic/Bermuda", "America/Anchorage",
-       "America/Blanc-Sablon", "America/Puerto_Rico"}),
+       "America/Moncton", "Atlantic/Bermuda", "America/Blanc-Sablon",
+       "America/Anchorage", "America/Puerto_Rico"}),
    "AST": ({"America/Anguilla", "America/Antigua", "America/Aruba",
        "America/Barbados", "America/Blanc-Sablon", "America/Curacao",
        "America/Dominica", "America/Glace_Bay", "America/Goose_Bay",
@@ -506,20 +471,19 @@ mapping abbr2zones =
    "AWDT": ({"Australia/Perth"}),
    "AWST": ({"Australia/Perth"}),
    "AWT": ({"America/Glace_Bay", "America/Goose_Bay", "America/Halifax",
-       "America/Moncton", "Atlantic/Bermuda", "America/Anchorage",
-       "America/Blanc-Sablon", "America/Puerto_Rico"}),
-   "BDST": ({"Europe/Belfast", "Europe/Dublin", "Europe/Gibraltar",
-       "Europe/Guernsey", "Europe/Isle_of_Man", "Europe/Jersey",
-       "Europe/London"}),
+       "America/Moncton", "Atlantic/Bermuda", "America/Blanc-Sablon",
+       "America/Anchorage", "America/Puerto_Rico"}),
+   "BDST": ({"Europe/Belfast", "Europe/Guernsey", "Europe/Isle_of_Man",
+       "Europe/Jersey", "Europe/London", "Europe/Gibraltar", "Europe/Dublin"}),
    "BDT": ({"America/Adak", "America/Nome"}),
-   "BMT": ({"Atlantic/Bermuda", "Africa/Banjul", "Europe/Bucharest",
-       "Europe/Chisinau", "Europe/Tiraspol", "Asia/Jakarta", "Asia/Bangkok",
+   "BMT": ({"Africa/Banjul", "Europe/Bucharest", "Europe/Chisinau",
+       "Europe/Tiraspol", "Atlantic/Bermuda", "Asia/Jakarta", "Asia/Bangkok",
        "Asia/Baghdad", "America/Bogota", "Europe/Zurich", "Europe/Brussels"}),
    "BPT": ({"America/Adak", "America/Nome"}),
    "BST": ({"Europe/Belfast", "Europe/Guernsey", "Europe/Isle_of_Man",
        "Europe/Jersey", "Europe/London", "America/Adak", "America/Nome",
-       "Atlantic/Bermuda", "Europe/Dublin", "Europe/Gibraltar",
-       "America/La_Paz"}),
+       "Europe/Gibraltar", "America/La_Paz", "Atlantic/Bermuda",
+       "Europe/Dublin"}),
    "BWT": ({"America/Adak", "America/Nome"}),
    "CAST": ({"Africa/Juba", "Africa/Khartoum", "Africa/Gaborone"}),
    "CAT": ({"Africa/Blantyre", "Africa/Bujumbura", "Africa/Gaborone",
@@ -536,14 +500,14 @@ mapping abbr2zones =
        "America/Rainy_River", "America/Rankin_Inlet", "America/Resolute",
        "America/Tegucigalpa", "Asia/Chongqing", "Asia/Harbin",
        "Asia/Kashgar", "Asia/Macau", "Asia/Shanghai", "Asia/Taipei",
-       "CST6CDT", "America/Indiana/Marengo", "America/Kentucky/Louisville",
-       "America/Atikokan", "America/Cambridge_Bay", "America/Cancun",
-       "America/Chihuahua", "America/Ciudad_Juarez",
-       "America/Indiana/Indianapolis", "America/Indiana/Petersburg",
-       "America/Indiana/Vevay", "America/Indiana/Vincennes",
-       "America/Indiana/Winamac", "America/Iqaluit",
+       "CST6CDT", "America/Winnipeg", "America/Cancun",
+       "America/Indiana/Petersburg", "America/Indiana/Vincennes",
+       "America/Indiana/Winamac", "America/Cambridge_Bay", "America/Iqaluit",
        "America/Kentucky/Monticello", "America/Pangnirtung",
-       "America/Winnipeg"}),
+       "America/Chihuahua", "America/Ciudad_Juarez",
+       "America/Indiana/Marengo", "America/Kentucky/Louisville",
+       "America/Indiana/Indianapolis", "America/Indiana/Vevay",
+       "America/Atikokan"}),
    "CEMT": ({"Europe/Berlin", "Europe/Madrid", "Europe/Monaco",
        "Europe/Paris"}),
    "CEST": ({"Africa/Ceuta", "Africa/Tunis", "CET", "Europe/Amsterdam",
@@ -554,11 +518,12 @@ mapping abbr2zones =
        "Europe/Paris", "Europe/Prague", "Europe/Rome", "Europe/Sarajevo",
        "Europe/Skopje", "Europe/Stockholm", "Europe/Tirane", "Europe/Vaduz",
        "Europe/Vienna", "Europe/Warsaw", "Europe/Zagreb", "Europe/Zurich",
-       "Europe/Vilnius", "Europe/Lisbon", "Africa/Algiers", "Africa/Tripoli",
-       "Europe/Athens", "Europe/Chisinau", "Europe/Guernsey",
-       "Europe/Jersey", "Europe/Kaliningrad", "Europe/Kyiv", "Europe/Minsk",
-       "Europe/Riga", "Europe/Simferopol", "Europe/Sofia", "Europe/Tallinn",
-       "Europe/Tiraspol", "Europe/Uzhgorod", "Europe/Zaporozhye"}),
+       "Africa/Tripoli", "Europe/Vilnius", "Europe/Lisbon", "Africa/Algiers",
+       "Europe/Guernsey", "Europe/Jersey", "Europe/Kaliningrad",
+       "Europe/Sofia", "Europe/Uzhgorod", "Europe/Riga", "Europe/Tallinn",
+       "Europe/Chisinau", "Europe/Tiraspol", "Europe/Minsk",
+       "Europe/Simferopol", "Europe/Athens", "Europe/Kyiv",
+       "Europe/Zaporozhye"}),
    "CET": ({"Africa/Algiers", "Africa/Ceuta", "Africa/Tunis", "CET",
        "Europe/Amsterdam", "Europe/Andorra", "Europe/Belgrade",
        "Europe/Berlin", "Europe/Brussels", "Europe/Budapest",
@@ -567,12 +532,12 @@ mapping abbr2zones =
        "Europe/Oslo", "Europe/Paris", "Europe/Prague", "Europe/Rome",
        "Europe/Sarajevo", "Europe/Skopje", "Europe/Stockholm",
        "Europe/Tirane", "Europe/Vaduz", "Europe/Vienna", "Europe/Warsaw",
-       "Europe/Zagreb", "Europe/Zurich", "Europe/Vilnius", "Europe/Lisbon",
-       "Europe/Uzhgorod", "Africa/Tripoli", "Europe/Athens",
-       "Europe/Chisinau", "Europe/Guernsey", "Europe/Jersey",
-       "Europe/Kaliningrad", "Europe/Kyiv", "Europe/Minsk", "Europe/Riga",
-       "Europe/Simferopol", "Europe/Sofia", "Europe/Tallinn",
-       "Europe/Tiraspol", "Europe/Zaporozhye"}),
+       "Europe/Zagreb", "Europe/Zurich", "Africa/Tripoli", "Europe/Vilnius",
+       "Europe/Lisbon", "Europe/Uzhgorod", "Europe/Guernsey",
+       "Europe/Jersey", "Europe/Kaliningrad", "Europe/Sofia", "Europe/Riga",
+       "Europe/Tallinn", "Europe/Chisinau", "Europe/Tiraspol",
+       "Europe/Minsk", "Europe/Simferopol", "Europe/Athens", "Europe/Kyiv",
+       "Europe/Zaporozhye"}),
    "CMT": ({"America/La_Paz", "America/Argentina/Buenos_Aires",
        "America/Argentina/Catamarca", "America/Argentina/ComodRivadavia",
        "America/Argentina/Cordoba", "America/Argentina/Jujuy",
@@ -588,13 +553,13 @@ mapping abbr2zones =
        "America/North_Dakota/Beulah", "America/North_Dakota/Center",
        "America/North_Dakota/New_Salem", "America/Ojinaga",
        "America/Rainy_River", "America/Rankin_Inlet", "America/Resolute",
-       "America/Atikokan", "America/Cambridge_Bay",
-       "America/Indiana/Indianapolis", "America/Indiana/Marengo",
-       "America/Indiana/Petersburg", "America/Indiana/Vevay",
+       "America/Winnipeg", "America/Indiana/Petersburg",
        "America/Indiana/Vincennes", "America/Indiana/Winamac",
-       "America/Iqaluit", "America/Kentucky/Louisville",
-       "America/Kentucky/Monticello", "America/Monterrey",
-       "America/Pangnirtung", "America/Winnipeg"}),
+       "America/Cambridge_Bay", "America/Iqaluit",
+       "America/Kentucky/Monticello", "America/Pangnirtung",
+       "America/Monterrey", "America/Indiana/Vevay",
+       "America/Indiana/Marengo", "America/Indiana/Indianapolis",
+       "America/Kentucky/Louisville", "America/Atikokan"}),
    "CST": ({"America/Bahia_Banderas", "America/Belize", "America/Chicago",
        "America/Chihuahua", "America/Costa_Rica", "America/Edmonton",
        "America/El_Salvador", "America/Guatemala", "America/Havana",
@@ -606,14 +571,14 @@ mapping abbr2zones =
        "America/Rainy_River", "America/Rankin_Inlet", "America/Regina",
        "America/Resolute", "America/Swift_Current", "America/Tegucigalpa",
        "Asia/Chongqing", "Asia/Harbin", "Asia/Kashgar", "Asia/Macau",
-       "Asia/Shanghai", "Asia/Taipei", "CST6CDT", "America/Ciudad_Juarez",
-       "America/Cambridge_Bay", "America/Cancun", "America/Atikokan",
-       "America/Indiana/Indianapolis", "America/Indiana/Marengo",
-       "America/Indiana/Petersburg", "America/Indiana/Vevay",
-       "America/Indiana/Vincennes", "America/Indiana/Winamac",
-       "America/Iqaluit", "America/Kentucky/Louisville",
+       "Asia/Shanghai", "Asia/Taipei", "CST6CDT", "America/Winnipeg",
+       "America/Ciudad_Juarez", "America/Cancun",
+       "America/Indiana/Petersburg", "America/Indiana/Vincennes",
+       "America/Indiana/Winamac", "America/Cambridge_Bay", "America/Iqaluit",
        "America/Kentucky/Monticello", "America/Pangnirtung",
-       "America/Winnipeg", "America/Hermosillo", "America/Mazatlan",
+       "America/Kentucky/Louisville", "America/Indiana/Marengo",
+       "America/Indiana/Indianapolis", "America/Indiana/Vevay",
+       "America/Atikokan", "America/Hermosillo", "America/Mazatlan",
        "America/Detroit", "America/Thunder_Bay"}),
    "CT": ({"Asia/Macau"}),
    "CWT": ({"America/Bahia_Banderas", "America/Belize", "America/Chicago",
@@ -623,14 +588,13 @@ mapping abbr2zones =
        "America/North_Dakota/Beulah", "America/North_Dakota/Center",
        "America/North_Dakota/New_Salem", "America/Ojinaga",
        "America/Rainy_River", "America/Rankin_Inlet", "America/Resolute",
-       "America/Atikokan", "America/Cambridge_Bay", "America/Cancun",
-       "America/Chihuahua", "America/Ciudad_Juarez",
-       "America/Indiana/Indianapolis", "America/Indiana/Marengo",
-       "America/Indiana/Petersburg", "America/Indiana/Vevay",
+       "America/Winnipeg", "America/Cancun", "America/Indiana/Petersburg",
        "America/Indiana/Vincennes", "America/Indiana/Winamac",
-       "America/Iqaluit", "America/Kentucky/Louisville",
+       "America/Cambridge_Bay", "America/Iqaluit",
        "America/Kentucky/Monticello", "America/Pangnirtung",
-       "America/Winnipeg"}),
+       "America/Chihuahua", "America/Ciudad_Juarez", "America/Indiana/Vevay",
+       "America/Indiana/Marengo", "America/Indiana/Indianapolis",
+       "America/Kentucky/Louisville", "America/Atikokan"}),
    "ChST": ({"Pacific/Guam", "Pacific/Saipan"}),
    "DFT": ({"Europe/Oslo", "Europe/Paris"}),
    "DMT": ({"Europe/Belfast", "Europe/Dublin"}),
@@ -647,24 +611,24 @@ mapping abbr2zones =
        "America/Kentucky/Monticello", "America/Montreal", "America/Nassau",
        "America/New_York", "America/Nipigon", "America/Pangnirtung",
        "America/Port-au-Prince", "America/Thunder_Bay", "America/Toronto",
-       "EST5EDT", "America/Cancun", "America/Coral_Harbour",
-       "America/Indiana/Tell_City", "America/Jamaica",
-       "America/Santo_Domingo"}),
+       "EST5EDT", "America/Santo_Domingo", "America/Cancun",
+       "America/Jamaica", "America/Indiana/Tell_City",
+       "America/Coral_Harbour"}),
    "EEST": ({"Africa/Cairo", "Asia/Beirut", "Asia/Famagusta", "Asia/Gaza",
        "Asia/Hebron", "Asia/Nicosia", "EET", "Europe/Athens",
        "Europe/Bucharest", "Europe/Chisinau", "Europe/Helsinki",
        "Europe/Kyiv", "Europe/Riga", "Europe/Sofia", "Europe/Tallinn",
        "Europe/Uzhgorod", "Europe/Vilnius", "Europe/Zaporozhye",
-       "Asia/Amman", "Europe/Istanbul", "Europe/Kaliningrad", "Europe/Minsk",
-       "Europe/Moscow", "Asia/Damascus", "Europe/Simferopol",
+       "Asia/Amman", "Asia/Damascus", "Europe/Istanbul", "Europe/Simferopol",
+       "Europe/Kaliningrad", "Europe/Minsk", "Europe/Moscow",
        "Europe/Tiraspol", "Europe/Warsaw"}),
    "EET": ({"Africa/Cairo", "Africa/Tripoli", "Asia/Beirut",
        "Asia/Famagusta", "Asia/Gaza", "Asia/Hebron", "Asia/Nicosia", "EET",
        "Europe/Athens", "Europe/Bucharest", "Europe/Chisinau",
        "Europe/Helsinki", "Europe/Kaliningrad", "Europe/Kyiv", "Europe/Riga",
        "Europe/Sofia", "Europe/Tallinn", "Europe/Uzhgorod", "Europe/Vilnius",
-       "Europe/Zaporozhye", "Asia/Amman", "Europe/Istanbul", "Europe/Minsk",
-       "Europe/Simferopol", "Europe/Moscow", "Asia/Damascus",
+       "Europe/Zaporozhye", "Asia/Amman", "Asia/Damascus", "Europe/Istanbul",
+       "Europe/Simferopol", "Europe/Minsk", "Europe/Moscow",
        "Europe/Tiraspol", "Europe/Warsaw"}),
    "EMT": ({"Pacific/Easter"}),
    "EPT": ({"America/Detroit", "America/Grand_Turk",
@@ -674,9 +638,9 @@ mapping abbr2zones =
        "America/Iqaluit", "America/Kentucky/Louisville",
        "America/Kentucky/Monticello", "America/Montreal", "America/Nassau",
        "America/New_York", "America/Nipigon", "America/Pangnirtung",
-       "America/Thunder_Bay", "America/Toronto", "America/Coral_Harbour",
-       "America/Indiana/Tell_City", "America/Jamaica",
-       "America/Santo_Domingo"}),
+       "America/Thunder_Bay", "America/Toronto", "America/Santo_Domingo",
+       "America/Jamaica", "America/Indiana/Tell_City",
+       "America/Coral_Harbour"}),
    "EST": ({"America/Atikokan", "America/Cancun", "America/Cayman",
        "America/Coral_Harbour", "America/Detroit", "America/Grand_Turk",
        "America/Indiana/Indianapolis", "America/Indiana/Marengo",
@@ -689,8 +653,8 @@ mapping abbr2zones =
        "America/Thunder_Bay", "America/Toronto", "America/Winnipeg", "EST",
        "EST5EDT", "America/Resolute", "America/Indiana/Knox",
        "America/Indiana/Tell_City", "America/Rankin_Inlet",
-       "America/Cambridge_Bay", "America/Managua", "America/Merida",
-       "America/Menominee", "America/Santo_Domingo", "America/Antigua",
+       "America/Santo_Domingo", "America/Cambridge_Bay", "America/Managua",
+       "America/Merida", "America/Menominee", "America/Antigua",
        "America/Chicago", "America/Moncton"}),
    "EWT": ({"America/Detroit", "America/Grand_Turk",
        "America/Indiana/Indianapolis", "America/Indiana/Marengo",
@@ -699,9 +663,9 @@ mapping abbr2zones =
        "America/Iqaluit", "America/Kentucky/Louisville",
        "America/Kentucky/Monticello", "America/Montreal", "America/Nassau",
        "America/New_York", "America/Nipigon", "America/Pangnirtung",
-       "America/Thunder_Bay", "America/Toronto", "America/Cancun",
-       "America/Coral_Harbour", "America/Indiana/Tell_City",
-       "America/Jamaica", "America/Santo_Domingo"}),
+       "America/Thunder_Bay", "America/Toronto", "America/Santo_Domingo",
+       "America/Cancun", "America/Jamaica", "America/Indiana/Tell_City",
+       "America/Coral_Harbour"}),
    "FFMT": ({"America/Martinique"}),
    "FMT": ({"Africa/Freetown", "Atlantic/Madeira"}),
    "GDT": ({"Pacific/Guam", "Pacific/Saipan"}),
@@ -712,7 +676,7 @@ mapping abbr2zones =
        "Africa/Timbuktu", "America/Danmarkshavn", "Atlantic/Reykjavik",
        "Atlantic/St_Helena", "Etc/GMT", "Europe/Belfast", "Europe/Dublin",
        "Europe/Guernsey", "Europe/Isle_of_Man", "Europe/Jersey",
-       "Europe/London", "Europe/Gibraltar", "Africa/Malabo", "Africa/Niamey",
+       "Europe/London", "Africa/Malabo", "Africa/Niamey", "Europe/Gibraltar",
        "Europe/Prague", "Africa/Porto-Novo", "Africa/Lagos"}),
    "GST": ({"Pacific/Guam", "Pacific/Saipan"}),
    "HDT": ({"America/Adak", "Pacific/Honolulu"}),
@@ -871,69 +835,69 @@ mapping abbr2zones =
    "MDST": ({"Europe/Moscow"}),
    "MDT": ({"America/Boise", "America/Cambridge_Bay",
        "America/Ciudad_Juarez", "America/Denver", "America/Mazatlan",
-       "MST7MDT", "America/Bahia_Banderas", "America/Chihuahua",
-       "America/Edmonton", "America/Hermosillo", "America/Inuvik",
-       "America/Mexico_City", "America/Monterrey",
-       "America/North_Dakota/Beulah", "America/North_Dakota/Center",
-       "America/North_Dakota/New_Salem", "America/Ojinaga",
-       "America/Phoenix", "America/Regina", "America/Swift_Current"}),
+       "MST7MDT", "America/Edmonton", "America/Inuvik", "America/Chihuahua",
+       "America/Ojinaga", "America/North_Dakota/Beulah",
+       "America/Bahia_Banderas", "America/North_Dakota/New_Salem",
+       "America/Hermosillo", "America/North_Dakota/Center",
+       "America/Swift_Current", "America/Phoenix", "America/Regina",
+       "America/Mexico_City", "America/Monterrey"}),
    "MEST": ({"MET"}),
    "MET": ({"MET"}),
-   "MMT": ({"Africa/Monrovia", "Europe/Moscow", "Indian/Maldives",
-       "America/Managua", "Asia/Makassar", "Europe/Minsk",
+   "MMT": ({"Africa/Monrovia", "Indian/Maldives", "America/Managua",
+       "Asia/Makassar", "Europe/Minsk", "Europe/Moscow",
        "America/Montevideo", "Asia/Colombo", "Asia/Kolkata"}),
    "MPT": ({"America/Boise", "America/Cambridge_Bay",
-       "America/Ciudad_Juarez", "America/Denver", "America/Edmonton",
-       "America/Inuvik", "America/North_Dakota/Beulah",
-       "America/North_Dakota/Center", "America/North_Dakota/New_Salem",
-       "America/Ojinaga", "America/Phoenix", "America/Regina",
-       "America/Swift_Current"}),
+       "America/Ciudad_Juarez", "America/Denver", "America/Inuvik",
+       "America/Edmonton", "America/Ojinaga", "America/North_Dakota/Beulah",
+       "America/North_Dakota/New_Salem", "America/North_Dakota/Center",
+       "America/Phoenix", "America/Regina", "America/Swift_Current"}),
    "MSD": ({"Europe/Tiraspol", "Europe/Kirov", "Europe/Moscow",
-       "Europe/Volgograd", "Europe/Simferopol", "Europe/Kaliningrad",
-       "Europe/Tallinn", "Europe/Vilnius", "Europe/Chisinau", "Europe/Kyiv",
-       "Europe/Minsk", "Europe/Riga", "Europe/Uzhgorod", "Europe/Zaporozhye"}),
+       "Europe/Volgograd", "Europe/Simferopol", "Europe/Zaporozhye",
+       "Europe/Kyiv", "Europe/Chisinau", "Europe/Minsk", "Europe/Uzhgorod",
+       "Europe/Kaliningrad", "Europe/Riga", "Europe/Tallinn",
+       "Europe/Vilnius"}),
    "MSK": ({"Europe/Kirov", "Europe/Moscow", "Europe/Simferopol",
        "Europe/Tiraspol", "Europe/Volgograd", "Europe/Minsk",
-       "Europe/Uzhgorod", "Europe/Kaliningrad", "Europe/Tallinn",
-       "Europe/Vilnius", "Europe/Chisinau", "Europe/Kyiv", "Europe/Riga",
-       "Europe/Zaporozhye"}),
+       "Europe/Zaporozhye", "Europe/Uzhgorod", "Europe/Kyiv",
+       "Europe/Chisinau", "Europe/Kaliningrad", "Europe/Riga",
+       "Europe/Tallinn", "Europe/Vilnius"}),
    "MST": ({"America/Boise", "America/Cambridge_Bay",
        "America/Ciudad_Juarez", "America/Creston", "America/Dawson",
        "America/Dawson_Creek", "America/Denver", "America/Fort_Nelson",
        "America/Hermosillo", "America/Mazatlan", "America/Phoenix",
        "America/Vancouver", "America/Whitehorse", "MST", "MST7MDT",
-       "America/Bahia_Banderas", "America/Chihuahua", "America/Edmonton",
-       "America/Inuvik", "America/Mexico_City", "America/Monterrey",
-       "America/North_Dakota/Beulah", "America/North_Dakota/Center",
-       "America/North_Dakota/New_Salem", "America/Ojinaga", "America/Regina",
-       "America/Swift_Current", "Europe/Moscow", "America/Ensenada",
-       "America/Tijuana"}),
+       "America/Inuvik", "America/Edmonton", "America/Chihuahua",
+       "America/Ojinaga", "America/North_Dakota/Beulah",
+       "America/Bahia_Banderas", "America/North_Dakota/New_Salem",
+       "America/North_Dakota/Center", "America/Swift_Current",
+       "America/Regina", "America/Ensenada", "America/Mexico_City",
+       "America/Monterrey", "America/Tijuana", "Europe/Moscow"}),
    "MWT": ({"America/Boise", "America/Cambridge_Bay",
        "America/Ciudad_Juarez", "America/Denver", "America/Mazatlan",
-       "America/Bahia_Banderas", "America/Chihuahua", "America/Edmonton",
-       "America/Hermosillo", "America/Inuvik", "America/Mexico_City",
-       "America/Monterrey", "America/North_Dakota/Beulah",
-       "America/North_Dakota/Center", "America/North_Dakota/New_Salem",
-       "America/Ojinaga", "America/Phoenix", "America/Regina",
-       "America/Swift_Current"}),
-   "NDDT": ({"America/Goose_Bay", "America/St_Johns"}),
-   "NDT": ({"America/St_Johns", "America/Adak", "America/Goose_Bay",
+       "America/Inuvik", "America/Edmonton", "America/Chihuahua",
+       "America/Ojinaga", "America/North_Dakota/Beulah",
+       "America/Bahia_Banderas", "America/North_Dakota/New_Salem",
+       "America/Hermosillo", "America/North_Dakota/Center",
+       "America/Phoenix", "America/Regina", "America/Swift_Current",
+       "America/Mexico_City", "America/Monterrey"}),
+   "NDDT": ({"America/St_Johns", "America/Goose_Bay"}),
+   "NDT": ({"America/St_Johns", "America/Goose_Bay", "America/Adak",
        "America/Nome"}),
    "NFT": ({"Europe/Oslo", "Europe/Paris"}),
-   "NPT": ({"America/St_Johns", "America/Adak", "America/Goose_Bay",
-       "America/Nome"}),
-   "NST": ({"America/St_Johns", "America/Adak", "America/Goose_Bay",
-       "America/Nome", "Europe/Amsterdam"}),
-   "NWT": ({"America/St_Johns", "America/Adak", "America/Goose_Bay",
-       "America/Nome"}),
+   "NPT": ({"America/St_Johns", "America/Adak", "America/Nome",
+       "America/Goose_Bay"}),
+   "NST": ({"America/St_Johns", "America/Adak", "America/Nome",
+       "America/Goose_Bay", "Europe/Amsterdam"}),
+   "NWT": ({"America/St_Johns", "America/Adak", "America/Nome",
+       "America/Goose_Bay"}),
    "NZDT": ({"Antarctica/McMurdo", "Pacific/Auckland"}),
    "NZMT": ({"Antarctica/McMurdo", "Pacific/Auckland"}),
    "NZST": ({"Antarctica/McMurdo", "Pacific/Auckland"}),
    "PDT": ({"America/Ensenada", "America/Los_Angeles", "America/Tijuana",
-       "Asia/Manila", "PST8PDT", "America/Boise", "America/Dawson",
-       "America/Dawson_Creek", "America/Fort_Nelson", "America/Inuvik",
-       "America/Juneau", "America/Metlakatla", "America/Sitka",
-       "America/Vancouver", "America/Whitehorse"}),
+       "Asia/Manila", "PST8PDT", "America/Vancouver", "America/Dawson",
+       "America/Whitehorse", "America/Fort_Nelson", "America/Juneau",
+       "America/Metlakatla", "America/Sitka", "America/Inuvik",
+       "America/Dawson_Creek", "America/Boise"}),
    "PKST": ({"Asia/Karachi"}),
    "PKT": ({"Asia/Karachi"}),
    "PLMT": ({"Asia/Hanoi", "Asia/Ho_Chi_Minh", "Asia/Phnom_Penh",
@@ -943,20 +907,20 @@ mapping abbr2zones =
        "Europe/Monaco", "Africa/Algiers", "Africa/Tunis", "Europe/Paris",
        "Europe/Prague"}),
    "PPMT": ({"America/Port-au-Prince"}),
-   "PPT": ({"America/Los_Angeles", "America/Tijuana", "America/Boise",
-       "America/Dawson", "America/Dawson_Creek", "America/Fort_Nelson",
-       "America/Inuvik", "America/Juneau", "America/Metlakatla",
-       "America/Sitka", "America/Vancouver", "America/Whitehorse"}),
+   "PPT": ({"America/Los_Angeles", "America/Tijuana", "America/Vancouver",
+       "America/Dawson", "America/Whitehorse", "America/Fort_Nelson",
+       "America/Juneau", "America/Metlakatla", "America/Sitka",
+       "America/Inuvik", "America/Dawson_Creek", "America/Boise"}),
    "PST": ({"America/Ensenada", "America/Los_Angeles", "America/Tijuana",
-       "Asia/Manila", "PST8PDT", "America/Metlakatla", "America/Dawson",
-       "America/Whitehorse", "America/Boise", "America/Dawson_Creek",
-       "America/Fort_Nelson", "America/Inuvik", "America/Juneau",
-       "America/Sitka", "America/Vancouver", "America/Creston"}),
+       "Asia/Manila", "PST8PDT", "America/Vancouver", "America/Dawson",
+       "America/Whitehorse", "America/Metlakatla", "America/Fort_Nelson",
+       "America/Juneau", "America/Sitka", "America/Inuvik",
+       "America/Dawson_Creek", "America/Boise", "America/Creston"}),
    "PWT": ({"America/Ensenada", "America/Los_Angeles", "America/Tijuana",
-       "America/Boise", "America/Dawson", "America/Dawson_Creek",
-       "America/Fort_Nelson", "America/Inuvik", "America/Juneau",
-       "America/Metlakatla", "America/Sitka", "America/Vancouver",
-       "America/Whitehorse"}),
+       "America/Vancouver", "America/Dawson", "America/Whitehorse",
+       "America/Fort_Nelson", "America/Juneau", "America/Metlakatla",
+       "America/Sitka", "America/Inuvik", "America/Dawson_Creek",
+       "America/Boise"}),
    "QMT": ({"America/Guayaquil"}),
    "RMT": ({"Europe/Riga", "Asia/Yangon", "Europe/Rome"}),
    "SAST": ({"Africa/Johannesburg", "Africa/Maseru", "Africa/Mbabane",
@@ -977,33 +941,33 @@ mapping abbr2zones =
        "Africa/Luanda", "Africa/Malabo", "Africa/Ndjamena", "Africa/Niamey",
        "Africa/Porto-Novo", "Africa/Windhoek", "Africa/Sao_Tome",
        "Africa/Lubumbashi"}),
-   "WEMT": ({"Africa/Ceuta", "Atlantic/Madeira", "Europe/Lisbon",
-       "Europe/Madrid", "Europe/Monaco", "Europe/Paris"}),
+   "WEMT": ({"Atlantic/Madeira", "Europe/Lisbon", "Europe/Monaco",
+       "Europe/Paris", "Europe/Madrid", "Africa/Ceuta"}),
    "WEST": ({"Atlantic/Canary", "Atlantic/Faroe", "Atlantic/Madeira",
-       "Europe/Lisbon", "WET", "Atlantic/Azores", "Africa/Algiers",
-       "Africa/Ceuta", "Europe/Luxembourg", "Europe/Madrid", "Europe/Monaco",
-       "Europe/Paris", "Europe/Brussels"}),
+       "Europe/Lisbon", "WET", "Atlantic/Azores", "Africa/Ceuta",
+       "Africa/Algiers", "Europe/Monaco", "Europe/Paris",
+       "Europe/Luxembourg", "Europe/Brussels", "Europe/Madrid"}),
    "WET": ({"Atlantic/Canary", "Atlantic/Faroe", "Atlantic/Madeira",
-       "Europe/Lisbon", "WET", "Atlantic/Azores", "Africa/Algiers",
-       "Africa/Ceuta", "Europe/Luxembourg", "Europe/Madrid", "Europe/Monaco",
-       "Europe/Paris", "Europe/Andorra", "Europe/Brussels"}),
+       "Europe/Lisbon", "WET", "Atlantic/Azores", "Africa/Ceuta",
+       "Africa/Algiers", "Europe/Andorra", "Europe/Monaco", "Europe/Paris",
+       "Europe/Luxembourg", "Europe/Brussels", "Europe/Madrid"}),
    "WIB": ({"Asia/Jakarta", "Asia/Pontianak"}),
    "WIT": ({"Asia/Jayapura"}),
    "WITA": ({"Asia/Makassar", "Asia/Pontianak"}),
    "WMT": ({"Europe/Vilnius", "Europe/Warsaw"}),
    "YDDT": ({"America/Dawson", "America/Whitehorse"}),
-   "YDT": ({"America/Anchorage", "America/Dawson", "America/Juneau",
-       "America/Nome", "America/Sitka", "America/Whitehorse",
-       "America/Yakutat"}),
-   "YPT": ({"America/Anchorage", "America/Dawson", "America/Juneau",
-       "America/Nome", "America/Sitka", "America/Whitehorse",
-       "America/Yakutat"}),
-   "YST": ({"America/Anchorage", "America/Dawson", "America/Juneau",
-       "America/Nome", "America/Sitka", "America/Whitehorse",
-       "America/Yakutat"}),
-   "YWT": ({"America/Anchorage", "America/Dawson", "America/Juneau",
-       "America/Nome", "America/Sitka", "America/Whitehorse",
-       "America/Yakutat"}),
+   "YDT": ({"America/Anchorage", "America/Juneau", "America/Nome",
+       "America/Sitka", "America/Yakutat", "America/Dawson",
+       "America/Whitehorse"}),
+   "YPT": ({"America/Anchorage", "America/Juneau", "America/Nome",
+       "America/Sitka", "America/Yakutat", "America/Dawson",
+       "America/Whitehorse"}),
+   "YST": ({"America/Anchorage", "America/Juneau", "America/Nome",
+       "America/Sitka", "America/Yakutat", "America/Dawson",
+       "America/Whitehorse"}),
+   "YWT": ({"America/Anchorage", "America/Juneau", "America/Nome",
+       "America/Sitka", "America/Yakutat", "America/Dawson",
+       "America/Whitehorse"}),
    "ZMT": ({"Africa/Blantyre"}),
 ]);
 
@@ -1014,105 +978,102 @@ mapping abbr2zones =
 // so a lot of Europeean (Paris, Brussels) times get to be Luxembourg /Mirar
 
 mapping timezone_expert_tree =
-([ "test":63086400, // 1972-01-01 04:00:00
+([ "test":60404400, // 1971-12-01 03:00:00
    -46800:
-      ([ "test":386420400, // 1982-03-31 11:00:00
-         -46800:"Pacific/Tongatapu",
-         -43200:"Asia/Anadyr",
+      ([ "test":-525615576, // 1953-05-06 11:40:24
+         -46800:"Asia/Anadyr",
+         -44400:"Pacific/Tongatapu",
       ]),
    -45900:"Pacific/Chatham",
    -43200:
-      ([ "test":915105600, // 1998-12-31 12:00:00
+      ([ "test":1285425000, // 2010-09-25 14:30:00
          -46800:
-            ([ "test":-1709985344, // 1915-10-25 12:04:16
-               -43200:"Pacific/Fiji",
-               -41400:"Pacific/Auckland",
+            ([ "test":-599637600, // 1950-12-31 18:00:00
+               -43200:"Pacific/Auckland",
                0:"Antarctica/McMurdo",
             ]),
          -43200:
-            ([ "test":670341600, // 1991-03-30 14:00:00
+            ([ "test":-413028000, // 1956-11-29 14:00:00
                -43200:
-                  ([ "test":-818067600, // 1944-01-29 15:00:00
+                  ([ "test":-1943739066, // 1908-05-29 00:28:54
                      -43200:
-                        ([ "test":-2177496920, // 1900-12-31 11:44:40
+                        ([ "test":-2177496366, // 1900-12-31 11:53:54
                            -43200:"Pacific/Wallis",
                            -43012:"Pacific/Funafuti",
                            -41524:"Pacific/Tarawa",
                            -39988:"Pacific/Wake",
                         ]),
-                     -39600:"Pacific/Majuro",
+                     -42944:"Pacific/Fiji",
+                     -38076:"Asia/Kamchatka",
                   ]),
-               -39600:"Asia/Kamchatka",
+               -39600:"Pacific/Majuro",
             ]),
          -39600:"Pacific/Kosrae",
       ]),
    -41400:
-      ([ "test":152029800, // 1974-10-26 14:30:00
+      ([ "test":157473000, // 1974-12-28 14:30:00
          -45000:"Pacific/Norfolk",
          -41400:"Pacific/Nauru",
       ]),
    -39600:
-      ([ "test":709984800, // 1992-07-01 10:00:00
+      ([ "test":1278032400, // 2010-07-02 01:00:00
          -43200:
-            ([ "test":857214000, // 1997-03-01 11:00:00
-               -39600:
-                  ([ "test":1414245600, // 2014-10-25 14:00:00
-                     -39600:"Asia/Srednekolymsk",
-                     -36000:"Asia/Magadan",
-                  ]),
-               -36000:"Asia/Sakhalin",
+            ([ "test":1437836400, // 2015-07-25 15:00:00
+               -39600:"Asia/Srednekolymsk",
+               -36000:"Asia/Magadan",
             ]),
          -39600:
-            ([ "test":-1829387596, // 1912-01-12 12:46:44
-               -39948:"Pacific/Noumea",
+            ([ "test":777699000, // 1994-08-24 03:30:00
+               -43200:"Asia/Sakhalin",
                -39600:
-                  ([ "test":-907408800, // 1941-03-31 14:00:00
-                     -39600:"Pacific/Efate",
-                     -32400:"Pacific/Pohnpei",
+                  ([ "test":-2003439184, // 1906-07-08 01:06:56
+                     -40396:"Pacific/Efate",
+                     -39948:"Pacific/Noumea",
+                     -39600:"Pacific/Pohnpei",
+                     -38388:"Pacific/Guadalcanal",
                   ]),
-               -38388:"Pacific/Guadalcanal",
+               -36000:"Antarctica/Macquarie",
             ]),
          -36000:
-            ([ "test":31572000, // 1971-01-01 10:00:00
+            ([ "test":725691600, // 1992-12-30 05:00:00
                -39600:
-                  ([ "test":-1583848800, // 1919-10-24 10:00:00
-                     -36000:
-                        ([ "test":-2345795356, // 1895-08-31 14:10:44
-                           -36000:"Australia/Hobart",
-                           -34528:"Australia/Currie",
+                  ([ "test":-3405600, // 1969-11-22 14:00:00
+                     -39600:
+                        ([ "test":-66520800, // 1967-11-23 02:00:00
+                           -39600:"Australia/Hobart",
+                           -36000:"Australia/Currie",
                         ]),
-                     0:"Antarctica/Macquarie",
+                     -36000:
+                        ([ "test":-2365452024, // 1895-01-16 01:59:36
+                           -36292:"Australia/Sydney",
+                           -36000:"Australia/Lindeman",
+                           -34792:"Australia/Melbourne",
+                        ]),
                   ]),
-               -36000:
-                  ([ "test":-2366791928, // 1894-12-31 13:47:52
-                     -36292:"Australia/Sydney",
-                     -36000:"Australia/Brisbane",
-                     -35756:"Australia/Lindeman",
-                     -34792:"Australia/Melbourne",
-                  ]),
+               -36000:"Australia/Brisbane",
             ]),
       ]),
    -37800:
-      ([ "test":-2364110060, // 1895-01-31 14:45:40
+      ([ "test":-2339530630, // 1895-11-12 02:22:50
          -36000:"Australia/Broken_Hill",
          -32400:"Australia/Adelaide",
       ]),
    -36000:
-      ([ "test":489061800, // 1985-07-01 10:30:00
+      ([ "test":420601500, // 1983-05-01 01:45:00
          -39600:"Asia/Vladivostok",
          -37800:"Australia/Lord_Howe",
          -36000:
-            ([ "test":1419696000, // 2014-12-27 16:00:00
+            ([ "test":1435474800, // 2015-06-28 07:00:00
                -39600:"Pacific/Bougainville",
                -36000:
-                  ([ "test":-804157200, // 1944-07-08 15:00:00
+                  ([ "test":-803206800, // 1944-07-19 15:00:00
                      -36000:
-                        ([ "test":-2177487780, // 1900-12-31 14:17:00
+                        ([ "test":-1490822490, // 1922-10-05 02:38:30
                            -36000:"Pacific/Port_Moresby",
                            -32400:"Pacific/Saipan",
                         ]),
                      -32400:
-                        ([ "test":-802256400, // 1944-07-30 15:00:00
+                        ([ "test":-786445200, // 1945-01-29 15:00:00
                            -36000:"Pacific/Guam",
                            -32400:"Pacific/Chuuk",
                         ]),
@@ -1122,24 +1083,24 @@ mapping timezone_expert_tree =
       ]),
    -34200:"Australia/Darwin",
    -32400:
-      ([ "test":354963600, // 1981-04-01 09:00:00
+      ([ "test":512622000, // 1986-03-31 03:00:00
          -43200:"Asia/Ust-Nera",
          -36000:
-            ([ "test":1072947600, // 2004-01-01 09:00:00
-               -36000:"Asia/Khandyga",
-               -32400:
-                  ([ "test":1414252800, // 2014-10-25 16:00:00
+            ([ "test":1187019000, // 2007-08-13 15:30:00
+               -39600:"Asia/Khandyga",
+               -36000:
+                  ([ "test":1436634000, // 2015-07-11 17:00:00
                      -32400:"Asia/Yakutsk",
                      -28800:"Asia/Chita",
                   ]),
             ]),
          -32400:
-            ([ "test":1439564400, // 2015-08-14 15:00:00
+            ([ "test":1482505200, // 2016-12-23 15:00:00
                -32400:
-                  ([ "test":-498063600, // 1954-03-21 09:00:00
+                  ([ "test":-381530700, // 1957-11-29 03:15:00
                      -34200:"Asia/Jayapura",
                      -32400:
-                        ([ "test":-2587712400, // 1887-12-31 15:00:00
+                        ([ "test":-2382598738, // 1894-07-01 15:01:02
                            -32400:"Asia/Tokyo",
                            -32276:"Pacific/Palau",
                         ]),
@@ -1152,202 +1113,199 @@ mapping timezone_expert_tree =
    -31500:"Australia/Eucla",
    -30600:"Asia/Harbin",
    -28800:
-      ([ "test":1255802400, // 2009-10-17 18:00:00
+      ([ "test":1324791000, // 2011-12-25 05:30:00
          -39600:"Antarctica/Casey",
          -32400:"Asia/Irkutsk",
          -28800:
-            ([ "test":-2056692850, // 1904-10-29 16:25:50
+            ([ "test":-2117087397, // 1902-11-30 16:10:03
                -28800:
-                  ([ "test":-649954800, // 1949-05-28 09:00:00
+                  ([ "test":-708121800, // 1947-07-25 03:30:00
                      -32400:
-                        ([ "test":-766224000, // 1945-09-20 16:00:00
-                           -32400:"Asia/Macau",
+                        ([ "test":-1597651372, // 1919-05-17 15:57:08
+                           -32400:"Asia/Shanghai",
                            -28800:"Asia/Taipei",
                         ]),
                      -28800:
-                        ([ "test":-783594000, // 1945-03-03 15:00:00
-                           -32400:
-                              ([ "test":-2219083200, // 1899-09-06 04:00:00
-                                 -29143:"Asia/Shanghai",
-                                 -28800:"Asia/Manila",
-                              ]),
+                        ([ "test":-767815200, // 1945-09-02 06:00:00
+                           -32400:"Asia/Manila",
                            -28800:"Australia/Perth",
                         ]),
                   ]),
                -28656:"Asia/Makassar",
                -27580:"Asia/Brunei",
                -27402:"Asia/Hong_Kong",
+               -27250:"Asia/Macau",
                -26480:"Asia/Kuching",
             ]),
          -25200:
-            ([ "test":171820800, // 1975-06-12 16:00:00
+            ([ "test":369892800, // 1981-09-21 04:00:00
                -28800:"Asia/Pontianak",
                -25200:"Asia/Ho_Chi_Minh",
             ]),
       ]),
    -27000:
-      ([ "test":-2177477725, // 1900-12-31 17:04:35
+      ([ "test":-2177477466, // 1900-12-31 17:08:54
          -24925:"Asia/Singapore",
          -24406:"Asia/Kuala_Lumpur",
       ]),
    -25200:
-      ([ "test":670359600, // 1991-03-30 19:00:00
+      ([ "test":771841800, // 1994-06-17 08:30:00
          -32400:"Asia/Ulaanbaatar",
-         -28800:"Asia/Chongqing",
-         -25200:
-            ([ "test":760035600, // 1994-01-31 17:00:00
+         -28800:
+            ([ "test":1436643000, // 2015-07-11 19:30:00
+               -28800:"Asia/Chongqing",
                -25200:
-                  ([ "test":1255806000, // 2009-10-17 19:00:00
-                     -25200:
-                        ([ "test":-2004073404, // 1906-06-30 16:56:36
-                           -25632:"Asia/Jakarta",
-                           -25590:"Asia/Hanoi",
-                           -25200:"Indian/Christmas",
-                           -25180:"Asia/Phnom_Penh",
-                           -24624:"Asia/Vientiane",
-                           -24124:"Asia/Bangkok",
-                        ]),
-                     -18000:"Antarctica/Davis",
+                  ([ "test":1285441200, // 2010-09-25 19:00:00
+                     -28800:"Asia/Krasnoyarsk",
+                     -25200:"Asia/Novokuznetsk",
                   ]),
-               0:"Antarctica/Vostok",
-            ]),
-         -21600:
-            ([ "test":801648000, // 1995-05-28 08:00:00
-               -28800:
-                  ([ "test":1020250800, // 2002-05-01 11:00:00
-                     -28800:
-                        ([ "test":1269716400, // 2010-03-27 19:00:00
-                           -28800:"Asia/Krasnoyarsk",
-                           -21600:"Asia/Novokuznetsk",
-                        ]),
+               -21600:
+                  ([ "test":910891800, // 1998-11-12 17:30:00
                      -25200:"Asia/Tomsk",
-                  ]),
-               -25200:
-                  ([ "test":738144000, // 1993-05-23 08:00:00
-                     -28800:"Asia/Barnaul",
-                     -25200:"Asia/Novosibirsk",
+                     -21600:"Asia/Barnaul",
                   ]),
             ]),
+         -25200:
+            ([ "test":1262028600, // 2009-12-28 19:30:00
+               -25200:
+                  ([ "test":-2004073292, // 1906-06-30 16:58:28
+                     -25632:"Asia/Jakarta",
+                     -25590:"Asia/Hanoi",
+                     -25200:"Indian/Christmas",
+                     -25180:"Asia/Phnom_Penh",
+                     -24624:"Asia/Vientiane",
+                     -24124:"Asia/Bangkok",
+                  ]),
+               -21600:"Asia/Novosibirsk",
+               -18000:"Antarctica/Davis",
+            ]),
+         0:"Antarctica/Vostok",
       ]),
    -23400:
-      ([ "test":-873268200, // 1942-04-30 17:30:00
+      ([ "test":-825839100, // 1943-10-31 16:15:00
          -32400:"Asia/Yangon",
          -23400:"Indian/Cocos",
       ]),
    -21600:
-      ([ "test":670363200, // 1991-03-30 20:00:00
+      ([ "test":897467400, // 1998-06-10 08:30:00
          -28800:"Asia/Hovd",
-         -25200:"Asia/Tashkent",
+         -25200:
+            ([ "test":1357716600, // 2013-01-09 07:30:00
+               -25200:"Asia/Omsk",
+               -21600:"Asia/Almaty",
+            ]),
          -21600:
-            ([ "test":1255809600, // 2009-10-17 20:00:00
-               -25200:"Asia/Dhaka",
-               -21600:"Asia/Urumqi",
-               -18000:
-                  ([ "test":684363600, // 1991-09-08 21:00:00
-                     -21600:"Antarctica/Mawson",
-                     -18000:"Asia/Dushanbe",
+            ([ "test":-538672500, // 1952-12-06 08:45:00
+               -21600:
+                  ([ "test":-719388000, // 1947-03-16 18:00:00
+                     -23400:"Asia/Dhaka",
+                     -21600:
+                        ([ "test":-1286515510, // 1929-03-26 18:34:50
+                           -21600:"Asia/Urumqi",
+                           -18000:"Asia/Bishkek",
+                        ]),
                   ]),
+               0:"Antarctica/Mawson",
             ]),
          -18000:
-            ([ "test":683625600, // 1991-08-31 08:00:00
-               -21600:
-                  ([ "test":1301169600, // 2011-03-26 20:00:00
-                     -25200:"Asia/Omsk",
-                     -21600:"Asia/Almaty",
-                  ]),
-               -18000:"Asia/Bishkek",
+            ([ "test":-1441168572, // 1924-05-01 19:23:48
+               -18000:"Asia/Tashkent",
+               -16512:"Asia/Dushanbe",
             ]),
       ]),
    -19800:
-      ([ "test":832962600, // 1996-05-24 18:30:00
+      ([ "test":839614500, // 1996-08-09 18:15:00
          -23400:"Asia/Colombo",
          -21600:"Asia/Thimphu",
          -20700:"Asia/Kathmandu",
          -19800:"Asia/Kolkata",
       ]),
    -18000:
-      ([ "test":922568400, // 1999-03-27 21:00:00
+      ([ "test":695770200, // 1992-01-18 21:30:00
          -28800:"Asia/Kashgar",
-         -21600:
-            ([ "test":695768400, // 1992-01-18 21:00:00
-               -21600:"Asia/Qyzylorda",
-               -18000:"Indian/Chagos",
-               -14400:
-                  ([ "test":370720800, // 1981-09-30 18:00:00
-                     -21600:
-                        ([ "test":1099170000, // 2004-10-30 21:00:00
-                           -21600:"Asia/Qostanay",
-                           -18000:"Asia/Aqtobe",
-                        ]),
-                     -18000:"Asia/Yekaterinburg",
-                  ]),
-            ]),
+         -21600:"Asia/Qyzylorda",
          -18000:
-            ([ "test":354913200, // 1981-03-31 19:00:00
-               -21600:
-                  ([ "test":370720800, // 1981-09-30 18:00:00
-                     -21600:"Asia/Samarkand",
-                     -18000:"Asia/Ashgabat",
-                  ]),
+            ([ "test":362817000, // 1981-07-01 06:30:00
+               -21600:"Asia/Samarkand",
                -18000:
-                  ([ "test":-631152000, // 1950-01-01 00:00:00
-                     -19800:"Asia/Karachi",
-                     -18000:"Indian/Kerguelen",
-                     -17640:"Indian/Maldives",
+                  ([ "test":836215200, // 1996-07-01 10:00:00
+                     -21600:"Indian/Chagos",
+                     -18000:
+                        ([ "test":-603643500, // 1950-11-15 09:15:00
+                           -19800:"Asia/Karachi",
+                           -18000:"Indian/Kerguelen",
+                           -17640:"Indian/Maldives",
+                        ]),
                   ]),
             ]),
          -14400:
-            ([ "test":354913200, // 1981-03-31 19:00:00
-               -21600:"Asia/Oral",
+            ([ "test":370722600, // 1981-09-30 18:30:00
+               -21600:
+                  ([ "test":638614800, // 1990-03-28 09:00:00
+                     -21600:
+                        ([ "test":1404199800, // 2014-07-01 07:30:00
+                           -21600:"Asia/Qostanay",
+                           -18000:"Asia/Aqtobe",
+                        ]),
+                     -18000:"Asia/Oral",
+                  ]),
                -18000:
-                  ([ "test":-1247544000, // 1930-06-20 20:00:00
-                     -18000:"Asia/Aqtau",
-                     -10800:"Asia/Atyrau",
+                  ([ "test":378585000, // 1981-12-30 18:30:00
+                     -21600:
+                        ([ "test":851504400, // 1996-12-25 09:00:00
+                           -18000:"Asia/Atyrau",
+                           -14400:"Asia/Aqtau",
+                        ]),
+                     -18000:
+                        ([ "test":998472600, // 2001-08-22 09:30:00
+                           -21600:"Asia/Yekaterinburg",
+                           -18000:"Asia/Ashgabat",
+                        ]),
                   ]),
             ]),
       ]),
    -16200:"Asia/Kabul",
    -14400:
-      ([ "test":575416800, // 1988-03-26 22:00:00
-         -18000:
-            ([ "test":687916800, // 1991-10-20 00:00:00
+      ([ "test":796167000, // 1995-03-25 21:30:00
+         -18000:"Asia/Tbilisi",
+         -14400:
+            ([ "test":670372200, // 1991-03-30 22:30:00
                -14400:
-                  ([ "test":670374000, // 1991-03-30 23:00:00
-                     -14400:
-                        ([ "test":1459033200, // 2016-03-26 23:00:00
-                           -14400:"Europe/Astrakhan",
-                           -10800:"Europe/Kirov",
-                        ]),
-                     -7200:"Europe/Samara",
+                  ([ "test":-1988163954, // 1906-12-31 20:14:06
+                     -14400:"Indian/Mauritius",
+                     -14064:"Asia/Muscat",
+                     -13312:"Indian/Reunion",
+                     -13308:"Indian/Mahe",
+                     -13272:"Asia/Dubai",
                   ]),
                -10800:
-                  ([ "test":778392000, // 1994-09-01 04:00:00
-                     -18000:"Asia/Tbilisi",
-                     -14400:
-                        ([ "test":-1441163964, // 1924-05-01 20:40:36
-                           -10800:"Asia/Baku",
-                           -10680:"Asia/Yerevan",
-                        ]),
+                  ([ "test":638618400, // 1990-03-28 10:00:00
+                     -18000:"Asia/Baku",
+                     -14400:"Europe/Samara",
                   ]),
-               -7200:"Europe/Ulyanovsk",
-            ]),
-         -14400:
-            ([ "test":-1988164200, // 1906-12-31 20:10:00
-               -14400:"Indian/Mauritius",
-               -14064:"Asia/Muscat",
-               -13312:"Indian/Reunion",
-               -13308:"Indian/Mahe",
-               -13272:"Asia/Dubai",
             ]),
          -10800:
-            ([ "test":76190400, // 1972-05-31 20:00:00
+            ([ "test":638618400, // 1990-03-28 10:00:00
+               -18000:"Asia/Yerevan",
                -14400:
-                  ([ "test":1480806000, // 2016-12-03 23:00:00
-                     -14400:"Europe/Saratov",
-                     -10800:"Europe/Volgograd",
+                  ([ "test":1469919600, // 2016-07-30 23:00:00
+                     -14400:
+                        ([ "test":683076600, // 1991-08-24 23:30:00
+                           -14400:"Europe/Astrakhan",
+                           -10800:"Europe/Ulyanovsk",
+                        ]),
+                     -10800:
+                        ([ "test":1510743600, // 2017-11-15 11:00:00
+                           -14400:"Europe/Saratov",
+                           -10800:
+                              ([ "test":1574850600, // 2019-11-27 10:30:00
+                                 -14400:"Europe/Volgograd",
+                                 -10800:"Europe/Kirov",
+                              ]),
+                        ]),
                   ]),
                -10800:
-                  ([ "test":-897880940, // 1941-07-19 20:37:40
+                  ([ "test":-859217170, // 1942-10-10 08:33:50
                      -14400:"Asia/Qatar",
                      -12600:"Asia/Bahrain",
                   ]),
@@ -1355,17 +1313,17 @@ mapping timezone_expert_tree =
       ]),
    -12600:"Asia/Tehran",
    -10800:
-      ([ "test":670374000, // 1991-03-30 23:00:00
-         -14400:
-            ([ "test":695793600, // 1992-01-19 04:00:00
-               -10800:"Europe/Tiraspol",
-               -7200:"Europe/Zaporozhye",
-            ]),
+      ([ "test":1301182200, // 2011-03-26 23:30:00
+         -14400:"Europe/Moscow",
          -10800:
-            ([ "test":686102400, // 1991-09-29 00:00:00
-               -14400:"Asia/Baghdad",
+            ([ "test":711558000, // 1992-07-19 15:00:00
+               -14400:
+                  ([ "test":683076600, // 1991-08-24 23:30:00
+                     -14400:"Asia/Baghdad",
+                     -10800:"Europe/Tiraspol",
+                  ]),
                -10800:
-                  ([ "test":-1946168836, // 1908-04-30 21:32:44
+                  ([ "test":-1896230920, // 1909-11-29 21:11:20
                      -11516:"Asia/Kuwait",
                      -11404:"Indian/Antananarivo",
                      -11212:"Asia/Riyadh",
@@ -1376,7 +1334,7 @@ mapping timezone_expert_tree =
                      -10356:"Africa/Djibouti",
                      -9428:"Africa/Dar_es_Salaam",
                      -9320:
-                        ([ "test":-3155682888, // 1869-12-31 21:25:12
+                        ([ "test":-2840106910, // 1880-01-01 09:24:50
                            -9332:"Africa/Asmara",
                            -9320:"Africa/Addis_Ababa",
                         ]),
@@ -1384,274 +1342,271 @@ mapping timezone_expert_tree =
                      -7780:"Africa/Kampala",
                      0:"Antarctica/Syowa",
                   ]),
-               -7200:"Europe/Kyiv",
             ]),
          -7200:
-            ([ "test":606870000, // 1989-03-25 23:00:00
-               -14400:
-                  ([ "test":646786800, // 1990-06-30 23:00:00
-                     -14400:"Europe/Moscow",
-                     -10800:
-                        ([ "test":1641002400, // 2022-01-01 02:00:00
-                           -10800:"Europe/Minsk",
-                           -7200:"Europe/Chisinau",
-                        ]),
-                     -7200:"Europe/Simferopol",
-                  ]),
+            ([ "test":658580400, // 1990-11-14 11:00:00
                -10800:
-                  ([ "test":-797637600, // 1944-09-22 02:00:00
-                     -10800:"Europe/Tallinn",
-                     -7200:"Europe/Riga",
+                  ([ "test":638962200, // 1990-04-01 09:30:00
+                     -14400:
+                        ([ "test":-825901200, // 1943-10-30 23:00:00
+                           -10800:"Europe/Zaporozhye",
+                           -3600:"Europe/Kyiv",
+                        ]),
+                     -10800:"Europe/Minsk",
                   ]),
                -7200:
-                  ([ "test":891133200, // 1998-03-29 01:00:00
-                     -10800:"Europe/Kaliningrad",
-                     -7200:"Europe/Vilnius",
-                  ]),
-            ]),
-         -3600:"Europe/Uzhgorod",
-      ]),
-   -7200:
-      ([ "test":904618800, // 1998-09-01 03:00:00
-         -10800:
-            ([ "test":267933600, // 1978-06-29 02:00:00
-               -10800:
-                  ([ "test":1301187600, // 2011-03-27 01:00:00
+                  ([ "test":965080800, // 2000-07-31 22:00:00
                      -10800:
-                        ([ "test":-1686101632, // 1916-07-27 22:26:08
-                           -8148:"Asia/Famagusta",
-                           -8008:"Asia/Nicosia",
-                           -7200:
-                              ([ "test":-2344642492, // 1895-09-13 22:25:08
-                                 -7200:"Asia/Beirut",
-                                 -5692:"Europe/Athens",
+                        ([ "test":619005600, // 1989-08-13 10:00:00
+                           -14400:
+                              ([ "test":670501800, // 1991-04-01 10:30:00
+                                 -10800:"Europe/Chisinau",
+                                 -7200:"Europe/Simferopol",
                               ]),
+                           -10800:"Europe/Kaliningrad",
                         ]),
                      -7200:
-                        ([ "test":1396141200, // 2014-03-30 01:00:00
+                        ([ "test":898772400, // 1998-06-25 11:00:00
                            -10800:
-                              ([ "test":1666908000, // 2022-10-27 22:00:00
-                                 -10800:"Asia/Amman",
-                                 -7200:"Asia/Damascus",
+                              ([ "test":996314400, // 2001-07-28 10:00:00
+                                 -10800:"Europe/Riga",
+                                 -7200:"Europe/Tallinn",
                               ]),
-                           -7200:
-                              ([ "test":1301274000, // 2011-03-28 01:00:00
+                           -7200:"Europe/Vilnius",
+                        ]),
+                  ]),
+               -3600:"Europe/Uzhgorod",
+            ]),
+      ]),
+   -7200:
+      ([ "test":832240800, // 1996-05-16 10:00:00
+         -10800:
+            ([ "test":1301230800, // 2011-03-27 13:00:00
+               -10800:
+                  ([ "test":-2015372062, // 1906-02-19 22:25:38
+                     -8148:"Asia/Famagusta",
+                     -8008:"Asia/Nicosia",
+                     -7200:
+                        ([ "test":-784985400, // 1945-02-15 12:30:00
+                           -7200:"Asia/Beirut",
+                           -3600:"Europe/Sofia",
+                        ]),
+                     -6264:"Europe/Bucharest",
+                     -5989:"Europe/Helsinki",
+                     -5692:"Europe/Athens",
+                  ]),
+               -7200:
+                  ([ "test":1285414230, // 2010-09-25 11:30:30
+                     -10800:
+                        ([ "test":368013600, // 1981-08-30 10:00:00
+                           -10800:
+                              ([ "test":1348707600, // 2012-09-27 01:00:00
                                  -10800:"Europe/Istanbul",
                                  -7200:"Africa/Cairo",
                               ]),
-                        ]),
-                  ]),
-               -7200:
-                  ([ "test":1269640860, // 2010-03-26 22:01:00
-                     -10800:
-                        ([ "test":1220220000, // 2008-08-31 22:00:00
-                           -10800:
-                              ([ "test":-1641003660, // 1917-12-31 21:39:00
-                                 -8440:"Asia/Jerusalem",
-                                 -7200:"Asia/Tel_Aviv",
-                              ]),
                            -7200:
-                              ([ "test":1219978800, // 2008-08-29 03:00:00
-                                 -10800:"Asia/Hebron",
-                                 -7200:"Asia/Gaza",
+                              ([ "test":-1404354268, // 1925-07-01 21:35:32
+                                 -8624:"Asia/Amman",
+                                 -7200:"Asia/Damascus",
                               ]),
                         ]),
                      -7200:
-                        ([ "test":291762000, // 1979-03-31 21:00:00
-                           -10800:"Europe/Sofia",
-                           -7200:
-                              ([ "test":-1535938789, // 1921-04-30 22:20:11
-                                 -7200:"Europe/Helsinki",
-                                 -6264:"Europe/Bucharest",
+                        ([ "test":1220088600, // 2008-08-30 09:30:00
+                           -10800:
+                              ([ "test":-1913206842, // 1909-05-17 09:39:18
+                                 -8460:"Asia/Tel_Aviv",
+                                 -8440:"Asia/Jerusalem",
+                                 -7200:"Asia/Hebron",
                               ]),
+                           -7200:"Asia/Gaza",
                         ]),
                   ]),
             ]),
          -7200:
-            ([ "test":1352505600, // 2012-11-10 00:00:00
+            ([ "test":15762600, // 1970-07-02 10:30:00
                -10800:
-                  ([ "test":1509483600, // 2017-10-31 21:00:00
+                  ([ "test":1560805200, // 2019-06-17 21:00:00
                      -10800:"Africa/Juba",
                      -7200:"Africa/Khartoum",
                   ]),
                -7200:
-                  ([ "test":-2109290664, // 1903-02-28 21:55:36
-                     -8400:"Africa/Blantyre",
-                     -7818:"Africa/Maputo",
-                     -7452:"Africa/Harare",
-                     -7216:"Africa/Kigali",
+                  ([ "test":-580482000, // 1951-08-10 11:00:00
                      -7200:
-                        ([ "test":-2524528648, // 1889-12-31 22:02:32
-                           -7464:"Africa/Mbabane",
-                           -7200:"Africa/Bujumbura",
+                        ([ "test":-2109290658, // 1903-02-28 21:55:42
+                           -8400:"Africa/Blantyre",
+                           -7818:"Africa/Maputo",
+                           -7452:"Africa/Harare",
+                           -7216:"Africa/Kigali",
+                           -7200:
+                              ([ "test":-2316909656, // 1896-07-30 21:59:04
+                                 -7464:"Africa/Mbabane",
+                                 -7200:"Africa/Bujumbura",
+                              ]),
+                           -6788:"Africa/Lusaka",
+                           -6600:"Africa/Maseru",
+                           -5400:
+                              ([ "test":-2570233670, // 1888-07-20 22:12:10
+                                 -6720:"Africa/Johannesburg",
+                                 -5400:"Africa/Gaborone",
+                              ]),
+                           -3600:"Africa/Lubumbashi",
                         ]),
-                     -6788:"Africa/Lusaka",
-                     -6600:"Africa/Maseru",
-                     -5400:
-                        ([ "test":-2682294220, // 1884-12-31 22:16:20
-                           -6720:"Africa/Johannesburg",
-                           -5400:"Africa/Gaborone",
-                        ]),
-                     -3600:"Africa/Lubumbashi",
+                     -3600:"Africa/Tripoli",
                   ]),
-               -3600:"Africa/Tripoli",
             ]),
          -3600:"Africa/Windhoek",
       ]),
    -3600:
-      ([ "test":212544000, // 1976-09-26 00:00:00
-         -7200:"Europe/Tirane",
+      ([ "test":312116400, // 1979-11-22 11:00:00
+         -7200:"Africa/Ndjamena",
          -3600:
-            ([ "test":481078800, // 1985-03-31 01:00:00
+            ([ "test":362919600, // 1981-07-02 11:00:00
                -7200:
-                  ([ "test":102387600, // 1973-03-31 01:00:00
-                     -7200:"Europe/Malta",
-                     -3600:
-                        ([ "test":-1855958961, // 1911-03-10 23:50:39
-                           -5040:"Europe/Warsaw",
+                  ([ "test":299761200, // 1979-07-02 11:00:00
+                     -7200:
+                        ([ "test":402316200, // 1982-10-01 10:30:00
+                           -7200:"Europe/Tirane",
                            -3600:
-                              ([ "test":-776548800, // 1945-05-24 04:00:00
-                                 -10800:"Europe/Berlin",
-                                 -7200:
-                                    ([ "test":-906768000, // 1941-04-08 00:00:00
-                                       -7200:
-                                          ([ "test":-797972400, // 1944-09-18 05:00:00
-                                             -7200:
-                                                ([ "test":-728510400, // 1946-12-01 04:00:00
-                                                   -7200:"Europe/Prague",
-                                                   -3600:
-                                                      ([ "test":-781045200, // 1945-04-02 03:00:00
-                                                         -7200:
-                                                            ([ "test":-2398294220, // 1893-12-31 23:09:40
-                                                               -3600:"Europe/Copenhagen",
-                                                               -2580:"Europe/Oslo",
-                                                            ]),
-                                                         -3600:"Europe/Budapest",
-                                                      ]),
-                                                ]),
-                                             -3600:
-                                                ([ "test":-935179200, // 1940-05-14 04:00:00
-                                                   -7200:"Europe/Luxembourg",
-                                                   -3600:"Europe/Rome",
-                                                ]),
-                                          ]),
-                                       -3600:
-                                          ([ "test":-2713915544, // 1883-12-31 22:34:16
-                                             -4920:"Europe/Belgrade",
-                                             -4420:"Europe/Sarajevo",
-                                             -3832:"Europe/Zagreb",
-                                             -3600:"Europe/Skopje",
-                                             -3484:"Europe/Ljubljana",
-                                          ]),
-                                    ]),
+                              ([ "test":-2123583138, // 1902-09-16 11:47:42
+                                 -5040:"Europe/Warsaw",
                                  -3600:
-                                    ([ "test":-1692496800, // 1916-05-14 22:00:00
-                                       -7200:
-                                          ([ "test":-781052400, // 1945-04-02 01:00:00
-                                             -7200:"Europe/Vienna",
-                                             -3600:"Europe/Stockholm",
-                                          ]),
+                                    ([ "test":-724888800, // 1947-01-12 02:00:00
                                        -3600:
-                                          ([ "test":-2385247084, // 1894-05-31 23:21:56
-                                             -3600:"Europe/Vaduz",
-                                             -1786:"Europe/Zurich",
+                                          ([ "test":-2403521942, // 1893-11-01 11:00:58
+                                             -3600:"Europe/Rome",
+                                             -3484:"Europe/Malta",
                                           ]),
+                                       0:"Europe/Prague",
+                                    ]),
+                                 -1476:"Europe/Luxembourg",
+                                 -1172:"Europe/Amsterdam",
+                                 -561:
+                                    ([ "test":-1855181361, // 1911-03-19 23:50:39
+                                       -561:"Europe/Monaco",
+                                       0:"Europe/Paris",
+                                    ]),
+                                 0:
+                                    ([ "test":-1653764400, // 1917-08-06 05:00:00
+                                       -7200:"Europe/Brussels",
+                                       0:"Europe/Madrid",
                                     ]),
                               ]),
-                           -1172:"Europe/Amsterdam",
-                           -561:"Europe/Monaco",
-                           0:
-                              ([ "test":-932428800, // 1940-06-15 00:00:00
+                        ]),
+                     -3600:
+                        ([ "test":331340400, // 1980-07-01 23:00:00
+                           -7200:
+                              ([ "test":-766974600, // 1945-09-11 23:30:00
+                                 -10800:"Europe/Berlin",
                                  -7200:
-                                    ([ "test":-934668000, // 1940-05-20 02:00:00
-                                       -7200:"Europe/Brussels",
-                                       -3600:"Europe/Paris",
+                                    ([ "test":-232761600, // 1962-08-17 00:00:00
+                                       -7200:"Europe/Oslo",
+                                       -3600:"Europe/Budapest",
                                     ]),
                                  -3600:
-                                    ([ "test":-2821649916, // 1880-08-02 00:21:24
-                                       0:"Europe/Gibraltar",
-                                       884:"Europe/Madrid",
+                                    ([ "test":-780620400, // 1945-04-07 01:00:00
+                                       -7200:
+                                          ([ "test":-2410174671, // 1893-08-16 11:02:09
+                                             -3600:"Europe/Vienna",
+                                             -3020:"Europe/Copenhagen",
+                                          ]),
+                                       -3600:"Europe/Stockholm",
                                     ]),
-                                 0:"Europe/Andorra",
+                              ]),
+                           -3600:
+                              ([ "test":-2385246835, // 1894-05-31 23:26:05
+                                 -3600:"Europe/Vaduz",
+                                 -1786:"Europe/Zurich",
                               ]),
                         ]),
                   ]),
                -3600:
-                  ([ "test":308703600, // 1979-10-13 23:00:00
-                     -7200:"Africa/Ndjamena",
+                  ([ "test":-253238400, // 1961-12-23 00:00:00
                      -3600:
-                        ([ "test":-1940889600, // 1908-07-01 00:00:00
-                           -4460:"Africa/Bangui",
-                           -3668:"Africa/Brazzaville",
-                           -3600:"Africa/Kinshasa",
-                           -3124:"Africa/Luanda",
-                           -2328:"Africa/Douala",
-                           -2268:"Africa/Libreville",
-                           -2108:"Africa/Malabo",
-                           -815:"Africa/Lagos",
-                           -628:"Africa/Porto-Novo",
-                           -561:"Africa/Tunis",
-                           -508:"Africa/Niamey",
+                        ([ "test":-358470000, // 1958-08-23 01:00:00
+                           -3600:
+                              ([ "test":392943600, // 1982-06-14 23:00:00
+                                 -7200:"Europe/Gibraltar",
+                                 -3600:
+                                    ([ "test":-1898424281, // 1909-11-04 11:55:19
+                                       -4460:"Africa/Bangui",
+                                       -3668:"Africa/Brazzaville",
+                                       -3600:
+                                          ([ "test":422978400, // 1983-05-28 14:00:00
+                                             -7200:
+                                                ([ "test":-2713915432, // 1883-12-31 22:36:08
+                                                   -4920:"Europe/Belgrade",
+                                                   -4420:"Europe/Sarajevo",
+                                                   -3832:"Europe/Zagreb",
+                                                   -3600:"Europe/Skopje",
+                                                   -3484:"Europe/Ljubljana",
+                                                ]),
+                                             -3600:"Africa/Kinshasa",
+                                          ]),
+                                       -3124:"Africa/Luanda",
+                                       -2328:"Africa/Douala",
+                                       -2268:"Africa/Libreville",
+                                       -815:"Africa/Lagos",
+                                       -628:"Africa/Porto-Novo",
+                                       -561:"Africa/Tunis",
+                                       0:"Europe/Andorra",
+                                    ]),
+                              ]),
+                           0:"Africa/Niamey",
                         ]),
+                     0:"Africa/Malabo",
                   ]),
             ]),
          0:"Europe/Lisbon",
       ]),
    0:
-      ([ "test":1789873200, // 2026-09-20 03:00:00
+      ([ "test":1311467400, // 2011-07-24 00:30:00
          -7200:
-            ([ "test":448243200, // 1984-03-16 00:00:00
+            ([ "test":476580600, // 1985-02-06 23:30:00
                -3600:"Africa/Ceuta",
                0:"Antarctica/Troll",
             ]),
          -3600:
-            ([ "test":-37234800, // 1968-10-27 01:00:00
+            ([ "test":-69894000, // 1967-10-15 01:00:00
                -3600:
-                  ([ "test":-930956400, // 1940-07-02 01:00:00
-                     -7200:
-                        ([ "test":-2258092800, // 1898-06-11 16:00:00
-                           0:"Europe/Jersey",
-                           609:"Europe/Guernsey",
+                  ([ "test":-2021169296, // 1905-12-14 20:05:04
+                     0:
+                        ([ "test":-3295252225, // 1865-07-30 12:09:35
+                           0:"Europe/London",
+                           506:"Europe/Jersey",
+                           1075:"Europe/Isle_of_Man",
                         ]),
-                     -3600:
-                        ([ "test":-1691962479, // 1916-05-21 02:25:21
-                           -3600:
-                              ([ "test":-3852662325, // 1847-12-01 00:01:15
-                                 0:"Europe/London",
-                                 1075:"Europe/Isle_of_Man",
-                              ]),
-                           -2079:
-                              ([ "test":-1399071600, // 1925-09-01 01:00:00
-                                 -3600:"Europe/Belfast",
-                                 0:"Europe/Dublin",
-                              ]),
+                     609:"Europe/Guernsey",
+                     1521:
+                        ([ "test":-709466400, // 1947-07-09 14:00:00
+                           -7200:"Europe/Belfast",
+                           -3600:"Europe/Dublin",
                         ]),
                   ]),
                0:
-                  ([ "test":246240000, // 1977-10-21 00:00:00
-                     -3600:"Africa/Algiers",
+                  ([ "test":331389000, // 1980-07-02 12:30:00
+                     -3600:
+                        ([ "test":277988400, // 1978-10-23 11:00:00
+                           -3600:"Africa/Algiers",
+                           0:"Atlantic/Canary",
+                        ]),
                      0:
-                        ([ "test":323827200, // 1980-04-06 00:00:00
-                           -3600:"Atlantic/Canary",
+                        ([ "test":-937779290, // 1940-04-14 01:45:10
+                           -3600:"Africa/Casablanca",
                            0:
-                              ([ "test":-1830380400, // 1912-01-01 01:00:00
-                                 0:"Atlantic/Faroe",
-                                 3600:"Atlantic/Madeira",
+                              ([ "test":366940800, // 1981-08-18 00:00:00
+                                 -3600:"Atlantic/Faroe",
+                                 0:"Atlantic/Madeira",
                               ]),
                         ]),
                   ]),
             ]),
          0:
-            ([ "test":1540699200, // 2018-10-28 04:00:00
-               -3600:
-                  ([ "test":448243200, // 1984-03-16 00:00:00
-                     -3600:"Africa/Casablanca",
-                     0:"Africa/Sao_Tome",
-                  ]),
+            ([ "test":1530536400, // 2018-07-02 13:00:00
+               -3600:"Africa/Sao_Tome",
                0:
-                  ([ "test":-1956609120, // 1908-01-01 01:28:00
+                  ([ "test":-1893496378, // 1909-12-31 12:47:02
                      0:
-                        ([ "test":-1004313600, // 1938-03-06 00:00:00
+                        ([ "test":-942256800, // 1940-02-22 06:00:00
                            0:"Africa/Lome",
                            43200:"Pacific/Enderbury",
                         ]),
@@ -1673,174 +1628,164 @@ mapping timezone_expert_tree =
       ]),
    2670:"Africa/Monrovia",
    3600:
-      ([ "test":1540699200, // 2018-10-28 04:00:00
-         -3600:"Africa/El_Aaiun",
+      ([ "test":178030800, // 1975-08-23 13:00:00
          0:"Africa/Bissau",
-         3600:"Atlantic/Azores",
+         3600:
+            ([ "test":292208400, // 1979-04-06 01:00:00
+               0:"Africa/El_Aaiun",
+               3600:"Atlantic/Azores",
+            ]),
       ]),
    7200:
-      ([ "test":653522400, // 1990-09-16 22:00:00
+      ([ "test":955114200, // 2000-04-07 13:30:00
          0:"America/Scoresbysund",
          3600:"Atlantic/Cape_Verde",
          7200:
-            ([ "test":-2524512832, // 1890-01-01 02:26:08
+            ([ "test":-2145865326, // 1902-01-01 14:17:54
                7200:"Atlantic/South_Georgia",
                7780:"America/Noronha",
             ]),
       ]),
    10800:
-      ([ "test":1086058800, // 2004-06-01 03:00:00
+      ([ "test":1086579000, // 2004-06-07 03:30:00
          0:"America/Danmarkshavn",
          7200:"America/Nuuk",
          10800:
-            ([ "test":938919600, // 1999-10-03 03:00:00
+            ([ "test":129176100, // 1974-02-04 02:15:00
+               5400:"America/Montevideo",
                7200:
-                  ([ "test":972165600, // 2000-10-21 22:00:00
-                     7200:
-                        ([ "test":1318734000, // 2011-10-16 03:00:00
-                           7200:
-                              ([ "test":-195447600, // 1963-10-22 21:00:00
-                                 7200:"America/Sao_Paulo",
-                                 10800:"America/Bahia",
-                              ]),
-                           10800:"America/Araguaina",
-                        ]),
+                  ([ "test":687326400, // 1991-10-13 04:00:00
+                     7200:"America/Argentina/Jujuy",
                      10800:
-                        ([ "test":971560800, // 2000-10-14 22:00:00
-                           7200:
-                              ([ "test":-1767217028, // 1914-01-01 02:22:52
-                                 9240:"America/Fortaleza",
-                                 10800:"America/Maceio",
-                              ]),
-                           10800:"America/Recife",
+                        ([ "test":-1567453394, // 1920-05-01 04:16:46
+                           14400:"America/Rosario",
+                           15408:"America/Argentina/Buenos_Aires",
                         ]),
-                  ]),
-               10800:
-                  ([ "test":132096600, // 1974-03-09 21:30:00
-                     5400:"America/Montevideo",
-                     10800:
-                        ([ "test":-1767213964, // 1914-01-01 03:13:56
-                           10800:"America/Belem",
-                           14400:"America/Cayenne",
-                        ]),
-                  ]),
-               14400:
-                  ([ "test":667947600, // 1991-03-02 21:00:00
-                     7200:
-                        ([ "test":938898000, // 1999-10-02 21:00:00
-                           10800:"America/Rosario",
-                           14400:"America/Argentina/Buenos_Aires",
-                        ]),
-                     10800:"America/Argentina/Jujuy",
                      14400:
-                        ([ "test":-2372096592, // 1894-10-31 04:16:48
+                        ([ "test":-2372096446, // 1894-10-31 04:19:14
                            15408:"America/Argentina/Cordoba",
                            15700:"America/Argentina/Salta",
                         ]),
                   ]),
+               10800:
+                  ([ "test":971877600, // 2000-10-18 14:00:00
+                     7200:
+                        ([ "test":-192403800, // 1963-11-27 02:30:00
+                           7200:"America/Sao_Paulo",
+                           10800:
+                              ([ "test":-1767216694, // 1914-01-01 02:28:26
+                                 9240:"America/Fortaleza",
+                                 9244:"America/Bahia",
+                                 10800:"America/Maceio",
+                                 11568:"America/Araguaina",
+                              ]),
+                        ]),
+                     10800:
+                        ([ "test":-919153382, // 1940-11-15 15:36:58
+                           10800:
+                              ([ "test":-1767215594, // 1914-01-01 02:46:46
+                                 10800:"America/Recife",
+                                 11636:"America/Belem",
+                              ]),
+                           14400:"America/Cayenne",
+                        ]),
+                  ]),
             ]),
          14400:
-            ([ "test":667796400, // 1991-03-01 03:00:00
+            ([ "test":667881000, // 1991-03-02 02:30:00
                7200:
-                  ([ "test":667947600, // 1991-03-02 21:00:00
-                     7200:
-                        ([ "test":1085886000, // 2004-05-30 03:00:00
+                  ([ "test":677948400, // 1991-06-26 15:00:00
+                     10800:
+                        ([ "test":1085972400, // 2004-05-31 03:00:00
                            10800:"America/Argentina/Rio_Gallegos",
                            14400:"America/Argentina/Ushuaia",
                         ]),
                      14400:
-                        ([ "test":1087099200, // 2004-06-13 04:00:00
+                        ([ "test":1087401600, // 2004-06-16 16:00:00
                            10800:"America/Argentina/Tucuman",
                            14400:
-                              ([ "test":-2372096212, // 1894-10-31 04:23:08
+                              ([ "test":-2372096006, // 1894-10-31 04:26:34
                                  15408:"America/Argentina/Catamarca",
                                  16200:"America/Argentina/ComodRivadavia",
                               ]),
                         ]),
                   ]),
                10800:
-                  ([ "test":-7617600, // 1969-10-04 20:00:00
-                     10800:"Antarctica/Palmer",
+                  ([ "test":-738577800, // 1946-08-06 15:30:00
+                     0:"Antarctica/Palmer",
+                     10800:"America/Santiago",
                      14400:
-                        ([ "test":-740520000, // 1946-07-15 04:00:00
-                           10800:"America/Santiago",
-                           14400:
-                              ([ "test":-2524504580, // 1890-01-01 04:43:40
-                                 16965:"America/Punta_Arenas",
-                                 17296:"America/Coyhaique",
-                              ]),
+                        ([ "test":-2524504442, // 1890-01-01 04:45:58
+                           16965:"America/Punta_Arenas",
+                           17296:"America/Coyhaique",
                         ]),
                   ]),
                14400:
-                  ([ "test":637380000, // 1990-03-14 02:00:00
+                  ([ "test":636948000, // 1990-03-09 02:00:00
+                     7200:"America/Argentina/San_Luis",
                      10800:
-                        ([ "test":1085972400, // 2004-05-31 03:00:00
+                        ([ "test":1086015600, // 2004-05-31 15:00:00
                            10800:"America/Argentina/La_Rioja",
                            14400:"America/Argentina/San_Juan",
                         ]),
-                     14400:
-                        ([ "test":636498000, // 1990-03-03 21:00:00
-                           7200:"America/Argentina/San_Luis",
-                           14400:"America/Argentina/Mendoza",
-                        ]),
+                     14400:"America/Argentina/Mendoza",
                   ]),
             ]),
       ]),
    12600:
-      ([ "test":465449400, // 1984-10-01 03:30:00
+      ([ "test":892782000, // 1998-04-17 03:00:00
          9000:"America/St_Johns",
          10800:"America/Paramaribo",
       ]),
    13500:"America/Guyana",
    14400:
-      ([ "test":1320094800, // 2011-10-31 21:00:00
+      ([ "test":1301891400, // 2011-04-04 04:30:00
          7200:"America/Miquelon",
          10800:
-            ([ "test":590011200, // 1988-09-11 20:00:00
-               7200:"America/Goose_Bay",
+            ([ "test":74923200, // 1972-05-17 04:00:00
                10800:
-                  ([ "test":495579600, // 1985-09-14 21:00:00
+                  ([ "test":110476800, // 1973-07-02 16:00:00
                      10800:
-                        ([ "test":-2131646412, // 1902-06-15 03:59:48
+                        ([ "test":-646905600, // 1949-07-02 16:00:00
+                           9000:"America/Goose_Bay",
+                           10800:"America/Halifax",
                            14400:"America/Glace_Bay",
-                           15264:"America/Halifax",
-                           15558:"Atlantic/Bermuda",
-                           18000:"America/Moncton",
                         ]),
-                     14400:"Atlantic/Stanley",
+                     14400:"America/Moncton",
                   ]),
                14400:
-                  ([ "test":-1206389360, // 1931-10-10 03:50:40
+                  ([ "test":458105400, // 1984-07-08 03:30:00
                      10800:
-                        ([ "test":1214280000, // 2008-06-24 04:00:00
-                           10800:"America/Santarem",
-                           14400:
-                              ([ "test":-1767212492, // 1914-01-01 03:38:28
-                                 13460:"America/Cuiaba",
-                                 14400:"America/Campo_Grande",
-                              ]),
+                        ([ "test":304963200, // 1979-08-31 16:00:00
+                           10800:"Atlantic/Bermuda",
+                           14400:"Atlantic/Stanley",
                         ]),
                      14400:
-                        ([ "test":86760000, // 1972-10-01 04:00:00
+                        ([ "test":110388600, // 1973-07-01 15:30:00
                            10800:"America/Asuncion",
-                           14400:"America/Thule",
+                           14400:
+                              ([ "test":902160000, // 1998-08-03 16:00:00
+                                 10800:"America/Thule",
+                                 14400:"America/Santarem",
+                              ]),
                         ]),
                   ]),
             ]),
          14400:
-            ([ "test":323841600, // 1980-04-06 04:00:00
-               10800:"America/Martinique",
+            ([ "test":331399800, // 1980-07-02 15:30:00
+               10800:
+                  ([ "test":-804715200, // 1944-07-02 04:00:00
+                     12600:"America/Barbados",
+                     14400:"America/Martinique",
+                  ]),
                14400:
-                  ([ "test":-1848254032, // 1911-06-08 04:06:08
-                     14309:"America/Barbados",
+                  ([ "test":-2040644684, // 1905-05-03 10:15:16
+                     13108:"America/Campo_Grande",
+                     13460:"America/Cuiaba",
                      14400:
-                        ([ "test":-873057600, // 1942-05-03 04:00:00
-                           10800:
-                              ([ "test":-2713896692, // 1884-01-01 03:48:28
-                                 14400:"America/Blanc-Sablon",
-                                 15865:"America/Puerto_Rico",
-                              ]),
-                           14400:"America/Guadeloupe",
+                        ([ "test":-2473466014, // 1891-08-14 22:06:26
+                           14400:"America/Blanc-Sablon",
+                           15865:"America/Puerto_Rico",
                         ]),
                      14404:"America/Manaus",
                      14560:"America/Boa_Vista",
@@ -1848,6 +1793,7 @@ mapping timezone_expert_tree =
                      14696:"America/St_Vincent",
                      14736:"America/Dominica",
                      14764:"America/Port_of_Spain",
+                     14768:"America/Guadeloupe",
                      14820:"America/Grenada",
                      14832:"America/Antigua",
                      14932:"America/Montserrat",
@@ -1865,256 +1811,277 @@ mapping timezone_expert_tree =
       ]),
    16200:"America/Santo_Domingo",
    18000:
-      ([ "test":1143961200, // 2006-04-02 07:00:00
+      ([ "test":1158780600, // 2006-09-20 19:30:00
          14400:
-            ([ "test":941320800, // 1999-10-30 22:00:00
+            ([ "test":-15750000, // 1969-07-02 17:00:00
                14400:
-                  ([ "test":167814000, // 1975-04-27 07:00:00
+                  ([ "test":139388400, // 1974-06-02 07:00:00
                      14400:
-                        ([ "test":-2051202469, // 1905-01-01 05:32:11
-                           18000:
-                              ([ "test":-883630800, // 1941-12-31 19:00:00
+                        ([ "test":-1593673200, // 1919-07-02 17:00:00
+                           14400:
+                              ([ "test":-881906400, // 1942-01-20 18:00:00
                                  14400:
-                                    ([ "test":-2713892744, // 1884-01-01 04:54:16
+                                    ([ "test":-2540314446, // 1889-07-02 05:05:54
                                        18000:"America/Montreal",
                                        19052:"America/Toronto",
-                                       21184:"America/Nipigon",
                                     ]),
                                  18000:"America/New_York",
                               ]),
-                           18570:"America/Nassau",
+                           18000:"America/Nassau",
                            19776:"America/Havana",
-                           21600:
-                              ([ "test":-80542740, // 1967-06-13 19:01:00
-                                 14400:"America/Detroit",
-                                 18000:
-                                    ([ "test":-757404000, // 1945-12-31 18:00:00
-                                       18000:"America/Thunder_Bay",
-                                       21600:"America/Kentucky/Louisville",
-                                    ]),
-                              ]),
-                        ]),
-                     18000:"America/Grand_Turk",
-                  ]),
-               18000:
-                  ([ "test":972766800, // 2000-10-28 21:00:00
-                     14400:
-                        ([ "test":-1546300800, // 1921-01-01 00:00:00
-                           0:"America/Iqaluit",
-                           18000:"America/Pangnirtung",
                         ]),
                      18000:
-                        ([ "test":-386787600, // 1957-09-29 07:00:00
+                        ([ "test":110700000, // 1973-07-05 06:00:00
+                           14400:
+                              ([ "test":-47329200, // 1968-07-02 05:00:00
+                                 14400:"America/Kentucky/Louisville",
+                                 18000:"America/Indiana/Marengo",
+                              ]),
                            18000:
-                              ([ "test":-1670483460, // 1917-01-24 16:49:00
-                                 18000:"America/Port-au-Prince",
-                                 21600:"America/Indiana/Vevay",
+                              ([ "test":-377713800, // 1958-01-12 07:30:00
+                                 18000:"America/Indiana/Vevay",
+                                 21600:"America/Indiana/Indianapolis",
                               ]),
-                           21600:
-                              ([ "test":-463636800, // 1955-04-23 20:00:00
-                                 18000:"America/Indiana/Indianapolis",
-                                 21600:"America/Indiana/Marengo",
+                        ]),
+                  ]),
+               18000:
+                  ([ "test":110480400, // 1973-07-02 17:00:00
+                     14400:
+                        ([ "test":957076200, // 2000-04-30 06:30:00
+                           14400:
+                              ([ "test":47365200, // 1971-07-03 05:00:00
+                                 14400:"America/Thunder_Bay",
+                                 18000:"America/Detroit",
                               ]),
+                           18000:
+                              ([ "test":-1205798400, // 1931-10-17 00:00:00
+                                 0:"America/Iqaluit",
+                                 18000:"America/Pangnirtung",
+                              ]),
+                        ]),
+                     18000:
+                        ([ "test":1473274800, // 2016-09-07 19:00:00
+                           14400:
+                              ([ "test":-901735200, // 1941-06-05 06:00:00
+                                 14400:"America/Nipigon",
+                                 18000:"America/Grand_Turk",
+                              ]),
+                           18000:"America/Port-au-Prince",
                         ]),
                   ]),
             ]),
          18000:
-            ([ "test":1214283600, // 2008-06-24 05:00:00
+            ([ "test":1299169800, // 2011-03-03 16:30:00
                14400:
-                  ([ "test":-1767209328, // 1914-01-01 04:31:12
+                  ([ "test":-1767209080, // 1914-01-01 04:35:20
                      16768:"America/Eirunepe",
                      18000:"America/Rio_Branco",
                   ]),
                18000:
-                  ([ "test":-1946918424, // 1908-04-22 05:19:36
-                     17776:"America/Bogota",
+                  ([ "test":1209938400, // 2008-05-04 22:00:00
+                     14400:
+                        ([ "test":1183879800, // 2007-07-08 07:30:00
+                           14400:"America/Indiana/Winamac",
+                           18000:"America/Indiana/Vincennes",
+                        ]),
                      18000:
-                        ([ "test":-2524502512, // 1890-01-01 05:18:08
-                           18000:"America/Coral_Harbour",
-                           19176:"America/Panama",
+                        ([ "test":-1942728354, // 1908-06-09 17:14:06
+                           17776:"America/Bogota",
+                           18000:
+                              ([ "test":-2235710468, // 1899-02-25 17:18:52
+                                 18000:"America/Coral_Harbour",
+                                 19176:"America/Panama",
+                              ]),
+                           18430:
+                              ([ "test":-2524502619, // 1890-01-01 05:16:21
+                                 18430:"America/Jamaica",
+                                 19532:"America/Cayman",
+                              ]),
+                           18516:"America/Lima",
+                           18840:"America/Guayaquil",
+                           21600:"America/Atikokan",
                         ]),
-                     18430:
-                        ([ "test":-2524503170, // 1890-01-01 05:07:10
-                           18430:"America/Jamaica",
-                           19532:"America/Cayman",
-                        ]),
-                     18516:"America/Lima",
-                     18840:"America/Guayaquil",
-                     21600:"America/Atikokan",
                   ]),
-            ]),
-         21600:
-            ([ "test":1194123600, // 2007-11-03 21:00:00
-               14400:
-                  ([ "test":1173556800, // 2007-03-10 20:00:00
-                     18000:"America/Indiana/Winamac",
-                     21600:"America/Indiana/Vincennes",
-                  ]),
-               18000:
-                  ([ "test":104914800, // 1973-04-29 07:00:00
+               21600:
+                  ([ "test":-45073800, // 1968-07-28 07:30:00
                      18000:"America/Indiana/Tell_City",
                      21600:"America/Menominee",
                   ]),
-               21600:"Pacific/Galapagos",
             ]),
+         21600:"Pacific/Galapagos",
       ]),
    21600:
-      ([ "test":1194123600, // 2007-11-03 21:00:00
+      ([ "test":1342553400, // 2012-07-17 19:30:00
          14400:
-            ([ "test":972766800, // 2000-10-28 21:00:00
+            ([ "test":1058382000, // 2003-07-16 19:00:00
                14400:"America/Kentucky/Monticello",
                18000:"America/Indiana/Petersburg",
             ]),
          18000:
-            ([ "test":1136052000, // 2005-12-31 18:00:00
+            ([ "test":141764400, // 1974-06-29 19:00:00
                18000:
-                  ([ "test":-195066000, // 1963-10-27 07:00:00
-                     21600:"America/Indiana/Knox",
-                     25200:"Pacific/Easter",
+                  ([ "test":979457400, // 2001-01-14 07:30:00
+                     18000:
+                        ([ "test":1167852600, // 2007-01-03 19:30:00
+                           18000:"America/Resolute",
+                           21600:
+                              ([ "test":-218651400, // 1963-01-27 07:30:00
+                                 18000:"America/Indiana/Knox",
+                                 21600:"America/Rankin_Inlet",
+                              ]),
+                        ]),
+                     21600:
+                        ([ "test":-426016800, // 1956-07-02 06:00:00
+                           18000:
+                              ([ "test":-964503000, // 1939-06-09 18:30:00
+                                 18000:"America/Chicago",
+                                 21600:"America/Winnipeg",
+                              ]),
+                           21600:"America/Rainy_River",
+                        ]),
                   ]),
                21600:
-                  ([ "test":-704937600, // 1947-08-31 00:00:00
-                     0:"America/Rankin_Inlet",
+                  ([ "test":391635000, // 1982-05-30 19:30:00
                      18000:
-                        ([ "test":-1067832000, // 1936-02-29 20:00:00
-                           18000:"America/Chicago",
-                           21600:"America/Winnipeg",
+                        ([ "test":407786400, // 1982-12-03 18:00:00
+                           18000:"America/Cancun",
+                           21600:"America/Merida",
                         ]),
                      21600:
-                        ([ "test":-880214400, // 1942-02-09 08:00:00
-                           0:"America/Resolute",
-                           18000:"America/Rainy_River",
-                        ]),
-                  ]),
-            ]),
-         21600:
-            ([ "test":877813200, // 1997-10-25 21:00:00
-               14400:"America/Cancun",
-               18000:
-                  ([ "test":378201600, // 1981-12-26 08:00:00
-                     18000:"America/Merida",
-                     21600:
-                        ([ "test":1001797200, // 2001-09-29 21:00:00
+                        ([ "test":583826400, // 1988-07-02 06:00:00
                            18000:
-                              ([ "test":-1234807200, // 1930-11-15 06:00:00
+                              ([ "test":-1428946200, // 1924-09-20 06:30:00
                                  21600:"America/Matamoros",
                                  25200:"America/Monterrey",
                               ]),
                            21600:"America/Mexico_City",
                         ]),
                   ]),
+            ]),
+         21600:
+            ([ "test":1077048000, // 2004-02-17 20:00:00
+               18000:"Pacific/Easter",
                21600:
-                  ([ "test":105084000, // 1973-05-01 06:00:00
+                  ([ "test":133421400, // 1974-03-25 05:30:00
                      18000:"America/Managua",
                      21600:
-                        ([ "test":-1822500432, // 1912-04-01 05:52:48
-                           20173:"America/Costa_Rica",
-                           20932:"America/Tegucigalpa",
-                           21408:"America/El_Salvador",
-                           21600:"America/Belize",
-                           21724:"America/Guatemala",
-                           25200:"America/Regina",
+                        ([ "test":-289958400, // 1960-10-24 00:00:00
+                           19800:"America/Belize",
+                           21600:
+                              ([ "test":-1581660034, // 1919-11-18 17:59:26
+                                 20173:"America/Costa_Rica",
+                                 20932:"America/Tegucigalpa",
+                                 21408:"America/El_Salvador",
+                                 21600:"America/Guatemala",
+                                 25200:"America/Regina",
+                              ]),
+                        ]),
+                  ]),
+               25200:
+                  ([ "test":1685566800, // 2023-05-31 21:00:00
+                     18000:"America/Ojinaga",
+                     21600:
+                        ([ "test":-1530518400, // 1921-07-02 16:00:00
+                           25460:"America/Chihuahua",
+                           25556:"America/Ciudad_Juarez",
                         ]),
                   ]),
             ]),
-         25200:
-            ([ "test":1669788000, // 2022-11-30 06:00:00
-               21600:
-                  ([ "test":-1514739601, // 1922-01-01 06:59:59
-                     25060:"America/Ojinaga",
-                     25460:"America/Chihuahua",
-                  ]),
-               25200:"America/Ciudad_Juarez",
-            ]),
       ]),
    25200:
-      ([ "test":1289073600, // 2010-11-06 20:00:00
+      ([ "test":1535439600, // 2018-08-28 07:00:00
          18000:
-            ([ "test":719956800, // 1992-10-24 20:00:00
-               18000:"America/North_Dakota/Center",
+            ([ "test":1168763400, // 2007-01-14 08:30:00
                21600:
-                  ([ "test":1067112000, // 2003-10-25 20:00:00
-                     18000:"America/North_Dakota/New_Salem",
+                  ([ "test":893577600, // 1998-04-26 08:00:00
+                     18000:"America/North_Dakota/Center",
+                     21600:"America/North_Dakota/New_Salem",
+                  ]),
+               25200:
+                  ([ "test":1279744200, // 2010-07-21 20:30:00
+                     18000:"America/Bahia_Banderas",
                      21600:"America/North_Dakota/Beulah",
                   ]),
             ]),
          21600:
-            ([ "test":129114000, // 1974-02-03 09:00:00
-               21600:
-                  ([ "test":70909200, // 1972-03-31 17:00:00
-                     21600:"America/Swift_Current",
-                     25200:
-                        ([ "test":-1577948400, // 1919-12-31 17:00:00
-                           25200:"America/Denver",
-                           28800:"America/Boise",
-                        ]),
-                  ]),
+            ([ "test":973101600, // 2000-11-01 18:00:00
+               18000:"America/Cambridge_Bay",
+               21600:"America/Swift_Current",
                25200:
-                  ([ "test":-873828000, // 1942-04-24 06:00:00
-                     21600:
-                        ([ "test":941313600, // 1999-10-30 20:00:00
-                           18000:"America/Cambridge_Bay",
-                           21600:"America/Edmonton",
+                  ([ "test":127684800, // 1974-01-17 20:00:00
+                     21600:"America/Denver",
+                     25200:
+                        ([ "test":332798400, // 1980-07-18 20:00:00
+                           21600:
+                              ([ "test":-1735225984, // 1915-01-06 08:46:56
+                                 25200:"America/Edmonton",
+                                 28800:"America/Boise",
+                              ]),
+                           25200:"America/Mazatlan",
                         ]),
-                     25200:"America/Bahia_Banderas",
                   ]),
             ]),
          25200:
-            ([ "test":-1627833600, // 1918-06-02 08:00:00
-               21600:"America/Phoenix",
-               25200:"America/Creston",
-               25540:"America/Mazatlan",
-               26632:"America/Hermosillo",
+            ([ "test":867826800, // 1997-07-02 07:00:00
+               21600:"America/Hermosillo",
+               25200:
+                  ([ "test":-75445200, // 1967-08-11 19:00:00
+                     21600:"America/Phoenix",
+                     25200:"America/Creston",
+                  ]),
             ]),
       ]),
    28800:
-      ([ "test":1446372000, // 2015-11-01 10:00:00
+      ([ "test":1576096200, // 2019-12-11 20:30:00
          25200:
-            ([ "test":291744000, // 1979-03-31 16:00:00
-               25200:
-                  ([ "test":1787248800, // 2026-08-20 18:00:00
+            ([ "test":189120600, // 1975-12-29 21:30:00
+               25200:"America/Dawson_Creek",
+               28800:
+                  ([ "test":304893000, // 1979-08-30 20:30:00
                      21600:"America/Inuvik",
-                     25200:"America/Dawson_Creek",
+                     25200:"America/Fort_Nelson",
                   ]),
-               28800:"America/Fort_Nelson",
             ]),
          28800:
-            ([ "test":1604163600, // 2020-10-31 17:00:00
+            ([ "test":110448000, // 1973-07-02 08:00:00
                25200:
-                  ([ "test":-608144400, // 1950-09-24 07:00:00
-                     25200:
-                        ([ "test":-2717640000, // 1883-11-18 20:00:00
+                  ([ "test":-641147400, // 1949-09-07 07:30:00
+                     25200:"America/Vancouver",
+                     28800:
+                        ([ "test":-1215102600, // 1931-07-01 07:30:00
+                           25200:"America/Tijuana",
                            28800:"America/Los_Angeles",
-                           29548:"America/Vancouver",
                         ]),
-                     28800:"America/Tijuana",
-                     32400:"America/Whitehorse",
                   ]),
-               28800:"America/Ensenada",
+               28800:
+                  ([ "test":-139503600, // 1965-07-31 09:00:00
+                     25200:"America/Whitehorse",
+                     28800:"America/Ensenada",
+                  ]),
             ]),
          32400:
-            ([ "test":325620000, // 1980-04-26 18:00:00
-               28800:
-                  ([ "test":438966000, // 1983-11-29 15:00:00
+            ([ "test":333540000, // 1980-07-27 10:00:00
+               25200:
+                  ([ "test":437691600, // 1983-11-14 21:00:00
                      28800:"America/Metlakatla",
                      32400:"America/Sitka",
                   ]),
-               32400:"America/Juneau",
+               28800:"America/Juneau",
             ]),
       ]),
    30600:"Pacific/Pitcairn",
    32400:
-      ([ "test":1604163600, // 2020-10-31 17:00:00
+      ([ "test":1021622400, // 2002-05-17 08:00:00
          25200:"America/Dawson",
          28800:"America/Yakutat",
          32400:"Pacific/Gambier",
       ]),
    34200:"Pacific/Marquesas",
    36000:
-      ([ "test":436294800, // 1983-10-29 17:00:00
-         28800:"America/Anchorage",
+      ([ "test":202429800, // 1976-05-31 22:30:00
+         32400:"America/Anchorage",
          36000:
-            ([ "test":-1155436200, // 1933-05-21 21:30:00
+            ([ "test":-933793200, // 1940-05-30 05:00:00
                36000:"Pacific/Tahiti",
                37800:"Pacific/Honolulu",
             ]),
@@ -2122,20 +2089,23 @@ mapping timezone_expert_tree =
    37800:"Pacific/Rarotonga",
    38400:"Pacific/Kiritimati",
    39600:
-      ([ "test":1325242800, // 2011-12-30 11:00:00
-         -50400:"Pacific/Apia",
-         -46800:"Pacific/Fakaofo",
-         32400:"America/Nome",
-         36000:"America/Adak",
+      ([ "test":1341021600, // 2012-06-30 02:00:00
+         -46800:
+            ([ "test":1325241000, // 2011-12-30 10:30:00
+               -50400:"Pacific/Apia",
+               39600:"Pacific/Fakaofo",
+            ]),
+         28800:"America/Nome",
+         32400:"America/Adak",
          39600:
-            ([ "test":-428504400, // 1956-06-03 11:00:00
+            ([ "test":-424575000, // 1956-07-18 22:30:00
                36000:"Pacific/Midway",
                39600:"Pacific/Pago_Pago",
                40800:"Pacific/Niue",
             ]),
       ]),
    43200:
-      ([ "test":307627200, // 1979-10-01 12:00:00
+      ([ "test":526780800, // 1986-09-11 00:00:00
          39600:"Pacific/Kanton",
          43200:"Pacific/Kwajalein",
       ]),
