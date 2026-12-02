@@ -178,18 +178,20 @@ static void rex( int w, enum amd64_reg r, int x, enum amd64_reg b )
 }
 
 
-static void offset_modrm_sib( int offset, int r, int m )
+static void offset_modrm_sib( ptrdiff_t offset, int r, int m )
 {
   /* OFFSET */
   if( offset < -128  || offset > 127 )
   {
+    if( offset < -0x80000000LL || offset > 0x7fffffffLL )
+      Pike_fatal("AMD64 memory displacement out of range.\n");
     modrm_sib( 2, r, m );
-    id( offset );
+    id( (INT32)offset );
   }
   else if( offset || (m&7) == P_REG_RSP || (m&7) == P_REG_RBP )
   {
     modrm_sib( 1, r, m );
-    ib( offset );
+    ib( (char)offset );
   }
   else
   {
@@ -466,7 +468,7 @@ static void neg_reg( enum amd64_reg reg )
 }
 #endif
 
-static void mov_imm_reg( long imm, enum amd64_reg reg )
+static void mov_imm_reg( ptrdiff_t imm, enum amd64_reg reg )
 {
   if( !imm )
   {
@@ -477,28 +479,28 @@ static void mov_imm_reg( long imm, enum amd64_reg reg )
   {
     rex(1,0,0,reg);
     opcode(0xb8 | (reg&0x7)); /* mov imm64 -> reg64 */
-    id( (imm & 0xffffffffLL) );
-    id( ((imm >> 32)&0xffffffffLL) );
+    id( (INT32)imm );
+    id( (INT32)((UINT64)imm >> 32) );
   }
   else if( imm > 0 )
   {
     rex(0,0,0,reg);
     opcode( 0xc7 ); /* mov imm32 -> reg/m 32, SE*/
     modrm( 3,0,reg );
-    id( (int)imm  );
+    id( (INT32)imm );
   }
   else
   {
     rex(1,0,0,reg);
     opcode( 0xc7 ); /* mov imm32 -> reg/m 64, SE*/
     modrm( 3,0,reg );
-    id( (int)imm  );
+    id( (INT32)imm );
   }
 }
 
 /* static void mov_ptr_reg( void *x, enum amd64_reg reg ) */
 /* { */
-/*     mov_imm_reg( (long)x, reg ); */
+/*     mov_imm_reg( (ptrdiff_t)x, reg ); */
 /* } */
 
 static void mov_mem128_reg( enum amd64_reg from_reg, int offset, enum amd64_reg to_reg )
@@ -647,14 +649,14 @@ static void PIKE_UNUSED_ATTRIBUTE mov_imm_mem16( short imm, enum amd64_reg to_re
 
 
 
-static void mov_imm_mem( long imm, enum amd64_reg to_reg, ptrdiff_t offset )
+static void mov_imm_mem( ptrdiff_t imm, enum amd64_reg to_reg, ptrdiff_t offset )
 {
   if( imm >= -0x80000000LL && imm <= 0x7fffffffLL )
   {
     rex( 1, 0, 0, to_reg );
     opcode( 0xc7 ); /* mov imm32 -> r/m64 (sign extend)*/
     offset_modrm_sib( offset, 0, to_reg );
-    id( imm );
+    id( (INT32)imm );
   }
   else
   {
@@ -959,12 +961,12 @@ static void call_imm( void *ptr )
   size_t addr = (size_t)ptr;
   if( (addr & ~0x7fffffffLL) && !(addr & ~0x3fffffff8LL) )
   {
-    mov_imm_reg( addr>>3, P_REG_RAX);
+    mov_imm_reg( (ptrdiff_t)(addr >> 3), P_REG_RAX);
     shl_reg_imm( P_REG_RAX, 3 );
   }
   else
   {
-    mov_imm_reg(addr, P_REG_RAX );
+    mov_imm_reg( (ptrdiff_t)addr, P_REG_RAX );
   }
   call_reg( P_REG_RAX );
 }
@@ -1037,7 +1039,7 @@ static void sub_reg_reg( enum amd64_reg reg, enum amd64_reg reg2 )
 }
 
 /* dst += *(src+off) */
-static void add_reg_mem( enum amd64_reg dst, enum amd64_reg src, long off )
+static void add_reg_mem( enum amd64_reg dst, enum amd64_reg src, ptrdiff_t off )
 {
   rex(1,dst,0,src);
   opcode( 0x3 );
@@ -1046,7 +1048,7 @@ static void add_reg_mem( enum amd64_reg dst, enum amd64_reg src, long off )
 
 
 /* dst -= *(src+off) */
-static void sub_reg_mem( enum amd64_reg dst, enum amd64_reg src, long off )
+static void sub_reg_mem( enum amd64_reg dst, enum amd64_reg src, ptrdiff_t off )
 {
   rex(1,dst,0,src);
   opcode( 0x2b );
@@ -1055,7 +1057,7 @@ static void sub_reg_mem( enum amd64_reg dst, enum amd64_reg src, long off )
 
 
 /* dst = src + imm32  (LEA, does not set flags!) */
-static void add_reg_imm_reg( enum amd64_reg src, long imm32, enum amd64_reg dst )
+static void add_reg_imm_reg( enum amd64_reg src, ptrdiff_t imm32, enum amd64_reg dst )
 {
   if( imm32 > 0x7fffffffLL ||
       imm32 <-0x80000000LL)
@@ -1064,7 +1066,7 @@ static void add_reg_imm_reg( enum amd64_reg src, long imm32, enum amd64_reg dst 
   if( src == dst )
   {
     if( !imm32 ) return;
-    add_reg_imm( src, imm32 );
+    add_reg_imm( src, (INT32)imm32 );
   }
   else
   {
@@ -1275,8 +1277,8 @@ void amd64_ins_entry(void)
   amd64_flush_code_generator_state();
 
   if( PIKE_PC - orig_ppc != ENTRY_PROLOGUE_SIZE ) /* sanity check */
-    Pike_fatal("ENTRY_PROLOGUE_SIZE incorrectly set, should be 0x%lx\n",
-               (unsigned long)(PIKE_PC-orig_ppc) );
+    Pike_fatal("ENTRY_PROLOGUE_SIZE incorrectly set, should be 0x%"PRINTSIZET"x\n",
+               PIKE_PC - orig_ppc );
 }
 
 void amd64_flush_code_generator_state(void)
@@ -1552,8 +1554,8 @@ void amd64_assign_svalue_no_free( enum amd64_reg dst, enum amd64_reg src, ptrdif
   /* Copy src -> dst */
   mov_mem_reg(src, src_offset, P_REG_RAX);
   mov_reg_mem(P_REG_RAX, dst, 0 );
-  mov_mem_reg(src, src_offset+sizeof(long), P_REG_RAX);
-  mov_reg_mem(P_REG_RAX, dst, sizeof(long) );
+  mov_mem_reg(src, src_offset + (ptrdiff_t)sizeof(INT64), P_REG_RAX);
+  mov_reg_mem(P_REG_RAX, dst, sizeof(INT64) );
 }
 
 void amd64_assign_local( int b )
@@ -1576,7 +1578,7 @@ static void amd64_push_string(int strno, int subtype)
   struct pike_string *str = Pike_compiler->new_program->strings[strno];
   amd64_load_sp_reg();
 
-  mov_imm_reg((INT64)str,P_REG_RAX);
+  mov_imm_reg((ptrdiff_t)str, P_REG_RAX);
   mov_imm_mem((subtype<<16) | PIKE_T_STRING, sp_reg, SVAL(0).type);
   mov_reg_mem(P_REG_RAX,sp_reg,SVAL(0).value);
   add_imm_mem(1, P_REG_RAX,OFFSETOF(pike_string, refs));
@@ -1771,21 +1773,21 @@ static void amd64_ins_branch_check_threads_etc(int code_only)
 
   if( !branch_check_threads_update_etc )
   {
+    size_t counter_addr = (size_t)&fast_check_threads_counter;
+
     /* Create update + call to branch_check_threads_etc */
     if( !code_only )
       jmp( &label_A );
     branch_check_threads_update_etc = PIKE_PC;
-    if( (unsigned long long)&fast_check_threads_counter < 0x7fffffffULL )
+    if( counter_addr < 0x7fffffffU )
     {
       /* Short pointer. */
       clear_reg( P_REG_RAX );
-      add_mem32_imm( P_REG_RAX,
-                     (int)(ptrdiff_t)&fast_check_threads_counter,
-                     0x80 );
+      add_mem32_imm( P_REG_RAX, (INT32)counter_addr, 0x80 );
     }
     else
     {
-      mov_imm_reg( (long)&fast_check_threads_counter, P_REG_RAX);
+      mov_imm_reg( (ptrdiff_t)counter_addr, P_REG_RAX);
       add_mem_imm( P_REG_RAX, 0, 0x80 );
     }
     mov_imm_reg( (ptrdiff_t)branch_check_threads_etc, P_REG_RAX );
