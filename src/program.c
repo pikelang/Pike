@@ -3642,7 +3642,7 @@ void fixate_program(void)
       found = low_find_lfun(p, n);
       if (found != -1) {
 	if (!lfuns[n>>4]) {
-	  lfuns[n>>4] = num_lfuns;
+          lfuns[n>>4] = (INT16)num_lfuns;
 	  num_lfuns += n & 0x0f;
 	}
 	lfuns[lfuns[n>>4] + (n & 0x0f)] = found;
@@ -11963,7 +11963,9 @@ PMOD_EXPORT void simple_add_reverse_symbol(const char *sym, void *addr)
 
 PMOD_EXPORT void init_reverse_symbol_table()
 {
+#ifdef PIKE_USE_MACHINE_CODE
   int op;
+#endif
 
   if (reverse_symbol_table) return;
   reverse_symbol_table = allocate_mapping(256);

@@ -524,7 +524,8 @@ INT32 assemble(int store_linenumbers)
     ins_data(0);
   }
 
-  entry_point = PIKE_PC;
+  if (PIKE_PC > MAX_INT32) Pike_error("Program entry point out of range.\n");
+  entry_point = (INT32)PIKE_PC;
 
 #ifdef PIKE_DEBUG
   synch_depth = 0;

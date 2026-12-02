@@ -4828,7 +4828,7 @@ string_segment: TOK_STRING
       struct identifier *id =
 	ID_FROM_INT(Pike_compiler->new_program, f->current_function_number);
       if (!id->name->size_shift) {
-	int len;
+        size_t len;
 	if ((len = strlen(id->name->str)) == id->name->len) {
 	  /* Most common case. */
 	  $$ = mkstrnode(id->name);

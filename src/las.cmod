@@ -780,7 +780,7 @@ static int apply_opt_flags_for_ref(struct program *prog, int fun)
       DECLARE_CYCLIC();
       struct svalue *s = &p->constants[id->func.const_info.offset].sval;
       int ret;
-      if ((ret = (size_t)BEGIN_CYCLIC(p, s))) {
+      if ((ret = (int)(size_t)BEGIN_CYCLIC(p, s))) {
 	return ret;
       }
       SET_CYCLIC_RET(OPT_SIDE_EFFECT | OPT_EXTERNAL_DEPEND);
@@ -5260,8 +5260,8 @@ static void check_evaluation_time(struct callback *UNUSED(cb), void *tmp, void *
 ptrdiff_t eval_low(node *n,int print_error)
 {
   unsigned INT16 num_strings, num_constants;
-  unsigned INT32 num_program;
-  size_t jump;
+  size_t num_program;
+  INT32 jump;
   struct svalue *save_sp = Pike_sp;
   ptrdiff_t ret;
   struct program *prog = Pike_compiler->new_program;
