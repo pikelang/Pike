@@ -157,7 +157,8 @@ static void bind_arguments(sqlite3 *db,
         if( get_memory_object_memory(k->val.u.object, &ptr, &len, NULL)!=
             MEMOBJ_NONE )
         {
-          ERR(sqlite3_bind_blob(stmt, idx, ptr, len, SQLITE_STATIC), db);
+          if (len > INT_MAX) Pike_error("Blob is too large.\n");
+          ERR(sqlite3_bind_blob(stmt, idx, ptr, (int)len, SQLITE_STATIC), db);
           break;
         }
       }
