@@ -51,6 +51,58 @@ test_dwim("2002-11-19T07:04:03")
 test_dwim("20021119 070403 GMT","GMT")
 test_dwim("20021119 070403")
 
+dnl Weekday-based UNTIL clauses and their time-of-day suffixes.
+test_any_equal([[
+  object zone = Calendar.Timezone["America/Ciudad_Juarez"];
+  int change = Calendar.ISO_UTC.Second(1998, 4, 5, 9, 0, 0)->unix_time();
+  return ({ zone->tz_ux(change - 1), zone->tz_ux(change) });
+]], ({ ({ 21600, "CST" }), ({ 21600, "MDT" }) }))
+test_any_equal([[
+  object zone = Calendar.Timezone["Europe/Dublin"];
+  int change = Calendar.ISO_UTC.Second(1925, 9, 20, 2, 0, 0)->unix_time();
+  return ({ zone->tz_ux(change - 1), zone->tz_ux(change) });
+]], ({ ({ -3600, "IST" }), ({ 0, "GMT" }) }))
+
+dnl %z uses the actual offset including the rule's half-hour SAVE.
+test_any_equal([[
+  int when = Calendar.ISO_UTC.Day(1942, 5, 1)->unix_time();
+  return Calendar.Timezone["Asia/Colombo"]->tz_ux(when);
+]], ({ -21600, "+06" }))
+
+dnl A nonempty rule letter does not necessarily mean daylight saving.
+test_any_equal([[
+  int when = Calendar.ISO_UTC.Day(1944, 12, 31)->unix_time();
+  return Calendar.Timezone["America/Barbados"]->tz_ux(when);
+]], ({ 14400, "AST" }))
+dnl A local January 1 rule can take effect in December UTC.
+test_any_equal([[
+  int when = Calendar.ISO_UTC.Second(1945, 12, 31, 12, 0, 0)->unix_time();
+  return Calendar.Timezone["Pacific/Auckland"]->tz_ux(when);
+]], ({ -43200, "NZST" }))
+
+test_equal(Calendar.Timezone["Etc/GMT+1"]->tz_ux(0), ({ 3600, "-01" }))
+test_equal(Calendar.Timezone["Etc/GMT-2"]->tz_ux(0), ({ -7200, "+02" }))
+
+test_any_equal([[
+  object compiler = Calendar.Timezone.Runtime_timezone_compiler;
+  object zone = compiler->ZoneCompiler("Test/Until", ({
+    "-4:00\t-0:30\t%z\t2000 Apr Sun>=1 -1:30u",
+    "+5:30:45\t-\t%z",
+  }), ({ "Test/Until" }))->compile();
+  int change = Calendar.ISO_UTC.Second(2000, 4, 1, 22, 30, 0)->unix_time();
+  return ({ zone->tz_ux(change - 1), zone->tz_ux(change) });
+]], ({ ({ 16200, "-0430" }), ({ -19845, "+053045" }) }))
+test_eval_error([[
+  object compiler = Calendar.Timezone.Runtime_timezone_compiler;
+  compiler->ZoneCompiler("Test/Invalid", ({ "5:30junk\t-\t%z" }),
+                         ({ "Test/Invalid" }))->compile();
+]])
+test_any_equal([[
+  return Calendar.mkexpert()->generate_expert_tree(({
+    Calendar.Timezone["Etc/GMT+1"], Calendar.Timezone["Etc/GMT-2"],
+  }));
+]], ([ "test":0, 3600:"-01", -7200:"+02" ]))
+
 define(test_http,[[
   test_eq(Calendar.ISO.http_time($1)->format_time(),$2)
 ]])

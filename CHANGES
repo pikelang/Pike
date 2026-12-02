@@ -13,6 +13,12 @@ o Stdio.File
   Fixed cleanup of scatter/gather write buffers on write errors, which
   could cause a fatal cleanup-stack mismatch in debug builds.
 
+o Calendar
+
+  Fixed weekday-based timezone transitions, signed offsets, and numeric
+  abbreviations in the timezone parser and generator. The generator
+  preserves its output files if an input is missing or invalid.
+
 o Concurrent.Future
 
   delay() now preserves an explicitly assigned backend throughout its

@@ -22,6 +22,7 @@ object tzrules; // needed to make timezones, compiled below
 mapping rules=([]);
 mapping zones=([]);
 mapping links=([]);
+mapping links_backward=([]);
 array arules=({});
 array azones=({});
 
@@ -44,46 +45,7 @@ void add_abbr(string abbr, string zone, int until)
    zones[until] += ({ zone });
 }
 
-int parse_offset(string t)
-{
-   int h,m,s;
-   string res;
-
-   if (t=="0") return 0;
-
-   res="";
-   if (sscanf(t,"-%d:%d:%d%s",h,m,s,res)&&res=="")
-      return -(h*3600+m*60+s);
-   res="";
-   if (sscanf(t,"-%d:%d%s",h,m,res)&&res=="")
-      return -(h*3600+m*60);
-   res="";
-   if (sscanf(t,"%d:%d:%d%s",h,m,s,res)&&res=="")
-      return h*3600+m*60+s;
-   res="";
-   if (sscanf(t,"-%d:%d%s",h,m,res)&&res=="")
-      return h*3600+m*60;
-
-   complain("failed to parse offset %O\n",t);
-}
-
-array parse_tod(string t)
-{
-   int h,m,s;
-   string res;
-
-   if (t=="0") return 0;
-
-   if (sscanf(t,"%d:%d:%d%s",h,m,s,res)==4)
-      return ({h*3600+m*60+s,res});
-   res="";
-   if (sscanf(t,"%d:%d%s",h,m,res)==3)
-      return ({h*3600+m*60,res});
-   if (sscanf(t,"%d%s",h,res)==2)
-      return ({h*3600,res});
-
-   complain("failed to parse time of day %O\n",t);
-}
+#include "tzparse.h"
 
 class Shift
 {
@@ -101,16 +63,9 @@ class Shift
 	 case 5:
 	    dayrule=think_day(a[0],a[1]);
 	    comment=a[0]+" "+a[1];
-	    // NB: The Morocco rule for 2011-07-31 has 0 as AT,
-	    //     while all others have 0:00.
-	    [time,timetype] = parse_tod(a[2]) || ({ 0, "" });
-	    switch (timetype)
-	    {
-	       case "": timetype="w"; break;
-	       case "s": case "u": case "w": break;
-	       default: complain("unknown time of day type %O\n",timetype);
-	    }
-	    offset=parse_offset(a[3]);
+
+            [time,timetype] = parse_tod(a[2]);
+            offset=parse_offset(a[3]);
 	    s=(a[4]=="-")?"":a[4];
 	    break;
 	 case 6:
@@ -281,6 +236,7 @@ class MyRule (string id)
    mapping rules=([]);
 
    multiset(string) symbols = (<>);
+   multiset(int) saves = (< 0 >);
 
    int amt=0;
 
@@ -313,6 +269,7 @@ class MyRule (string id)
 	 complain("big year\n");
 
       Shift sh=Shift(a[3..]);
+      saves[sh->offset] = 1;
 
       switch (a[2])
       {
@@ -472,27 +429,6 @@ class Zone (string id)
 {
    array rules=({});
 
-   protected string fmt_z(int offset)
-   {
-      int hour = offset/60;
-      int min = hour % 60;
-      string ret = "+";
-      if (hour < 0) {
-         hour = -hour;
-         if (min) {
-            min = 60 - min;
-            hour -= 60;
-         }
-         ret = "-";
-      }
-      hour /= 60;
-      ret += sprintf("%02d", hour);
-      if (min) {
-         ret += sprintf("%02d", min);
-      }
-      return ret;
-   }
-
    void add(string line)
    {
       array a= array_sscanf(line, replace("%s %s %s %s",
@@ -506,25 +442,30 @@ class Zone (string id)
 	  a[3],
 	  0, 0, "tz", 0}); // until
 
-      if (a[2] == "%z") {
-         a[2] = fmt_z(a[0]) + "/" + fmt_z(a[0] + 3600);
-      }
 
       a[5]=rule_shift(a);
       a[4]=clone_rule(a);
 
-      if (sizeof(a[2])) {
-	 int until = (a[5] == "forever")?0x7fffffff:(int)a[5];
-	 foreach(a[2]/"/", string fmt) {
-	    MyRule rule = global::rules[a[1]];
+      rules+=({a});
+   }
+
+   void collect_abbreviations()
+   {
+      foreach (rules, array a) {
+         if (!a[5]) a[5] = rule_shift(a);
+         int until = a[5] == "forever" ? 0x7fffffff : (int)a[5];
+         int save = fixed_save(a[1]);
+         MyRule rule = global::rules[a[1]];
+         if (undefinedp(save) && !rule)
+            complain("Missing rule %O for zone %O.\n", a[1], id);
+         if (has_value(a[2], "%z")) {
+            foreach (rule ? indices(rule->saves) : ({ save }), int delta)
+               add_abbr(replace(a[2], "%z", format_tz_offset(a[0] + delta)),
+                        id, until);
+            continue;
+         }
+         foreach(a[2]/"/", string fmt) {
             multiset(string) symbols = rule && rule->symbols;
-            if (!rule) {
-	       // Kludge for forward reference in tzdata2012c/europe
-	       // for Europe/Chisinau to the Romania rule.
-              symbols = ([
-                "Romania": (< "", "S" >),
-              ])[a[1]];
-            }
             if (has_value(fmt, "%s")) {
                if (!symbols) {
                   werror("Warning: Rule %O not found (yet).\n", a[1]);
@@ -538,100 +479,45 @@ class Zone (string id)
                      // Heuristic: sym should be a DST or similar abbreviation.
                      if (sizeof(sym) > 2) continue;
                   }
-		  add_abbr(sprintf(fmt, sym), id, until);
+                  add_abbr(sprintf(fmt, sym), id, until);
 	       }
             } else {
-	       add_abbr(fmt, id, until);
+               add_abbr(fmt, id, until);
             }
 	 }
       }
-
-      rules+=({a});
    }
 
    string clone_rule(array a)
    {
-      int h,m,s,roff=-17;
-      if (a[1]=="-") roff=0;
-      else if (sscanf(a[1],"-%d:%d:%d",h,m,s)==3) roff=h*3600+m*60+s;
-      else if (sscanf(a[1],"%d:%d:%d",h,m,s)==3) roff=h*3600+m*60+s;
-      else if (sscanf(a[1],"-%d:%d",h,m)==2) roff=h*3600+m*60;
-      else if (sscanf(a[1],"%d:%d",h,m)==2) roff=h*3600+m*60;
+      int save = fixed_save(a[1]);
+      if (undefinedp(save))
+         return sprintf("TZrules.%s(%d,%O)", FIXID(a[1]), -a[0], a[2]);
 
-      if (roff==-17) // based on DST rule 
-	 return sprintf(
-	    "TZrules.%s(%d,%O)",
-	    FIXID(a[1]),-a[0],a[2]);
-      else // simple timezone
-	 return sprintf(
-	    "Rule.Timezone(%d,%O)",
-	    -(roff+a[0]),a[2]);
+      int east = a[0] + save;
+      string name = a[2];
+      if (has_value(name, "%z"))
+         name = replace(name, "%z", format_tz_offset(east));
+      return sprintf("Rule.Timezone(%d,%O)", -east, name);
    }
 
-   string rule_shift(array a)
+   string|int(0..0) rule_shift(array a)
    {
-      if (a[3]=="" || a[3][0]=='#') return "forever";
+      array(int|string)|int(0..0) until = parse_until(a[3]);
+      if (!until) return "forever";
 
-      string in=a[3];
-      sscanf(in,"until %s",in);
-      sscanf(in,"%s#",in);
+      int wall = [int]until[0];
+      if (until[1] == "u") return (string)wall;
+      int standard = wall - a[0];
+      if (until[1] == "s") return (string)standard;
 
-//        werror("%O\n",in);
+      int save = fixed_save(a[1]);
+      if (!undefinedp(save)) return (string)(standard - save);
 
-      int y,d=1,t=0;
-      string mn="Jan",ty="w";
-      if (sscanf(in,"%d%*[ \t]%s%*[ \t]%d%*[ \t]%[^# \t]",
-		 y,mn,d,string tod)==7 &&
-	  tod!="")
-	 [t,ty]=parse_tod(tod);
-      else if (!(sscanf(in,"%d%*[ \t]%[A-Za-z]%*[ \t]%d",y,mn,d)==5 ||
-		 (sscanf(in,"%d%*[ \t]%[A-Za-z]",y,mn)==3 && mn!="") ||
-		 (mn="Jan",sscanf(in,"%d",y))))
-      {
-//  	 werror("%O\n",array_sscanf(in,"%d%*[ \t]%[A-Za-z]"));
-	 complain("failed to understand UNTIL %O\n",in);
-	 y=2000;
-      }
-
-      int utc0=Year(y)->month(mn)->day(d)->unix_time();
-      switch (ty)
-      {
-	 case "u":     // utc time
-//  	    a[3]=sprintf("[%d+%d=%d] %s\n",utc0,t,utc0+t,a[3]);
-	    return (string)(utc0+t); break;  
-	 case "s":     // local standard time
-//  	    a[3]=sprintf("[%d+%d-%d=%d] %s\n",utc0,t,a[0],utc0+t-a[0],a[3]);
-	    return (string)(utc0+t-a[0]); break; 
-	 case "w": case "":       // with rule; check rule
-	    int h,m,s,roff=-17;
-	    if (a[1]=="-") roff=0;
-	    else if (sscanf(a[1],"-%d:%d:%d",h,m,s)==3) roff=h*3600+m*60+s;
-	    else if (sscanf(a[1],"%d:%d:%d",h,m,s)==3) roff=h*3600+m*60+s;
-	    else if (sscanf(a[1],"-%d:%d",h,m)==2) roff=h*3600+m*60;
-	    else if (sscanf(a[1],"%d:%d",h,m)==2) roff=h*3600+m*60;
-
-	    if (roff==-17) // based on DST rule
-	    {
-	       if (!tzrules) return 0; // can't do that now
-	       object|program rules=tzrules[FIXID(a[1])];
-	       if (!rules)
-	       {
-		  werror("ERROR: Missing rule %O (used in Zone %O)\n",a[1],id);
-		  return "[err]";
-	       }
-	       rules=rules(-a[0],"-");
-
-	       roff=rules->tz_jd(Year(y)->month(mn)->day(d)->julian_day())[0];
-
-//  	       werror("Using %O:%O\n",rules,roff);
-
-	       return (string)(utc0+t-roff); 
-	    }
-	    return (string)(utc0+t-a[0]-roff); 
-
-	 default:
-	    complain("unknown time of day modifier %O\n",ty);
-      }
+      if (!tzrules) return 0; // Rules have yet to be compiled.
+      program rule = tzrules[FIXID(a[1])];
+      if (!rule) complain("Missing rule %O for zone %O.\n", a[1], id);
+      return (string)rule(-a[0], "-")->utc_at_wall_until(wall);
    }
 
    string dump()
@@ -710,11 +596,8 @@ void collect_rules(string file)
    int n=0;
    werror("reading %O...\n",file);
    string s=Stdio.read_bytes(file),t;
-   if (!s) 
-   {
-      werror("%s:-: Failed to open file: %s\n",file,strerror(errno()));
-      return;
-   }
+   if (!s)
+      error("%s: Failed to open file: %s.\n", file, strerror(errno()));
 
    Zone lastz;
    MyRule lastr;
@@ -727,8 +610,11 @@ void collect_rules(string file)
 	 if (line[..0]!="#") 
 	    if (sscanf(line,"Zone%*[ \t]%[^ \t]%*[ \t]%s",s,t)==4)
 	    {
-	       if (zones[s]) lastz=zones[s]->add(t);
-	       else (lastz=zones[s]=Zone(s))->add(t),azones+=({lastz});
+               if (!(lastz = zones[s])) {
+                  lastz = zones[s] = Zone(s);
+                  azones += ({ lastz });
+               }
+               lastz->add(t);
 	    }
 	    else if (sscanf(line,"Rule%*[ \t]%[^ \t]%*[ \t]%s",s,t)==4)
 	    {
@@ -738,11 +624,12 @@ void collect_rules(string file)
 	    }
 	    else if (sscanf(line,"Link%*[ \t]%[^ \t]%*[ \t]%[^ \t]",s,t)==4)
 	    {
-	 // link t to s
-	       if (links[s]) links[s]+=({t});
-	       else links[s]=({t});
-	    }
-	    else if (sscanf(line,"%*[ \t]%[-0-9]%s",s,t)==3 && sizeof(s))
+               if (links_backward[t])
+                  links[links_backward[t]] -= ({ t });
+               links[s] += ({ t });
+               links_backward[t] = s;
+            }
+            else if (sscanf(line,"%*[ \t]%[-+0-9]%s",s,t)==3 && sizeof(s))
 	    {
 	       if (!lastz) complain("implicit zone line w/o zone\n");
 	       lastz->add(s+t);
@@ -755,11 +642,18 @@ void collect_rules(string file)
 	       complain("unknown keyword %O...\n",line[..10]);
       };
       if (err)
-	 if (stringp(err))
-	    werror("%s:%d: %s",file,n,err);
-	 else
-	    throw(err);
+         error("%s:%d: %s", file, n,
+               stringp(err) ? err : describe_error(err));
    }
+}
+
+protected void write_generated(string filename, string source)
+{
+   string data = source;
+   werror("Writing %s (%d bytes)...\n", filename, sizeof(data));
+   mv(filename, filename + "~");
+   if (Stdio.write_file(filename, data) != sizeof(data))
+      error("Failed to write %s.\n", filename);
 }
 
 int main(int ac,array(string) am)
@@ -770,6 +664,7 @@ int main(int ac,array(string) am)
       werror("defaulting to reading zonefiles from %s...",
 	     combine_path(__FILE__, "../tzdata"));
       files = get_dir(combine_path(__FILE__, "../tzdata"));
+      if (!files) error("Failed to list the bundled tzdata directory.\n");
       files = filter(files,
                      lambda(string fname) {
                         if ((< ".gitignore", "Makefile", "Theory", "calendars",
@@ -792,6 +687,7 @@ int main(int ac,array(string) am)
       });
    }
    map(files, collect_rules);
+   if (!sizeof(azones)) error("No timezone definitions found.\n");
 
    write("thinking...\n");
 
@@ -802,7 +698,7 @@ int main(int ac,array(string) am)
       t+=r->dump();
 
    mixed err = catch {
-         tzrules=compile_string(t)();
+         tzrules=compile_string(t, combine_path(__DIR__, "TZrules.pmod"))();
       };
    if (err) {
       foreach((t/"\n")[..<1]; int i; string line) {
@@ -811,10 +707,8 @@ int main(int ac,array(string) am)
       exit(1);
    }
 
-   mv("TZrules.pmod","TZrules.pmod~");
-   werror("writing TZrules.pmod (%d bytes)...",sizeof(t));
-   Stdio.File("TZrules.pmod","wtc")->write(t);
-   werror("\n");
+   string rule_source = t;
+   foreach (azones, Zone z) z->collect_abbreviations();
 
    t="// ----------------------------------------------------------------\n"
       "// Timezones\n"
@@ -836,8 +730,9 @@ int main(int ac,array(string) am)
 	    t+=z->dump();
 	    if (links[z->id])
 	       foreach(links[z->id],string s)
-		  t+="Rule.Timezone "+FIXID(s)+"="+
-		     FIXID(z->id)+";\n";
+                  if (!zones[s])
+                     t += "Rule.Timezone " + FIXID(s) + "=" +
+                          FIXID(z->id) + ";\n";
 	 }
    };
    if (err) if (stringp(err)) error(err); else throw(err);
@@ -855,8 +750,9 @@ int main(int ac,array(string) am)
 	    t+=z->dump();
 	    if (links[z->id])
 	       foreach(links[z->id],string s)
-		  t+="constant "+FIXID(s)+"="+
-		     FIXID(z->id)+";\n";
+                  if (!zones[s])
+                     t += "constant " + FIXID(s) + "=" +
+                          FIXID(z->id) + ";\n";
 	    t+="\n";
 	 }
    };
@@ -865,10 +761,7 @@ int main(int ac,array(string) am)
    t+=("\n"
        "// "+"-"*70+"\n");
 
-   mv("TZs.h","TZs.h~");
-   werror("writing TZs.h (%d bytes)...",sizeof(t));
-   Stdio.File("TZs.h","wtc")->write(t);
-   werror("\n");
+   string zone_source = t;
 
    mapping zs=([]);
    foreach (azones,Zone z)
@@ -877,6 +770,7 @@ int main(int ac,array(string) am)
 
    // Read and parse the original TZnames.pmod file.
    string orig_names = Stdio.read_bytes("TZnames.pmod");
+   if (!orig_names) error("Failed to read TZnames.pmod.\n");
    array(string) fragments = orig_names/" zones=";
    if (sizeof(fragments) == 1) fragments = orig_names/" zones =";
    if (sizeof(fragments) > 2)
@@ -897,7 +791,7 @@ int main(int ac,array(string) am)
       t +=
 	 sprintf("   %-13s({%-=60s\n",
 		 sprintf("%O:",co),
-		 map(zs[co],lambda(string s) { return sprintf("%O",s); })
+                 map(zs[co] || ({}),lambda(string s) { return sprintf("%O",s); })
 		 *", "+"}),");
       zone_names[co] = 0;
    }
@@ -965,17 +859,18 @@ int main(int ac,array(string) am)
      t2 = t;
    }
    
-   mv("TZnames.pmod","TZnames.pmod~");
-   werror("writing TZnames.pmod (%d bytes)...",sizeof(t));
-   Stdio.File("TZnames.pmod","wtc")->write(t);
-   werror("\n");
+   write_generated("TZrules.pmod", rule_source);
+   write_generated("TZs.h", zone_source);
+   write_generated("TZnames.pmod", t);
 
    return 0;
 }
 
 
 string TZrules_base=
-#{// ----------------------------------------------------------------
+#{#include "tzoffset.h"
+
+// ----------------------------------------------------------------
 // Daylight-saving and war time rules
 //
 // NOTE: this file is generated by mkrules.pike;
@@ -1017,28 +912,37 @@ class TZRules
    protected int offset_to_utc;  
    string name;
 
-   protected function(string:string) tzformat;
+   protected function(string,int,int:string) tzformat;
    protected array names;
 
-   protected void create(int offset,string _name) 
-   { 
-      offset_to_utc=offset; 
+   protected void create(int offset,string _name)
+   {
+      offset_to_utc=offset;
       name=_name;
-      if (has_value(name, "/"))
+      if (has_value(name, "%z"))
+         tzformat = lambda(string s, int east, int save) {
+            return replace(name, "%z", format_tz_offset(east));
+         };
+      else if (has_value(name, "/"))
       {
          names=name/"/";
-         tzformat=lambda(string s)
+         tzformat=lambda(string s, int east, int save)
                   {
-                     if (s=="") return names[0]; else return names[1];
+                     return names[!!save];
                   };
       }
       else
-         tzformat=lambda(string s) { return sprintf(name,s); };
+         tzformat=lambda(string s, int east, int save) { return sprintf(name,s); };
    }
 
 // the Rule:
 // which julian day does dst start and end this year?
    protected array(array(string|int)) jd_year_periods(int jd);
+
+   int utc_at_wall_until(int wall)
+   {
+      return wall_until(wall, offset_to_utc, jd_year_periods);
+   }
 
 // is (midnight) this julian day dst?
    array tz_jd(int jd)
@@ -1054,26 +958,20 @@ class TZRules
          i++;
       }
 
-      return ({offset_to_utc-a[i][2],tzformat(a[i][3])});
+      int offset = offset_to_utc - a[i][2];
+      return ({ offset, tzformat(a[i][3], -offset, a[i][2]) });
    }
 
 // is this unixtime (utc) dst?
    array tz_ux(int ux)
    {
-      int jd=2440588+ux/86400;
-      array(array(string|int)) a=jd_year_periods(jd);
-
-      int i=0,n=sizeof(a)-1;
-      while (i<n)
-      {
-         array b=a[i+1];
-         if (jd<b[0]-1) break;
-         if (jd<b[0]+1 &&
-             ux<(b[0]-2440588)*86400+b[1]) break;
-         i++;
-      }
-
-      return ({offset_to_utc-a[i][2],tzformat(a[i][3])});
+      int jd = 2440588 + ux / 86400;
+      array year = gregorian_yjd(jd);
+      array(string|int) active = utc_rule_period(ux, jd, year[1], year[2],
+                                                 jd_year_periods);
+      int save = [int]active[2];
+      int offset = offset_to_utc - save;
+      return ({ offset, tzformat([string]active[3], -offset, save) });
    }
 
    protected string _sprintf(int t)

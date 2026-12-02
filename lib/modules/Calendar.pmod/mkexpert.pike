@@ -112,10 +112,24 @@ mapping|array|string generate_expert_tree(array(object) zones)
 {
   if (sizeof(zones) == 1) {
     // A single zone.
-    return zones[0]->zoneid;
+    return zones[0]->zoneid || zones[0]->name;
   }
-  array(int) times = Array.uniq(sort(zones->shifts * ({})));
-  times = ({ times[0]-1 }) + times;
+  array(int) times = ({});
+  foreach (zones, object zone)
+    if (arrayp(zone->shifts)) times += zone->shifts;
+  if (!sizeof(times)) {
+    times = ({ 0 });
+  } else {
+    times = Array.uniq(sort(times));
+
+    // Add sentinels one year before and after the endpoints, then probe
+    // between transitions to tolerate small changes to the transition times.
+    times = ({ times[0]-31557600 }) + times + ({ times[-1]+31557600 });
+    foreach (times; int i; int t)
+      if (i) times[i-1] = (times[i-1] + t)/2;
+    times = times[..<1];
+  }
+
   int l, h = sizeof(times);
   int start;
   while (l+1 < h) {
@@ -169,7 +183,9 @@ mapping|array|string generate_expert_tree(array(object) zones)
     }
     if (best_split == 1) {
       // Still no suitable date found.
-      return sort(zones->zoneid);
+      return sort(map(zones, lambda(object zone) {
+        return zone->zoneid || zone->name;
+      }));
     }
   }
 
