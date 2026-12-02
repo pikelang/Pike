@@ -620,7 +620,7 @@ static void mpack_low_encode(const struct mpack_encode_context *ctx,
                 } else if (len < MAX_UINT32) {
                     io->len += 5;
                     *(dst++) = 0xdb;
-                    set_unaligned_be32(dst, (UINT32)len);
+                    set_unaligned_be32(dst, (unsigned INT32)len);
                 } else Pike_error("String is too large.\n");
 
                 memcpy(io_add_space(io, len, 0), STR0(s), len);
@@ -647,7 +647,7 @@ static void mpack_low_encode(const struct mpack_encode_context *ctx,
                 } else if (len < MAX_UINT32) {
                     io->len += 5;
                     *(dst++) = 0xdd;
-                    set_unaligned_be32(dst, (UINT32)len);
+                    set_unaligned_be32(dst, (unsigned INT32)len);
                 } else Pike_error("Array too large.\n");
 
                 mpack_low_encode(ctx, ITEM(a), a->size);
@@ -673,7 +673,7 @@ static void mpack_low_encode(const struct mpack_encode_context *ctx,
                 } else if (len < MAX_UINT32) {
                     io->len += 5;
                     *(dst++) = 0xdf;
-                    set_unaligned_be32(dst, (UINT32)len);
+                    set_unaligned_be32(dst, (unsigned INT32)len);
                 } else Pike_error("Mapping too large.\n");
 
                 NEW_MAPPING_LOOP(m->data) {
@@ -730,7 +730,7 @@ static void mpack_low_encode(const struct mpack_encode_context *ctx,
                             dst = io_add_space(io, 5, 0);
                             io->len += 5;
                             *(dst++) = 0xc6;
-                            set_unaligned_be32(dst, (UINT32)dlen);
+                            set_unaligned_be32(dst, (unsigned INT32)dlen);
                             dst += 4;
                             dst = io_add_space(io, dlen, 0);
                             io->len += dlen;
