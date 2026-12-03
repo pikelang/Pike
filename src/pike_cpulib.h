@@ -31,7 +31,8 @@
 #  elif defined (_M_X64)
 #    define HAVE_X86_ASM
 #    define HAVE_X86_64_ASM
-#    define CL_X86_64_ASM_STYLE
+#    define CL_X86_64_INTRINSICS
+#    include <intrin.h>
 #  endif
 #endif
 
@@ -55,6 +56,9 @@ PMOD_EXPORT void x86_get_cpuid(int oper, INT32 *cpuid_ptr);
     __asm {mov h, edx}							\
     v = l | ((INT64) h << 32);						\
   } while (0)
+#endif
+#ifdef CL_X86_64_INTRINSICS
+#define RDTSC(v) ((v) = __rdtsc())
 #endif
 #endif
 

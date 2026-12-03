@@ -47,12 +47,14 @@
 #define REG_R14 MISSING_P_
 #define REG_R15 MISSING_P_
 
+enum { SVALUE_SIZE = sizeof(struct svalue) };
+
 struct soff { int off; int type; int value; };
 
 static struct soff SVAL(int i)
 {
   struct soff res;
-  res.off = res.type = i*sizeof(struct svalue);
+  res.off = res.type = i * SVALUE_SIZE;
   res.value = res.type + 8;
   return res;
 }
@@ -76,14 +78,16 @@ enum amd64_reg {P_REG_RAX = 0, P_REG_RBX = 3, P_REG_RCX = 1, P_REG_RDX = 2,
 #define Pike_interpreter_reg P_REG_R15
 
 #ifdef __NT__
-/* From http://software.intel.com/en-us/articles/introduction-to-x64-assembly/
+/* The Windows x64 calling convention requires the caller to reserve home
+ * space for all four register arguments.
  *
- * Note: Space for the arguments needs to be allocated on the stack as well.
+ * https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention
  */
 #define ARG1_REG	P_REG_RCX
 #define ARG2_REG	P_REG_RDX
 #define ARG3_REG	P_REG_R8
 #define ARG4_REG	P_REG_R9
+#define ARG_HOME_SIZE	32
 #else
 /* From SysV ABI for AMD64 draft 0.99.5. */
 #define ARG1_REG	P_REG_RDI
@@ -92,7 +96,13 @@ enum amd64_reg {P_REG_RAX = 0, P_REG_RBX = 3, P_REG_RCX = 1, P_REG_RDX = 2,
 #define ARG4_REG	P_REG_RCX
 #define ARG5_REG	P_REG_R8
 #define ARG6_REG	P_REG_R9
+#define ARG_HOME_SIZE	0
 #endif
+
+/* Space below the saved registers for C calls and 16-byte alignment.
+ * The alignment slot also holds the backward-branch counter.
+ */
+#define CALL_FRAME_SIZE	(ARG_HOME_SIZE + 8)
 
 static enum amd64_reg sp_reg = -1, fp_reg = -1, mark_sp_reg = -1;
 static int dirty_regs = 0, ret_for_func = 0;
@@ -113,10 +123,10 @@ static void label( struct label *l )
   if (l->addr >= 0) Pike_fatal("Label reused.\n");
   for( i=0; i<l->n_label_uses; i++ )
   {
-    int dist = PIKE_PC - (l->offset[i] + 1);
+    ptrdiff_t dist = (ptrdiff_t)PIKE_PC - (l->offset[i] + 1);
     if( dist > 0x7f || dist < -0x80 )
-      Pike_fatal("Branch %d too far\n", dist);
-    Pike_compiler->new_program->program[l->offset[i]] = dist;
+      Pike_fatal("Branch %"PRINTPTRDIFFT"d too far\n", dist);
+    Pike_compiler->new_program->program[l->offset[i]] = (PIKE_OPCODE_T)dist;
   }
   l->n_label_uses = 0;
   l->addr = PIKE_PC;
@@ -178,18 +188,20 @@ static void rex( int w, enum amd64_reg r, int x, enum amd64_reg b )
 }
 
 
-static void offset_modrm_sib( int offset, int r, int m )
+static void offset_modrm_sib( ptrdiff_t offset, int r, int m )
 {
   /* OFFSET */
   if( offset < -128  || offset > 127 )
   {
+    if( offset < -0x80000000LL || offset > 0x7fffffffLL )
+      Pike_fatal("AMD64 memory displacement out of range.\n");
     modrm_sib( 2, r, m );
-    id( offset );
+    id( (INT32)offset );
   }
   else if( offset || (m&7) == P_REG_RSP || (m&7) == P_REG_RBP )
   {
     modrm_sib( 1, r, m );
-    ib( offset );
+    ib( (char)offset );
   }
   else
   {
@@ -466,7 +478,7 @@ static void neg_reg( enum amd64_reg reg )
 }
 #endif
 
-static void mov_imm_reg( long imm, enum amd64_reg reg )
+static void mov_imm_reg( ptrdiff_t imm, enum amd64_reg reg )
 {
   if( !imm )
   {
@@ -477,28 +489,28 @@ static void mov_imm_reg( long imm, enum amd64_reg reg )
   {
     rex(1,0,0,reg);
     opcode(0xb8 | (reg&0x7)); /* mov imm64 -> reg64 */
-    id( (imm & 0xffffffffLL) );
-    id( ((imm >> 32)&0xffffffffLL) );
+    id( (INT32)imm );
+    id( (INT32)((UINT64)imm >> 32) );
   }
   else if( imm > 0 )
   {
     rex(0,0,0,reg);
     opcode( 0xc7 ); /* mov imm32 -> reg/m 32, SE*/
     modrm( 3,0,reg );
-    id( (int)imm  );
+    id( (INT32)imm );
   }
   else
   {
     rex(1,0,0,reg);
     opcode( 0xc7 ); /* mov imm32 -> reg/m 64, SE*/
     modrm( 3,0,reg );
-    id( (int)imm  );
+    id( (INT32)imm );
   }
 }
 
 /* static void mov_ptr_reg( void *x, enum amd64_reg reg ) */
 /* { */
-/*     mov_imm_reg( (long)x, reg ); */
+/*     mov_imm_reg( (ptrdiff_t)x, reg ); */
 /* } */
 
 static void mov_mem128_reg( enum amd64_reg from_reg, int offset, enum amd64_reg to_reg )
@@ -647,14 +659,14 @@ static void PIKE_UNUSED_ATTRIBUTE mov_imm_mem16( short imm, enum amd64_reg to_re
 
 
 
-static void mov_imm_mem( long imm, enum amd64_reg to_reg, ptrdiff_t offset )
+static void mov_imm_mem( ptrdiff_t imm, enum amd64_reg to_reg, ptrdiff_t offset )
 {
   if( imm >= -0x80000000LL && imm <= 0x7fffffffLL )
   {
     rex( 1, 0, 0, to_reg );
     opcode( 0xc7 ); /* mov imm32 -> r/m64 (sign extend)*/
     offset_modrm_sib( offset, 0, to_reg );
-    id( imm );
+    id( (INT32)imm );
   }
   else
   {
@@ -790,8 +802,11 @@ static void sub_reg_imm( enum amd64_reg reg, int imm32 )
   if( !imm32 ) return;
 
   if( imm32 < 0 && !INT32_NEG_OVERFLOW(imm32) )
+  {
     /* This makes the disassembly easier to read. */
-    return add_reg_imm( reg, -imm32 );
+    add_reg_imm( reg, -imm32 );
+    return;
+  }
 
   rex( 1, 0, 0, reg );
 
@@ -910,17 +925,19 @@ static void cmp_reg_reg( enum amd64_reg reg1, enum amd64_reg reg2 )
 
 static int jmp_rel_imm32( int addr )
 {
-  int rel = addr - (PIKE_PC + 5); // counts from the next instruction
+  /* The displacement is relative to the next instruction. */
+  int rel = (int)(addr - (ptrdiff_t)PIKE_PC - 5);
   int res;
   opcode( 0xe9 );
-  res = PIKE_PC;
+  res = (int)PIKE_PC;
   id( rel );
   return res;
 }
 
 static void jmp_rel_imm( int addr )
 {
-  int rel = addr - (PIKE_PC + 2); // counts from the next instruction
+  /* The displacement is relative to the next instruction. */
+  int rel = (int)(addr - (ptrdiff_t)PIKE_PC - 2);
   if(rel >= -0x80 && rel <= 0x7f )
   {
       opcode( 0xeb );
@@ -932,7 +949,8 @@ static void jmp_rel_imm( int addr )
 
 static void call_rel_imm32( int addr )
 {
-  int rel = addr - (PIKE_PC + 5); // counts from the next instruction
+  /* The displacement is relative to the next instruction. */
+  int rel = (int)(addr - (ptrdiff_t)PIKE_PC - 5);
   opcode( 0xe8 );
   id( rel );
   sp_reg = -1;
@@ -959,12 +977,12 @@ static void call_imm( void *ptr )
   size_t addr = (size_t)ptr;
   if( (addr & ~0x7fffffffLL) && !(addr & ~0x3fffffff8LL) )
   {
-    mov_imm_reg( addr>>3, P_REG_RAX);
+    mov_imm_reg( (ptrdiff_t)(addr >> 3), P_REG_RAX);
     shl_reg_imm( P_REG_RAX, 3 );
   }
   else
   {
-    mov_imm_reg(addr, P_REG_RAX );
+    mov_imm_reg( (ptrdiff_t)addr, P_REG_RAX );
   }
   call_reg( P_REG_RAX );
 }
@@ -1037,7 +1055,7 @@ static void sub_reg_reg( enum amd64_reg reg, enum amd64_reg reg2 )
 }
 
 /* dst += *(src+off) */
-static void add_reg_mem( enum amd64_reg dst, enum amd64_reg src, long off )
+static void add_reg_mem( enum amd64_reg dst, enum amd64_reg src, ptrdiff_t off )
 {
   rex(1,dst,0,src);
   opcode( 0x3 );
@@ -1046,7 +1064,7 @@ static void add_reg_mem( enum amd64_reg dst, enum amd64_reg src, long off )
 
 
 /* dst -= *(src+off) */
-static void sub_reg_mem( enum amd64_reg dst, enum amd64_reg src, long off )
+static void sub_reg_mem( enum amd64_reg dst, enum amd64_reg src, ptrdiff_t off )
 {
   rex(1,dst,0,src);
   opcode( 0x2b );
@@ -1055,7 +1073,7 @@ static void sub_reg_mem( enum amd64_reg dst, enum amd64_reg src, long off )
 
 
 /* dst = src + imm32  (LEA, does not set flags!) */
-static void add_reg_imm_reg( enum amd64_reg src, long imm32, enum amd64_reg dst )
+static void add_reg_imm_reg( enum amd64_reg src, ptrdiff_t imm32, enum amd64_reg dst )
 {
   if( imm32 > 0x7fffffffLL ||
       imm32 <-0x80000000LL)
@@ -1064,7 +1082,7 @@ static void add_reg_imm_reg( enum amd64_reg src, long imm32, enum amd64_reg dst 
   if( src == dst )
   {
     if( !imm32 ) return;
-    add_reg_imm( src, imm32 );
+    add_reg_imm( src, (INT32)imm32 );
   }
   else
   {
@@ -1124,7 +1142,7 @@ static void jump_rel8( struct label *res, unsigned char op )
   opcode( op );
 
   if (res->addr >= 0) {
-    ib(res->addr - (PIKE_PC+1));
+    ib((char)(res->addr - (ptrdiff_t)PIKE_PC - 1));
     return;
   }
 
@@ -1141,7 +1159,7 @@ static int jnz_imm_rel32( int rel )
   int res;
   opcode( 0xf );
   opcode( 0x85 );
-  res = PIKE_PC;
+  res = (int)PIKE_PC;
   id( rel );
   return res;
 }
@@ -1151,26 +1169,26 @@ static int jz_imm_rel32( int rel )
   int res;
   opcode( 0xf );
   opcode( 0x84 );
-  res = PIKE_PC;
+  res = (int)PIKE_PC;
   id( rel );
   return res;
 }
 
 #define      jne(X) jnz(X)
 #define      je(X)  jz(X)
-static void jmp( struct label *l ) { return jump_rel8( l, 0xeb ); }
-static void jo( struct label *l )  { return jump_rel8( l, 0x70 ); }
-static void jno( struct label *l ) { return jump_rel8( l, 0x71 ); }
-static void jz( struct label *l )  { return jump_rel8( l, 0x74 ); }
-static void jnz( struct label *l ) { return jump_rel8( l, 0x75 ); }
-static void js( struct label *l )  { return jump_rel8( l, 0x78 ); }
-static void jl( struct label *l )  { return jump_rel8( l, 0x7c ); }
-static void jge( struct label *l ) { return jump_rel8( l, 0x7d ); }
-static void jle( struct label *l ) { return jump_rel8( l, 0x7e ); }
+static void jmp( struct label *l ) { jump_rel8( l, 0xeb ); }
+static void jo( struct label *l )  { jump_rel8( l, 0x70 ); }
+static void jno( struct label *l ) { jump_rel8( l, 0x71 ); }
+static void jz( struct label *l )  { jump_rel8( l, 0x74 ); }
+static void jnz( struct label *l ) { jump_rel8( l, 0x75 ); }
+static void js( struct label *l )  { jump_rel8( l, 0x78 ); }
+static void jl( struct label *l )  { jump_rel8( l, 0x7c ); }
+static void jge( struct label *l ) { jump_rel8( l, 0x7d ); }
+static void jle( struct label *l ) { jump_rel8( l, 0x7e ); }
 #if 0
-static void jc( struct label *l )  { return jump_rel8( l, 0x72 ); }
-static void jnc( struct label *l ) { return jump_rel8( l, 0x73 ); }
-static void jg( struct label *l )  { return jump_rel8( l, 0x7f ); }
+static void jc( struct label *l )  { jump_rel8( l, 0x72 ); }
+static void jnc( struct label *l ) { jump_rel8( l, 0x73 ); }
+static void jg( struct label *l )  { jump_rel8( l, 0x7f ); }
 #endif
 
 #define LABELS()  struct label label_A, label_B, label_C, label_D, label_E;label_A.addr = -1;label_A.n_label_uses = 0;label_B.addr = -1;label_B.n_label_uses = 0;label_C.addr = -1;label_C.n_label_uses = 0;label_D.addr = -1;label_D.n_label_uses = 0;label_E.addr=-1;label_E.n_label_uses=0;
@@ -1181,7 +1199,6 @@ static void jg( struct label *l )  { return jump_rel8( l, 0x7f ); }
 #define LABEL_E label(&label_E)
 
 static void amd64_ins_branch_check_threads_etc(int code_only);
-static int func_start = 0;
 
 /* Called at the start of a function. */
 void amd64_start_function(int store_lines )
@@ -1205,7 +1222,6 @@ void amd64_start_function(int store_lines )
    */
   if( store_lines )
     amd64_ins_branch_check_threads_etc(1);
-  func_start = PIKE_PC;
 }
 
 /* Called when the current function is done */
@@ -1246,6 +1262,7 @@ void amd64_ins_start_function(void)
   push(P_REG_RAX);
   push(P_REG_RBP);
   mov_reg_reg(P_REG_RSP, P_REG_RBP);
+  sub_reg_imm(P_REG_RSP, ARG_HOME_SIZE);
 
   LABEL_A;
 #endif /* MACHINE_CODE_STACK_FRAMES */
@@ -1254,7 +1271,7 @@ void amd64_ins_start_function(void)
 /* Machine code entry prologue.
  *
  * On entry:
- *   RDI: Pike_interpreter	(ARG1_REG)
+ *   ARG1_REG: Pike_interpreter
  *
  * During interpreting:
  *   R15: Pike_interpreter
@@ -1262,7 +1279,7 @@ void amd64_ins_start_function(void)
 void amd64_ins_entry(void)
 {
   size_t orig_ppc = PIKE_PC;
-  /* Push all registers that the ABI requires to be preserved. */
+  /* Save the nonvolatile registers used by the emitter. */
   push(P_REG_RBP);
   mov_reg_reg(P_REG_RSP, P_REG_RBP);
   push(P_REG_R15);
@@ -1270,13 +1287,13 @@ void amd64_ins_entry(void)
   push(P_REG_R13);
   push(P_REG_R12);
   push(P_REG_RBX);
-  sub_reg_imm(P_REG_RSP, 8);	/* Align on 16 bytes. */
+  sub_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
   mov_reg_reg(ARG1_REG, Pike_interpreter_reg);
   amd64_flush_code_generator_state();
 
   if( PIKE_PC - orig_ppc != ENTRY_PROLOGUE_SIZE ) /* sanity check */
-    Pike_fatal("ENTRY_PROLOGUE_SIZE incorrectly set, should be 0x%lx\n",
-               (unsigned long)(PIKE_PC-orig_ppc) );
+    Pike_fatal("ENTRY_PROLOGUE_SIZE incorrectly set, should be 0x%"PRINTSIZET"x\n",
+               PIKE_PC - orig_ppc );
 }
 
 void amd64_flush_code_generator_state(void)
@@ -1369,13 +1386,11 @@ static void mem_svalue_is_referenced(enum amd64_reg in, struct label *not )
 static void update_arg1(INT32 value)
 {
     mov_imm_reg(value, ARG1_REG);
-  /* FIXME: Alloc stack space on NT. */
 }
 
 static void update_arg2(INT32 value)
 {
     mov_imm_reg(value, ARG2_REG);
-  /* FIXME: Alloc stack space on NT. */
 }
 
 static void amd64_add_sp( int num )
@@ -1458,7 +1473,7 @@ static void amd64_mark(int offset)
   amd64_load_sp_reg();
   amd64_load_mark_sp_reg();
   if (offset) {
-    add_reg_imm_reg(sp_reg, -offset * sizeof(struct svalue), P_REG_RAX);
+    add_reg_imm_reg(sp_reg, -offset * SVALUE_SIZE, P_REG_RAX);
     mov_reg_mem(P_REG_RAX, mark_sp_reg, 0);
   } else {
     mov_reg_mem(sp_reg, mark_sp_reg, 0);
@@ -1552,8 +1567,8 @@ void amd64_assign_svalue_no_free( enum amd64_reg dst, enum amd64_reg src, ptrdif
   /* Copy src -> dst */
   mov_mem_reg(src, src_offset, P_REG_RAX);
   mov_reg_mem(P_REG_RAX, dst, 0 );
-  mov_mem_reg(src, src_offset+sizeof(long), P_REG_RAX);
-  mov_reg_mem(P_REG_RAX, dst, sizeof(long) );
+  mov_mem_reg(src, src_offset + (ptrdiff_t)sizeof(INT64), P_REG_RAX);
+  mov_reg_mem(P_REG_RAX, dst, sizeof(INT64) );
 }
 
 void amd64_assign_local( int b )
@@ -1563,7 +1578,7 @@ void amd64_assign_local( int b )
   mov_mem_reg( fp_reg, OFFSETOF(pike_frame, locals), P_REG_RBX);
   add_reg_imm( P_REG_RBX, b*sizeof(struct svalue) );
   amd64_free_svalue(P_REG_RBX, 0);
-  amd64_assign_svalue_no_free( P_REG_RBX, sp_reg, -1*sizeof(struct svalue));
+  amd64_assign_svalue_no_free( P_REG_RBX, sp_reg, -SVALUE_SIZE);
 }
 
 static void amd64_pop_mark(void)
@@ -1576,7 +1591,7 @@ static void amd64_push_string(int strno, int subtype)
   struct pike_string *str = Pike_compiler->new_program->strings[strno];
   amd64_load_sp_reg();
 
-  mov_imm_reg((INT64)str,P_REG_RAX);
+  mov_imm_reg((ptrdiff_t)str, P_REG_RAX);
   mov_imm_mem((subtype<<16) | PIKE_T_STRING, sp_reg, SVAL(0).type);
   mov_reg_mem(P_REG_RAX,sp_reg,SVAL(0).value);
   add_imm_mem(1, P_REG_RAX,OFFSETOF(pike_string, refs));
@@ -1603,7 +1618,7 @@ static void amd64_push_local_function(int fun)
 
 void amd64_update_pc(void)
 {
-  INT32 tmp = PIKE_PC, disp;
+  INT32 tmp = (INT32)PIKE_PC, disp;
   const enum amd64_reg tmp_reg = P_REG_RAX;
 #ifdef PIKE_AMD64_VALIDATE_RSP
   LABELS();
@@ -1612,7 +1627,7 @@ void amd64_update_pc(void)
   if(amd64_prev_stored_pc == - 1)
   {
     amd64_load_fp_reg();
-    mov_rip_imm_reg(tmp - PIKE_PC, tmp_reg);
+    mov_rip_imm_reg(tmp - (INT32)PIKE_PC, tmp_reg);
     mov_reg_mem(tmp_reg, fp_reg, OFFSETOF(pike_frame, pc));
 #ifdef PIKE_DEBUG
     if (a_flag >= 60)
@@ -1627,7 +1642,7 @@ void amd64_update_pc(void)
       fprintf (stderr, "pc %d  update pc relative: %d\n", tmp, disp);
 #endif
     amd64_load_fp_reg();
-    mov_rip_imm_reg(tmp - PIKE_PC, tmp_reg);
+    mov_rip_imm_reg(tmp - (INT32)PIKE_PC, tmp_reg);
     mov_reg_mem(tmp_reg, fp_reg, OFFSETOF(pike_frame, pc));
     /* amd64_load_fp_reg(); */
     /* add_imm_mem(disp, fp_reg, OFFSETOF (pike_frame, pc)); */
@@ -1771,22 +1786,22 @@ static void amd64_ins_branch_check_threads_etc(int code_only)
 
   if( !branch_check_threads_update_etc )
   {
+    size_t counter_addr = (size_t)&fast_check_threads_counter;
+
     /* Create update + call to branch_check_threads_etc */
     if( !code_only )
       jmp( &label_A );
-    branch_check_threads_update_etc = PIKE_PC;
-    if( (unsigned long long)&fast_check_threads_counter < 0x7fffffffULL )
+    branch_check_threads_update_etc = (int)PIKE_PC;
+    if( counter_addr < 0x7fffffffU )
     {
       /* Short pointer. */
       clear_reg( P_REG_RAX );
-      add_mem32_imm( P_REG_RAX,
-                     (int)(ptrdiff_t)&fast_check_threads_counter,
-                     0x80 );
+      add_mem32_imm( P_REG_RAX, (INT32)counter_addr, 0x80 );
     }
     else
     {
-      mov_imm_reg( (long)&fast_check_threads_counter, P_REG_RAX);
-      add_mem_imm( P_REG_RAX, 0, 0x80 );
+      mov_imm_reg( (ptrdiff_t)counter_addr, P_REG_RAX);
+      add_mem32_imm( P_REG_RAX, 0, 0x80 );
     }
     mov_imm_reg( (ptrdiff_t)branch_check_threads_etc, P_REG_RAX );
     jmp_reg(P_REG_RAX); /* ret in BCTE will return to desired point. */
@@ -1803,7 +1818,7 @@ static void amd64_ins_branch_check_threads_etc(int code_only)
        padding. Dunno if there should be a counter for every internal
        frame too? But that would double C-stack usage per internal
        frame due to 16 byte alignment. */
-    add_mem8_imm( P_REG_RSP, 0, 1 );
+    add_mem8_imm( P_REG_RSP, ARG_HOME_SIZE, 1 );
     jno( &label_B );
 #endif
 #endif
@@ -1837,8 +1852,8 @@ static void amd64_return_from_function()
   }
   else
   {
-    ret_for_func = PIKE_PC;
-    pop(P_REG_RBX);	/* Stack padding. */
+    ret_for_func = (int)PIKE_PC;
+    add_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
     pop(P_REG_RBX);
     pop(P_REG_R12);
     pop(P_REG_R13);
@@ -1906,21 +1921,21 @@ void ins_f_byte(unsigned int b)
     {
       ins_debug_instr_prologue(b, 0, 0);
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -3*sizeof(struct svalue), P_REG_RBX );
+      mov_mem8_reg( sp_reg, -3*SVALUE_SIZE, P_REG_RBX );
       cmp_reg_imm( P_REG_RBX, T_SVALUE_PTR );
       jne( &label_A );
 
       /* inline version for SVALUE_PTR. */
 
       /* First, make room for the result, move top and inc sp */
-      mov_mem_reg( sp_reg, -sizeof(struct svalue), P_REG_RAX );
-      mov_mem_reg( sp_reg, -sizeof(struct svalue)+8, P_REG_RCX );
+      mov_mem_reg( sp_reg, -SVALUE_SIZE, P_REG_RAX );
+      mov_mem_reg( sp_reg, -SVALUE_SIZE+8, P_REG_RCX );
       mov_reg_mem( P_REG_RAX, sp_reg, 0);
       mov_reg_mem( P_REG_RCX, sp_reg, 8);
       amd64_add_sp( 1 );
 
       mov_mem_reg( sp_reg,
-                   -4*sizeof(struct svalue)+OFFSETOF(svalue,u.lval),
+                   -4*SVALUE_SIZE+OFFSETOF(svalue,u.lval),
                    P_REG_RBX );
       amd64_push_svaluep_to(P_REG_RBX, -2);
 
@@ -1952,7 +1967,7 @@ void ins_f_byte(unsigned int b)
     {
       ins_debug_instr_prologue(b, 0, 0);
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -sizeof(struct svalue)*2, P_REG_RAX );
+      mov_mem8_reg( sp_reg, -SVALUE_SIZE*2, P_REG_RAX );
       /* lval type in RAX. */
       /*
         if( rax == T_SVALUE_PTR )
@@ -1969,13 +1984,13 @@ void ins_f_byte(unsigned int b)
       je( &label_A );
       /* So, not a svalueptr */
       mov_reg_reg( sp_reg, ARG1_REG );
-      add_reg_imm_reg( sp_reg, -2*sizeof(struct svalue), ARG2_REG );
+      add_reg_imm_reg( sp_reg, -2*SVALUE_SIZE, ARG2_REG );
       amd64_call_c_function(lvalue_to_svalue_no_free);
       amd64_load_sp_reg();
       amd64_add_sp(1);
       jmp(&label_B);
       LABEL_A;
-      mov_mem_reg( sp_reg, -sizeof(struct svalue)*2+OFFSETOF(svalue,u.lval),
+      mov_mem_reg( sp_reg, -SVALUE_SIZE*2+OFFSETOF(svalue,u.lval),
                    P_REG_RCX );
       amd64_push_svaluep(P_REG_RCX);
       LABEL_B;
@@ -1985,7 +2000,7 @@ void ins_f_byte(unsigned int b)
    {
      ins_debug_instr_prologue(b, 0, 0);
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -3*sizeof(struct svalue), P_REG_RAX );
+      mov_mem8_reg( sp_reg, -3*SVALUE_SIZE, P_REG_RAX );
       cmp_reg_imm( P_REG_RAX, T_SVALUE_PTR );
 
       je( &label_A );
@@ -1996,18 +2011,18 @@ void ins_f_byte(unsigned int b)
       amd64_align();
 
      LABEL_A;
-      mov_mem_reg( sp_reg, -3*sizeof(struct svalue)+8, P_REG_RBX );
+      mov_mem_reg( sp_reg, -3*SVALUE_SIZE+8, P_REG_RBX );
 
       /* Free old value. */
       amd64_free_svalue( P_REG_RBX, 0 );
 
       /* assign new value */
       /* also move assigned value -> sp[-3] */
-      mov_mem_reg( sp_reg, -sizeof(struct svalue), P_REG_RAX );
-      mov_mem_reg( sp_reg, -sizeof(struct svalue)+8, P_REG_RCX );
+      mov_mem_reg( sp_reg, -SVALUE_SIZE, P_REG_RAX );
+      mov_mem_reg( sp_reg, -SVALUE_SIZE+8, P_REG_RCX );
       mov_reg_mem( P_REG_RAX, P_REG_RBX, 0 );
       mov_reg_mem( P_REG_RCX, P_REG_RBX, 8 );
-      add_reg_imm_reg( sp_reg, -sizeof(struct svalue), P_REG_RCX );
+      add_reg_imm_reg( sp_reg, -SVALUE_SIZE, P_REG_RCX );
       amd64_push_svaluep_to( P_REG_RCX, -3 );
       /*
         Note: For SVALUEPTR  we know we do not have to free
@@ -2021,7 +2036,7 @@ void ins_f_byte(unsigned int b)
    {
      ins_debug_instr_prologue(b, 0, 0);
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -3*sizeof(struct svalue), P_REG_RAX );
+      mov_mem8_reg( sp_reg, -3*SVALUE_SIZE, P_REG_RAX );
       cmp_reg_imm( P_REG_RAX, T_SVALUE_PTR );
 
       je( &label_A );
@@ -2032,14 +2047,14 @@ void ins_f_byte(unsigned int b)
       amd64_align();
 
      LABEL_A;
-      mov_mem_reg( sp_reg, -3*sizeof(struct svalue)+8, P_REG_RBX );
+      mov_mem_reg( sp_reg, -3*SVALUE_SIZE+8, P_REG_RBX );
 
       /* Free old value. */
       amd64_free_svalue( P_REG_RBX, 0 );
 
       /* assign new value */
-      mov_mem_reg( sp_reg, -sizeof(struct svalue), P_REG_RAX );
-      mov_mem_reg( sp_reg, -sizeof(struct svalue)+8, P_REG_RCX );
+      mov_mem_reg( sp_reg, -SVALUE_SIZE, P_REG_RAX );
+      mov_mem_reg( sp_reg, -SVALUE_SIZE+8, P_REG_RCX );
       mov_reg_mem( P_REG_RAX, P_REG_RBX, 0 );
       mov_reg_mem( P_REG_RCX, P_REG_RBX, 8 );
       /*
@@ -2301,17 +2316,17 @@ void ins_f_byte(unsigned int b)
     {
       ins_debug_instr_prologue(b, 0, 0);
       amd64_load_sp_reg();
-      mov_mem_reg( sp_reg, -sizeof(struct svalue)*2, P_REG_RAX );
-      add_reg_mem( P_REG_RAX, sp_reg, -sizeof(struct svalue ) );
+      mov_mem_reg( sp_reg, -SVALUE_SIZE*2, P_REG_RAX );
+      add_reg_mem( P_REG_RAX, sp_reg, -SVALUE_SIZE );
       jnz( &label_A );
       /* So. Both are actually integers. */
       mov_mem_reg( sp_reg,
-                   -sizeof(struct svalue)+OFFSETOF(svalue,u.integer),
+                   -SVALUE_SIZE+OFFSETOF(svalue,u.integer),
                    P_REG_RAX );
 
       add_reg_mem( P_REG_RAX,
                    sp_reg,
-                   -sizeof(struct svalue)*2+OFFSETOF(svalue,u.integer));
+                   -SVALUE_SIZE*2+OFFSETOF(svalue,u.integer));
 
       jo( &label_A );
       amd64_add_sp( -1 );
@@ -2319,7 +2334,7 @@ void ins_f_byte(unsigned int b)
          It was not, since the type check before would not have
          triggered. */
       mov_reg_mem( P_REG_RAX, sp_reg,
-                   -sizeof(struct svalue)+OFFSETOF(svalue,u.integer));
+                   -SVALUE_SIZE+OFFSETOF(svalue,u.integer));
       jmp( &label_B );
 
       LABEL_A;
@@ -2337,12 +2352,12 @@ void ins_f_byte(unsigned int b)
     */
     ins_debug_instr_prologue(b, 0, 0);
     amd64_load_sp_reg();
-    mov_mem8_reg( sp_reg, -2*sizeof(struct svalue), P_REG_RAX );
-    mov_mem8_reg( sp_reg, -1*sizeof(struct svalue), P_REG_RBX );
+    mov_mem8_reg( sp_reg, -2*SVALUE_SIZE, P_REG_RAX );
+    mov_mem8_reg( sp_reg, -SVALUE_SIZE, P_REG_RBX );
     shl_reg_imm( P_REG_RAX, 8 );
     add_reg_reg( P_REG_RAX, P_REG_RBX );
-    mov_mem_reg( sp_reg, -1*sizeof(struct svalue)+8, P_REG_RBX ); /* int */
-    mov_mem_reg( sp_reg, -2*sizeof(struct svalue)+8, P_REG_RCX ); /* value */
+    mov_mem_reg( sp_reg, -SVALUE_SIZE+8, P_REG_RBX ); /* int */
+    mov_mem_reg( sp_reg, -2*SVALUE_SIZE+8, P_REG_RCX ); /* value */
     cmp_reg32_imm( P_REG_RAX, (PIKE_T_ARRAY<<8)|PIKE_T_INT );
     jne( &label_A );
 
@@ -2419,7 +2434,7 @@ void ins_f_byte(unsigned int b)
       LABELS();
       ins_debug_instr_prologue(b, 0, 0);
       amd64_load_sp_reg();
-      add_reg_imm_reg( sp_reg, -sizeof(struct svalue), P_REG_RBX);
+      add_reg_imm_reg( sp_reg, -SVALUE_SIZE, P_REG_RBX);
       mov_sval_type( P_REG_RBX, P_REG_RAX );
       /* type in RAX, svalue in ARG1 */
       cmp_reg32_imm( P_REG_RAX, PIKE_T_ARRAY ); jne( &label_A );
@@ -2444,9 +2459,9 @@ void ins_f_byte(unsigned int b)
      LABEL_C;/* all done, res in RAX */
       /* free value, store result */
       push( P_REG_RAX );
-      sub_reg_imm(P_REG_RSP, 8);	/* Align on 16 bytes. */
+      sub_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
       amd64_free_svalue( P_REG_RBX, 0 );
-      add_reg_imm(P_REG_RSP, 8);
+      add_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
       pop( P_REG_RAX );
       mov_reg_mem(P_REG_RAX,    P_REG_RBX, OFFSETOF(svalue, u.integer));
       mov_imm_mem(PIKE_T_INT, P_REG_RBX, OFFSETOF(svalue, tu.t.type));
@@ -2465,12 +2480,13 @@ void ins_f_byte(unsigned int b)
   case F_CATCH:
   case F_CATCH_AT:
     {
-      INT32 base_addr = 0;
+      INT32 base_addr;
 
       LABELS();
       mov_rip_imm_reg(0, ARG1_REG);	/* Address for the POINTER. */
-      base_addr = PIKE_PC;
+      base_addr = (INT32)PIKE_PC;
 
+#ifdef OPCODE_INLINE_CATCH
       if ((b + F_OFFSET) == F_CATCH) {
 	amd64_call_c_function (setup_catch_context);
       } else {
@@ -2546,8 +2562,18 @@ void ins_f_byte(unsigned int b)
 	 setup_catch_context, or the one from
 	 handle_caught_exception. */
       jmp_reg(P_REG_RBX);
+#else
+      amd64_call_c_opcode(b + F_OFFSET == F_CATCH ?
+                          inter_return_opcode_F_CATCH :
+                          inter_return_opcode_F_CATCH_AT, flags);
+      cmp_reg_imm(P_REG_RAX, -1);
+      jne(&label_A);
+      amd64_return_from_function();
+      LABEL_A;
+      jmp_reg(P_REG_RAX);
+#endif
 
-      upd_pointer(base_addr - 4, PIKE_PC - base_addr);
+      upd_pointer(base_addr - 4, (INT32)PIKE_PC - base_addr);
     }
     return;
 
@@ -2576,7 +2602,7 @@ void ins_f_byte(unsigned int b)
       LABELS();
       ins_debug_instr_prologue(b, 0, 0);
       amd64_load_sp_reg();
-      mov_mem32_reg( sp_reg, -sizeof(struct svalue), P_REG_RAX );
+      mov_mem32_reg( sp_reg, -SVALUE_SIZE, P_REG_RAX );
       /* Rax now has type + subtype. */
       mov_reg32_reg( P_REG_RAX, P_REG_RBX );
       and_reg32_imm( P_REG_RAX, 0x1f );
@@ -2585,9 +2611,9 @@ void ins_f_byte(unsigned int b)
       /* It is an integer. */
       shr_reg_imm( P_REG_RBX, 16 );
       /* subtype in RBX. */
-      mov_imm_mem( PIKE_T_INT, sp_reg, -sizeof(struct svalue) );
+      mov_imm_mem( PIKE_T_INT, sp_reg, -SVALUE_SIZE );
       mov_reg_mem( P_REG_RBX,  sp_reg,
-                   -sizeof(struct svalue)+OFFSETOF(svalue,u.integer) );
+                   -SVALUE_SIZE+OFFSETOF(svalue,u.integer) );
       jmp( &label_B );
       LABEL_A;
       /* not an integer. Use C version for simplicitly.. */
@@ -2648,8 +2674,8 @@ void ins_f_byte(unsigned int b)
     LABELS();
     ins_debug_instr_prologue(b, 0, 0);
     amd64_load_sp_reg();
-    mov_mem8_reg(sp_reg, -1*sizeof(struct svalue), P_REG_RAX );
-    mov_mem8_reg(sp_reg, -2*sizeof(struct svalue), P_REG_RBX );
+    mov_mem8_reg(sp_reg, -SVALUE_SIZE, P_REG_RAX );
+    mov_mem8_reg(sp_reg, -2*SVALUE_SIZE, P_REG_RBX );
     add_reg32_reg32(P_REG_RAX,P_REG_RBX);
     /* test_reg32(P_REG_RAX);  int == 0 */
     jnz(&label_A);
@@ -2658,9 +2684,9 @@ void ins_f_byte(unsigned int b)
     if( PIKE_T_INT )
       Pike_fatal("Assertion failed\n");
 #endif
-    mov_mem_reg(sp_reg, -1*sizeof(struct svalue)+OFFSETOF(svalue,u.integer),
+    mov_mem_reg(sp_reg, -SVALUE_SIZE+OFFSETOF(svalue,u.integer),
 		P_REG_RAX );
-    mov_mem_reg(sp_reg, -2*sizeof(struct svalue)+OFFSETOF(svalue,u.integer),
+    mov_mem_reg(sp_reg, -2*SVALUE_SIZE+OFFSETOF(svalue,u.integer),
 		P_REG_RCX );
     sub_reg_reg(P_REG_RCX,P_REG_RAX);
     jno(&label_B);
@@ -2670,7 +2696,7 @@ void ins_f_byte(unsigned int b)
     jmp(&label_C);
   LABEL_B;
     mov_reg_mem( P_REG_RCX, sp_reg,
-	       -2*sizeof(struct svalue)+OFFSETOF(svalue,u.integer));
+               -2*SVALUE_SIZE+OFFSETOF(svalue,u.integer));
     amd64_add_sp(-1);
   LABEL_C;
     }
@@ -2890,7 +2916,7 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
     case F_BRANCH_WHEN_NON_ZERO:
       START_JUMP();
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -sizeof(struct svalue),  P_REG_RCX );
+      mov_mem8_reg( sp_reg, -SVALUE_SIZE,  P_REG_RCX );
       cmp_reg32_imm( P_REG_RCX, PIKE_T_INT ); je( &label_C );
       mov_imm_reg( 1, P_REG_RAX );
       shl_reg32_reg( P_REG_RAX, P_REG_RCX );
@@ -2905,7 +2931,7 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
 
      LABEL_A;
       /* function or object. Use svalue_is_true. */
-      add_reg_imm_reg(sp_reg, -sizeof(struct svalue), ARG1_REG );
+      add_reg_imm_reg(sp_reg, -SVALUE_SIZE, ARG1_REG );
       amd64_call_c_function(svalue_is_true);
       amd64_load_sp_reg();
       mov_reg_reg( P_REG_RAX, P_REG_RBX );
@@ -2916,7 +2942,7 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
      LABEL_C;
       /* integer */
       mov_mem_reg( sp_reg,
-                   -sizeof(struct svalue)+OFFSETOF(svalue,u.integer),
+                   -SVALUE_SIZE+OFFSETOF(svalue,u.integer),
                    P_REG_RBX );
       amd64_add_sp(-1);
 
@@ -2934,7 +2960,7 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
          -1: counter
       */
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -4*sizeof(struct svalue), P_REG_RBX );
+      mov_mem8_reg( sp_reg, -4*SVALUE_SIZE, P_REG_RBX );
       cmp_reg32_imm( P_REG_RBX, PIKE_T_ARRAY );
       je(&label_D);
       /* Bad arg 1. Let the C opcode throw the error. */
@@ -2942,31 +2968,31 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
       /* NOT_REACHED */
 
      LABEL_D;
-      mov_mem_reg( sp_reg, -1*sizeof(struct svalue)+8, P_REG_RAX );
-      mov_mem_reg( sp_reg, -4*sizeof(struct svalue)+8, P_REG_RBX );
+      mov_mem_reg( sp_reg, -SVALUE_SIZE+8, P_REG_RAX );
+      mov_mem_reg( sp_reg, -4*SVALUE_SIZE+8, P_REG_RBX );
       mov_mem32_reg( P_REG_RBX, OFFSETOF(array,size), P_REG_RCX );
       cmp_reg_reg( P_REG_RAX, P_REG_RCX );
       jge(&label_A);
 
       /* increase counter */
-      add_mem_imm( sp_reg, -1*(int)sizeof(struct svalue)+8, 1 );
+      add_mem_imm( sp_reg, -SVALUE_SIZE+8, 1 );
 
       /* get item */
       mov_mem_reg( P_REG_RBX, OFFSETOF(array,item), P_REG_RBX );
       shl_reg_imm( P_REG_RAX, 4 );
       add_reg_reg( P_REG_RBX, P_REG_RAX );
 
-      mov_mem8_reg( sp_reg, -3*sizeof(struct svalue), P_REG_RAX );
+      mov_mem8_reg( sp_reg, -3*SVALUE_SIZE, P_REG_RAX );
       cmp_reg_imm( P_REG_RAX,T_SVALUE_PTR);
       jne( &label_C );
 
       /* SVALUE_PTR optimization */
-      mov_mem_reg( sp_reg, -3*sizeof(struct svalue)+8, P_REG_RDX );
+      mov_mem_reg( sp_reg, -3*SVALUE_SIZE+8, P_REG_RDX );
       push( P_REG_RDX );
-      sub_reg_imm(P_REG_RSP, 8);	/* Align on 16 bytes. */
+      sub_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
       /* Free old value. */
       amd64_free_svalue( P_REG_RDX, 0 );
-      add_reg_imm(P_REG_RSP, 8);
+      add_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
       pop( P_REG_RDX );
 
       /* Assign new value. */
@@ -2982,7 +3008,7 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
       jmp( &label_B );
 
      LABEL_C;
-      add_reg_imm_reg( sp_reg, -3*sizeof(struct svalue), ARG1_REG );
+      add_reg_imm_reg( sp_reg, -3*SVALUE_SIZE, ARG1_REG );
       mov_reg_reg( P_REG_RBX, ARG2_REG );
       amd64_call_c_function( assign_lvalue );
       jmp(&label_B);
@@ -3042,8 +3068,8 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
 /*      START_JUMP();*/
       ins_debug_instr_prologue(op, 0, 0);
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -sizeof(struct svalue),  P_REG_RCX );
-      mov_mem8_reg( sp_reg, -sizeof(struct svalue)*2,P_REG_RBX );
+      mov_mem8_reg( sp_reg, -SVALUE_SIZE,  P_REG_RCX );
+      mov_mem8_reg( sp_reg, -SVALUE_SIZE*2,P_REG_RBX );
       cmp_reg_reg( P_REG_RCX, P_REG_RBX );
       jnz( &label_A ); /* Types differ */
 
@@ -3053,8 +3079,8 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
       and_reg_imm(P_REG_RBX, (BIT_FUNCTION|BIT_OBJECT|BIT_FLOAT));
       jnz( &label_A );
 
-      mov_mem_reg( sp_reg, -sizeof(struct svalue)+8,  P_REG_RBX );
-      sub_reg_mem( P_REG_RBX, sp_reg, -sizeof(struct svalue)*2+8);
+      mov_mem_reg( sp_reg, -SVALUE_SIZE+8,  P_REG_RBX );
+      sub_reg_mem( P_REG_RBX, sp_reg, -SVALUE_SIZE*2+8);
       /* RBX will now be 0 if they are equal.*/
 
       /* Optimization: The types are equal, pop_stack can be greatly
@@ -3148,7 +3174,7 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
   case F_DUP:
     ins_debug_instr_prologue(b, 0, 0);
     amd64_load_sp_reg();
-    add_reg_imm_reg(sp_reg, -sizeof(struct svalue) * (b + 1), P_REG_R10 );
+    add_reg_imm_reg(sp_reg, -SVALUE_SIZE * (b + 1), P_REG_R10 );
     amd64_push_svaluep( P_REG_R10 );
     return;
 
@@ -3160,7 +3186,7 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
      */
     ins_debug_instr_prologue(b, 0, 0);
     amd64_load_sp_reg();
-    add_reg_imm_reg( sp_reg, -(b + 2)*sizeof(struct svalue), P_REG_RCX );
+    add_reg_imm_reg( sp_reg, -(b + 2)*SVALUE_SIZE, P_REG_RCX );
     mov_mem128_reg( P_REG_RCX, 0, P_REG_XMM0 );
     mov_mem128_reg( P_REG_RCX, (b + 1)*16, P_REG_XMM1 );
     mov_reg_mem128( P_REG_XMM1, P_REG_RCX, 0 );
@@ -3217,11 +3243,11 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
       LABELS();
       ins_debug_instr_prologue(a-F_OFFSET, b, 0);
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -1*sizeof(struct svalue),  P_REG_RAX );
+      mov_mem8_reg( sp_reg, -SVALUE_SIZE,  P_REG_RAX );
       cmp_reg32_imm( P_REG_RAX, PIKE_T_ARRAY );
       jne( &label_A );
 
-      mov_mem_reg( sp_reg,  -1*sizeof(struct svalue)+8, P_REG_RDX ); /* u.array */
+      mov_mem_reg( sp_reg,  -SVALUE_SIZE+8, P_REG_RDX ); /* u.array */
       /* -> arr[sizeof(arr)-b] */
       mov_mem32_reg( P_REG_RDX, OFFSETOF(array,size), P_REG_RBX );
       sub_reg_imm( P_REG_RBX, b );
@@ -3253,11 +3279,11 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
       LABELS();
       ins_debug_instr_prologue(a-F_OFFSET, b, 0);
       amd64_load_sp_reg();
-      mov_mem8_reg( sp_reg, -1*sizeof(struct svalue),  P_REG_RAX );
+      mov_mem8_reg( sp_reg, -SVALUE_SIZE,  P_REG_RAX );
       cmp_reg32_imm( P_REG_RAX, PIKE_T_ARRAY );
       jne( &label_A );
 
-      mov_mem_reg( sp_reg,  -1*sizeof(struct svalue)+8, P_REG_RDX ); /* u.array */
+      mov_mem_reg( sp_reg,  -SVALUE_SIZE+8, P_REG_RDX ); /* u.array */
       /* -> arr[sizeof(arr)-b] */
       mov_mem32_reg( P_REG_RDX, OFFSETOF(array,size), P_REG_RCX );
       cmp_reg32_imm( P_REG_RCX, b );
@@ -3295,12 +3321,12 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
       mov_mem_reg( fp_reg, OFFSETOF(pike_frame,locals), P_REG_RDX);
       add_reg_imm( P_REG_RDX, b*sizeof(struct svalue));
       /* ax = container type << 8 | index type */
-      mov_mem8_reg( sp_reg, -1*sizeof(struct svalue), P_REG_RAX );
+      mov_mem8_reg( sp_reg, -SVALUE_SIZE, P_REG_RAX );
       mov_mem8_reg( P_REG_RDX, 0, P_REG_RBX );
       shl_reg_imm( P_REG_RAX, 8 );
       add_reg_reg( P_REG_RAX, P_REG_RBX );
       mov_mem_reg( P_REG_RDX, 8, P_REG_RBX );                       /* int */
-      mov_mem_reg( sp_reg, -1*sizeof(struct svalue)+8, P_REG_RCX ); /* array */
+      mov_mem_reg( sp_reg, -SVALUE_SIZE+8, P_REG_RCX ); /* array */
       cmp_reg32_imm( P_REG_RAX, (PIKE_T_ARRAY<<8)|PIKE_T_INT );
       jne( &label_B );
 
@@ -3623,7 +3649,7 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
     ins_debug_instr_prologue(a-F_OFFSET, b, 0);
     amd64_load_sp_reg();
     amd64_assign_local(b);
-    add_reg_imm_reg(sp_reg, -sizeof(struct svalue), ARG1_REG);
+    add_reg_imm_reg(sp_reg, -SVALUE_SIZE, ARG1_REG);
     amd64_ref_svalue(ARG1_REG, 0);
     return;
 
@@ -3661,7 +3687,7 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
     }
     else
     {
-      amd64_assign_svalue_no_free( P_REG_RBX, sp_reg, -sizeof(struct svalue));
+      amd64_assign_svalue_no_free( P_REG_RBX, sp_reg, -SVALUE_SIZE);
       amd64_ref_svalue(P_REG_RBX,0);
     }
   }
@@ -3689,7 +3715,7 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
     mov_mem16_reg(ARG2_REG, OFFSETOF(inherit, identifier_level), ARG2_REG);
 
     add_reg_imm( ARG2_REG, b );
-    add_reg_imm_reg( sp_reg, -sizeof(struct svalue), ARG3_REG );
+    add_reg_imm_reg( sp_reg, -SVALUE_SIZE, ARG3_REG );
     amd64_call_c_function( object_low_set_index );
 
     if( a == F_ASSIGN_GLOBAL_AND_POP )
@@ -3817,7 +3843,7 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
     amd64_load_fp_reg();
     amd64_load_sp_reg();
     mov_mem_reg(fp_reg, OFFSETOF(pike_frame, locals), P_REG_RAX);
-    add_reg_imm_reg( sp_reg, -sizeof(struct svalue), P_REG_RCX );
+    add_reg_imm_reg( sp_reg, -SVALUE_SIZE, P_REG_RCX );
 
 #if SIZEOF_LONG_DOUBLE != 16
     if (OFFSETOF(array, u.real_item) & 0x0f) {
@@ -3829,7 +3855,7 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
       mov_mem_reg( P_REG_RCX, 8, P_REG_R10 );
       mov_reg_mem( P_REG_RBX, P_REG_RCX, 8 );
       mov_reg_mem( P_REG_R10, P_REG_RAX, b * sizeof(struct svalue) + 8 );
-      return
+      return;
     }
 #endif
 
@@ -3954,7 +3980,7 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
     amd64_load_mark_sp_reg();
     amd64_load_sp_reg();
 
-    mov_mem_reg( mark_sp_reg, -sizeof(struct svalue*), P_REG_RAX );
+    mov_mem_reg( mark_sp_reg, -(ptrdiff_t)sizeof(struct svalue *), P_REG_RAX );
     amd64_add_mark_sp( -1 );
     mov_reg_reg( sp_reg, ARG1_REG );
     sub_reg_reg( ARG1_REG, P_REG_RAX );
@@ -4117,8 +4143,8 @@ int amd64_ins_f_jump_with_arg(unsigned int op, INT32 a, int backward_jump)
     case F_BRANCH_IF_LOCAL:
       ins_debug_instr_prologue(op-F_OFFSET, a, 0);
       amd64_load_fp_reg();
-      mov_mem_reg( fp_reg, OFFSETOF(pike_frame, locals), ARG1_REG);
-      add_reg_imm( ARG1_REG, a*sizeof(struct svalue));
+      mov_mem_reg( fp_reg, OFFSETOF(pike_frame, locals), P_REG_R10);
+      add_reg_imm( P_REG_R10, a*sizeof(struct svalue));
       /* if( type == PIKE_T_INT )
            u.integer -> RAX
          else if( type == PIKE_T_OBJECT || type == PIKE_T_FUNCTION )
@@ -4129,7 +4155,7 @@ int amd64_ins_f_jump_with_arg(unsigned int op, INT32 a, int backward_jump)
         The tests are ordered assuming integers are most commonly
         checked. That is not nessasarily true.
       */
-      mov_sval_type( ARG1_REG, P_REG_RCX );
+      mov_sval_type( P_REG_R10, P_REG_RCX );
       cmp_reg32_imm( P_REG_RCX, PIKE_T_INT );
       je( &label_C );
       mov_imm_reg( 1, P_REG_RAX );
@@ -4140,11 +4166,12 @@ int amd64_ins_f_jump_with_arg(unsigned int op, INT32 a, int backward_jump)
       mov_imm_reg( 1, P_REG_RAX );
       jmp( &label_B );
     LABEL_A;
+      mov_reg_reg( P_REG_R10, ARG1_REG );
       amd64_call_c_function(svalue_is_true);
       jmp( &label_B );
 
     LABEL_C;
-     mov_mem_reg( ARG1_REG, OFFSETOF(svalue, u.integer ), P_REG_RAX );
+      mov_mem_reg( P_REG_R10, OFFSETOF(svalue, u.integer), P_REG_RAX );
     /* integer. */
 
     LABEL_B;
@@ -4181,7 +4208,7 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
       add_reg_imm(P_REG_RBX, b*sizeof(struct svalue));
       if( c > 1 ) {
 	push(P_REG_RBP);
-        sub_reg_imm(P_REG_RSP, 8);	/* Align on 16 bytes. */
+        sub_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
         add_reg_imm_reg(P_REG_RBX, c*sizeof(struct svalue), P_REG_RBP );
       }
 
@@ -4194,7 +4221,7 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
         add_reg_imm(P_REG_RBX, sizeof(struct svalue ) );
         cmp_reg_reg( P_REG_RBX, P_REG_RBP );
         jne(&label_A);
-        add_reg_imm(P_REG_RSP, 8);
+        add_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
 	pop(P_REG_RBP);
       }
     }
@@ -4269,9 +4296,9 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
       mov_mem_reg( fp_reg, OFFSETOF(pike_frame,current_object), ARG2_REG );
       mov_mem_reg( fp_reg, OFFSETOF(pike_frame,context),        ARG3_REG );
       /* if ctx->prog != arg1->prog */
-      mov_mem_reg( ARG3_REG, OFFSETOF(inherit,prog), P_REG_R8 );
+      mov_mem_reg( ARG3_REG, OFFSETOF(inherit,prog), P_REG_R10 );
       mov_mem_reg( ARG2_REG, OFFSETOF(object,prog), P_REG_RAX );
-      cmp_reg_reg(P_REG_R8,P_REG_RAX);
+      cmp_reg_reg(P_REG_R10,P_REG_RAX);
      je(&label_A);
       mov_reg_reg(sp_reg, ARG1_REG);
       mov_mem16_reg(ARG3_REG, OFFSETOF(inherit, identifier_level),
@@ -4309,7 +4336,7 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
       /* arg3 = Pike_sp-1 */
       mov_mem16_reg( ARG2_REG, OFFSETOF(inherit,identifier_level), ARG2_REG);
       add_reg_imm( ARG2_REG, c );
-      add_reg_imm_reg( sp_reg, -1*sizeof(struct svalue), ARG3_REG );
+      add_reg_imm_reg( sp_reg, -SVALUE_SIZE, ARG3_REG );
       amd64_call_c_function(object_low_set_index);
       jmp(&label_B);
     LABEL_A;
@@ -4317,7 +4344,7 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
       add_reg_mem(P_REG_RBX,  ARG2_REG, OFFSETOF(inherit,storage_offset));
       add_reg_imm(P_REG_RBX, b );
       amd64_free_svalue( P_REG_RBX, 0 );
-      amd64_assign_svalue_no_free( P_REG_RBX, sp_reg, -sizeof(struct svalue));
+      amd64_assign_svalue_no_free( P_REG_RBX, sp_reg, -SVALUE_SIZE);
       amd64_ref_svalue(P_REG_RBX,0);
     LABEL_B;
     }
@@ -4357,14 +4384,14 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
 
   LABEL_A;
     /* 1: check type of argument */
-    mov_mem8_reg( sp_reg, -sizeof(struct svalue )+OFFSETOF(svalue,tu.t.type), P_REG_RAX);
+    mov_mem8_reg( sp_reg, -SVALUE_SIZE+OFFSETOF(svalue,tu.t.type), P_REG_RAX);
     cmp_reg32_imm( P_REG_RAX, c );
     je( &label_B );
 
     /* not the same type. Fall back to use C-function (for code size mainly).. */
     mov_reg_reg( P_REG_RBX, ARG1_REG );
     mov_imm_reg( c, ARG2_REG );
-    add_reg_imm_reg( sp_reg, -sizeof(struct svalue), ARG3_REG );
+    add_reg_imm_reg( sp_reg, -SVALUE_SIZE, ARG3_REG );
     amd64_call_c_function(assign_to_short_svalue);
     /* pop stack if needed. */
     if( a == F_ASSIGN_PRIVATE_TYPED_GLOBAL_AND_POP )
@@ -5305,7 +5332,6 @@ size_t amd64_disassemble_modrm(PIKE_OPCODE_T *pc,
 			       int rex)
 {
   size_t bytes = 0;
-  int mod;
   char reg_buf[256];
 
   if (legacy_prefix[3]) {
@@ -5368,7 +5394,6 @@ void amd64_disassemble_code(PIKE_OPCODE_T *pc, size_t len)
   init_string_builder(&buf, 0);
   for (pos = 0; pos < len;) {
     size_t op_start = pos;
-    size_t i;
     const char *opcode = NULL;
     const char *params[4] = { NULL, NULL, NULL, NULL, };
     int legacy_prefix[4] = { 0, 0, 0, 0 };

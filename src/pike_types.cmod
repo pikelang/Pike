@@ -573,9 +573,9 @@ static struct pike_type *debug_mk_type(unsigned INT32 type,
   }
 
   hash = (unsigned INT32)
-    ((ptrdiff_t)type*0x10204081)^
-    (0x8003*PTR_TO_INT(car))^
-    ~(0x10001*PTR_TO_INT(cdr));
+    (((size_t)type*0x10204081) ^
+     (0x8003*(size_t)car) ^
+     ~(0x10001*(size_t)cdr));
 
   hash ^= (hash >> 20) ^ (hash >> 12);
   hash ^= (hash >> 7) ^ (hash >> 4);
@@ -15141,7 +15141,7 @@ static void low_make_pike_type(unsigned char *type_string,
     {
       int size_shift = type_string[1] & 0x3;
       struct pike_string *str;
-      INT32 bytes;
+      size_t bytes;
       /* bit 0 & 1: size_shift
        * bit 2 ==> little endian.
        *
@@ -15191,7 +15191,7 @@ static void low_make_pike_type(unsigned char *type_string,
 	  (type_string[1] & 0x04)
 #endif /* PIKE_BYTEORDER == 1234 */
 	  ) {
-	int len;
+        size_t len;
 	char tmp;
 	if (size_shift == 1) {
 	  for (len = 0; len < bytes; len += 2) {

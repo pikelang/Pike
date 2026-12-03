@@ -1397,8 +1397,8 @@ struct rb_node_hdr *rb_make_tree (struct rb_node_hdr *list, size_t length)
   struct rb_node_hdr *root = NULL;
 
   if (length > 1) {
-    unsigned depth, *top_idx;
-    size_t deep_end, count = 0, start = 0, idx = 1;
+    unsigned depth, *top_idx, start = 0, idx = 1;
+    size_t deep_end, count = 0;
     struct rb_node_hdr **stack, *prev_tgt = NULL, *next_src = NULL;
     int stack_malloced = 0;
 

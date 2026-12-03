@@ -10,13 +10,9 @@
 
 #ifdef HAVE_X86_ASM
 
-#if !defined(CL_X86_ASM_STYLE) && !defined(CL_X86_64_ASM_STYLE) && \
+#if !defined(CL_X86_ASM_STYLE) && !defined(CL_X86_64_INTRINSICS) && \
     !defined(GCC_X86_ASM_STYLE)
 #error "Don't know how to call CPUID with this compiler"
-#endif
-
-#ifdef CL_X86_64_ASM_STYLE
-#include <intrin.h>
 #endif
 
 /** Query the x86 CPU for features using the CPUID opcode.
@@ -41,7 +37,7 @@ PMOD_EXPORT void x86_get_cpuid(int oper, INT32 *cpuid_ptr)
     mov [edi+8], edx;
     mov [edi+12], ecx;
   };
-#elif defined(CL_X86_64_ASM_STYLE)
+#elif defined(CL_X86_64_INTRINSICS)
   /* MSVC x64 does not support inline assembly; use the __cpuid intrinsic.
    * __cpuid stores EAX/EBX/ECX/EDX in info[0..3], so EDX and ECX must be
    * swapped to match our EAX/EBX/EDX/ECX layout. */

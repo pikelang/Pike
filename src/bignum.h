@@ -175,7 +175,7 @@ static inline int PIKE_UNUSED_ATTRIBUTE DO_## type ## _MUL_OVERFLOW(type a, type
       }                                                                                 \
     } else {                                                                            \
       if (b > 0) {                                                                      \
-        if (a < (MAX_ ## type / b)) {                                                   \
+        if (a < (MIN_ ## type / b)) {                                                   \
           return 1;                                                                     \
         }                                                                               \
       } else {                                                                          \

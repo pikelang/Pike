@@ -2,24 +2,20 @@
 #define OPCODE_INLINE_BRANCH
 #define OPCODE_RETURN_JUMPADDR
 #define OPCODE_INLINE_RETURN
+/* On Windows, let a C helper call the CRT's setjmp. */
+#ifndef __NT__
 #define OPCODE_INLINE_CATCH
+#endif
 #define USE_APPLY_N
 
-#if defined(_M_X64) && !defined(__GNUC__)
+#if defined(_MSC_VER)
 
-#define DEF_PROG_COUNTER	void *amd64_pc; \
-				_asm {	_asm mov amd64_pc, rbp }
-#define PROG_COUNTER		(((unsigned char **)amd64_pc)[1])
+#include <intrin.h>
+#pragma intrinsic(_ReturnAddress)
+#define PROG_COUNTER ((unsigned char *)_ReturnAddress())
 
-#else /* _M_X64_ && !__GNUC__ */
-
-#ifdef OPCODE_RETURN_JUMPADDR
-/* Don't need an lvalue in this case. */
-#define PROG_COUNTER ((unsigned char *)__builtin_return_address(0))
 #else
-#define PROG_COUNTER (((unsigned char **)__builtin_frame_address(0))[1])
-#endif
-
+#define PROG_COUNTER ((unsigned char *)__builtin_return_address(0))
 #endif
 
 #define CALL_MACHINE_CODE(pc)						\

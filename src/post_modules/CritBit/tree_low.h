@@ -39,7 +39,7 @@
 #define CB_SET_CHILD(__parent, __bit, __child) do {	\
     cb_node_t _p = (__parent);				\
     cb_node_t _child = (__child);			\
-    unsigned INT32 _bit = (__bit);				\
+    int _bit = !!(__bit);				\
     if (_child) _child->parent = _p;			\
     CB_CHILD(_p, _bit) = _child;			\
 } while(0)

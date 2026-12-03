@@ -1486,7 +1486,7 @@ rerun_rehash_add_2:
       if (hash[i].pixels)
       {
 	 flat.entries[j].color=hash[i].color;
-	 flat.entries[j].no=j;
+         flat.entries[j].no=(INT32)j;
 	 flat.entries[j].weight=hash[i].pixels;
 	 j++;
       }
@@ -1666,7 +1666,7 @@ rerun_rehash_add_2:
       if (hash[i].pixels && hash[i].pixels!=WEIGHT_REMOVE)
       {
 	 flat.entries[j].color=hash[i].color;
-	 flat.entries[j].no=j;
+         flat.entries[j].no=(INT32)j;
 	 flat.entries[j].weight=hash[i].pixels;
 	 j++;
       }

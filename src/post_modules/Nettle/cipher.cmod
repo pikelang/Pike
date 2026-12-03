@@ -4296,7 +4296,7 @@ PIKECLASS BlockCipher16
 	int bufno = 0;
 	uint8_t *ptr;
 
-	flags = ((bytes-2)<<2) | (14 - nonce->len);
+        flags = (((int)bytes - 2) << 2) | (14 - (int)nonce->len);
 	if (astr->len) {
 	  // Set the a-bit.
 	  flags |= 0x40;

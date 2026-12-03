@@ -6,7 +6,7 @@
 
 struct data
 {
-  int len;
+  ptrdiff_t len;
   char *data;
 };
 

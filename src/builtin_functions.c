@@ -8587,9 +8587,9 @@ PMOD_EXPORT void f__memory_usage(INT32 args)
    the number of references to it.
 */
 
-unsigned int rec_size_svalue( struct svalue *s, struct mapping **m )
+size_t rec_size_svalue( struct svalue *s, struct mapping **m )
 {
-    unsigned int res = 0;
+    size_t res = 0;
     int i;
     ptrdiff_t node_ref;
     INT32 e;
@@ -8652,7 +8652,7 @@ unsigned int rec_size_svalue( struct svalue *s, struct mapping **m )
             {
                 struct mapping_data *d = s->u.mapping->data;
                 struct keypair *f = d->free_list;
-                int data_size = sizeof( struct mapping_data );
+                size_t data_size = sizeof( struct mapping_data );
                 data_size += d->hashsize * sizeof(struct keypair *) - sizeof(struct keypair *);
                 while( f )
                 {
