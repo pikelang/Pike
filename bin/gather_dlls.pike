@@ -19,6 +19,7 @@ constant exclude_dlls = (<
   "opengl32.dll",
   "bcrypt.dll",
   "crypt32.dll",
+  "dnsapi.dll",
   "dwrite.dll",
   "gdi32.dll",
   "iphlpapi.dll",
@@ -26,9 +27,11 @@ constant exclude_dlls = (<
   "msimg32.dll",
   "msvcrt.dll",
   "ntdll.dll",
+  "odbc32.dll",
   "rpcrt4.dll",
   "secur32.dll",
   "shlwapi.dll",
+  "ucrtbase.dll",
   "user32.dll",
   "usp10.dll",
   "win32u.dll",
@@ -63,18 +66,42 @@ protected string load_rva(Stdio.File f, array(array(int)) sections,
   return "";
 }
 
-protected multiset(string) scan_pe_for_dll_imports(string filename)
+protected string|zero read_pe_header(Stdio.File f)
 {
-  Stdio.File f = Stdio.File(filename, "r");
   string(8bit) dos_header = f->read(64);
   if (sizeof(dos_header) < 64 || dos_header[..1] != "MZ")
-    return (<>);
+    return 0;
   int pe_offs;
   sscanf(dos_header[60..], "%-4c", pe_offs);
   f->seek(pe_offs);
   string(8bit) nt_header = f->read(24);
   if (sizeof(nt_header) < 24 || nt_header[..3] != "PE\0\0")
-    return (<>);
+    return 0;
+  return nt_header;
+}
+
+protected int pe_machine(string path)
+{
+  Stdio.File f = Stdio.File();
+  if (!f->open(path, "r")) return 0;
+  string header = read_pe_header(f);
+  if (!header) return 0;
+
+  // A Wine system DLL is not a redistributable Windows dependency.
+  f->seek(64);
+  string marker = f->read(16);
+  if (marker == "Wine builtin DLL" || has_prefix(marker, "Wine placeholder"))
+    return 0;
+  int machine;
+  sscanf(header[4..5], "%-2c", machine);
+  return machine;
+}
+
+protected multiset(string) scan_pe_for_dll_imports(string filename)
+{
+  Stdio.File f = Stdio.File(filename, "r");
+  string nt_header = read_pe_header(f);
+  if (!nt_header) return (<>);
   int machine, num_sections, size_of_optional_headers;
   sscanf(nt_header[4..7], "%-2c%-2c", machine, num_sections);
   sscanf(nt_header[20..21], "%-2c", size_of_optional_headers);
@@ -116,8 +143,10 @@ protected multiset(string) scan_pe_for_dll_imports(string filename)
     sscanf(s, "%-4c%-4c%-4c%-4c%-4c", othunk, stamp, chain, name, thunk);
     if (name) {
       string n = load_rva(f, sections, name, -1);
-      if (sizeof(n) && !exclude_dlls[lower_case(n)] &&
-          !has_prefix(lower_case(n), "api-ms-win-crt-"))
+      string lower = lower_case(n);
+      if (sizeof(n) && !exclude_dlls[lower] &&
+          !has_prefix(lower, "api-ms-win-") &&
+          !has_prefix(lower, "ext-ms-win-"))
         dlls[n] = 1;
     }
   }
@@ -126,6 +155,26 @@ protected multiset(string) scan_pe_for_dll_imports(string filename)
 
 int main(int argc, array(string) argv)
 {
+  if (argc == 3 && argv[1] == "--check-standalone") {
+    multiset(string) imports = scan_pe_for_dll_imports(argv[2]);
+    if (sizeof(imports)) {
+      werror("%s imports non-system DLLs: %s.\n"
+             "Link the installer launcher with static zlib and CRT.\n",
+             argv[2], sort(indices(imports)) * ", ");
+      return 1;
+    }
+    return 0;
+  }
+
+  string manifest;
+  int machine;
+  if (argc >= 4 && argv[1] == "--wix-list") {
+    manifest = argv[2];
+    argv = argv[..0] + argv[3..];
+    machine = pe_machine(argv[1]);
+    if (!machine) error("Cannot read the architecture of %O.\n", argv[1]);
+  }
+
   multiset(string) dlls = (<>);
   foreach(argv[1..];; string filename)
     if (Stdio.is_dir(filename)) {
@@ -135,31 +184,41 @@ int main(int argc, array(string) argv)
     } else
       dlls |= scan_pe_for_dll_imports(filename);
 
-  array(string) path = getenv("PATH")/PATH_SEPARATOR;
+  array(string) path = ({ getcwd() }) + ((getenv("PATH") || "") /
+                                         PATH_SEPARATOR - ({ "" }));
   multiset(string) processed = (<>);
+  array(string) missing = ({});
+  array(string) sources = ({});
   while(sizeof(dlls-processed)) {
     write("Needed dlls: %s\n", indices(dlls-processed)*", ");
-    foreach(indices(dlls-processed);; string dll) {
-      if (Stdio.is_file(dll)) {
-        write("%s already exists\n", dll);
-        processed[dll] = 1;
-      } else {
-        foreach(path;; string candidate)
-          if (Stdio.is_file((candidate = combine_path(candidate, dll)))) {
-            write("Found %s as %s\n", dll, candidate);
-            Stdio.cp(candidate, dll);
-            processed[dll] = 1;
-            break;
-          }
+    foreach(indices(dlls-processed), string dll) {
+      processed[dll] = 1;
+      string source;
+      foreach(path, string directory) {
+        string candidate = combine_path(getcwd(), directory, dll);
+        if (!Stdio.is_file(candidate) ||
+            (machine && pe_machine(candidate) != machine)) continue;
+        if (!manifest && candidate != combine_path(getcwd(), dll) &&
+            !Stdio.cp(candidate, dll)) continue;
+
+        write("Found %s as %s\n", dll, candidate);
+        source = candidate;
+        break;
       }
-      if (processed[dll])
-        dlls |= scan_pe_for_dll_imports(dll);
-      else {
-        write("%s not found\n", dll);
-        processed[dll] = 1;
+      if (!source) {
+        missing += ({ dll });
+      } else {
+        sources += ({ source });
+        dlls |= scan_pe_for_dll_imports(source);
       }
     }
   }
 
+  if (sizeof(missing)) {
+    werror("Required DLLs not found: %s.\n", sort(missing) * ", ");
+    if (manifest) return 1;
+  }
+  if (manifest && !Stdio.write_file(manifest, sort(sources) * "\n" + "\n"))
+    error("Could not write %O.\n", manifest);
   return 0;
 }

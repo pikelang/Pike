@@ -494,8 +494,7 @@ string version_str = sprintf("%d.%d.%d%s",
                              getenv("PIKE_VERSION_SUFFIX") || "");
 #if constant(Standards.UUID.make_version3)
 #define SUPPORT_WIX
-string version_guid = Standards.UUID.make_version3(version_str,
-						   pike_upgrade_guid)->str();
+string version_guid;
 DirectoryT root;
 string|zero wix_version;
 #else /* !constant(Standards.UUID.make_version3) */
@@ -2384,9 +2383,19 @@ class InstallHandler(mapping vars, string prefix) {
   {
     // Export and install needed dll files (like libmySQL.dll if
     // available) that have been copied to the build dir.
-    foreach(glob("*.dll", get_dir(vars->TMP_BUILDDIR)), string dll_name)
-      install_file(combine_path(vars->TMP_BUILDDIR, dll_name),
-		   combine_path(exec_prefix, dll_name));
+    array(string) dlls;
+    if (vars->WIX_DLL_LIST) {
+      string paths = Stdio.read_file(vars->WIX_DLL_LIST);
+      if (!paths) error("Could not read %O.\n", vars->WIX_DLL_LIST);
+      dlls = paths / "\n" - ({ "" });
+    } else {
+      dlls = map(glob("*.dll", get_dir(vars->TMP_BUILDDIR)),
+                 lambda(string name) {
+                   return combine_path(vars->TMP_BUILDDIR, name);
+                 });
+    }
+    foreach (dlls, string path)
+      install_file(path, combine_path(exec_prefix, basename(path)));
 	
     // Copy the Program Database (debuginfo)
     if(file_stat(combine_path(vars->TMP_BUILDDIR, "pike.pdb")))
@@ -4417,6 +4426,21 @@ int main(int argc, array(string) argv)
   if(!vars->SRCDIR) vars->SRCDIR=vars->BASEDIR+"src";
 
 #ifdef SUPPORT_WIX
+  string arch = vars->WIX_ARCH;
+#ifdef __NT__
+  // Direct invocations may omit the target set by the build.
+  if (!sizeof(arch || "") && Pike.get_runtime_info()->abi == 64) {
+    string machine = uname()->machine;
+    arch = ([ "amd64":"x64", "arm64":"arm64",
+              "aarch64":"arm64", "ia64":"ia64" ])[machine];
+  }
+#endif
+  string guid_seed = version_str;
+  // Preserve the published GUIDs for x86 packages.
+  if (sizeof(arch || "") && arch != "x86")
+    guid_seed += "-" + arch;
+  version_guid = Standards.UUID.make_version3(guid_seed,
+                                             pike_upgrade_guid)->str();
   root =
     Directory("SourceDir",
               Standards.UUID.UUID(version_guid)->encode(),
