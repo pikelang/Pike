@@ -16980,6 +16980,18 @@ test_any([[
   return C()->Foo()->foo();
 ]], "B")
 
+test_program_equal([[
+  class Base {
+    mixed value = 17;
+    mixed read_value() { return value; }
+  }
+  class Derived {
+    inherit Base;
+    mixed value = 23;
+  }
+  array a() { return ({ Base()->read_value(), Derived()->read_value() }); }
+]], ({ 17, 23 }))
+
 // Names of inherits
 test_program_eq([[
   // 1: Direct inherit in the current class.

@@ -78,14 +78,16 @@ enum amd64_reg {P_REG_RAX = 0, P_REG_RBX = 3, P_REG_RCX = 1, P_REG_RDX = 2,
 #define Pike_interpreter_reg P_REG_R15
 
 #ifdef __NT__
-/* From http://software.intel.com/en-us/articles/introduction-to-x64-assembly/
+/* The Windows x64 calling convention requires the caller to reserve home
+ * space for all four register arguments.
  *
- * Note: Space for the arguments needs to be allocated on the stack as well.
+ * https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention
  */
 #define ARG1_REG	P_REG_RCX
 #define ARG2_REG	P_REG_RDX
 #define ARG3_REG	P_REG_R8
 #define ARG4_REG	P_REG_R9
+#define ARG_HOME_SIZE	32
 #else
 /* From SysV ABI for AMD64 draft 0.99.5. */
 #define ARG1_REG	P_REG_RDI
@@ -94,7 +96,13 @@ enum amd64_reg {P_REG_RAX = 0, P_REG_RBX = 3, P_REG_RCX = 1, P_REG_RDX = 2,
 #define ARG4_REG	P_REG_RCX
 #define ARG5_REG	P_REG_R8
 #define ARG6_REG	P_REG_R9
+#define ARG_HOME_SIZE	0
 #endif
+
+/* Space below the saved registers for C calls and 16-byte alignment.
+ * The alignment slot also holds the backward-branch counter.
+ */
+#define CALL_FRAME_SIZE	(ARG_HOME_SIZE + 8)
 
 static enum amd64_reg sp_reg = -1, fp_reg = -1, mark_sp_reg = -1;
 static int dirty_regs = 0, ret_for_func = 0;
@@ -1254,6 +1262,7 @@ void amd64_ins_start_function(void)
   push(P_REG_RAX);
   push(P_REG_RBP);
   mov_reg_reg(P_REG_RSP, P_REG_RBP);
+  sub_reg_imm(P_REG_RSP, ARG_HOME_SIZE);
 
   LABEL_A;
 #endif /* MACHINE_CODE_STACK_FRAMES */
@@ -1262,7 +1271,7 @@ void amd64_ins_start_function(void)
 /* Machine code entry prologue.
  *
  * On entry:
- *   RDI: Pike_interpreter	(ARG1_REG)
+ *   ARG1_REG: Pike_interpreter
  *
  * During interpreting:
  *   R15: Pike_interpreter
@@ -1270,7 +1279,7 @@ void amd64_ins_start_function(void)
 void amd64_ins_entry(void)
 {
   size_t orig_ppc = PIKE_PC;
-  /* Push all registers that the ABI requires to be preserved. */
+  /* Save the nonvolatile registers used by the emitter. */
   push(P_REG_RBP);
   mov_reg_reg(P_REG_RSP, P_REG_RBP);
   push(P_REG_R15);
@@ -1278,7 +1287,7 @@ void amd64_ins_entry(void)
   push(P_REG_R13);
   push(P_REG_R12);
   push(P_REG_RBX);
-  sub_reg_imm(P_REG_RSP, 8);	/* Align on 16 bytes. */
+  sub_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
   mov_reg_reg(ARG1_REG, Pike_interpreter_reg);
   amd64_flush_code_generator_state();
 
@@ -1377,13 +1386,11 @@ static void mem_svalue_is_referenced(enum amd64_reg in, struct label *not )
 static void update_arg1(INT32 value)
 {
     mov_imm_reg(value, ARG1_REG);
-  /* FIXME: Alloc stack space on NT. */
 }
 
 static void update_arg2(INT32 value)
 {
     mov_imm_reg(value, ARG2_REG);
-  /* FIXME: Alloc stack space on NT. */
 }
 
 static void amd64_add_sp( int num )
@@ -1794,7 +1801,7 @@ static void amd64_ins_branch_check_threads_etc(int code_only)
     else
     {
       mov_imm_reg( (ptrdiff_t)counter_addr, P_REG_RAX);
-      add_mem_imm( P_REG_RAX, 0, 0x80 );
+      add_mem32_imm( P_REG_RAX, 0, 0x80 );
     }
     mov_imm_reg( (ptrdiff_t)branch_check_threads_etc, P_REG_RAX );
     jmp_reg(P_REG_RAX); /* ret in BCTE will return to desired point. */
@@ -1811,7 +1818,7 @@ static void amd64_ins_branch_check_threads_etc(int code_only)
        padding. Dunno if there should be a counter for every internal
        frame too? But that would double C-stack usage per internal
        frame due to 16 byte alignment. */
-    add_mem8_imm( P_REG_RSP, 0, 1 );
+    add_mem8_imm( P_REG_RSP, ARG_HOME_SIZE, 1 );
     jno( &label_B );
 #endif
 #endif
@@ -1846,7 +1853,7 @@ static void amd64_return_from_function()
   else
   {
     ret_for_func = (int)PIKE_PC;
-    pop(P_REG_RBX);	/* Stack padding. */
+    add_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
     pop(P_REG_RBX);
     pop(P_REG_R12);
     pop(P_REG_R13);
@@ -2452,9 +2459,9 @@ void ins_f_byte(unsigned int b)
      LABEL_C;/* all done, res in RAX */
       /* free value, store result */
       push( P_REG_RAX );
-      sub_reg_imm(P_REG_RSP, 8);	/* Align on 16 bytes. */
+      sub_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
       amd64_free_svalue( P_REG_RBX, 0 );
-      add_reg_imm(P_REG_RSP, 8);
+      add_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
       pop( P_REG_RAX );
       mov_reg_mem(P_REG_RAX,    P_REG_RBX, OFFSETOF(svalue, u.integer));
       mov_imm_mem(PIKE_T_INT, P_REG_RBX, OFFSETOF(svalue, tu.t.type));
@@ -2971,10 +2978,10 @@ int amd64_ins_f_jump(unsigned int op, int backward_jump)
       /* SVALUE_PTR optimization */
       mov_mem_reg( sp_reg, -3*SVALUE_SIZE+8, P_REG_RDX );
       push( P_REG_RDX );
-      sub_reg_imm(P_REG_RSP, 8);	/* Align on 16 bytes. */
+      sub_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
       /* Free old value. */
       amd64_free_svalue( P_REG_RDX, 0 );
-      add_reg_imm(P_REG_RSP, 8);
+      add_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
       pop( P_REG_RDX );
 
       /* Assign new value. */
@@ -4125,8 +4132,8 @@ int amd64_ins_f_jump_with_arg(unsigned int op, INT32 a, int backward_jump)
     case F_BRANCH_IF_LOCAL:
       ins_debug_instr_prologue(op-F_OFFSET, a, 0);
       amd64_load_fp_reg();
-      mov_mem_reg( fp_reg, OFFSETOF(pike_frame, locals), ARG1_REG);
-      add_reg_imm( ARG1_REG, a*sizeof(struct svalue));
+      mov_mem_reg( fp_reg, OFFSETOF(pike_frame, locals), P_REG_R10);
+      add_reg_imm( P_REG_R10, a*sizeof(struct svalue));
       /* if( type == PIKE_T_INT )
            u.integer -> RAX
          else if( type == PIKE_T_OBJECT || type == PIKE_T_FUNCTION )
@@ -4137,7 +4144,7 @@ int amd64_ins_f_jump_with_arg(unsigned int op, INT32 a, int backward_jump)
         The tests are ordered assuming integers are most commonly
         checked. That is not nessasarily true.
       */
-      mov_sval_type( ARG1_REG, P_REG_RCX );
+      mov_sval_type( P_REG_R10, P_REG_RCX );
       cmp_reg32_imm( P_REG_RCX, PIKE_T_INT );
       je( &label_C );
       mov_imm_reg( 1, P_REG_RAX );
@@ -4148,11 +4155,12 @@ int amd64_ins_f_jump_with_arg(unsigned int op, INT32 a, int backward_jump)
       mov_imm_reg( 1, P_REG_RAX );
       jmp( &label_B );
     LABEL_A;
+      mov_reg_reg( P_REG_R10, ARG1_REG );
       amd64_call_c_function(svalue_is_true);
       jmp( &label_B );
 
     LABEL_C;
-     mov_mem_reg( ARG1_REG, OFFSETOF(svalue, u.integer ), P_REG_RAX );
+      mov_mem_reg( P_REG_R10, OFFSETOF(svalue, u.integer), P_REG_RAX );
     /* integer. */
 
     LABEL_B;
@@ -4189,7 +4197,7 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
       add_reg_imm(P_REG_RBX, b*sizeof(struct svalue));
       if( c > 1 ) {
 	push(P_REG_RBP);
-        sub_reg_imm(P_REG_RSP, 8);	/* Align on 16 bytes. */
+        sub_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
         add_reg_imm_reg(P_REG_RBX, c*sizeof(struct svalue), P_REG_RBP );
       }
 
@@ -4202,7 +4210,7 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
         add_reg_imm(P_REG_RBX, sizeof(struct svalue ) );
         cmp_reg_reg( P_REG_RBX, P_REG_RBP );
         jne(&label_A);
-        add_reg_imm(P_REG_RSP, 8);
+        add_reg_imm(P_REG_RSP, CALL_FRAME_SIZE);
 	pop(P_REG_RBP);
       }
     }
@@ -4277,9 +4285,9 @@ void ins_f_byte_with_2_args(unsigned int a, INT32 b, INT32 c)
       mov_mem_reg( fp_reg, OFFSETOF(pike_frame,current_object), ARG2_REG );
       mov_mem_reg( fp_reg, OFFSETOF(pike_frame,context),        ARG3_REG );
       /* if ctx->prog != arg1->prog */
-      mov_mem_reg( ARG3_REG, OFFSETOF(inherit,prog), P_REG_R8 );
+      mov_mem_reg( ARG3_REG, OFFSETOF(inherit,prog), P_REG_R10 );
       mov_mem_reg( ARG2_REG, OFFSETOF(object,prog), P_REG_RAX );
-      cmp_reg_reg(P_REG_R8,P_REG_RAX);
+      cmp_reg_reg(P_REG_R10,P_REG_RAX);
      je(&label_A);
       mov_reg_reg(sp_reg, ARG1_REG);
       mov_mem16_reg(ARG3_REG, OFFSETOF(inherit, identifier_level),
