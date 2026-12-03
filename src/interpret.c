@@ -2018,7 +2018,9 @@ static int eval_instruction(PIKE_OPCODE_T *pc)
 {
   int x;
   if (Pike_interpreter.trace_level > 5 && pc) {
+#ifndef DISASSEMBLE_CODE
     int i;
+#endif
     fprintf(stderr, "Calling code at %p:\n", pc);
 #ifdef PIKE_OPCODE_ALIGN
     if (((ptrdiff_t)pc) % PIKE_OPCODE_ALIGN) {
