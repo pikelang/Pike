@@ -1,0 +1,36 @@
+#!/bin/sh
+
+case "${1-}" in
+  candle|light) tool=$1 ;;
+  *) echo 'Usage: nt-wix candle|light [argument ...]' >&2; exit 2 ;;
+esac
+shift
+
+exe=$tool
+case "${REMOTE_METHOD-}" in
+  wine|WINE)
+    wix_dir=${NT_WIX_DIR-${WINEPREFIX:-$HOME/.wine}/drive_c/wix3}
+    exe=$wix_dir/$tool.exe
+    if [ "$tool" = light ]; then
+      set -- -sval "$@"
+      if [ -f "$wix_dir/msi.dll" ]; then
+        # Wine uses the last matching entry, so explicit settings win.
+        WINEDLLOVERRIDES="msi=n${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+        export WINEDLLOVERRIDES
+      fi
+    fi
+    ;;
+esac
+
+for arg do
+  case "$arg" in
+    '-?'|'/?'|-help|--help)
+      # Configure can stop reading as soon as it has the version line.
+      output=$(rntany "$exe" "$@")
+      status=$?
+      printf '%s\n' "$output"
+      exit "$status"
+      ;;
+  esac
+done
+exec rntany "$exe" "$@"

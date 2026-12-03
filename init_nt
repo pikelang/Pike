@@ -62,6 +62,18 @@ if [ "x$REMOTE_METHOD" = "xwine" ]; then
     # Prefer the native runtime, with a fallback when it is not installed.
     WINEDLLOVERRIDES=${WINEDLLOVERRIDES-msvcr100=n,b}
     export WINEDLLOVERRIDES
+
+    NT_WIX_DIR=${NT_WIX_DIR-${WINEPREFIX:-$HOME/.wine}/drive_c/wix3}
+    if [ -f "$NT_WIX_DIR/candle.exe" ]; then
+        CANDLE=${CANDLE-'nt-wix candle'}
+        export CANDLE
+    fi
+    if [ -f "$NT_WIX_DIR/light.exe" ]; then
+        LIGHT=${LIGHT-'nt-wix light'}
+        export LIGHT
+    fi
+    export NT_WIX_DIR
+
     # Default to using the default wine filesystem mapping.
     NTDRIVE=${NTDRIVE-z:}
     NTMOUNT=${NTMOUNT-/}

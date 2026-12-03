@@ -88,11 +88,27 @@ Use that hostname for x64 Xenofarm test entries and project filters.
 WiX 3
 -----
 
-For example, unpack WiX 3.14.1 under C:\wix3. In ~/.init_ntrc, add that
-directory to WINEPATH and set CANDLE and LIGHT for configure. Buffer the
-launcher help output so configure can read the version line without
-closing a pipe that WiX is still writing to. Pass -sval to Light under
-Wine because MSI validation there fails with LGHT0216 (error 0x65B).
-Run MSI validation on Windows when needed.
+Unpack WiX 3.14.1 under C:\wix3, or set NT_WIX_DIR to its Unix path
+in ~/.init_ntrc. In Wine mode, init_nt detects WiX there and supplies
+CANDLE and LIGHT through nt-wix. Existing explicit settings take
+precedence. If migrating an earlier setup, remove its CANDLE and LIGHT
+assignments or change them to 'nt-wix candle' and 'nt-wix light'.
+Re-run Pike's configure after changing the commands.
 
-Candle and Light were tested with an x64 MSI through init_nt.
+The wrapper buffers help output so configure can read the version
+banner. It passes -sval to Light because MSI validation under Wine
+can fail with LGHT0216 (error 0x65B). Run MSI validation on Windows.
+
+Wine 11.0 can fail when Light links an MSI that embeds a merge module.
+Its MSI library does not expose a temporary table used by the merge
+engine, and Light reports LGHT0001 about a missing File row. Place a
+32-bit Microsoft msi.dll alongside light.exe to use it for the link.
+The DLL from Windows Server 2003 was tested. WiX 3 Light and its merge
+engine are 32-bit even when the target MSI is x64.
+
+In Wine mode nt-wix detects the adjacent DLL and selects it for Light.
+Explicit MSI settings in WINEDLLOVERRIDES take precedence. Candle and
+other Wine commands retain their existing DLL selection. The Microsoft
+DLL is a build-tool dependency outside the Wine system directories.
+The resulting MSI still uses the normal Pike merge module, which can
+also be built separately for the Roxen installer.
