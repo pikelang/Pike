@@ -2,7 +2,10 @@
 #define OPCODE_INLINE_BRANCH
 #define OPCODE_RETURN_JUMPADDR
 #define OPCODE_INLINE_RETURN
+/* On Windows, let a C helper call the CRT's setjmp. */
+#ifndef __NT__
 #define OPCODE_INLINE_CATCH
+#endif
 #define USE_APPLY_N
 
 #if defined(_MSC_VER)

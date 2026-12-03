@@ -134,6 +134,7 @@ DECLSPEC(noreturn) static void do_abort()
 PMOD_EXPORT DECLSPEC(noreturn) void pike_throw(void) ATTRIBUTE((noreturn))
 {
   struct svalue save_throw_value;
+  LOW_JMP_BUF *jump_buf;
 
   /* Save the value to be thrown in case error handlers etc below
    * call eg safe_apply() et al, or cause a thread switch to
@@ -254,11 +255,20 @@ PMOD_EXPORT DECLSPEC(noreturn) void pike_throw(void) ATTRIBUTE((noreturn))
     if (!Pike_interpreter.catching_eval_jmpbuf)
       Pike_fatal ("Got phony F_CATCH recovery but no catching_eval_jmpbuf.\n");
 #endif
-    LOW_LONGJMP (*Pike_interpreter.catching_eval_jmpbuf, 1);
+    jump_buf = Pike_interpreter.catching_eval_jmpbuf;
   }
   else
 #endif /* OPCODE_INLINE_CATCH */
-    LOW_LONGJMP(Pike_interpreter.recoveries->recovery,1);
+    jump_buf = &Pike_interpreter.recoveries->recovery;
+
+#if defined(__NT__) && PIKE_BYTECODE_METHOD == PIKE_BYTECODE_AMD64
+  /* Pike has run its cleanup handlers. Clear the CRT's unwind target
+   * since generated code has no Windows unwind tables.
+   */
+  memset((char *)jump_buf + OFFSETOF(_JUMP_BUFFER, Frame), 0,
+         sizeof(((_JUMP_BUFFER *)0)->Frame));
+#endif
+  LOW_LONGJMP(*jump_buf, 1);
   do_abort();
 }
 

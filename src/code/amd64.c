@@ -2486,6 +2486,7 @@ void ins_f_byte(unsigned int b)
       mov_rip_imm_reg(0, ARG1_REG);	/* Address for the POINTER. */
       base_addr = (INT32)PIKE_PC;
 
+#ifdef OPCODE_INLINE_CATCH
       if ((b + F_OFFSET) == F_CATCH) {
 	amd64_call_c_function (setup_catch_context);
       } else {
@@ -2561,6 +2562,16 @@ void ins_f_byte(unsigned int b)
 	 setup_catch_context, or the one from
 	 handle_caught_exception. */
       jmp_reg(P_REG_RBX);
+#else
+      amd64_call_c_opcode(b + F_OFFSET == F_CATCH ?
+                          inter_return_opcode_F_CATCH :
+                          inter_return_opcode_F_CATCH_AT, flags);
+      cmp_reg_imm(P_REG_RAX, -1);
+      jne(&label_A);
+      amd64_return_from_function();
+      LABEL_A;
+      jmp_reg(P_REG_RAX);
+#endif
 
       upd_pointer(base_addr - 4, (INT32)PIKE_PC - base_addr);
     }

@@ -6230,6 +6230,12 @@ AC_DEFINE_UNQUOTED(PIKE_POINTER_ALIGNMENT,$pike_cv_hardware_alignment)
 
 if test "$with_machine_code" = "no"; then :; else
 
+  # Older configure scripts rejected the Windows AMD64 ABI.
+  if test "$pike_cv_sys_os:$pike_cv_abi:$pike_cv_machine_code_arch" = \
+      Windows_NT:64:unknown; then
+    unset pike_cv_machine_code_arch
+  fi
+
   AC_MSG_CHECKING(machine code architecture)
   AC_CACHE_VAL(pike_cv_machine_code_arch, [
     pike_cv_machine_code_arch=unknown
@@ -6257,7 +6263,6 @@ if test "$with_machine_code" = "no"; then :; else
 #if !defined(_M_X64)
 #error Not amd64 architecture
 #endif
-#error Unsupported ABI.
 #else
 #error Unsupported compiler
 #endif

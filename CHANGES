@@ -1441,6 +1441,7 @@ o Compiler and runtime performance
 o Machine code support for more architectures.
 
   There's now machine code support for arm32 and arm64.
+  Windows on AMD64 (x86_64) now supports native machine code generation.
 
 o Runtime support for C11-threads
 
