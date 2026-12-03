@@ -314,7 +314,8 @@ static void gdbmmod_fetch(INT32 args)
 {
   struct gdbm_glue *g = db_glue();
   GDBM_FILE dbf;
-  datum key,ret;
+  datum key;
+  datum ret = { NULL, 0 };
   int err = GDBM_NO_ERROR;
 
   if(!args)
@@ -399,7 +400,8 @@ static void gdbmmod_m_delete(INT32 args)
 {
   struct gdbm_glue *g = db_glue();
   GDBM_FILE dbf;
-  datum key, ret;
+  datum key;
+  datum ret = { NULL, 0 };
   int failed = 0, err = GDBM_NO_ERROR;
 
   if(args < 1 || TYPEOF(sp[-args]) != T_STRING)
@@ -478,7 +480,7 @@ static void gdbmmod_firstkey(INT32 args)
 {
   struct gdbm_glue *g = db_glue();
   GDBM_FILE dbf;
-  datum ret;
+  datum ret = { NULL, 0 };
   int err = GDBM_NO_ERROR;
   pop_n_elems(args);
 
@@ -540,7 +542,8 @@ static void gdbmmod_nextkey(INT32 args)
 {
   struct gdbm_glue *g = db_glue();
   GDBM_FILE dbf;
-  datum key,ret;
+  datum key;
+  datum ret = { NULL, 0 };
   int err = GDBM_NO_ERROR;
   if(!args)
     Pike_error("Too few arguments to gdbm->nextkey()\n");
