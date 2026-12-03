@@ -27,7 +27,11 @@ AC_ARG_WITH(sybase-lib-dir,
 
 
 dnl "reasonable" search paths we will look in $root/$prefix/$path
-pike_sybase_reasonable_roots="$SYBASE $with_root/ $with_root/usr/local $with_root/usr $with_root/opt $with_root/usr $HOME"
+pike_sybase_reasonable_roots="$SYBASE"
+if test "x$pike_cv_sys_os$pike_cv_is_mingw" != "xWindows_NT"; then
+  pike_sybase_reasonable_roots="$SYBASE $with_root/ $with_root/usr/local
+    $with_root/usr $with_root/opt $HOME"
+fi
 pike_sybase_reasonable_prefixes="sybase include lib /"
 pike_sybase_reasonable_paths="sybase include lib /"
 pike_sybase_reasonable_extra_paths="$pike_sybase_include_dir $pike_sybase_lib_dir"
@@ -38,6 +42,8 @@ if test x$pike_sybase_include_dir != x; then
     AC_MSG_RESULT(user-provided: $pike_sybase_include_dir)
     pike_cv_sybase_include_dir=$pike_sybase_include_dir
     CPPFLAGS="-I$pike_cv_sybase_include_dir $CPPFLAGS"
+elif test -z "$pike_sybase_reasonable_roots"; then
+    AC_MSG_RESULT(using compiler defaults)
 else
 
   AC_CACHE_VAL(pike_cv_sybase_include_dir,
@@ -105,7 +111,7 @@ if test x$pike_sybase_lib_dir != x; then
     AC_MSG_RESULT(user-provided: $pike_sybase_lib_dir)
     pike_cv_sybase_lib_dir=$pike_sybase_lib_dir
     LDFLAGS="-L$pike_cv_sybase_lib_dir $LDFLAGS"
-else
+elif test -n "$pike_sybase_reasonable_roots"; then
 
   AC_CACHE_VAL(pike_cv_sybase_lib_dir,
     [

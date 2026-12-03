@@ -26,21 +26,22 @@
  */
 
 
-/*
-**! module Image
-**! submodule TGA
-**!
-**! TrueVision TGA image decoding and encoding support.
-**!
-**! Truevision TGA, often referred to as TARGA, is a raster graphics
-**! file format created by Truevision Inc. It was the native format of
-**! TARGA and VISTA boards, which were the first graphic cards for
-**! IBM-compatible PCs to support Highcolor/truecolor display.
-**!
-**! @note
-**! TGA images were commonly used for screenshots in games, although
-**! since about 2010 most games have started to migrate to PNG images.
-*/
+/*! @module Image
+ */
+
+/*! @module TGA
+ *!
+ *! TrueVision TGA image decoding and encoding support.
+ *!
+ *! Truevision TGA, often referred to as TARGA, is a raster graphics
+ *! file format created by Truevision Inc. It was the native format of
+ *! TARGA and VISTA boards, which were the first graphic cards for
+ *! IBM-compatible PCs to support Highcolor/truecolor display.
+ *!
+ *! @@note
+ *! TGA images were commonly used for screenshots in games, although
+ *! since about 2010 most games have started to migrate to PNG images.
+ */
 
 #include "global.h"
 #include "interpret.h"
@@ -823,15 +824,15 @@ static struct buffer save_tga(struct image *img, struct image *alpha,
 
 
 /* Pike functions. */
-/*
-**! method mapping _decode(string data)
-**! 	Decodes a Targa image to a mapping.
-**!       The mapping follows this format:
-**!           ([ "image":img_object, "alpha":alpha_channel ])
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl mapping _decode(string data)
+ *!
+ *! Decodes a Targa image to a mapping.
+ *! The mapping follows this format:
+ *! ([ "image":img_object, "alpha":alpha_channel ])
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 void image_tga__decode( INT32 args )
 {
   struct pike_string *data;
@@ -857,13 +858,13 @@ void image_tga__decode( INT32 args )
   f_aggregate_mapping( 10 );
 }
 
-/*
-**! method object decode(string data)
-**! 	Decodes a Targa image.
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl object decode(string data)
+ *!
+ *! Decodes a Targa image.
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 void image_tga_decode( INT32 args )
 {
   struct pike_string *data;
@@ -876,27 +877,26 @@ void image_tga_decode( INT32 args )
 }
 
 
-/*
-**! method string encode(object image)
-**! method string encode(object image, mapping options)
-**! 	Encodes a Targa image.
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero or more encoding options:
-**!
-**!	<pre>
-**!	normal options:
-**!	    "alpha":image object
-**!		Use this image as alpha channel
-**!		(Note: Targa alpha channel is grey.
-**!		 The values are calculated by (r+2g+b)/4.)
-**!
-**!	    "raw":1
-**!		Do not RLE encode the image
-**!
-**!	</pre>
-**!
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode(object image, mapping options)
+ *!
+ *! Encodes a Targa image.
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero or more encoding options:
+ *!
+ *! @pre{
+ *! normal options:
+ *!     "alpha":image object
+ *!         Use this image as alpha channel
+ *!         (Note: Targa alpha channel is grey.
+ *!          The values are calculated by (r+2g+b)/4.)
+ *!
+ *!     "raw":1
+ *!         Do not RLE encode the image
+ *!
+ *! @}
+ */
 
 static struct pike_string *param_raw;
 static struct pike_string *param_alpha;
@@ -969,3 +969,9 @@ void exit_image_tga(void)
    free_string(param_alpha);
    free_string(param_raw);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

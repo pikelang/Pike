@@ -4,10 +4,11 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! class Image
-*/
+/*! @module Image
+ */
+
+/*! @class Image
+ */
 
 #include "global.h"
 
@@ -62,43 +63,45 @@ static void chrono(char *x)
 #define CHRONO(X)
 #endif
 
-/*
-**! method object orient(void|int|float mag, void|array(object) something)
-**! method array(object) orient4()
-**!	Draws images describing the orientation
-**!     of the current image.
-**!
-**!	<tt>orient</tt> gives an HSV image
-**!	(run a <ref>hsv_to_rgb</ref> pass on it
-**!	to get a viewable image).
-**!     corresponding to the angle of the
-**!	orientation:
-**!     <pre>      |      /    -    \
-**!          hue=  0     64   128  192  (=red in an hsv image)
-**!              purple cyan green red
-**!     </pre>
-**!	Red, green and blue channels are added
-**!	and not compared separately.
-**!
-**!     If you first use orient4 you can give its
-**!     output as input to this function.
-**!
-**!     The <tt>orient4</tt> function gives back
-**!	4 image objects, corresponding to the
-**!	amount of different directions, see above.
-**!
-**! returns an image or an array of the four new image objects
-**!
-**! arg int|float mag
-**!     magnitude (value-channel) scale factor; default is 1.0
-**! arg array(object) something
-**!     previously computed @[orient4] output to use as input,
-**!     instead of recomputing it from the current image
-**!
-**! note
-**!	experimental status; may not be exact the same
-**!	output in later versions
-*/
+/*! @decl object orient(void|int|float mag, void|array(object) something)
+ *! @decl array(object) orient4()
+ *!
+ *! Draws images describing the orientation
+ *! of the current image.
+ *!
+ *! @tt{orient@} gives an HSV image
+ *! (run a @[hsv_to_rgb] pass on it
+ *! to get a viewable image).
+ *! corresponding to the angle of the
+ *! orientation:
+ *! @pre{      |      /    -    \
+ *!      hue=  0     64   128  192  (=red in an hsv image)
+ *!          purple cyan green red
+ *! @}
+ *! Red, green and blue channels are added
+ *! and not compared separately.
+ *!
+ *! If you first use orient4 you can give its
+ *! output as input to this function.
+ *!
+ *! The @tt{orient4@} function gives back
+ *! 4 image objects, corresponding to the
+ *! amount of different directions, see above.
+ *!
+ *! @param mag
+ *!   magnitude (value-channel) scale factor; default is 1.0
+ *!
+ *! @param something
+ *!   previously computed @@[orient4] output to use as input,
+ *!   instead of recomputing it from the current image
+ *!
+ *! @returns
+ *!   an image or an array of the four new image objects
+ *!
+ *! @note
+ *!   experimental status; may not be exact the same
+ *!   output in later versions
+ */
 static inline int my_abs(int a) { return (a<0)?-a:a; }
 
 static void _image_orient(struct image *source,
@@ -297,3 +300,9 @@ void image_orient4(INT32 args)
   pop_n_elems(1);
   f_aggregate(4);
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

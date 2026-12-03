@@ -27,42 +27,45 @@
 
 #undef POLYDEBUG
 
-/*
-**! module Image
-**! class Image
-*/
+/*! @module Image
+ */
 
-/*
-**! method object polyfill(array(int|float) ... curve)
-**! 	fills an area with the current color
-**!
-**! returns the current object
-**! arg array(int|float) curve
-**! 	curve(s), <tt>({x1,y1,x2,y2,...,xn,yn})</tt>,
-**! 	automatically closed.
-**!
-**!	If any given curve is inside another, it
-**!	will make a hole.
-**!
-**! <pre>
-**! Image.Image(100,100)->setcolor(255,0,0,128)->
-**!   polyfill( ({ 20,20, 80,20, 80,80 }) );
-**! </pre>
-**! <illustration>
-**! return Image.Image(100,100)->setcolor(255,0,0,128)->
-**!   polyfill( ({ 20,20, 80,20, 80,80 }) );
-**! </illustration>
-**!
-**!
-**! note
-**!	Lines in the polygon may <i>not</i> be crossed without
-**!	the crossing coordinate specified in both lines.
-**!
-**! bugs
-**!	Inverted lines reported on Intel and Alpha processors.
-**!
-**! see also: setcolor
-*/
+/*! @class Image
+ */
+
+/*! @decl object polyfill(array(int|float) ... curve)
+ *!
+ *! fills an area with the current color
+ *!
+ *! @param curve
+ *!   curve(s), @tt{({x1,y1,x2,y2,...,xn,yn})@},
+ *!   automatically closed.
+ *!
+ *!   If any given curve is inside another, it
+ *!   will make a hole.
+ *!
+ *!   @pre{
+ *!   Image.Image(100,100)->setcolor(255,0,0,128)->
+ *!     polyfill( ({ 20,20, 80,20, 80,80 }) );
+ *!   @}
+ *!   @illustration{
+ *!   return Image.Image(100,100)->setcolor(255,0,0,128)->
+ *!     polyfill( ({ 20,20, 80,20, 80,80 }) );
+ *!   @}
+ *!
+ *! @returns
+ *!   the current object
+ *!
+ *! @note
+ *!   Lines in the polygon may @i{not@} be crossed without
+ *!   the crossing coordinate specified in both lines.
+ *!
+ *! @bugs
+ *!   Inverted lines reported on Intel and Alpha processors.
+ *!
+ *! @seealso
+ *!   @[setcolor]
+ */
 
 struct line_list
 {
@@ -824,3 +827,9 @@ void image_polyfill(INT32 args)
 
    ref_push_object(THISOBJ);
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

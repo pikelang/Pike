@@ -235,6 +235,9 @@ test_do([[
 test_jsonpath([["$.store.book[*].author"]], json_val->store->book->author)
 // All authors
 test_jsonpath([["$..author"]], json_val->store->book->author)
+// Line terminators between tokens are ignored, like other whitespace.
+test_jsonpath([["$.store\x2028.book[*]\x2029.author"]],
+              json_val->store->book->author)
 // All things in the store, which are some books and a red bicycle
 test_jsonpath([["$.store.*"]], ({
   json_val->store->bicycle,

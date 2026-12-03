@@ -6,11 +6,6 @@
 
 /* included w/ defines in colortable.c */
 
-/*
-**! module Image
-**! class colortable
-*/
-
 void NCTLU_FLAT_CUBICLES_NAME(rgb_group *s,
 			      NCTLU_DESTINATION *d,
 			      int n,

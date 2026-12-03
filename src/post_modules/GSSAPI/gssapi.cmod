@@ -289,7 +289,7 @@ static void cleanup_oid_set (gss_OID_set *oid_set)
 #define COPY_OID(DST, SRC) do {						\
     gss_OID dst_ = (DST), src_ = (SRC);					\
     size_t l_ = src_->length;						\
-    dst_->length = l_;							\
+    dst_->length = src_->length;							\
     dst_->elements = xalloc (l_);					\
     memcpy (dst_->elements, src_->elements, l_);			\
   } while (0)
@@ -355,7 +355,19 @@ static struct pike_string *get_dd_oid (const gss_OID_desc * const gss_oid)
     size_t l = gss_oid->length;
     init_string_builder (&sb, 0);
     string_builder_putchar (&sb, 0x06); /* BER/DER type for OIDs. */
-    string_builder_putchar (&sb, l);
+    if (l > 127) {
+      size_t len = l;
+      unsigned int nbytes = 0;
+      do {
+        nbytes++;
+        len >>= 8;
+      } while (len);
+      string_builder_putchar (&sb, 0x80 | nbytes);
+      while (nbytes--)
+        string_builder_putchar (&sb, (int)((l >> (8 * nbytes)) & 0xff));
+    } else {
+      string_builder_putchar (&sb, (int)l);
+    }
     string_builder_binary_strcat (&sb, gss_oid->elements, l);
     der_oid = finish_string_builder (&sb);
   }
@@ -433,7 +445,8 @@ static void convert_from_oid_set_and_push (gss_OID_set set)
   struct svalue oid_str;
   SET_SVAL_TYPE(oid_str, T_STRING);
 
-  l = allocate_multiset (n, 0, NULL);
+  if (n > MAX_INT32) Pike_error("OID set is too large.\n");
+  l = allocate_multiset ((INT32)n, 0, NULL);
   push_multiset (l);
 
   for (i = 0; i < n; i++) {

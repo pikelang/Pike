@@ -25,7 +25,7 @@ protected mapping decode_public_key(Stdio.Buffer b)
   r->version = b->read_int8();
   r->tstamp  = b->read_int32();
   if( r->version < 4 )
-    r->validity = b->read16();
+    r->validity = b->read_int16();
   r->type    = b->read_int8();
 
   switch(r->type) {
@@ -243,7 +243,7 @@ mapping(string:string|mapping|array) decode(string s)
       if(!arrayp(r[id]))
         r[id] = ({ r[id], val });
       else
-        r[id] += ({ r[id] });
+        r[id] += ({ val });
     }
     else
       r[id] = val;
@@ -314,25 +314,37 @@ int verify_signature(string text, string sig, string pubkey)
 		decode(pubkey)->public_key);
 }
 
-string sha_sign(string text, mixed key) {
-  string hash=Crypto.SHA1.hash(text);
-  if(key->name()=="DSA") {
-    int r,s;
-    [ r, s ] = key->raw_sign( Gmp.mpz(hash,256) );
-
-    // version, l5, classification, tstamp, key_id, type,
-    // digest_algorithm, md_csum, l, dig
-    hash = sprintf( "%1c%1c%1c%4c%8s%1c%1c%2c", 3, 5, 0,
-			  time(), "12345678", 17, 2, 0);
-    string t;
-    t = r->digits(256);
-    hash += sprintf("%2c%s", (sizeof(t)<<3)-7, t);
-    t = s->digits(256);
-    hash += sprintf("%2c%s", (sizeof(t)<<3)-7, t);
-  }
-  else
+//! Make a version 3 OpenPGP signature packet for @[text] with the
+//! DSA key @[key], using SHA-1. The result can be checked with
+//! @[verify_signature()].
+//!
+//! @param key_id
+//!   The 8-byte key ID to put in the packet. Defaults to all zeroes,
+//!   which OpenPGP reads as an unspecified key.
+string sha_sign(string text, mixed key, string|void key_id) {
+  if(key->name()!="DSA")
     error("Only DSA keys supported.\n");
-  return encode(  0b100010, hash );
+  if(!key_id) key_id = "\0"*8;
+  if(sizeof(key_id)!=8)
+    error("Key ID must be 8 bytes.\n");
+
+  // A version 3 signature covers the text followed by the
+  // classification byte and the timestamp.
+  int classification = 0;
+  int tstamp = time();
+  string digest = Crypto.SHA1()->update(text)
+    ->update(sprintf("%c%4c", classification, tstamp))->digest();
+
+  Gmp.mpz r, s;
+  [ r, s ] = key->raw_sign( Gmp.mpz(digest,256) );
+
+  // version, l5, classification, tstamp, key_id, type,
+  // digest_algorithm, md_csum, r, s
+  string sig = sprintf("%1c%1c%1c%4c%8s%1c%1c%2s", 3, 5, classification,
+                       tstamp, key_id, 17, 2, digest[..1]);
+  foreach(({ r, s }), Gmp.mpz n)
+    sig += sprintf("%2c%s", n->size(2), n->digits(256));
+  return encode( 0b100010, sig );
 }
 
 

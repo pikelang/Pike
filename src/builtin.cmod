@@ -5361,7 +5361,8 @@ PIKECLASS multi_string_replace
 
   PIKEFUN int _size_object()
   {
-      int res = 0, i;
+      size_t res = 0;
+      int i;
       if( THIS->ctx.v )
       {
           struct svalue tmp;
@@ -7300,7 +7301,7 @@ PIKECLASS List
   PIKEFUN int _size_object()
   {
       int q = THIS->num_elems;
-      int res = q * sizeof(struct pike_list_node);
+      size_t res = q * sizeof(struct pike_list_node);
       struct mapping *m = NULL;
       struct pike_list_node *n = THIS->head;
       while( q-- )

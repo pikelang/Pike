@@ -4,191 +4,365 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! class Layer
-**!
-**! <dl compact>
-**! <dt><i>The variables in the expression:</i></dt>
-**! <dt>L</dt><dd><i>The active layer</i></dd>
-**! <dt>S</dt><dd><i>The source layer (the sum of the layers below)</i></dd>
-**! <dt>D</dt><dd><i>The destintion layer (the result)</i></dd>
-**! <dt>Xrgb</dt><dd><i>Layer red (<b>Xr</b>), green (<b>Xg</b>) or blue channel (<b>Xb</b>) </i></dd>
-**! <dt>Xhsv</dt><dd><i>Layer hue (<b>Xh</b>), saturation (<b>Xs</b>) or value channel (<b>Xv</b>) (virtual channels)</i></dd>
-**! <dt>Xhls</dt><dd><i>Layer hue (<b>Xh</b>), lightness channel (<b>Xl</b>) or saturation (<b>Xs</b>) (virtual channels)</i></dd>
-**! <dt>aX</dt><dd><i>Layer alpha, channel in layer alpha</i></dd>
-**! </dl>
-**! <i>All channels are calculated separately, if nothing else is specified.</i>
-**! <execute>
-**! import Image;
-**!
-**! void write_image(string desc,
-**! 		     string filename,
-**! 		     Image img,
-**!                  string longdesc)
-**! {
-**!    longdesc = replace(longdesc, ([ "&lt;":"&amp;lt;", "&gt;":"&amp;gt;", "&amp;":"&amp;amp;" ]));
-**!    write(begin_tag("tr"));
-**!    write(mktag("td",(["align":"left","colspan":"2"]),
-**!          mktag("b",0,desc)));
-**!    write(end_tag());
-**!    write(begin_tag("tr"));
-**!    write(mktag("td",(["align":"right"]),illustration_jpeg(img,(["dpi":150.0,"quality":90]))));
-**!    write(mktag("td",(["align":"left","valign":"center"]),longdesc));
-**           (replace(longdesc,({",",";",")"}),
-**                    ({",<wbr>",";<wbr>",")<wbr>"}))/
-**            "<wbr>")/1*({mktag("wbr")}) ) );
-**!    write(end_tag()+"\n");
-**! }
-**!
-**! int main()
-**! {
-**!    object ltrans=Layer((["image":
-**! 			     Image(32,32,160,160,160)->
-**! 			     box(0,0,15,15,96,96,96)->
-**! 			     box(16,16,31,31,96,96,96)->scale(0.5),
-**! 			     "tiled":1,
-**! 			     "mode":"normal"]));
-**!
-**!    object circle=load(fix_image_path("circle50.pnm"));
-**!    object image_test=load(fix_image_path("image_ill.pnm"));
-**!
-**!    object lc1=
-**! 	     Layer((["image":circle->clear(255,0,0),
-**! 		     "alpha":circle,
-**! 		     "xoffset":5,
-**! 		     "yoffset":5]));
-**!
-**!    object lc2=
-**! 	  Layer((["image":circle->clear(0,0,255),
-**! 		  "alpha":circle,
-**! 		  "xoffset":25,
-**! 		  "yoffset":25]));
-**!    object lc2b=
-**! 	  Layer((["image":circle,
-**! 		  "alpha":circle*({0,0,255}),
-**! 		  "xoffset":25,
-**! 		  "yoffset":25]));
-**!
-**!    object li1=
-**! 	  Layer((["image":image_test->scale(80,0),
-**! 		  "mode":"normal",
-**! 		  "xoffset":0,
-**! 		  "yoffset":0]));
-**!
-**!    object li2=
-**! 	  lay(
-**! 	     ({
-**! 	     (["image":circle->clear(255,0,0),"alpha":circle,
-**! 	       "xoffset":5,"yoffset":0,"mode":"add"]),
-**! 	     (["image":circle->clear(0,255,0),"alpha":circle,
-**! 	       "xoffset":25,"yoffset":0,"mode":"add"]),
-**! 	     (["image":circle->clear(0,0,255),"alpha":circle,
-**! 	       "xoffset":15,"yoffset":20,"mode":"add"]),
-**! 	     (["image":circle->clear(0,0,0)->scale(0.5),
-**! 	       "alpha":circle->scale(0.5),
-**! 	       "xoffset":0,"yoffset":55]),
-**! 	     (["image":circle->clear(255,255,255)->scale(0.5),
-**! 	       "alpha":circle->scale(0.5),
-**! 	       "xoffset":55,"yoffset":55])
-**! 	     }));
-**!
-**!    Layer li2b=Layer(li2->image()->clear(255,255,255),li2->image());
-**!
-**!    object lzo0=
-**! 	  lay( ({
-**! 	     Layer(Image(4,10)
-**! 		   ->tuned_box(0,0,3,8,({({255,255,255}),({255,255,255}),
-**! 					 ({0,0,0}),({0,0,0})}))
-**! 		   ->scale(40,80))
-**! 	     ->set_offset(0,0),
-**! 	     Layer(Image(40,80)
-**! 		   ->tuned_box(0,0,40,78,({({255,255,255}),({255,255,255}),
-**! 					  ({0,0,0}),({0,0,0})})))
-**! 	     ->set_offset(40,0),
-**! 	     Layer(Image(80,80)
-**! 		   ->tuned_box(0,0,80,80,({({255,0,0}),({255,255,0}),
-**! 					  ({0,0,255}),({0,255,0})})))
-**! 	     ->set_offset(80,0),
-**! 	  }) );
-**!
-**!    object scale=
-**! 	  Image(4,80)
-**! 	  ->tuned_box(0,0,40,78,({({255,255,255}),({255,255,255}),
-**! 				  ({0,0,0}),({0,0,0})}));
-**!    object lzo1=
-**! 	  lay( ({
-**! 	     Layer(scale)->set_offset(2,0),
-**! 	     Layer(scale->invert())->set_offset(6,0),
-**! 	     Layer(Image(26,80)->test())->set_offset(12,0),
-**! 	     Layer(scale)->set_offset(42,0),
-**! 	     Layer(scale->invert())->set_offset(46,0),
-**! 	     Layer(Image(26,80)->test())->set_offset(52,0),
-**! 	     Layer(scale)->set_offset(82,0),
-**! 	     Layer(scale->invert())->set_offset(86,0),
-**! 	     Layer(Image(26,80)->test())->set_offset(92,0),
-**! 	     Layer(scale)->set_offset(122,0),
-**! 	     Layer(scale->invert())->set_offset(126,0),
-**! 	     Layer(Image(26,80,"white"),
-**! 		   Image(26,80)->test())->set_offset(132,0),
-**! 	  }));
-**!
-**!    object lca1;
-**!
-**!    object a=
-**! 	  lay( ({ lca1=lay(({Layer((["fill":"white"])),
-**!                          lc1}),0,0,80,80),
-**! 		  lay(({lc1}),0,0,80,80)->set_offset(80,0),
-**! 		  lay(({li1}),0,0,80,80)->set_offset(160,0),
-**! 		  lay(({li1}),0,0,80,80)->set_offset(240,0),
-**! 		  lzo0->set_offset(320,0)}),
-**! 	       0,0,480,80);
-**!
-**!    object b=
-**! 	  lay( ({ lay(({lc2}),0,0,80,80),
-**! 		  lay(({lc2b}),0,0,80,80)->set_offset(80,0),
-**! 		  lay(({li2}),0,0,80,80)->set_offset(160,0),
-**! 		  lay(({li2b}),0,0,80,80)->set_offset(240,0),
-**! 		  lzo1->set_offset(320,0)}),
-**! 	       0,0,480,80);
-**!
-**    xv(a); xv(b);
-**!
-**!    write(begin_tag("table",(["cellspacing":"0","cellpadding":"1"])));
-**!
-**!    write_image("top layer","b",lay(({ltrans,b}))->image(),
-**!		   "");
-**!    write_image("bottom layer","a",lay(({ltrans,a}))->image(),
-**!                "");
-**!
-**!    foreach (Array.transpose(({Layer()->available_modes(),
-**!                               Layer()->descriptions()})),
-**!             [string mode,string desc])
-**!    {
-**!	  if ((&lt;"add","equal","replace","replace_hsv","darken",
-**!	        "dissolve","screen","logic_equal">)[mode])
-**!          write(mktag("tr",0,mktag("td",0,"\240")));
-**!
-**! 	  ({lc2,lc2b,li2,li2b,lzo1})->set_mode(mode);
-**!
-**! 	  object r=
-**! 	     lay( ({ lay(({lca1,lc2}),0,0,80,80),
-**! 		     lay(({lc1,lc2b}),0,0,80,80)->set_offset(80,0),
-**! 		     lay(({li1,li2}),0,0,80,80)->set_offset(160,0),
-**! 		     lay(({li1,li2b}),0,0,80,80)->set_offset(240,0),
-**! 		     lay(({lzo0,lzo1}),320,0,160,80) }),
-**! 		  0,0,480,80);
-**       xv(r);
-**!
-**! 	  write_image(mode,mode,lay(({ltrans,r}))->image(),desc);
-**!    }
-**!
-**!    write(end_tag());
-**!    return 0;
-**! }
-**!
-**! </execute>
-*/
+/*! @module Image
+ */
+
+/*! @class Layer
+ *!
+ *! The variables in the layer mode expressions below:
+ *!
+ *! @dl
+ *!   @item L
+ *!     The active layer
+ *!   @item S
+ *!     The source layer (the sum of the layers below)
+ *!   @item D
+ *!     The destination layer (the result)
+ *!   @item Xrgb
+ *!     Layer red (@b{Xr@}), green (@b{Xg@}) or blue channel (@b{Xb@})
+ *!   @item Xhsv
+ *!     Layer hue (@b{Xh@}), saturation (@b{Xs@}) or value channel
+ *!     (@b{Xv@}) (virtual channels)
+ *!   @item Xhls
+ *!     Layer hue (@b{Xh@}), lightness channel (@b{Xl@}) or saturation
+ *!     (@b{Xs@}) (virtual channels)
+ *!   @item aX
+ *!     Layer alpha, channel in layer alpha
+ *! @enddl
+ *!
+ *! @i{All channels are calculated separately, if nothing else is specified.@}
+ *!
+ *! @xml{<table cellspacing='0' cellpadding='1'>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}top layer@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("top");
+ *! @}@xml{</td><td align='left' valign='center'>@}@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}bottom layer@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("bottom");
+ *! @}@xml{</td><td align='left' valign='center'>@}@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}normal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("normal");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L applied with alpha: D=(L*aL+S*(1-aL)*aS) / (aL+(1-aL)*aS), aD=(aL+(1-aL)*aS)@xml{</td></tr>@}
+ *! @xml{<tr><td><br/></td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}add@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("add");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L+S applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}subtract@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("subtract");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=S-L applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}multiply@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("multiply");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=S*L applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}divide@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("divide");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=S/L applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}negdivide@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("negdivide");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=1.0-S/L applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}modulo@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("modulo");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=S%L applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}invsubtract@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("invsubtract");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L-S applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}invdivide@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("invdivide");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L/S applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}invmodulo@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("invmodulo");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L%S applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}imultiply@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("imultiply");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=(1-L)*S applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}idivide@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("idivide");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=S/(1-L) applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}invidivide@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("invidivide");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L/(1-S) applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}difference@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("difference");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=abs(L-S) applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}max@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("max");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=max(L,S) applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}min@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("min");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=min(L,S) applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}bitwise_and@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("bitwise_and");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L&S applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}bitwise_or@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("bitwise_or");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L|S applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}bitwise_xor@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("bitwise_xor");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=L^S applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td><br/></td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}replace@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("replace");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=(L*aL+S*(1-aL)*aS) / (aL+(1-aL)*aS), aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}red@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("red");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dr=(Lr*aLr+Sr*(1-aLr)*aSr) / (aLr+(1-aLr)*aSr), Dgb=Sgb, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}green@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("green");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dg=(Lg*aLg+Sg*(1-aLg)*aSg) / (aLg+(1-aLg)*aSg), Drb=Srb, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}blue@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("blue");
+ *! @}@xml{</td><td align='left' valign='center'>@}Db=(Lb*aLb+Sb*(1-aLb)*aSb) / (aLb+(1-aLb)*aSb), Drg=Srg, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hardlight@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hardlight");
+ *! @}@xml{</td><td align='left' valign='center'>@}Like photoshop hardlight layer mode, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td><br/></td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}replace_hsv@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("replace_hsv");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dhsv=Lhsv apply with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hue@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hue");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dh=Lh apply with alpha, Dsv=Lsv, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}saturation@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("saturation");
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=Ls apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}value@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("value");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dv=Lv apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}color@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("color");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dhs=Lhs apply with alpha, Dv=Lv, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}value_mul@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("value_mul");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dv=Lv*Sv apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td><br/></td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}darken@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("darken");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dv=min(Lv,Sv) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}lighten@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("lighten");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dv=max(Lv,Sv) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}saturate@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("saturate");
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=max(Ls,Ss) apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}desaturate@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("desaturate");
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=min(Ls,Ss) apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_replace@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_replace");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dhls=Lhls apply with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_hue@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_hue");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dh=Lh apply with alpha, Dsv=Lsv, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_saturation@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_saturation");
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=Ls apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lightness@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_lightness");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dl=Ll apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_color@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_color");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dhs=Lhs apply with alpha, Dl=Ll, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lightness_mul@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_lightness_mul");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dl=Ll*Sl apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_darken@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_darken");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dl=min(Ll,Sl) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lighten@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_lighten");
+ *! @}@xml{</td><td align='left' valign='center'>@}Dl=max(Ll,Sl) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_saturate@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_saturate");
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=max(Ls,Ss) apply with alpha, Dhl=Lhl, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}hls_desaturate@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("hls_desaturate");
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=min(Ls,Ss) apply with alpha, Dhl=Lhl, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td><br/></td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}dissolve@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("dissolve");
+ *! @}@xml{</td><td align='left' valign='center'>@}i=random 0 or 1, D=i?L:S, aD=i+aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}behind@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("behind");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=(S*aS+L*(1-aS)*aL) / (aS+(1-aS)*aL), aD=(aS+(1-aS)*aL); simply swap S and L@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}erase@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("erase");
+ *! @}@xml{</td><td align='left' valign='center'>@}D=S, aD=aS*(1-aL)@xml{</td></tr>@}
+ *! @xml{<tr><td><br/></td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}screen@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("screen");
+ *! @}@xml{</td><td align='left' valign='center'>@}1-(1-S)*(1-L) applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}overlay@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("overlay");
+ *! @}@xml{</td><td align='left' valign='center'>@}(1-(1-a)*(1-b)-a*b)*a+a*b applied with alpha, aD=aS@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}burn_alpha@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("burn_alpha");
+ *! @}@xml{</td><td align='left' valign='center'>@}aD=aL+aS applied with alpha, D=L+S; experimental, may change or be removed@xml{</td></tr>@}
+ *! @xml{<tr><td><br/></td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}equal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("equal");
+ *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L==S, 0 otherwise, apply with alpha@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}not_equal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("not_equal");
+ *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L!=S, 0 otherwise, apply with alpha@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}less@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("less");
+ *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L<S, 0 otherwise, apply with alpha@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}more@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("more");
+ *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L>S, 0 otherwise, apply with alpha@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}less_or_equal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("less_or_equal");
+ *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L<=S, 0 otherwise, apply with alpha@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}more_or_equal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("more_or_equal");
+ *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L>=S, 0 otherwise, apply with alpha@xml{</td></tr>@}
+ *! @xml{<tr><td><br/></td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}logic_equal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("logic_equal");
+ *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if L==S, black and transparent otherwise@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}logic_not_equal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("logic_not_equal");
+ *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if any L!=S, black and transparent otherwise@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_less@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("logic_strict_less");
+ *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L<S, black and transparent otherwise@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_more@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("logic_strict_more");
+ *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L>S, black and transparent otherwise@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_less_equal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("logic_strict_less_equal");
+ *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L<=S, black and transparent otherwise@xml{</td></tr>@}
+ *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_more_equal@xml{</b></td></tr>@}
+ *! @xml{<tr><td align='right'>@}@illustration{
+ *!   return compile_file(fix_image_path("layer_modes.pike"))()->
+ *!     render("logic_strict_more_equal");
+ *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L>=S, black and transparent otherwise@xml{</td></tr>@}
+ *! @xml{</table>@}
+ */
 
 #include "global.h"
 
@@ -497,10 +671,10 @@ struct layer_mode_desc
    {"logic_strict_more",lm_logic_strict_more,0, NULL,
     "logic: D=white and opaque if all L>S, black and transparent otherwise"},
    {"logic_strict_less_equal",lm_logic_strict_less_or_equal,0, NULL,
-    "logic: D=white and opaque if all L<=L, "
+    "logic: D=white and opaque if all L<=S, "
     "black and transparent otherwise"},
    {"logic_strict_more_equal",lm_logic_strict_more_or_equal,0, NULL,
-    "logic: D=white and opaque if all L>=L, "
+    "logic: D=white and opaque if all L>=S, "
     "black and transparent otherwise"},
 } ;
 
@@ -875,18 +1049,19 @@ static void exit_layer(struct object *UNUSED(dummy))
    free_layer(THIS);
 }
 
-/*
-**! method object set_image()
-**! method object set_image(object(Image.Image)|int(0..0) image)
-**! method object set_image(object(Image.Image)|int(0..0) image,object(Image.Image)|int(0..0) alpha_channel)
-**! method object|int(0) image()
-**! method object|int(0) alpha()
-**!	Set/change/get image and alpha channel for the layer.
-**!	Omit an argument or pass 0 to clear its channel.
-**! note:
-**!	image and alpha channel must be of the same size,
-**!	or canceled.
-*/
+/*! @decl object set_image()
+ *! @decl object set_image(object(Image.Image)|int(0..0) image)
+ *! @decl object set_image(object(Image.Image)|int(0..0) image,object(Image.Image)|int(0..0) alpha_channel)
+ *! @decl object|int(0) image()
+ *! @decl object|int(0) alpha()
+ *!
+ *! Set/change/get image and alpha channel for the layer.
+ *! Omit an argument or pass 0 to clear its channel.
+ *!
+ *! @note
+ *!   image and alpha channel must be of the same size,
+ *!   or canceled.
+ */
 
 static void image_layer_set_image(INT32 args)
 {
@@ -966,14 +1141,14 @@ static void image_layer_get_misc_value( INT32 args )
   }
 }
 
-/*
-**! method mixed set_misc_value( mixed what, mixed to )
-**! method mixed get_misc_value( mixed what )
-**!   Set or query misc. attributes for the layer.
-**!
-**!   As an example, the XCF and PSD image decoders set the 'name' attribute
-**!   to the name the layer had in the source file.
-*/
+/*! @decl mixed set_misc_value( mixed what, mixed to )
+ *! @decl mixed get_misc_value( mixed what )
+ *!
+ *! Set or query misc. attributes for the layer.
+ *!
+ *! As an example, the XCF and PSD image decoders set the 'name' attribute
+ *! to the name the layer had in the source file.
+ */
 static void image_layer_set_misc_value( INT32 args )
 {
   if( args != 2 )
@@ -1005,13 +1180,13 @@ static void image_layer_alpha(INT32 args)
       push_int(0);
 }
 
-/*
-**! method object set_alpha_value(float value)
-**! method float alpha_value()
-**!	Set/get the general alpha value of this layer.
-**!	This is a float value between 0 and 1,
-**!	and is multiplied with the alpha channel.
-*/
+/*! @decl object set_alpha_value(float value)
+ *! @decl float alpha_value()
+ *!
+ *! Set/get the general alpha value of this layer.
+ *! This is a float value between 0 and 1,
+ *! and is multiplied with the alpha channel.
+ */
 
 static void image_layer_set_alpha_value(INT32 args)
 {
@@ -1030,49 +1205,49 @@ static void image_layer_alpha_value(INT32 args)
    push_float(THIS->alpha_value);
 }
 
-/*
-**! method object set_mode(string mode)
-**! method string mode()
-**! method array(string) available_modes()
-**!	Set/get layer mode. Mode is one of these:
-**!
-**!  	"normal",
-**!  	"add",
-**!  	"subtract",
-**!  	"multiply",
-**!  	"divide",
-**!  	"modulo",
-**!  	"invsubtract",
-**!  	"invdivide",
-**!  	"invmodulo",
-**!  	"difference",
-**!  	"max",
-**!  	"min",
-**!  	"bitwise_and",
-**!  	"bitwise_or",
-**!  	"bitwise_xor",
-**!
-**!  	"replace",
-**!  	"red",
-**!  	"green",
-**!  	"blue",
-**!
-**!  	"replace_hsv",
-**!  	"hue",
-**!  	"saturation",
-**!  	"value",
-**!  	"color",
-**!
-**!  	"darken",
-**!  	"lighten",
-**!
-**!  	"dissolve",
-**!  	"behind",
-**!  	"erase",
-**!
-**!	<ref>available_modes</ref>() simply gives an array
-**!	containing the names of these modes.
-*/
+/*! @decl object set_mode(string mode)
+ *! @decl string mode()
+ *! @decl array(string) available_modes()
+ *!
+ *! Set/get layer mode. Mode is one of these:
+ *!
+ *! "normal",
+ *! "add",
+ *! "subtract",
+ *! "multiply",
+ *! "divide",
+ *! "modulo",
+ *! "invsubtract",
+ *! "invdivide",
+ *! "invmodulo",
+ *! "difference",
+ *! "max",
+ *! "min",
+ *! "bitwise_and",
+ *! "bitwise_or",
+ *! "bitwise_xor",
+ *!
+ *! "replace",
+ *! "red",
+ *! "green",
+ *! "blue",
+ *!
+ *! "replace_hsv",
+ *! "hue",
+ *! "saturation",
+ *! "value",
+ *! "color",
+ *!
+ *! "darken",
+ *! "lighten",
+ *!
+ *! "dissolve",
+ *! "behind",
+ *! "erase",
+ *!
+ *! @[available_modes]() simply gives an array
+ *! containing the names of these modes.
+ */
 
 static void image_layer_set_mode(INT32 args)
 {
@@ -1123,10 +1298,10 @@ static void image_layer_available_modes(INT32 args)
    f_aggregate(LAYER_MODES);
 }
 
-/*
-**! method array(string) descriptions()
-**!     Layer descriptions
-*/
+/*! @decl array(string) descriptions()
+ *!
+ *! Layer descriptions
+ */
 static void image_layer_descriptions(INT32 args)
 {
    int i;
@@ -1138,15 +1313,15 @@ static void image_layer_descriptions(INT32 args)
    f_aggregate(LAYER_MODES);
 }
 
-/*
-**! method object set_fill(Color color)
-**! method object set_fill(Color color,Color alpha)
-**! method object fill()
-**! method object fill_alpha()
-**!	Set/query fill color and alpha, ie the color used "outside" the
-**!	image. This is mostly useful if you want to "frame"
-**!	a layer.
-*/
+/*! @decl object set_fill(Color color)
+ *! @decl object set_fill(Color color,Color alpha)
+ *! @decl object fill()
+ *! @decl object fill_alpha()
+ *!
+ *! Set/query fill color and alpha, ie the color used "outside" the
+ *! image. This is mostly useful if you want to "frame"
+ *! a layer.
+ */
 
 static void image_layer_set_fill(INT32 args)
 {
@@ -1206,17 +1381,19 @@ static void image_layer_fill_alpha(INT32 args)
 			 THIS->fill_alpha.b);
 }
 
-/*
-**! method object set_offset(int x,int y)
-**! method int xoffset()
-**! method int yoffset()
-**!	Set/query layer offset.
-**!
-**! method int xsize()
-**! method int ysize()
-**!	Query layer size. This is the same as layer
-**!	image/alpha image size.
-*/
+/*! @decl object set_offset(int x,int y)
+ *! @decl int xoffset()
+ *! @decl int yoffset()
+ *!
+ *! Set/query layer offset.
+ */
+
+/*! @decl int xsize()
+ *! @decl int ysize()
+ *!
+ *! Query layer size. This is the same as layer
+ *! image/alpha image size.
+ */
 
 static void image_layer_set_offset(INT32 args)
 {
@@ -1250,13 +1427,13 @@ static void image_layer_ysize(INT32 args)
    push_int(THIS->ysize);
 }
 
-/*
-**! method object set_tiled(int yes)
-**! method int tiled()
-**!	Set/query <i>tiled</i> flag. If set, the
-**!	image and alpha channel will be tiled rather
-**!	then framed by the <ref>fill</ref> values.
-*/
+/*! @decl object set_tiled(int yes)
+ *! @decl int tiled()
+ *!
+ *! Set/query @i{tiled@} flag. If set, the
+ *! image and alpha channel will be tiled rather
+ *! then framed by the @[fill] values.
+ */
 
 static void image_layer_set_tiled(INT32 args)
 {
@@ -1274,60 +1451,58 @@ static void image_layer_tiled(INT32 args)
    push_int(THIS->tiled);
 }
 
-/*
-**! method void create(object image,object alpha,string mode)
-**! method void create(mapping info)
-**! method void create()
-**
-**! method void create(int xsize,int ysize,object color)
-**! method void create(object color)
-**!	The Layer construct either three arguments,
-**!	the image object, alpha channel and mode, or
-**!	a mapping with optional elements:
-**!	<pre>
-**!	"image":image,
-**!		// default: black
-**!
-**!	"alpha":alpha,
-**!		// alpha channel object
-**!		// default: full opaque
-**!
-**!	"mode":string mode,
-**!		// layer mode, see <ref>mode</ref>.
-**!		// default: "normal"
-**!
-**!	"alpha_value":float(0.0-1.0),
-**!		// layer general alpha value
-**!		// default is 1.0; this is multiplied
-**!		// with the alpha channel.
-**!
-**!	"xoffset":int,
-**!	"yoffset":int,
-**!		// offset of this layer
-**!
-**!	"fill":Color,
-**!	"fill_alpha":Color,
-**!		// fill color, ie what color is used
-**!		// "outside" the image. default: black
-**!		// and black (full transparency).
-**!
-**!	"tiled":int(0|1),
-**!		// select tiling; if 1, the image
-**!		// will be tiled. deafult: 0, off
-**!	</pre>
-**!	The layer can also be created "empty",
-**!	either giving a size and color -
-**!	this will give a filled opaque square,
-**!	or a color, which will set the "fill"
-**!	values and fill the whole layer with an
-**!	opaque color.
-**!
-**!	All values can be modified after object creation.
-**!
-**! note:
-**!	image and alpha channel must be of the same size.
-**!
-*/
+/*! @decl void create(object image,object alpha,string mode)
+ *! @decl void create(mapping info)
+ *! @decl void create()
+ *! @decl void create(int xsize,int ysize,object color)
+ *! @decl void create(object color)
+ *!
+ *! The Layer construct either three arguments,
+ *! the image object, alpha channel and mode, or
+ *! a mapping with optional elements:
+ *! @pre{
+ *! "image":image,
+ *!         // default: black
+ *!
+ *! "alpha":alpha,
+ *!         // alpha channel object
+ *!         // default: full opaque
+ *!
+ *! "mode":string mode,
+ *!         // layer mode, see @[mode].
+ *!         // default: "normal"
+ *!
+ *! "alpha_value":float(0.0-1.0),
+ *!         // layer general alpha value
+ *!         // default is 1.0; this is multiplied
+ *!         // with the alpha channel.
+ *!
+ *! "xoffset":int,
+ *! "yoffset":int,
+ *!         // offset of this layer
+ *!
+ *! "fill":Color,
+ *! "fill_alpha":Color,
+ *!         // fill color, ie what color is used
+ *!         // "outside" the image. default: black
+ *!         // and black (full transparency).
+ *!
+ *! "tiled":int(0|1),
+ *!         // select tiling; if 1, the image
+ *!         // will be tiled. deafult: 0, off
+ *! @}
+ *! The layer can also be created "empty",
+ *! either giving a size and color -
+ *! this will give a filled opaque square,
+ *! or a color, which will set the "fill"
+ *! values and fill the whole layer with an
+ *! opaque color.
+ *!
+ *! All values can be modified after object creation.
+ *!
+ *! @note
+ *!   image and alpha channel must be of the same size.
+ */
 
 static inline void try_parameter(char *a,void (*f)(INT32))
 {
@@ -1427,20 +1602,20 @@ static void image_layer_create(INT32 args)
 
 /*** layer object *****************************************/
 
-/*
-**! method mapping(string:mixed)|string cast()
-**! ([ "xsize":int,
-**!    "ysize":int,
-**!    "image":image,
-**!    "alpha":image,
-**!    "xoffset":int,
-**!    "yoffset":int,
-**!    "alpha_value":float,
-**!    "fill":image,
-**!    "fill_alpha":image
-**!    "tiled":int,
-**!    "mode":string
-**! ])
+/*! @decl mapping(string:mixed)|string cast()
+ *!
+ *! ([ "xsize":int,
+ *! "ysize":int,
+ *! "image":image,
+ *! "alpha":image,
+ *! "xoffset":int,
+ *! "yoffset":int,
+ *! "alpha_value":float,
+ *! "fill":image,
+ *! "fill_alpha":image
+ *! "tiled":int,
+ *! "mode":string
+ *! ])
  */
 static void image_layer_cast(INT32 args)
 {
@@ -2894,15 +3069,20 @@ void img_lay(struct layer **layer,
 #endif
 }
 
-/*
-**! module Image
-**! method Image.Layer lay(array(Image.Layer|mapping) layers)
-**! method Image.Layer lay(array(Image.Layer|mapping) layers,int xoffset,int yoffset,int xsize,int ysize)
-**!	Combine layers.
-**! returns a new layer object.
-**!
-**! see also: Image.Layer
-*/
+/*! @endclass
+ */
+
+/*! @decl Image.Layer lay(array(Image.Layer|mapping) layers)
+ *! @decl Image.Layer lay(array(Image.Layer|mapping) layers,int xoffset,int yoffset,int xsize,int ysize)
+ *!
+ *! Combine layers.
+ *!
+ *! @returns
+ *!   a new layer object.
+ *!
+ *! @seealso
+ *!   @[Image.Layer]
+ */
 
 void image_lay(INT32 args)
 {
@@ -3062,15 +3242,16 @@ static inline struct layer *clone_this_layer(void)
    return l;
 }
 
-/*
-**! module Image
-**! class Layer
+/*! @class Layer
+ */
 
-
-**! method object clone()
-**!	Creates a copy of the called object.
-**! returns the copy
-*/
+/*! @decl object clone()
+ *!
+ *! Creates a copy of the called object.
+ *!
+ *! @returns
+ *!   the copy
+ */
 
 static void image_layer_clone(INT32 args)
 {
@@ -3078,19 +3259,22 @@ static void image_layer_clone(INT32 args)
    clone_this_layer();
 }
 
-/*
-**! method object crop(int xoff,int yoff,int xsize,int ysize)
-**!	Crops this layer at this offset and size.
-**!	Offset is not relative the layer offset, so this
-**!	can be used to crop a number of layers simuntaneously.
-**!
-**!	The <ref>fill</ref> values are used if the layer is
-**!	enlarged.
-**! returns a new layer object
-**! note:
-**!	The new layer object may have the same image object,
-**!	if there was no cropping to be done.
-*/
+/*! @decl object crop(int xoff,int yoff,int xsize,int ysize)
+ *!
+ *! Crops this layer at this offset and size.
+ *! Offset is not relative the layer offset, so this
+ *! can be used to crop a number of layers simuntaneously.
+ *!
+ *! The @[fill] values are used if the layer is
+ *! enlarged.
+ *!
+ *! @returns
+ *!   a new layer object
+ *!
+ *! @note
+ *!   The new layer object may have the same image object,
+ *!   if there was no cropping to be done.
+ */
 
 static void image_layer_crop(INT32 args)
 {
@@ -3177,29 +3361,30 @@ static void image_layer_crop(INT32 args)
    stack_pop_n_elems_keep_top(args);
 }
 
-/*
-**! method object autocrop()
-**! method object autocrop(int(0..1) left,int(0..1) right,int(0..1) top,int(0..1) bottom)
-**! method array(int) find_autocrop()
-**! method array(int) find_autocrop(int(0..1) left,int(0..1) right,int(0..1) top,int(0..1) bottom)
-**!	This crops (of finds) a suitable crop, non-destructive crop.
-**!	The layer alpha channel is checked, and edges that is
-**!	transparent is removed.
-**!
-**!	(What really happens is that the image and alpha channel is checked,
-**!	and edges equal the fill setup is cropped away.)
-**!
-**!	<ref>find_autocrop</ref>() returns an array of xoff,yoff,xsize,ysize,
-**!	which can be fed to <ref>crop</ref>().
-**!
-**! note:
-**!	A tiled image will not be cropped at all.
-**!
-**!	<tt>left</tt>...<tt>bottom</tt> arguments can be used
-**!	to tell what sides cropping are ok on.
-**!
-**! see also: crop, Image.Image->autocrop
-*/
+/*! @decl object autocrop()
+ *! @decl object autocrop(int(0..1) left,int(0..1) right,int(0..1) top,int(0..1) bottom)
+ *! @decl array(int) find_autocrop()
+ *! @decl array(int) find_autocrop(int(0..1) left,int(0..1) right,int(0..1) top,int(0..1) bottom)
+ *!
+ *! This crops (of finds) a suitable crop, non-destructive crop.
+ *! The layer alpha channel is checked, and edges that is
+ *! transparent is removed.
+ *!
+ *! (What really happens is that the image and alpha channel is checked,
+ *! and edges equal the fill setup is cropped away.)
+ *!
+ *! @[find_autocrop]() returns an array of xoff,yoff,xsize,ysize,
+ *! which can be fed to @[crop]().
+ *!
+ *! @note
+ *!   A tiled image will not be cropped at all.
+ *!
+ *!   @tt{left@}...@tt{bottom@} arguments can be used
+ *!   to tell what sides cropping are ok on.
+ *!
+ *! @seealso
+ *!   @[crop], @[Image.Image->autocrop]
+ */
 
 static void image_layer_find_autocrop(INT32 args)
 {
@@ -3254,11 +3439,11 @@ void image_layer_autocrop(INT32 args)
 }
 
 
-/*
-**! method string|int(0..0) _sprintf(int format,mapping flags)
-**!   Formats the layer for <tt>%O</tt> or <tt>%t</tt>.
-**!   Returns zero for other formats.
-*/
+/*! @decl string|int(0..0) _sprintf(int format,mapping flags)
+ *!
+ *! Formats the layer for @tt{%O@} or @tt{%t@}.
+ *! Returns zero for other formats.
+ */
 static void image_layer__sprintf( INT32 args )
 {
   int x;
@@ -3392,3 +3577,9 @@ void exit_image_layers(void)
    for (i=0; i<LAYER_MODES; i++)
       free_string(layer_mode[i].ps);
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

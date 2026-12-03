@@ -4,188 +4,181 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! submodule Color
-**!
-**!	This module keeps names and easy handling
-**!	for easy color support. It gives you an easy
-**!	way to get colors from names.
-**!
-**!	A color is here an object, containing color
-**!	information and methods for conversion, see below.
-**!
-**!	<ref>Image.Color</ref> can be called to make a color object.
-**!	<ref>Image.Color()</ref> takes the following arguments:
-**!	<pre>
-**!	Image.Color(string name)          // "red"
-**!	Image.Color(string prefix_string) // "lightblue"
-**!	Image.Color(string hex_name)      // "#ff00ff"
-**!	Image.Color(string cmyk_string)   // "%17,42,0,19.4"
-**!	Image.Color(string hsv_string)    // "@327,90,32"
-**!	Image.Color(int red, int green, int blue)
-**!     </pre>
-**!
-**!	The color names available can be listed by using indices
-**!	on Image.Color. The colors are available by name directly
-**!	as <tt>Image.Color.name</tt>, too:
-**!	<pre>
-**!	...Image.Color.red...
-**!	...Image.Color.green...
-**!	or, maybe
-**!	import Image.Color;
-**!	...red...
-**!	...green...
-**!	...lightgreen...
-**!	</pre>
-**!
-**!	Giving red, green and blue values is equal to calling
-**!	<ref>Image.Color.rgb</ref>().
-**!
-**!	The prefix_string method is a form for getting modified
-**!	colors, it understands all modifiers
-**!	(<link to=Color.light>light</link>,
-**!	<link to=Color.dark>dark</link>,
-**!	<link to=Color.bright>bright</link>,
-**!	<link to=Color.dull>dull</link> and
-**!	<link to=Color.neon>neon</link>). Simply  use
-**!	"method"+"color"; (as in <tt>lightgreen</tt>,
-**!	<tt>dullmagenta</tt>, <tt>lightdullorange</tt>).
-**!
-**!	The <tt>hex_name</tt> form is a simple
-**!	<tt>#rrggbb</tt> form, as in HTML or X-program argument.
-**!	A shorter form (<tt>#rgb</tt>) is also accepted. This
-**!	is the inverse to the <ref>Image.Color.Color->hex</ref>()
-**!	method.
-**!
-**!	The <tt>cmyk_string</tt> is a string form of giving
-**!	<i>cmyk</i> (cyan, magenta, yellow, black) color. These
-**!	values are floats representing percent.
-**!
-**!	The <tt>hsv_string</tt> is another hue, saturation, value
-**!	representation, but in floats; hue is in degree range (0..360),
-**!	and saturation and value is given in percent. <i>This is not
-**!	the same as returned or given to the <ref>hsv</ref>() methods!</i>
-**!
-**! This table lists all the different named colors available in Image.Color.
-**! The first column shows the actual color while the five following columns
-**! demonstrates the modifiers neon, light, dark, bright and dull. The color
-**! begind the name of the color is produced by calling neon()->dark()->dark()->dark()
-**! from the color object itself, i.e. Image.Color.mintcream->neon()->dark()->dark()->dark().
-**!
-**! <execute>
-**!
-**! import Image;
-**!
-**! array modifiers=({"neon","light","dark","bright","dull"});
-**!
-**! object F=Font();
-**!
-**! mixed color_info(array(object) ac)
-**! {
-**!
-**! #define YZ 14
-**! #define YZz (YZ+1)
-**! #define MODX 32
-**! #define CXZ 64
-**! #define CSP 8
-**! #define MSP 4
-**! #define LSP 4
-**! #define XTEXT 100
-**! #define XSP 4
-**! #define cPOS (XTEXT+XSP)
-**! #define tPOS 0
-**! #define txPOS(t) (XSP*2)
-**! #define XZ (CXZ+CSP+(MSP+MODX)*sizeof(modifiers)-MSP)
-**!
-**!    object i=Image(XZ+XTEXT,YZz*sizeof(ac),Color.black);
-**!    object a=Image(XZ+XTEXT,YZz*sizeof(ac),Color.black);
-**!
-**!    int y=0;
-**!    foreach (ac,object c)
-**!    {
-**!       i->box(cPOS+0,  y,       cPOS+CXZ-1,y+YZ-1,c);
-**!       i->box(cPOS+CXZ,y+YZ-LSP,cPOS+XZ,   y+YZ-1,c);
-**!       a->box(cPOS+0,  y,       cPOS+CXZ-1,y+YZ-1,Color.white);
-**!       a->box(cPOS+CXZ,y+YZ-LSP,cPOS+XZ,   y+YZ-1,Color.white);
-**!
-**!       int x=CXZ+CSP+cPOS;
-**!       foreach (modifiers,string mod)
-**!       {
-**!          i->box(x,y,x+MODX-1,y+YZ-LSP-1,c[mod]());
-**!          a->box(x,y,x+MODX-1,y+YZ-LSP-1,Color.white);
-**!          x+=MSP+MODX;
-**!       }
-**!       i->box(tPOS,y,tPOS+XTEXT-XSP-1,y+YZ-1,
-**!              c->neon()->dark()->dark()->dark());
-**!       a->box(tPOS,y,tPOS+XTEXT-XSP-1,y+YZ-1,Color.white);
-**!       i->paste_alpha_color(F->write(c->name()), Color.white,
-**!                            txPOS(c->name()),y+1);
-**!       y+=YZz;
-**!    }
-**!
-**!    write(illustration(i,(["alpha":a])));
-**!    write(mktag("br")+"\n");
-**! }
-**!
-**! void main()
-**! {
-**!    array cs=values(Color);
-**!
-**!    array orig=({Color.black,Color.red,Color.green,Color.yellow,
-**! 		    Color.blue,Color.violet,Color.cyan,Color.white});
-**!    cs-=orig;
-**!    cs-=({Color.pikegreen,Color.avantgardepikegreen,Color.roxenorange,
-**!          Color.pikeblue}); // Lame sort of easter egg.
-**!
-**!    array grey=Array.filter(cs,lambda(object c) { return c->s==0; });
-**!    array colored=cs-grey;
-**!
-**!    sort(grey->name(), grey);
-**!    sort(grey->v,grey);
-**!    sort(colored->name(), colored);
-**!    sort(Array.map(colored,lambda(object c)
-**! 			      {
-**! 				 return (c->h*50-c->s)*10+c->v;
-**! 			      }),colored);
-**!
-**!    Array.map(({orig}),color_info);
-**!    // write("\240");
-**!    Array.map(({grey}),color_info);
-**!    // write("\240");
-**!    Array.map(colored/8.0,color_info);
-**! }
-**!
-**! </execute>
-**!
-**! added:
-**!	pike 0.7
-**!
-**! note:
-**!	<tt>Image.Color["something"]</tt> will never(!) generate an error,
-**!	but a zero_type 0, if the color is unknown. This is enough
-**!	to give the error "not present in module", if used
-**!	as <tt>Image.Color.something</tt>, though.
-**!
-**!     If you are using colors from for instance a webpage, you might
-**!	want to create the color from <ref>Image.Color.guess</ref>(),
-**!     since that method is more tolerant for mistakes and errors.
-**!
-**!     <tt>Image.Color</tt>() is case- and space-sensitive.
-**!	Use <ref>Image.Color.guess</ref>() to catch all variants.
-**!
-**!	and subtract with a space (lower_case(x)-" ") to make
-**!	sure you get all variants.
-**!
-**! see also: Image.Color.Color, Image.Color.guess, Image, Image.Colortable, Image.Color.Color->name, Image.Color.Color->rgb
-**!
-**! class Color
-**!	This is the color object. It has six readable variables,
-**!	<tt>r</tt>, <tt>g</tt>, <tt>b</tt>, for the <i>red</i>,
-**!	<i>green</i> and <i>blue</i> values,
-**!	and <tt>h</tt>, <tt>s</tt>, <tt>v</tt>, for
-**!	the <i>hue</i>, <i>saturation</i> anv <i>value</i> values.
-*/
+/*! @module Image
+ */
+
+/*! @module Color
+ *!
+ *! This module keeps names and easy handling
+ *! for easy color support. It gives you an easy
+ *! way to get colors from names.
+ *!
+ *! A color is here an object, containing color
+ *! information and methods for conversion, see below.
+ *!
+ *! @[Image.Color] can be called to make a color object.
+ *! @[Image.Color()] takes the following arguments:
+ *! @pre{
+ *!     Image.Color(string name)          // "red"
+ *!     Image.Color(string prefix_string) // "lightblue"
+ *!     Image.Color(string hex_name)      // "#ff00ff"
+ *!     Image.Color(string cmyk_string)   // "%17,42,0,19.4"
+ *!     Image.Color(string hsv_string)    // "@@327,90,32"
+ *!     Image.Color(int red, int green, int blue)
+ *!     @}
+ *!
+ *! The color names available can be listed by using indices
+ *! on Image.Color. The colors are available by name directly
+ *! as @tt{Image.Color.name@}, too:
+ *! @pre{
+ *!     ...Image.Color.red...
+ *!     ...Image.Color.green...
+ *!     or, maybe
+ *!     import Image.Color;
+ *!     ...red...
+ *!     ...green...
+ *!     ...lightgreen...
+ *!     @}
+ *!
+ *! Giving red, green and blue values is equal to calling
+ *! @[Image.Color.rgb]().
+ *!
+ *! The prefix_string method is a form for getting modified
+ *! colors, it understands all modifiers
+ *! (@[Color.light],
+ *! @[Color.dark],
+ *! @[Color.bright],
+ *! @[Color.dull] and
+ *! @[Color.neon]). Simply  use
+ *! "method"+"color"; (as in @tt{lightgreen@},
+ *! @tt{dullmagenta@}, @tt{lightdullorange@}).
+ *!
+ *! The @tt{hex_name@} form is a simple
+ *! @tt{#rrggbb@} form, as in HTML or X-program argument.
+ *! A shorter form (@tt{#rgb@}) is also accepted. This
+ *! is the inverse to the @[Image.Color.Color->hex]()
+ *! method.
+ *!
+ *! The @tt{cmyk_string@} is a string form of giving
+ *! @i{cmyk@} (cyan, magenta, yellow, black) color. These
+ *! values are floats representing percent.
+ *!
+ *! The @tt{hsv_string@} is another hue, saturation, value
+ *! representation, but in floats; hue is in degree range (0..360),
+ *! and saturation and value is given in percent. @i{This is not
+ *! the same as returned or given to the @[hsv]() methods!@}
+ *!
+ *! This table lists all the different named colors available in Image.Color.
+ *! The first column shows the actual color while the five following columns
+ *! demonstrates the modifiers neon, light, dark, bright and dull. The color
+ *! begind the name of the color is produced by calling neon()->dark()->dark()->dark()
+ *! from the color object itself, i.e. Image.Color.mintcream->neon()->dark()->dark()->dark().
+ *!
+ *! @illustration{
+ *!   array(string) modifiers = ({ "neon", "light", "dark", "bright", "dull" });
+ *!   object F = Image.Font();
+ *!
+ *!   int YZ = 14, YZz = YZ + 1, MODX = 32, CXZ = 64, CSP = 8, MSP = 4;
+ *!   int LSP = 4, XTEXT = 100, XSP = 4;
+ *!   int cPOS = XTEXT + XSP, tPOS = 0, txPOS = XSP * 2;
+ *!   int XZ = CXZ + CSP + (MSP + MODX) * sizeof(modifiers) - MSP;
+ *!
+ *!   // A chart with one row for each color. Returns the image and alpha.
+ *!   array(object) color_info(array(object) ac)
+ *!   {
+ *!     object i = Image.Image(XZ + XTEXT, YZz * sizeof(ac), Image.Color.black);
+ *!     object a = Image.Image(XZ + XTEXT, YZz * sizeof(ac), Image.Color.black);
+ *!
+ *!     int y = 0;
+ *!     foreach (ac, object c) {
+ *!       i->box(cPOS + 0, y, cPOS + CXZ - 1, y + YZ - 1, c);
+ *!       i->box(cPOS + CXZ, y + YZ - LSP, cPOS + XZ, y + YZ - 1, c);
+ *!       a->box(cPOS + 0, y, cPOS + CXZ - 1, y + YZ - 1, Image.Color.white);
+ *!       a->box(cPOS + CXZ, y + YZ - LSP, cPOS + XZ, y + YZ - 1,
+ *!              Image.Color.white);
+ *!
+ *!       int x = CXZ + CSP + cPOS;
+ *!       foreach (modifiers, string mod) {
+ *!         i->box(x, y, x + MODX - 1, y + YZ - LSP - 1, c[mod]());
+ *!         a->box(x, y, x + MODX - 1, y + YZ - LSP - 1, Image.Color.white);
+ *!         x += MSP + MODX;
+ *!       }
+ *!       i->box(tPOS, y, tPOS + XTEXT - XSP - 1, y + YZ - 1,
+ *!              c->neon()->dark()->dark()->dark());
+ *!       a->box(tPOS, y, tPOS + XTEXT - XSP - 1, y + YZ - 1, Image.Color.white);
+ *!       i->paste_alpha_color(F->write(c->name()), Image.Color.white,
+ *!                            txPOS, y + 1);
+ *!       y += YZz;
+ *!     }
+ *!     return ({ i, a });
+ *!   };
+ *!
+ *!   array cs = values(Image.Color);
+ *!
+ *!   array orig = ({ Image.Color.black, Image.Color.red, Image.Color.green,
+ *!                   Image.Color.yellow, Image.Color.blue, Image.Color.violet,
+ *!                   Image.Color.cyan, Image.Color.white });
+ *!   cs -= orig;
+ *!   cs -= ({ Image.Color.pikegreen, Image.Color.avantgardepikegreen,
+ *!            Image.Color.roxenorange, Image.Color.pikeblue });
+ *!
+ *!   array grey = filter(cs, lambda(object c) { return c->s == 0; });
+ *!   array colored = cs - grey;
+ *!
+ *!   sort(grey->name(), grey);
+ *!   sort(grey->v, grey);
+ *!   sort(colored->name(), colored);
+ *!   sort(map(colored, lambda(object c) {
+ *!              return (c->h * 50 - c->s) * 10 + c->v;
+ *!            }), colored);
+ *!
+ *!   // The basic colors, the greys and the rest, eight at a time.
+ *!   array(array(object)) charts =
+ *!     ({ color_info(orig), color_info(grey) }) +
+ *!     map(colored / 8.0, color_info);
+ *!
+ *!   int gap = 8;
+ *!   int h = -gap;
+ *!   foreach (charts, array(object) c) h += c[0]->ysize() + gap;
+ *!   object img = Image.Image(XZ + XTEXT, h);
+ *!   object alpha = Image.Image(XZ + XTEXT, h);
+ *!   int y;
+ *!   foreach (charts, array(object) c) {
+ *!     img->paste(c[0], 0, y);
+ *!     alpha->paste(c[1], 0, y);
+ *!     y += c[0]->ysize() + gap;
+ *!   }
+ *!   return ([ "image":img, "alpha":alpha ]);
+ *! @}
+ *!
+ *! @note
+ *!   @tt{Image.Color["something"]@} will never(!) generate an error,
+ *!   but a zero_type 0, if the color is unknown. This is enough
+ *!   to give the error "not present in module", if used
+ *!   as @tt{Image.Color.something@}, though.
+ *!
+ *!   If you are using colors from for instance a webpage, you might
+ *!   want to create the color from @[Image.Color.guess](),
+ *!   since that method is more tolerant for mistakes and errors.
+ *!
+ *!   @tt{Image.Color@}() is case- and space-sensitive.
+ *!   Use @[Image.Color.guess]() to catch all variants.
+ *!
+ *!   and subtract with a space (lower_case(x)-" ") to make
+ *!   sure you get all variants.
+ *!
+ *! @seealso
+ *!   @[Image.Color.Color], @[Image.Color.guess], @[Image], @[Image.Colortable], @[Image.Color.Color->name], @[Image.Color.Color->rgb]
+ */
+
+/*! @class Color
+ *!
+ *! This is the color object. It has six readable variables,
+ *! @tt{r@}, @tt{g@}, @tt{b@}, for the @i{red@},
+ *! @i{green@} and @i{blue@} values,
+ *! and @tt{h@}, @tt{s@}, @tt{v@}, for
+ *! the @i{hue@}, @i{saturation@} anv @i{value@} values.
+ */
 
 #include "global.h"
 
@@ -389,37 +382,45 @@ static void try_find_name(struct color_struct *this)
    copy_shared_string(this->name,no_name);
 }
 
+/*! @decl void create(int r,int g,int b)
+ *!
+ *! This is the main @[Image.Color.Color] creation
+ *! method, mostly for internal use.
+ */
+
 /*
-**! method void create(int r,int g,int b)
-**!	This is the main <ref>Image.Color.Color</ref> creation
-**!	method, mostly for internal use.
 **----- internal note: it takes a fourth argument, name of color ---
-**!
-*/
-/*
-**! method array(int) rgb()
-**! method array(float) rgbf()
-**! method array(int) hsv()
-**! method array(float) hsvf()
-**! method array(float) cmyk()
-**! method int greylevel()
-**! method int greylevel(int r, int g, int b)
-**!	This is methods of getting information from an
-**!	<ref>Image.Color.Color</ref> object.
-**!
-**!	They give an array of
-**!	red, green and blue (rgb) values (color value),<br>
-**!	hue, saturation and value (hsv) values (range as color value), <br>
-**!	cyan, magenta, yellow, black (cmyk) values (in percent)	<br>
-**!     or the greylevel value (range as color value).
-**!
-**!	The greylevel is calculated by weighting red, green
-**!	and blue. Default weights are 87, 127 and 41, respective,
-**!	and could be given by argument.
-**!
-**! returns array(int) respective int
-**! see also: Image.Color.Color, grey
-*/
+ */
+/*! @decl array(int) rgb()
+ *! @decl array(float) rgbf()
+ *! @decl array(int) hsv()
+ *! @decl array(float) hsvf()
+ *! @decl array(float) cmyk()
+ *! @decl int greylevel()
+ *! @decl int greylevel(int r, int g, int b)
+ *!
+ *! This is methods of getting information from an
+ *! @[Image.Color.Color] object.
+ *!
+ *! They give an array of
+ *! red, green and blue (rgb) values (color value),
+ *!
+ *! hue, saturation and value (hsv) values (range as color value),
+ *!
+ *! cyan, magenta, yellow, black (cmyk) values (in percent)
+ *!
+ *! or the greylevel value (range as color value).
+ *!
+ *! The greylevel is calculated by weighting red, green
+ *! and blue. Default weights are 87, 127 and 41, respective,
+ *! and could be given by argument.
+ *!
+ *! @returns
+ *!   array(int) respective int
+ *!
+ *! @seealso
+ *!   @[Image.Color.Color], @[grey]
+ */
 
 static void image_color_rgb(INT32 args)
 {
@@ -545,14 +546,18 @@ static void image_color_cmyk(INT32 args)
    f_aggregate(4);
 }
 
-/*
-**! method object grey()
-**! method object grey(int red,int green,int blue)
-**!	Gives a new color, containing a grey color,
-**!	which is calculated by the <ref>greylevel</ref> method.
-**! returns a new <ref>Image.Color.Color</ref> object
-**! see also: greylevel
-*/
+/*! @decl object grey()
+ *! @decl object grey(int red,int green,int blue)
+ *!
+ *! Gives a new color, containing a grey color,
+ *! which is calculated by the @[greylevel] method.
+ *!
+ *! @returns
+ *!   a new @[Image.Color.Color] object
+ *!
+ *! @seealso
+ *!   @[greylevel]
+ */
 
 static void image_color_grey(INT32 args)
 {
@@ -562,14 +567,14 @@ static void image_color_grey(INT32 args)
    image_make_rgb_color(3);
 }
 
-/*
-**! method int bits( int rbits, int gbits, int bbits, int rshift, int gshift, int bshift )
-**!   Returns the color as an integer. The first three parameters state how
-**!   many bits to use for red, green and blue respectively. The last three
-**!   state how many bits each colour should be shifted. For instance,
-**!   <tt>Image.Color("#AABBCC")-&gt;bits(8, 8, 8, 16, 8, 0)</tt> returns
-**!   the integer 11189196, that is, 0xAABBCC.
-*/
+/*! @decl int bits( int rbits, int gbits, int bbits, int rshift, int gshift, int bshift )
+ *!
+ *! Returns the color as an integer. The first three parameters state how
+ *! many bits to use for red, green and blue respectively. The last three
+ *! state how many bits each colour should be shifted. For instance,
+ *! @tt{Image.Color("#AABBCC")->bits(8, 8, 8, 16, 8, 0)@} returns
+ *! the integer 11189196, that is, 0xAABBCC.
+ */
 static void image_color_bits( INT32 args )
 {
   INT_TYPE rb, gb, bb, rs, gs, bs;
@@ -621,29 +626,32 @@ static void image_color_bits( INT32 args )
   f_or( 2 );
 }
 
-/*
-**! method string hex()
-**! method string hex(int n)
-**! method string name()
-**! method string html()
-**!	Information methods.
-**!
-**!	<ref>hex</ref>() simply gives a string on the <tt>#rrggbb</tt>
-**!	format. If <tt>n</tt> is given, the number of significant
-**!	digits is set to this number.
-**!     (Ie, <tt>n=3</tt> gives <tt>#rrrgggbbb</tt>.)
-**!
-**!	<ref>name</ref>() is a simplified method;
-**!	if the color exists in the database, the name is returned,
-**!	per default is the <ref>hex</ref>() method use.
-**!
-**!	<ref>html</ref>() gives the <tt>HTML</tt> name of
-**!	the color, or the <ref>hex</ref>(2) if it isn't one
-**!	of the 16 <tt>HTML</tt> colors.
-**!
-**! returns a string
-**! see also: rgb, hsv, Image.Color
-*/
+/*! @decl string hex()
+ *! @decl string hex(int n)
+ *! @decl string name()
+ *! @decl string html()
+ *!
+ *! Information methods.
+ *!
+ *! @[hex]() simply gives a string on the @tt{#rrggbb@}
+ *! format. If @tt{n@} is given, the number of significant
+ *! digits is set to this number.
+ *! (Ie, @tt{n=3@} gives @tt{#rrrgggbbb@}.)
+ *!
+ *! @[name]() is a simplified method;
+ *! if the color exists in the database, the name is returned,
+ *! per default is the @[hex]() method use.
+ *!
+ *! @[html]() gives the @tt{HTML@} name of
+ *! the color, or the @[hex](2) if it isn't one
+ *! of the 16 @tt{HTML@} colors.
+ *!
+ *! @returns
+ *!   a string
+ *!
+ *! @seealso
+ *!   @[rgb], @[hsv], @[Image.Color]
+ */
 
 static void image_color_hex(INT32 args)
 {
@@ -742,14 +750,18 @@ static void image_color_name(INT32 args)
       ref_push_string(THIS->name);
 }
 
-/*
-**! method array|string cast()
-**!	cast the object to an array, representing red, green
-**!	and blue (equal to <tt>-><ref>rgb</ref>()</tt>), or
-**!	to a string, giving the name (equal to <tt>-><ref>name</ref>()</tt>).
-**! returns the name as string or rgb as array
-**! see also: rgb, name
-*/
+/*! @decl array|string cast()
+ *!
+ *! cast the object to an array, representing red, green
+ *! and blue (equal to @tt{->@[rgb]()@}), or
+ *! to a string, giving the name (equal to @tt{->@[name]()@}).
+ *!
+ *! @returns
+ *!   the name as string or rgb as array
+ *!
+ *! @seealso
+ *!   @[rgb], @[name]
+ */
 
 static void image_color_cast(INT32 args)
 {
@@ -776,11 +788,11 @@ static void image_color_cast(INT32 args)
    push_undefined();
 }
 
-/*
-**! method string|int(0..0) _sprintf(int format,mapping(string:mixed) flags)
-**!   Formats the color for <tt>%O</tt>, <tt>%s</tt>, <tt>%t</tt>, or <tt>%x</tt>.
-**!   Returns zero for other formats.
-*/
+/*! @decl string|int(0..0) _sprintf(int format,mapping(string:mixed) flags)
+ *!
+ *! Formats the color for @tt{%O@}, @tt{%s@}, @tt{%t@}, or @tt{%x@}.
+ *! Returns zero for other formats.
+ */
 static void image_color__sprintf(INT32 args)
 {
    int prec,x;
@@ -920,29 +932,33 @@ static void image_color_index(INT32 args)
    *(sp++)=s;
 }
 
-/*
-**! method int `==(object other_color)
-**! method int `==(array(int) rgb)
-**! method int `==(int greylevel)
-**! method int `==(string name)
-**!	Compares this object to another color,
-**!	or color name. Example:
-**!	<pre>
-**!	object red=Image.Color.red;
-**!	object other=Image.Color. ...;
-**!	object black=Image.Color.black;
-**!
-**!	if (red==other) ...
-**!     if (red==({255,0,0})) ...
-**!     if (black==0) ...
-**!     if (red=="red") ...
-**!	</pre>
-**!
-**! returns 1 or 0
-**! see also: rgb, grey, name
-**! note:
-**!	The other datatype (not color object) must be to the right!
-*/
+/*! @decl int `==(object other_color)
+ *! @decl int `==(array(int) rgb)
+ *! @decl int `==(int greylevel)
+ *! @decl int `==(string name)
+ *!
+ *! Compares this object to another color,
+ *! or color name. Example:
+ *! @pre{
+ *! object red=Image.Color.red;
+ *! object other=Image.Color. ...;
+ *! object black=Image.Color.black;
+ *!
+ *! if (red==other) ...
+ *! if (red==({255,0,0})) ...
+ *! if (black==0) ...
+ *! if (red=="red") ...
+ *! @}
+ *!
+ *! @returns
+ *!   1 or 0
+ *!
+ *! @note
+ *!   The other datatype (not color object) must be to the right!
+ *!
+ *! @seealso
+ *!   @[rgb], @[grey], @[name]
+ */
 
 static void image_color_equal(INT32 args)
 {
@@ -1012,60 +1028,57 @@ static void image_color___hash(INT32 args)
 }
 
 
-/*
-**! method object light()
-**! method object dark()
-**! method object neon()
-**! method object bright()
-**! method object dull()
-**!	Color modification methods. These returns
-**!	a new color.
-**!	<table>
-**!	<tr><th>method</th><th width=50%>effect</th>
-**!	<th>h</th><th>s</th><th>v</th><th>as</th></tr>
-**!	<tr><td>light </td><td>raise light level</td><td>±0</td><td> ±0</td><td>+20</td>
-**!	<td><illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"])</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->light())</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->light()->light())</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->light()->light()->light())</illustration></td></tr>
-**!
-**!	<tr><td>dark  </td><td>lower light level</td><td>±0</td><td> ±0</td><td>-20</td>
-**!	<td><illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"])</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->dark())</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->dark()->dark())</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->dark()->dark()->dark())</illustration></td></tr>
-**!
-**!	<tr><td>bright</td><td>brighter color   </td><td>±0</td><td>+20</td><td>+20</td>
-**!	<td><illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"])</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->bright())</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->bright()->bright())</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->bright()->bright()->bright())</illustration></td></tr>
-**!
-**!	<tr><td>dull  </td><td>greyer color     </td><td>±0</td><td>-20</td><td>-20</td>
-**!	<td><illustration>return Image.Image(20,20,@(array)Image.Color.red)</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color.red->dull())</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color.red->dull()->dull())</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color.red->dull()->dull()->dull())</illustration></td></tr>
-**!
-**!	<tr><td>neon  </td><td>set to extreme   </td><td>±0</td><td>max</td><td>max</td>
-**!	<td><illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"])</illustration>
-**!	<illustration>return Image.Image(20,20,@(array)Image.Color["#693e3e"]->neon())</illustration></td></tr>
-**!
-**!     </table>
-**!
-**!	<ref>light</ref> and <ref>dark</ref> lower/highers saturation
-**!	when value is min-/maximised respective.
-**!
-**! returns the new color object
-**! note:
-**!	The opposites may not always take each other out.
-**!	The color is maximised at white and black levels,
-**!	so, for instance
-**!	<ref>Image.Color</ref>.white-><ref>light</ref>()-><ref>dark</ref>()
-**!	doesn't give the white color back, but the equal to
-**!	<ref>Image.Color</ref>.white-><ref>dark</ref>(), since
-**!	white can't get any <ref>light</ref>er.
-*/
+/*! @decl object light()
+ *! @decl object dark()
+ *! @decl object neon()
+ *! @decl object bright()
+ *! @decl object dull()
+ *!
+ *! Color modification methods. These returns
+ *! a new color.
+ *! @xml{<table>@}
+ *! @xml{<tr><th>@}method@xml{</th><th width='50%'>@}effect@xml{</th>@}
+ *! @xml{<th>@}h@xml{</th><th>@}s@xml{</th><th>@}v@xml{</th><th>@}as@xml{</th></tr>@}
+ *! @xml{<tr><td>@}light @xml{</td><td>@}raise light level@xml{</td><td>@}±0@xml{</td><td>@} ±0@xml{</td><td>@}+20@xml{</td>@}
+ *! @xml{<td>@}@illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"])@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->light())@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->light()->light())@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->light()->light()->light())@}@xml{</td></tr>@}
+ *! @xml{<tr><td>@}dark  @xml{</td><td>@}lower light level@xml{</td><td>@}±0@xml{</td><td>@} ±0@xml{</td><td>@}-20@xml{</td>@}
+ *! @xml{<td>@}@illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"])@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->dark())@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->dark()->dark())@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->dark()->dark()->dark())@}@xml{</td></tr>@}
+ *! @xml{<tr><td>@}bright@xml{</td><td>@}brighter color   @xml{</td><td>@}±0@xml{</td><td>@}+20@xml{</td><td>@}+20@xml{</td>@}
+ *! @xml{<td>@}@illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"])@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->bright())@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->bright()->bright())@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->bright()->bright()->bright())@}@xml{</td></tr>@}
+ *! @xml{<tr><td>@}dull  @xml{</td><td>@}greyer color     @xml{</td><td>@}±0@xml{</td><td>@}-20@xml{</td><td>@}-20@xml{</td>@}
+ *! @xml{<td>@}@illustration{return Image.Image(20,20,@@(array)Image.Color.red)@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color.red->dull())@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color.red->dull()->dull())@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color.red->dull()->dull()->dull())@}@xml{</td></tr>@}
+ *! @xml{<tr><td>@}neon  @xml{</td><td>@}set to extreme   @xml{</td><td>@}±0@xml{</td><td>@}max@xml{</td><td>@}max@xml{</td>@}
+ *! @xml{<td>@}@illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"])@}
+ *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->neon())@}@xml{</td></tr>@}
+ *! @xml{</table>@}
+ *!
+ *! @[light] and @[dark] lower/highers saturation
+ *! when value is min-/maximised respective.
+ *!
+ *! @returns
+ *!   the new color object
+ *!
+ *! @note
+ *!   The opposites may not always take each other out.
+ *!   The color is maximised at white and black levels,
+ *!   so, for instance
+ *!   @[Image.Color].white->@[light]()->@[dark]()
+ *!   doesn't give the white color back, but the equal to
+ *!   @[Image.Color].white->@[dark](), since
+ *!   white can't get any @[light]er.
+ */
 
 
 static void image_color_light(INT32 args)
@@ -1458,37 +1471,40 @@ static void image_make_color(INT32 args)
 }
 
 
-/*
-**! module Image
-**! submodule Color
-**!
-**! method object guess(string color)
-**!	This is equivalent to
-**!	<tt><ref>Image.Color</ref>(lower_case(str)-" ")</tt>,
-**!	and tries the color with a prepending '#' if no
-**!	corresponding color is found.
-**!
-**! returns a color object or zero_type
-*/
+/*! @endclass
+ */
 
-/*
-**! method object rgb(int red, int green, int blue)
-**! method object hsv(int hue, int saturation, int value)
-**! method object cmyk(float c,float m,float y,float k)
-**! method object greylevel(int level)
-**! method object html(string html_color)
-**!	Creates a new color object from given red, green and blue,
-**!	hue, saturation and value, or greylevel, in color value range.
-**!	It could also be created from <i>cmyk</i> values in percent.
-**!
-**!	The <ref>html</ref>() method only understands the HTML color names,
-**!	or the <tt>#rrggbb</tt> form. It is case insensitive.
-**!
-**! returns the created object.
-**! note:
-**!     <ref>html</ref>() returns zero_type if given a string it can't
-**!     parse as a color.
-*/
+/*! @decl object guess(string color)
+ *!
+ *! This is equivalent to
+ *! @tt{@[Image.Color](lower_case(str)-" ")@},
+ *! and tries the color with a prepending '#' if no
+ *! corresponding color is found.
+ *!
+ *! @returns
+ *!   a color object or zero_type
+ */
+
+/*! @decl object rgb(int red, int green, int blue)
+ *! @decl object hsv(int hue, int saturation, int value)
+ *! @decl object cmyk(float c,float m,float y,float k)
+ *! @decl object greylevel(int level)
+ *! @decl object html(string html_color)
+ *!
+ *! Creates a new color object from given red, green and blue,
+ *! hue, saturation and value, or greylevel, in color value range.
+ *! It could also be created from @i{cmyk@} values in percent.
+ *!
+ *! The @[html]() method only understands the HTML color names,
+ *! or the @tt{#rrggbb@} form. It is case insensitive.
+ *!
+ *! @returns
+ *!   the created object.
+ *!
+ *! @note
+ *!   @[html]() returns zero_type if given a string it can't
+ *!   parse as a color.
+ */
 
 static void _image_make_rgbl_color(INT32 r,INT32 g,INT32 b)
 {
@@ -1684,14 +1700,16 @@ static void image_make_html_color(INT32 args)
    }
 }
 
-/*
-**! method array(string) _indices()
-**! method array(object) _values()
-**!	(ie as <tt>indices(Image.Color)</tt> or <tt>values(Image.Color)</tt>)
-**!	<tt>indices</tt> gives a list of all the known color names,
-**!	<tt>values</tt> gives there corresponding objects.
-**! see also: Image.Color
-*/
+/*! @decl array(string) _indices()
+ *! @decl array(object) _values()
+ *!
+ *! (ie as @tt{indices(Image.Color)@} or @tt{values(Image.Color)@})
+ *! @tt{indices@} gives a list of all the known color names,
+ *! @tt{values@} gives there corresponding objects.
+ *!
+ *! @seealso
+ *!   @[Image.Color]
+ */
 
 static void image_colors_indices(INT32 args)
 {
@@ -1843,3 +1861,9 @@ void exit_image_colors(void)
 
    free_string(no_name);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

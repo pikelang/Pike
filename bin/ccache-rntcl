@@ -1,0 +1,75 @@
+#!/bin/sh
+
+# Called by smartlink for compile-only invocations of rntcl.
+ccache=$1
+namespace=$2
+compiler=$3
+shift 3
+
+output=
+next_is_output=no
+for arg do
+  if test "$next_is_output" = yes; then
+    output=$arg
+    next_is_output=no
+    continue
+  fi
+  case "$arg" in
+    -o) next_is_output=yes ;;
+    -o?*) output=${arg#-o} ;;
+    -g*)
+      # Older rntcl versions use a separate PDB that ccache cannot restore.
+      case "$namespace" in
+        embed:*) ;;
+        *) exec "$compiler" "$@" ;;
+      esac
+      ;;
+    -E|-S|-shared|*.s|*.S|*.asm) exec "$compiler" "$@" ;;
+  esac
+done
+case "$output" in
+  *.o) ;;
+  *) exec "$compiler" "$@" ;;
+esac
+test "$next_is_output" = no || exec "$compiler" "$@"
+
+case "$namespace" in
+  embed:*) set -- --embed-debug "$@" ;;
+esac
+
+# Windows include paths in the preprocessor output are unavailable to
+# ccache on the POSIX side. Use the complete preprocessed output as the key.
+(
+  # Keep the mutable .obj alias off the cache storage inode.
+  unset CCACHE_DIRECT CCACHE_DEPEND CCACHE_NOCPP2 CCACHE_HARDLINK
+  CCACHE_COMPILERTYPE=gcc CCACHE_NODIRECT=1 CCACHE_NODEPEND=1 \
+    CCACHE_CPP2=1 CCACHE_NOHARDLINK=1 \
+    CCACHE_NAMESPACE="rntcl:$namespace:${CCACHE_NAMESPACE-}" \
+    exec "$ccache" "$compiler" "$@"
+) || exit $?
+
+case "$output" in
+  /*) ;;
+  *) output=./$output ;;
+esac
+alias=${output}bj
+if test -f "$output" && test "$output" -ef "$alias" 2>/dev/null; then
+  exit 0
+fi
+
+# Commit the alias with a rename. Keep the temporary file in the same
+# directory so this also works on shares without hard link support.
+if (
+  tmpdir=${output%/*}/.ccache-rntcl-$$
+  mkdir -m 700 "$tmpdir" || exit 1
+  trap 'rm -f "$tmpdir/object"; rmdir "$tmpdir"' 0
+  trap 'exit 1' 1 2 3 15
+  { ln "$output" "$tmpdir/object" 2>/dev/null ||
+    cp "$output" "$tmpdir/object"; } &&
+    test ! -d "$alias" &&
+    mv -f "$tmpdir/object" "$alias"
+); then
+  exit 0
+fi
+echo "$0: Cannot refresh $alias from $output" >&2
+exit 1

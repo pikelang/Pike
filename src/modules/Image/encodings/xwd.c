@@ -4,23 +4,27 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! submodule XWD
-**!
-**!	This submodule keeps the XWD (X Windows Dump)
-**!     decode capabilities of the <ref>Image</ref> module.
-**!
-**!	XWD is the output format for the xwd program.
-**!
-**!	Simple decoding:<br>
-**!	<ref>decode</ref>
-**!
-**!	Advanced decoding:<br>
-**!	<ref>_decode</ref>
-**!
-**! see also: Image, Image.Image, Image.PNM, Image.X
-*/
+/*! @module Image
+ */
+
+/*! @module XWD
+ *!
+ *! This submodule keeps the XWD (X Windows Dump)
+ *! decode capabilities of the @[Image] module.
+ *!
+ *! XWD is the output format for the xwd program.
+ *!
+ *! Simple decoding:
+ *!
+ *! @[decode]
+ *!
+ *! Advanced decoding:
+ *!
+ *! @[_decode]
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Image], @[Image.PNM], @[Image.X]
+ */
 #include "global.h"
 #include "image_machine.h"
 
@@ -56,26 +60,28 @@ void image_x_decode_truecolor_masks(INT32 args);
 void image_x_decode_pseudocolor(INT32 args);
 void image_x_convert_xy_to_z(INT32 args);
 
-/*
-**! method mapping _decode(string data)
-**! method mapping decode_header(string data)
-**!	Decodes XWD data and returns the result.
-**!
-**!	Supported XWD visual classes and encoding formats are
-**!		TrueColor / ZPixmap
-**!		DirectColor / ZPixmap
-**!		PseudoColor / ZPixmap
-**!
-**!	If someone sends me files of other formats, these formats
-**!	may be implemented. <tt>:)</tt> /<tt>mirar+pike@mirar.org</tt>
-**!
-**! see also: decode
-**!
-**! note
-**!	This function may throw errors upon illegal or unknown XWD data.
-**!
-**! returns the decoded image as a mapping
-*/
+/*! @decl mapping _decode(string data)
+ *! @decl mapping decode_header(string data)
+ *!
+ *! Decodes XWD data and returns the result.
+ *!
+ *! Supported XWD visual classes and encoding formats are
+ *! TrueColor / ZPixmap
+ *! DirectColor / ZPixmap
+ *! PseudoColor / ZPixmap
+ *!
+ *! If someone sends me files of other formats, these formats
+ *! may be implemented. @tt{:)@} /@tt{mirar+pike@@mirar.org@}
+ *!
+ *! @returns
+ *!   the decoded image as a mapping
+ *!
+ *! @note
+ *!   This function may throw errors upon illegal or unknown XWD data.
+ *!
+ *! @seealso
+ *!   @[decode]
+ */
 
 static inline unsigned long int_from_32bit(unsigned char *data)
 {
@@ -411,10 +417,10 @@ void image_xwd_decode_header(INT32 args)
    img_xwd__decode(args,1,0);
 }
 
-/*
-**! method object decode(string data)
-**!	Simple decodes a XWD image file.
-*/
+/*! @decl object decode(string data)
+ *!
+ *! Simple decodes a XWD image file.
+ */
 
 static void image_xwd_decode(INT32 args)
 {
@@ -429,14 +435,14 @@ static void image_xwd_decode(INT32 args)
    f_index(2);
 }
 
-/*
-**! method string encode(object image)
-**!	Encode an image to an XWD image file.
-**!
-**!     Currently always encodes the image to
-**!     ZPixmap 24bit TrueColor in native byteorder
-**!     with no colormap, padding or title.
-*/
+/*! @decl string encode(object image)
+ *!
+ *! Encode an image to an XWD image file.
+ *!
+ *! Currently always encodes the image to
+ *! ZPixmap 24bit TrueColor in native byteorder
+ *! with no colormap, padding or title.
+ */
 
 static void image_xwd_encode(INT32 args)
 {
@@ -479,7 +485,7 @@ static void image_xwd_encode(INT32 args)
    header->bitmap_bit_order = 0;
    header->bitmap_pad = 0;
    header->bits_per_pixel = sizeof(rgb_group) * 8;
-   header->bytes_per_line = img->xsize * sizeof(rgb_group);
+   header->bytes_per_line = img->xsize * (unsigned INT32)sizeof(rgb_group);
    header->visual_class = 4;				/* TrueColor. */
    header->red_mask = 0xff<<((PIKE_BYTEORDER != 1234)*16);
    header->green_mask = 0xff00;
@@ -529,3 +535,9 @@ void init_image_xwd(void)
 void exit_image_xwd(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

@@ -11,11 +11,16 @@ protected constant TNG0UNIX=11139552000;
 
 string calendar_name() { return "Stardate"; }
 
+//! @class Tick
+//! A time period in stardates. A stardate is 1/1000 of an earth
+//! year. @expr{TNGDate@} and @expr{Day@} are aliases for this class.
+
+//! @ignore
 function(mixed...:cTick) Tick=cTick;
 
-//!
 class cTick
 {
+//! @endignore
    inherit Calendar.TimeRange;
 
    constant is_stardate=1;
@@ -32,15 +37,6 @@ class cTick
   //!	of the period will then be zero.
   //!
   //!	You can also omit any arguments to create now.
-  //!
-  //! @bugs
-  //!	Since the precision is limited to the float type
-  //!	of Pike you can get non-precise results:
-  //!
-  //! @code
-  //! > Calendar.Second(Calendar.Stardate.Day(Calendar.Year()));
-  //! Result: Second(Fri 31 Dec 1999 23:59:18 CET - Sun 31 Dec 2000 23:59:18 CET)
-  //! @endcode
 
 
    protected void create(mixed ...args)
@@ -108,14 +104,14 @@ class cTick
    }
 
   //! This gives back the Gregorian/Earth/ISO number of seconds,
-  //! for convinience and conversion to other calendars.
+  //! for convenience and conversion to other calendars.
    int number_of_seconds()
    {
       return (int)(len/TNGSTARPERSECOND);
    }
 
   //! This gives back the Gregorian/Earth/ISO number of days,
-  //! for convinience and conversion to other calendars.
+  //! for convenience and conversion to other calendars.
    int number_of_days()
    {
       return (int)(len/TNGSTARPERJULIAN);
@@ -287,7 +283,11 @@ class cTick
    {
       return sprintf("%.*f",p||3,t-((int)t/10000)*10000);
    }
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 // compat
 function(mixed...:cTick) TNGDate=cTick;

@@ -176,7 +176,7 @@ const char * decode_next_value(const char * src, const char * src_end, struct ma
 {
   unsigned INT8 type;
   const char * cname;
-  INT32 name_len;
+  size_t name_len;
 
   CHECK_LENGTH(1);
   type = src[0];

@@ -1,65 +1,64 @@
 /* -*- mode: Pike; c-basic-offset: 3; -*- */
 
-//! module Calendar
-//! submodule Timezone
+//! This module contains all the predefined timezones.
+//! Index it with whatever timezone you want to use.
 //!
-//! 	This module contains all the predefined timezones.
-//!	Index it with whatever timezone you want to use.
+//! @example
+//! @code
+//!   Calendar.Calendar my_cal=
+//!     Calendar.ISO->set_timezone(Calendar.Timezone["Europe/Stockholm"]);
+//! @endcode
 //!
-//!	Example:
-//!	<tt>Calendar.Calendar my_cal=
-//!	    Calendar.ISO->set_timezone(Calendar.Timezone["Europe/Stockholm"]);
-//!	</tt>
+//! A simpler way of selecting timezones might be
+//! to just give the string to
+//! @[Calendar.Time.set_timezone], which
+//! indexes this module by itself:
 //!
-//!	A simpler way of selecting timezones might be
-//!	to just give the string to
-//!	<ref to=Ruleset.set_timezone>set_timezone</ref>;
-//!	<ref to=Ruleset.set_timezone>it</ref> indexes by itself:
+//! @code
+//!   Calendar.Calendar my_cal=
+//!     Calendar.ISO->set_timezone("Europe/Stockholm");
+//! @endcode
 //!
-//!	<tt>Calendar.Calendar my_cal=
-//!	    Calendar.ISO->set_timezone("Europe/Stockholm");
-//!	</tt>
+//! @note
+//!   Do not confuse this module with @[Rule.Timezone],
+//!   which is the base class of a timezone object.
 //!
-//! note
-//!	Do not confuse this module with <ref>Rule.Timezone</ref>,
-//!	which is the base class of a timezone object.
+//!   @tt{"CET"@} and some other standard abbreviations work too.
+//!   Abbreviations that are used by more than one region give one
+//!   of the zones that use it, see @[TZnames.abbr2zones].
 //!
-//!	<tt>"CET"</tt> and some other standard abbreviations work too,
-//!	but not all of them (due to more then one country using them).
+//!   Do not call @[Calendar.Time.set_timezone]
+//!   too often, rather remember the result if possible. It may take
+//!   some time to initialize a timezone object.
 //!
-//!	Do not call <ref to=Calendar.Ruleset.set_timezone>set_timezone</ref>
-//!	too often, rather remember the result if possible. It may take
-//!	some time to initialize a timezone object.
+//!   There are over 400 timezones with more than 100 different
+//!   daylight saving rules. Most of them historic.
 //!
-//!	There are about 504 timezones with 127 different daylight
-//!	saving rules. Most of them historic.
+//!   The timezone information comes from the IANA time zone
+//!   database, @url{https://www.iana.org/time-zones@}, and is not
+//!   made up from scratch. Errors in the timezone data may be
+//!   reported to the tz mailing list, tz@@iana.org.
 //!
-//!	The timezone information comes from
-//!	<a href=ftp://elsie.nci.nih.gov/pub/>ftp://elsie.nci.nih.gov/pub/</a>
-//!	and are not made up from scratch. Timezone bugs may be reported
-//!	to the timezone mailing list,
-//!	<a href=mailto:tz@elsie.nci.nih.gov>tz@elsie.nci.nih.gov</a>,
-//!	preferable with a <tt>cc</tt> to
-//!	<a href=mailto:mirar+pike@mirar.org>mirar+pike@mirar.org</a>. /Mirar
-//!
-//! see also: TZnames
+//! @seealso
+//!   @[TZnames]
 
-//! constant Rule.Timezone locale
-//!	This contains the local timezone, found from
-//!	various parts of the system, if possible.
+//! @decl constant Rule.Timezone locale
+//!
+//! This contains the local timezone, found from
+//! various parts of the system, if possible.
 
-//! constant Rule.Timezone localtime
-//!	This is a special timezone, that uses <ref>localtime</ref>()
-//!	and <ref>tzname</ref>
-//!	to find out what current offset and timezone string to use.
+//! @decl constant Rule.Timezone localtime
 //!
-//!	<ref>locale</ref> uses this if there is no other
-//!	way of finding a better timezone to use.
+//! This is a special timezone, that uses @[localtime]()
+//! and @[tzname]
+//! to find out what current offset and timezone string to use.
 //!
-//!	This timezone is limited by <ref>localtime</ref> and
-//!	libc to the range of <tt>time_t</tt>,
-//!	which is a MAXINT on most systems - 13 Dec 1901 20:45:52
-//!	to 19 Jan 2038 3:14:07, UTC.
+//! @[locale] uses this if there is no other
+//! way of finding a better timezone to use.
+//!
+//! This timezone is limited by @[localtime] and
+//! libc to the range of @tt{time_t@}. With a 32-bit @tt{time_t@},
+//! that is 13 Dec 1901 20:45:52 to 19 Jan 2038 3:14:07, UTC.
 
 #charset utf-8
 #pike __REAL_VERSION__
@@ -555,46 +554,7 @@ class Runtime_timezone_compiler
 #define FIXID(s) replace(s,"-+/"/1,"_minus_,_plus_,_slash_"/",")
 #define UNFIXID(s) replace(s,"_minus_,_plus_,_slash_"/",","-+/"/1)
 
-   int parse_offset(string t)
-   {
-      int h,m,s;
-      string res;
-
-      if (t=="0" || t=="-") return 0;
-
-      res="";
-      if (sscanf(t,"-%d:%d:%d%s",h,m,s,res)&&res=="")
-	 return -(h*3600+m*60+s);
-      res="";
-      if (sscanf(t,"-%d:%d%s",h,m,res)&&res=="")
-	 return -(h*3600+m*60);
-      res="";
-      if (sscanf(t,"%d:%d:%d%s",h,m,s,res)&&res=="")
-	 return h*3600+m*60+s;
-      res="";
-      if (sscanf(t,"-%d:%d%s",h,m,res)&&res=="")
-	 return h*3600+m*60;
-
-      complain("failed to parse offset %O\n",t);
-   }
-
-   array|zero parse_tod(string t)
-   {
-      int h,m,s;
-      string res;
-
-      if (t=="0") return 0;
-
-      if (sscanf(t,"%d:%d:%d%s",h,m,s,res)==4)
-	 return ({h*3600+m*60+s,res});
-      res="";
-      if (sscanf(t,"%d:%d%s",h,m,res)==3)
-	 return ({h*3600+m*60,res});
-      if (sscanf(t,"%d%s",h,res)==2)
-	 return ({h*3600,res});
-
-      complain("failed to parse time of day %O\n",t);
-   }
+#include "tzparse.h"
 
    class Shift
    {
@@ -612,16 +572,9 @@ class Runtime_timezone_compiler
 	    case 5:
 	       dayrule=think_day(a[0],a[1]);
 	       comment=a[0]+" "+a[1];
-	       // NB: The Morocco rule for 2011-07-31 has 0 as AT,
-	       //     while all others have 0:00.
-	       [time,timetype] = parse_tod(a[2]) || ({ 0, "" });
-	       switch (timetype)
-	       {
-		  case "": timetype="w"; break;
-		  case "s": case "u": case "w": break;
-		  default: complain("unknown time of day type %O\n",timetype);
-	       }
-	       offset=parse_offset(a[3]);
+
+               [time,timetype] = parse_tod(a[2]);
+               offset=parse_offset(a[3]);
 	       s=(a[4]=="-")?"":a[4];
 	       break;
 	    case 6:
@@ -965,14 +918,18 @@ class Runtime_timezone_compiler
 	   "constant lastyear="+lastyear+";\n",
 	   "array(string) rule_s=\n"});
 
-	 multiset tzname=(<>);
-	 foreach (values(rules),array(Shift)|object(Shift) s)
-	    if (arrayp(s)) foreach (s,Shift s) tzname[s->s]=1;
-	    else  tzname[s->s]=1;
+         multiset(string) tzname = (<>);
+         multiset(int) saves = (< 0 >);
+         foreach (values(rules), array(Shift)|object(Shift) shifts)
+            foreach (arrayp(shifts) ? shifts : ({ shifts }), Shift shift) {
+               tzname[shift->s] = 1;
+               saves[shift->offset] = 1;
+            }
 
 	 res+=({"({",map((array)tzname,
 			 lambda(string s) { return sprintf("%O",s); })*",",
 		"});\n",
+                sprintf("array(int) rule_saves=%O;\n", sort(indices(saves))),
 		sprintf("string name=%O;\n",id)});
 
 	 return res*"";
@@ -1088,27 +1045,6 @@ class Runtime_timezone_compiler
    {
       array rules=({});
 
-      protected string fmt_z(int offset)
-      {
-         int hour = offset/60;
-         int min = hour % 60;
-         string ret = "+";
-         if (hour < 0) {
-            hour = -hour;
-            if (min) {
-               min = 60 - min;
-               hour -= 60;
-            }
-            ret = "-";
-         }
-         hour /= 60;
-         ret += sprintf("%02d", hour);
-         if (min) {
-            ret += sprintf("%02d", min);
-         }
-         return ret;
-      }
-
       void add(string line)
       {
 	 array a= array_sscanf(line, replace("%s %s %s %s",
@@ -1122,10 +1058,6 @@ class Runtime_timezone_compiler
 		   a[3],
 		   0, 0, "tz", 0}); // until
 
-         if (a[2] == "%z") {
-            a[2] = fmt_z(a[0]) + "/" + fmt_z(a[0] + 3600);
-         }
-
 	 a[5]=rule_shift(a);
 	 a[4]=clone_rule(a);
 
@@ -1134,84 +1066,33 @@ class Runtime_timezone_compiler
 
       string clone_rule(array a)
       {
-	 int h,m,s,roff=-17;
-	 if (a[1]=="-") roff=0;
-	 else if (sscanf(a[1],"-%d:%d:%d",h,m,s)==3) roff=h*3600+m*60+s;
-	 else if (sscanf(a[1],"%d:%d:%d",h,m,s)==3) roff=h*3600+m*60+s;
-	 else if (sscanf(a[1],"-%d:%d",h,m)==2) roff=h*3600+m*60;
-	 else if (sscanf(a[1],"%d:%d",h,m)==2) roff=h*3600+m*60;
+         int save = fixed_save(a[1]);
+         if (undefinedp(save))
+            return sprintf("TZrules.%s(%d,%O)", FIXID(a[1]), -a[0], a[2]);
 
-	 if (roff==-17) // based on DST rule
-	    return sprintf(
-	       "TZrules.%s(%d,%O)",
-	       FIXID(a[1]),-a[0],a[2]);
-	 else // simple timezone
-	    return sprintf(
-	       "Rule.Timezone(%d,%O)",
-	       -(roff+a[0]),a[2]);
+         int east = a[0] + save;
+         string name = a[2];
+         if (has_value(name, "%z"))
+            name = replace(name, "%z", format_tz_offset(east));
+         return sprintf("Rule.Timezone(%d,%O)", -east, name);
       }
 
-      string rule_shift(array a)
+      string|zero rule_shift(array a)
       {
-	 if (a[3]=="" || a[3][0]=='#') return "forever";
+         array(int|string)|zero until = parse_until(a[3]);
+         if (!until) return "forever";
 
-	 string in=a[3];
-	 sscanf(in,"until %s",in);
-	 sscanf(in,"%s#",in);
+         int wall = [int]until[0];
+         if (until[1] == "u") return (string)wall;
+         int standard = wall - a[0];
+         if (until[1] == "s") return (string)standard;
 
-   //        werror("%O\n",in);
+         int save = fixed_save(a[1]);
+         if (!undefinedp(save)) return (string)(standard - save);
 
-	 int y,d=1,t=0;
-	 string mn="Jan",ty="w";
-	 if (sscanf(in,"%d%*[ \t]%s%*[ \t]%d%*[ \t]%[^# \t]",
-		    y,mn,d,string tod)==7 &&
-	     tod!="")
-	    [t,ty]=parse_tod(tod);
-	 else if (!(sscanf(in,"%d%*[ \t]%[A-Za-z]%*[ \t]%d",y,mn,d)==5 ||
-		    (sscanf(in,"%d%*[ \t]%[A-Za-z]",y,mn)==3 && mn!="") ||
-		    (mn="Jan",sscanf(in,"%d",y))))
-	 {
-      //  	 werror("%O\n",array_sscanf(in,"%d%*[ \t]%[A-Za-z]"));
-	    complain("failed to understand UNTIL %O\n",in);
-	    y=2000;
-	 }
-
-	 int utc0=Year(y)->month(mn)->day(d)->unix_time();
-	 switch (ty)
-	 {
-	    case "u":     // utc time
-	 //  	    a[3]=sprintf("[%d+%d=%d] %s\n",utc0,t,utc0+t,a[3]);
-	       return (string)(utc0+t); break;
-	    case "s":     // local standard time
-	 //  	    a[3]=sprintf("[%d+%d-%d=%d] %s\n",utc0,t,a[0],utc0+t-a[0],a[3]);
-	       return (string)(utc0+t-a[0]); break;
-	    case "w": case "":       // with rule; check rule
-	       int h,m,s,roff=-17;
-	       if (a[1]=="-") roff=0;
-	       else if (sscanf(a[1],"-%d:%d:%d",h,m,s)==3) roff=h*3600+m*60+s;
-	       else if (sscanf(a[1],"%d:%d:%d",h,m,s)==3) roff=h*3600+m*60+s;
-	       else if (sscanf(a[1],"-%d:%d",h,m)==2) roff=h*3600+m*60;
-	       else if (sscanf(a[1],"%d:%d",h,m)==2) roff=h*3600+m*60;
-
-	       if (roff==-17) // based on DST rule
-	       {
-		  program rulesp=find_rule(a[1]);
-		  if (!rulesp)
-		     error("ERROR: Missing rule %O (used in Zone %O)\n",a[1],id);
-
-		  object rules=rulesp(-a[0],"-");
-
-		  roff=rules->tz_jd(Year(y)->month(mn)->day(d)->julian_day())[0];
-
-	    //  	       werror("Using %O:%O\n",rules,roff);
-
-		  return (string)(utc0+t-roff);
-	       }
-	       return (string)(utc0+t-a[0]-roff);
-
-	    default:
-	       complain("unknown time of day modifier %O\n",ty);
-	 }
+         program rule = find_rule(a[1]);
+         if (!rule) complain("Missing rule %O for zone %O.\n", a[1], id);
+         return (string)rule(-a[0], "-")->utc_at_wall_until(wall);
       }
 
       string dump()
@@ -1267,7 +1148,14 @@ class Runtime_timezone_compiler
 
 	 multiset tzname=(<>);
 	 foreach (rules,array a)
-	    if (!has_value(a[2], "%s"))
+            if (has_value(a[2], "%z")) {
+               int save = fixed_save(a[1]);
+               array(int) saves = undefinedp(save) ?
+                  find_rule(a[1])(0, a[2])->rule_saves : ({ save });
+               foreach (saves, int delta)
+                  tzname[replace(a[2], "%z", format_tz_offset(a[0] + delta))] = 1;
+            }
+            else if (!has_value(a[2], "%s"))
 	       tzname[a[2]]=1;
 	    else
 	    {
@@ -1443,7 +1331,7 @@ class Runtime_timezone_compiler
 	  }
 	} else if (current_zone) {
 	  string prefix, suffix;
-	  if ((sscanf(line, "%*[ \t]%[-0-9]%s", prefix, suffix) == 3) &&
+          if ((sscanf(line, "%*[ \t]%[-+0-9]%s", prefix, suffix) == 3) &&
 	      sizeof(prefix)) {
 	    current_zone->add_line(prefix + suffix);
 	  }
@@ -1587,11 +1475,13 @@ class Runtime_timezone_compiler
 	    });
       }
 
-      protected string tzformat (string s)
+      protected string tzformat(string s, int east, int save)
       {
+         if (has_value(name, "%z"))
+            return replace(name, "%z", format_tz_offset(east));
 	 if (names)
 	 {
-	    if (s=="") return names[0]; else return names[1];
+            return names[!!save];
 	 }
 	 else
 	    return sprintf(name,s);
@@ -1611,6 +1501,11 @@ class Runtime_timezone_compiler
 // which julian day does dst start and end this year?
       protected array(array(string|int)) jd_year_periods(int jd);
 
+      int utc_at_wall_until(int wall)
+      {
+         return wall_until(wall, offset_to_utc, jd_year_periods);
+      }
+
 // is (midnight) this julian day dst?
       array tz_jd(int jd)
       {
@@ -1625,26 +1520,20 @@ class Runtime_timezone_compiler
 	    i++;
 	 }
 
-	 return ({offset_to_utc-a[i][2],tzformat(a[i][3])});
+         int offset = offset_to_utc - a[i][2];
+         return ({ offset, tzformat(a[i][3], -offset, a[i][2]) });
       }
 
 // is this unixtime (utc) dst?
       array tz_ux(int ux)
       {
-	 int jd=2440588+ux/86400;
-	 array(array(string|int)) a=jd_year_periods(jd);
-
-	 int i=0,n=sizeof(a)-1;
-	 while (i<n)
-	 {
-	    array b=a[i+1];
-	    if (jd<b[0]-1) break;
-	    if (jd<b[0]+1 &&
-		ux<(b[0]-2440588)*86400+b[1]) break;
-	    i++;
-	 }
-
-	 return ({offset_to_utc-a[i][2],tzformat(a[i][3])});
+         int jd = 2440588 + ux / 86400;
+         array year = gregorian_yjd(jd);
+         array(string|int) active = utc_rule_period(ux, jd, year[1], year[2],
+                                                    jd_year_periods);
+         int save = [int]active[2];
+         int offset = offset_to_utc - save;
+         return ({ offset, tzformat([string]active[3], -offset, save) });
       }
 
       protected string _sprintf(int t)

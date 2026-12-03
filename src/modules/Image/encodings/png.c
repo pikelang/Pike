@@ -1385,7 +1385,7 @@ static void img_png_decode(INT32 args, int mode)
             if (len > 4) break;
 	    for(i=0; i<len; i++)
 	      push_int(data[i]);
-	    f_aggregate(len);
+            f_aggregate((INT32)len);
 	    push_static_text("sbit");
 	    mapping_insert(m,sp-1,sp-2);
 	    pop_n_elems(2);

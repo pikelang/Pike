@@ -1,17 +1,11 @@
 /* -*- mode: Pike; c-basic-offset: 3; -*- */
 
+//! Base for time of day in calendars, ie
+//! calendars with hours, minutes, seconds
 //!
-//! module Calendar
-//! submodule Time
-//!
-//! 	Base for time of day in calendars, ie
-//! 	calendars with hours, minutes, seconds
-//!
-//! 	This module can't be used by itself, but
-//! 	is inherited by other modules (<ref>ISO</ref> by <ref>YMD</ref>,
-//! 	for instance).
-//!
-//! inherits TimeRanges
+//! This module can't be used by itself, but
+//! is inherited by other modules (@[ISO] by @[YMD],
+//! for instance).
 
 #pike __REAL_VERSION__
 
@@ -34,13 +28,11 @@ Calendar.Rule.Timezone Timezone_UTC=
 string calendar_name() { return "Time"; }
 
 //------------------------------------------------------------------------
-//! class TimeofDay
-//!  Virtual class used by e.g. Hour.
 //------------------------------------------------------------------------
 
+//! Virtual class used by e.g. Hour.
 class TimeofDay
 {
-//! inherits TimeRange
    inherit TimeRange;
 
    constant is_timeofday=1;
@@ -54,16 +46,17 @@ class TimeofDay
    int utco=CALUNKNOWN; // offset to utc, counting dst
    string tzn;     // name of timezone
 
-//! method void create()
-//! method void create(int unixtime)
-//!	In addition to the wide range of construction arguments
-//!	for a normal TimeRange (see <ref>TimeRange.create</ref>),
-//!	a time of day can also be constructed with unixtime
-//!	as single argument consisting of the unix time
-//!	- as returned from <tt>time(2)</tt> - of the time unit start.
+//! @decl void create()
+//! @decl void create(int unixtime)
 //!
-//!	It can also be constructed without argument, which
-//!	then means "now", as in "this minute".
+//! In addition to the wide range of construction arguments
+//! for a normal TimeRange (see @[TimeRange.create]),
+//! a time of day can also be constructed with unixtime
+//! as single argument consisting of the unix time
+//! - as returned from @tt{time(2)@} - of the time unit start.
+//!
+//! It can also be constructed without argument, which
+//! then means "now", as in "this minute".
 
 //- for internal use:
 //- method void create("timeofday",rules,unixtime,len)
@@ -329,49 +322,49 @@ class TimeofDay
       return base->add(n,step)->place(this,1);
    }
 
-//! method Hour hour()
-//! method Hour hour(int n)
-//! method array(Hour) hours()
-//! method array(Hour) hours(int first,int last)
-//! method int number_of_hours()
-//!	<ref>hour</ref>() gives back the timerange representing the
-//!	first or <i>n</i>th Hour of the called object.
-//!	Note that hours normally starts to count at zero,
-//!	so <tt>->hour(2)</tt> gives the third hour within
-//!	the range.
+//! @decl Hour hour()
+//! @decl Hour hour(int n)
+//! @decl array(Hour) hours()
+//! @decl array(Hour) hours(int first,int last)
+//! @decl int number_of_hours()
 //!
-//!	An Hour is in the Calendar perspective as any other
-//!	time range not only 60 minutes, but also one
-//!	of the (normally) 24 hours of the day, precisely.
+//! @[hour]() gives back the timerange representing the
+//! first or @i{n@}th Hour of the called object.
+//! Note that hours normally starts to count at zero,
+//! so @tt{->hour(2)@} gives the third hour within
+//! the range.
 //!
-//!	<ref>hours</ref>() give back an array of all the hours
-//!	containing the time periods called. With arguments,
-//!	it will give back a range of those hours, in the
-//!	same enumeration as the <i>n</i> to <ref>hour</ref>().
+//! An Hour is in the Calendar perspective as any other
+//! time range not only 60 minutes, but also one
+//! of the (normally) 24 hours of the day, precisely.
 //!
-//!	<ref>number_of_hours</ref>() simple counts the
-//!	number of hours containing the called time period.
+//! @[hours]() give back an array of all the hours
+//! containing the time periods called. With arguments,
+//! it will give back a range of those hours, in the
+//! same enumeration as the @i{n@} to @[hour]().
 //!
-//! Note:
-//!	The called object doesn't have to
-//!	*fill* all the hours it will send back, it's
-//!	enough if it exist in those hours:
+//! @[number_of_hours]() simple counts the
+//! number of hours containing the called time period.
 //!
-//! 	<pre>
-//!	> object h=Calendar.Time.Hour();
-//!	Result: Hour(265567)
-//!	> h->hours();
-//!	Result: ({ /* 1 element */
-//!		    Hour(265567)
-//!		})
-//!	> h+=Calendar.Time.Minute();
-//!	Result: Minute(265567:01+60m)
-//!	> h->hours();
-//!	Result: ({ /* 2 elements */
-//!		    Hour(265567),
-//!		    Hour(265568)
-//!		})
-//!	</pre>
+//! @note
+//!   The called object doesn't have to
+//!   *fill* all the hours it will send back, it's
+//!   enough if it exist in those hours:
+//!
+//! @pre{
+//!     > object h=Calendar.dwim_time("2001-01-10 10:00")->hour();
+//!     > h->hours();
+//!     Result: ({ /* 1 element */
+//!                 Hour(Wed 10 Jan 2001 10:00 CET)
+//!             })
+//!     > h+=Calendar.Minute();
+//!     Result: Minute(Wed 10 Jan 2001 10:01 CET - 11:01 CET)
+//!     > h->hours();
+//!     Result: ({ /* 2 elements */
+//!                 Hour(Wed 10 Jan 2001 10:00 CET),
+//!                 Hour(Wed 10 Jan 2001 11:00 CET)
+//!             })
+//! @}
 
 
 
@@ -399,29 +392,29 @@ class TimeofDay
    array(cSecond) hours(int ...range)
    { return get_timeofday("hours",0,3600,Hour,@range); }
 
-//! method Minute minute()
-//! method Minute minute(int n)
-//! method array(Minute) minutes()
-//! method array(Minute) minutes(int first,int last)
-//! method int number_of_minutes()
-//!	<ref>minute</ref>() gives back the timerange representing the
-//!	first or <i>n</i>th Minute of the called object.
-//!	Note that minutes normally starts to count at zero,
-//!	so <tt>->minute(2)</tt> gives the third minute within
-//!	the range.
+//! @decl Minute minute()
+//! @decl Minute minute(int n)
+//! @decl array(Minute) minutes()
+//! @decl array(Minute) minutes(int first,int last)
+//! @decl int number_of_minutes()
 //!
-//!	An Minute is in the Calendar perspective as any other
-//!	time range not only 60 seconds, but also one
-//!	of the (normally) 60 minutes of the <ref>Hour</ref>, precisely.
+//! @[minute]() gives back the timerange representing the
+//! first or @i{n@}th Minute of the called object.
+//! Note that minutes normally starts to count at zero,
+//! so @tt{->minute(2)@} gives the third minute within
+//! the range.
 //!
-//!	<ref>minutes</ref>() give back an array of all the minutes
-//!	containing the time periods called. With arguments,
-//!	it will give back a range of those minutes, in the
-//!	same enumeration as the <i>n</i> to <ref>minute</ref>().
+//! A Minute is in the Calendar perspective as any other
+//! time range not only 60 seconds, but also one
+//! of the (normally) 60 minutes of the @[Hour], precisely.
 //!
-//!	<ref>number_of_minutes</ref>() simple counts the
-//!	number of minutes containing the called time period.
+//! @[minutes]() give back an array of all the minutes
+//! containing the time periods called. With arguments,
+//! it will give back a range of those minutes, in the
+//! same enumeration as the @i{n@} to @[minute]().
 //!
+//! @[number_of_minutes]() simple counts the
+//! number of minutes containing the called time period.
 
    cMinute minute(void|int n)
    {
@@ -447,24 +440,25 @@ class TimeofDay
    array(cSecond) minutes(int ...range)
    { return get_timeofday("minutes",0,60,Minute,@range); }
 
-//! method Second second()
-//! method Second second(int n)
-//! method array(Second) seconds()
-//! method array(Second) seconds(int first,int last)
-//! method int number_of_seconds()
-//!	<ref>second</ref>() gives back the timerange representing the
-//!	first or <i>n</i>th Second of the called object.
-//!	Note that seconds normally starts to count at zero,
-//!	so <tt>->second(2)</tt> gives the third second within
-//!	the range.
+//! @decl Second second()
+//! @decl Second second(int n)
+//! @decl array(Second) seconds()
+//! @decl array(Second) seconds(int first,int last)
+//! @decl int number_of_seconds()
 //!
-//!	<ref>seconds</ref>() give back an array of all the seconds
-//!	containing the time periods called. With arguments,
-//!	it will give back a range of those seconds, in the
-//!	same enumeration as the <i>n</i> to <ref>second</ref>().
+//! @[second]() gives back the timerange representing the
+//! first or @i{n@}th Second of the called object.
+//! Note that seconds normally starts to count at zero,
+//! so @tt{->second(2)@} gives the third second within
+//! the range.
 //!
-//!	<ref>number_of_seconds</ref>() simple counts the
-//!	number of seconds containing the called time period.
+//! @[seconds]() give back an array of all the seconds
+//! containing the time periods called. With arguments,
+//! it will give back a range of those seconds, in the
+//! same enumeration as the @i{n@} to @[second]().
+//!
+//! @[number_of_seconds]() simple counts the
+//! number of seconds containing the called time period.
 
    cSecond second(void|int n)
    {
@@ -575,10 +569,11 @@ class TimeofDay
       return a+" "+nice_print()+" - "+b+" "+end()->nice_print();
    }
 
-//! method TimeRange set_size_seconds(int seconds)
-//! method TimeRange set_size_ns(int nanoseconds)
-//!	These two methods allows the time range
-//!	to be edited by size of specific units.
+//! @decl TimeRange set_size_seconds(int seconds)
+//! @decl TimeRange set_size_ns(int nanoseconds)
+//!
+//! These two methods allows the time range
+//! to be edited by size of specific units.
 
 
    TimeRange set_size_seconds(int seconds)
@@ -595,14 +590,15 @@ class TimeofDay
 	 ->autopromote();
    }
 
-//! method TimeRange move_seconds(int seconds)
-//! method TimeRange move_ns(int nanoseconds)
-//!	These two methods gives back the
-//!	time range called moved the specified
-//!	amount of time, with the length intact.
+//! @decl TimeRange move_seconds(int seconds)
+//! @decl TimeRange move_ns(int nanoseconds)
 //!
-//!	The motion is relative to the original position
-//!	in time; 10 seconds ahead of 10:42:32 is 10:42:42, etc.
+//! These two methods gives back the
+//! time range called moved the specified
+//! amount of time, with the length intact.
+//!
+//! The motion is relative to the original position
+//! in time; 10 seconds ahead of 10:42:32 is 10:42:42, etc.
 
    TimeRange move_seconds(int seconds)
    {
@@ -617,36 +613,39 @@ class TimeofDay
 
 // --------
 
-//! method int unix_time()
-//!	This calculates the corresponding unix time,
-//!	- as returned from <tt>time(2)</tt> - from the
-//!	time range. Note that the calculated unix time
-//!	is the beginning of the period.
+//! @decl int unix_time()
+//!
+//! This calculates the corresponding unix time,
+//! - as returned from @tt{time(2)@} - from the
+//! time range. Note that the calculated unix time
+//! is the beginning of the period.
 
    int unix_time() { return ux; }
 
-//! method float julian_day()
-//!	This calculates the corresponding julian day,
-//!	from the time range. Note that the calculated day
-//!	is the beginning of the period, and is a float -
-//!	julian day standard says .00 is midday, 12:00 pm.
+//! @decl float julian_day()
 //!
-//! note:
-//!	Normal pike (ie, 32 bit) floats (without --with-double-precision)
-//!	has a limit of about 7 digits, and since we are about
-//!	julian day 2500000, the precision on time of day is very limited.
+//! This calculates the corresponding julian day,
+//! from the time range. Note that the calculated day
+//! is the beginning of the period, and is a float -
+//! julian day standard says .00 is midday, 12:00 pm.
+//!
+//! @note
+//!   Since julian days are around 2500000, the precision on time
+//!   of day is limited by the float precision. With the normal
+//!   64-bit floats of Pike it is about 50 microseconds.
 
    float julian_day()
    {
       return 2440588+ux/86400.0-0.5;
    }
 
-//! method int hour_no()
-//! method int minute_no()
-//! method int second_no()
-//! method float fraction_no()
-//!	This gives back the number of the time unit,
-//!	on this day. Fraction is a float number, 0&lt;=fraction&lt;1.
+//! @decl int hour_no()
+//! @decl int minute_no()
+//! @decl int second_no()
+//! @decl float fraction_no()
+//!
+//! This gives back the number of the time unit,
+//! on this day. Fraction is a float number, 0<=fraction<1.
 
    int hour_no()
    {
@@ -671,27 +670,28 @@ class TimeofDay
       return 0.0;
    }
 
-//! method mapping datetime()
-//!     This gives back a mapping with the relevant
-//!	time information (representing the start of the period);
-//!	<pre>
-//!	 ([ "year":     int        // year number (2000 AD=2000, 1 BC==0)
-//!	    "month":    int(1..)   // month of year
-//!	    "day":      int(1..)   // day of month
-//!	    "yearday":  int(1..)   // day of year
-//!	    "week":	int(1..)   // week of year
-//!	    "week_day": int(1..)   // day of week (depending on calendar)
+//! @decl mapping datetime()
 //!
-//!	    "hour":     int(0..)   // hour of day, including dst
-//!	    "minute":   int(0..59) // minute of hour
-//!	    "second":   int(0..59) // second of minute
-//!	    "fraction": float      // fraction of second
-//!	    "timezone": int        // offset to utc, including dst
+//! This gives back a mapping with the relevant
+//! time information (representing the start of the period);
+//! @pre{
+//!  ([ "year":     int        // year number (2000 AD=2000, 1 BC==0)
+//!     "month":    int(1..)   // month of year
+//!     "day":      int(1..)   // day of month
+//!     "yearday":  int(1..)   // day of year
+//!     "week":     int(1..)   // week of year
+//!     "week_day": int(1..)   // day of week (depending on calendar)
 //!
-//!	    "unix":     int        // unix time
-//!	    "julian":   float      // julian day
-//!	 ]);
-//!	</pre>
+//!     "hour":     int(0..)   // hour of day, including dst
+//!     "minute":   int(0..59) // minute of hour
+//!     "second":   int(0..59) // second of minute
+//!     "fraction": float      // fraction of second
+//!     "timezone": int        // offset to utc, including dst
+//!
+//!     "unix":     int        // unix time
+//!     "julian":   float      // julian day
+//!  ]);
+//! @}
 
    mapping datetime()
    {
@@ -710,72 +710,96 @@ class TimeofDay
 
 // --- string format ----
 
-//! method string format_iso_ymd();
-//! method string format_ymd();
-//! method string format_ymd_short();
-//! method string format_ymd_xshort();
-//! method string format_iso_week();
-//! method string format_iso_week_short();
-//! method string format_week();
-//! method string format_week_short();
-//! method string format_month();
-//! method string format_month_short();
-//! method string format_iso_time();
-//! method string format_time();
-//! method string format_time_short();
-//! method string format_iso_short();
-//! method string format_time_xshort();
-//! method string format_mtime();
-//! method string format_xtime();
-//! method string format_tod();
-//! method string format_xtod();
-//! method string format_mod();
-//! method string format_nice();
-//! method string format_nicez();
-//!	Format the object into nice strings;
-//!	<pre>
-//!	iso_ymd        "2000-06-02 (Jun) -W22-5 (Fri)" [2]
-//!	ext_ymd        "Friday, 2 June 2000" [2]
-//!     ymd            "2000-06-02"
-//!     ymd_short      "20000602"
-//!     ymd_xshort     "000602" [1]
-//!	iso_week       "2000-W22"
-//!	iso_week_short "2000W22"
-//!	week           "2000-w22" [2]
-//!	week_short     "2000w22" [2]
-//!	month          "2000-06"
-//!	month_short    "200006" [1]
-//!	iso_time       "2000-06-02 (Jun) -W22-5 (Fri) 20:53:14 UTC+1" [2]
-//!	ext_time       "Friday, 2 June 2000, 20:53:14" [2]
-//!	ctime          "Fri Jun  4 20:53:14 2000\n" [2] [3]
-//!	http           "Fri, 02 Jun 2000 19:53:14 GMT" [4]
-//!     time           "2000-06-02 20:53:14"
-//!	time_short     "20000602 20:53:14"
-//!	time_xshort    "000602 20:53:14"
-//!	iso_short      "20000602T20:53:14"
-//!     mtime          "2000-06-02 20:53"
-//!     xtime          "2000-06-02 20:53:14.000000"
-//!     todz           "20:53:14 CET"
-//!     todz_iso       "20:53:14 UTC+1"
-//!     tod            "20:53:14"
-//!     tod_short      "205314"
-//!     xtod           "20:53:14.000000"
-//!     mod            "20:53"
-//!     nice           "2 Jun 20:53", "2 Jun 2000 20:53:14" [2][5]
-//!     nicez          "2 Jun 20:53 CET" [2][5]
-//!     smtp           "Fri, 2 Jun 2000 20:53:14 +0100" [6]
-//!     commonlog      "02/Jun/2000:20:53:14 +0100" [2]
-//!	</pre>
-//!	<tt>[1]</tt> note conflict (think 1 February 2003)
-//!	<br><tt>[2]</tt> language dependent
-//!	<br><tt>[3]</tt> as from the libc function ctime()
-//!	<br><tt>[4]</tt> as specified by the HTTP standard;
-//!		this is always in GMT, ie, UTC. The timezone calculations
-//!		needed will be executed implicitly. It is not language
-//!		dependent.
-//!	<br><tt>[5]</tt> adaptive to type and with special cases
-//!	 	for yesterday, tomorrow and other years
-//!	<br><tt>[6]</tt> as seen in Date: headers in mails
+//! @decl string format_iso_ymd()
+//! @decl string format_ext_ymd()
+//! @decl string format_ymd()
+//! @decl string format_ymd_short()
+//! @decl string format_ymd_xshort()
+//! @decl string format_mdy()
+//! @decl string format_iso_week()
+//! @decl string format_iso_week_short()
+//! @decl string format_week()
+//! @decl string format_week_short()
+//! @decl string format_month()
+//! @decl string format_month_short()
+//! @decl string format_iso_time()
+//! @decl string format_ext_time()
+//! @decl string format_ext_time_short()
+//! @decl string format_ctime()
+//! @decl string format_http()
+//! @decl string format_time()
+//! @decl string format_time_short()
+//! @decl string format_time_xshort()
+//! @decl string format_iso_short()
+//! @decl string format_mtime()
+//! @decl string format_xtime()
+//! @decl string format_tod()
+//! @decl string format_tod_short()
+//! @decl string format_todz()
+//! @decl string format_todz_iso()
+//! @decl string format_xtod()
+//! @decl string format_mod()
+//! @decl string format_nice()
+//! @decl string format_nicez()
+//! @decl string format_smtp()
+//! @decl string format_commonlog()
+//!
+//! Format the object into nice strings. These are the formats
+//! of the second 2 Jun 2000 20:53:14 in the Europe/Stockholm timezone:
+//! @pre{
+//! iso_ymd        "2000-06-02 (Jun) -W22-5 (Fri)" [2]
+//! ext_ymd        "Friday, 2 June 2000" [2]
+//! ymd            "2000-06-02"
+//! ymd_short      "20000602"
+//! ymd_xshort     "000602" [1]
+//! mdy            "6/2/00" [1]
+//! iso_week       "2000-W22"
+//! iso_week_short "200022"
+//! week           "2000-w22" [2]
+//! week_short     "2000w22" [2]
+//! month          "2000-06"
+//! month_short    "200006" [1]
+//! iso_time       "2000-06-02 (Jun) -W22-5 (Fri) 20:53:14 UTC+2" [2]
+//! ext_time       "Friday, 2 June 2000 20:53:14" [2]
+//! ext_time_short "Fri, 2 Jun 2000 20:53:14 CEST" [2]
+//! ctime          "Fri Jun  2 20:53:14 2000\n" [2] [3]
+//! http           "Fri, 02 Jun 2000 18:53:14 GMT" [4]
+//! time           "2000-06-02 20:53:14"
+//! time_short     "20000602 20:53:14"
+//! time_xshort    "000602 20:53:14"
+//! iso_short      "20000602T20:53:14"
+//! mtime          "2000-06-02 20:53"
+//! xtime          "2000-06-02 20:53:14.000000"
+//! tod            "20:53:14"
+//! tod_short      "205314"
+//! todz           "20:53:14 CEST"
+//! todz_iso       "20:53:14 UTC+2"
+//! xtod           "20:53:14.000000"
+//! mod            "20:53"
+//! nice           "2 Jun 2000 20:53:14" [2] [5]
+//! nicez          "2 Jun 2000 20:53:14 CEST" [2] [5]
+//! smtp           "Fri, 2 Jun 2000 20:53:14 +0200" [6]
+//! commonlog      "02/Jun/2000:20:53:14 +0200" [2]
+//! @}
+//! @tt{[1]@} note conflict (think 1 February 2003)
+//!
+//! @tt{[2]@} language dependent
+//!
+//! @tt{[3]@} as from the libc function ctime()
+//!
+//! @tt{[4]@} as specified by the HTTP standard;
+//! this is always in GMT, ie, UTC. The timezone calculations
+//! needed will be executed implicitly. It is not language
+//! dependent.
+//!
+//! @tt{[5]@} adaptive to type and with special cases
+//! for yesterday, tomorrow and other years
+//!
+//! @tt{[6]@} as seen in Date: headers in mails
+//!
+//! The iso variants aim to be compliant with ISO-8601,
+//! except @tt{iso_week_short@}, which isn't the ISO 8601
+//! basic format (@tt{2000W22@}).
 
    string format_ext_ymd();
    string format_iso_ymd();
@@ -852,7 +876,7 @@ class TimeofDay
    {
       if (!base) make_base();
       return replace(base->format_ext_time_short(),
-		     "00:00:00 GMT",format_todz());
+                     base->format_todz(),format_todz());
    }
 
    string format_commonlog()
@@ -1012,8 +1036,10 @@ class TimeofDay
 
 // --------
 
-//! method void call_out(function fun,mixed ...args)
-//!	Creates a call_out to this point in time.
+//! @decl void call_out(function fun,mixed ...args)
+//!
+//! Creates a call_out to this point in time.
+
    void call_out(function fun,mixed ...args)
    {
       if (ux-time(1)>10000)
@@ -1027,6 +1053,7 @@ class TimeofDay
 // --------
 
 //  #define TIME_OPERATOR_DEBUG
+//! @ignore
 #ifdef TIME_OPERATOR_DEBUG
 #define DEBUG_OVERLOAD_OPERATOR(OP,NAME,IND)				\
    TimeRange OP(mixed ...args)						\
@@ -1044,63 +1071,71 @@ class TimeofDay
    DEBUG_OVERLOAD_OPERATOR(`|,"|","|  ");
    DEBUG_OVERLOAD_OPERATOR(subtract,"-","|  ");
 #endif
+//! @endignore
 }
 
    string _ind="* ";
 
 //-----------------------------------------------------------------
-//! class SuperTimeRange
-//! inherits TimeRanges.SuperTimeRange
+
+//! @class SuperTimeRange
+//! A time period with holes, with methods for getting its time of
+//! day units.
+
 //-----------------------------------------------------------------
 
+//! @ignore
 class cSuperTimeRange
 {
+//! @endignore
    inherit TimeRanges::cSuperTimeRange;
 
+//! @ignore
 #ifdef TIME_OPERATOR_DEBUG
    DEBUG_OVERLOAD_OPERATOR(`&,"&","S  ");
    DEBUG_OVERLOAD_OPERATOR(`^,"^","S  ");
    DEBUG_OVERLOAD_OPERATOR(`|,"|","S  ");
    DEBUG_OVERLOAD_OPERATOR(subtract,"-","S  ");
 #endif
+//! @endignore
 
-//! method Second second()
-//! method Second second(int n)
-//! method array(Second) seconds()
-//! method array(Second) seconds(int first,int last)
-//! method int number_of_seconds()
-//! method Minute minute()
-//! method Minute minute(int n)
-//! method array(Minute) minutes()
-//! method array(Minute) minutes(int first,int last)
-//! method int number_of_minutes()
-//! method Hour hour()
-//! method Hour hour(int n)
-//! method array(Hour) hours()
-//! method array(Hour) hours(int first,int last)
-//! method int number_of_hours()
-//!	Similar to <ref>TimeofDay</ref>, the Time::SuperTimeRange
-//!	has a number of methods for digging out time parts of the
-//!	range. Since a <ref>SuperTimeRange</ref> is a bit more
-//!	complex - the major reason for its existance it that it
-//!	contains holes, this calculation is a bit more advanced too.
+//! @decl Second second()
+//! @decl Second second(int n)
+//! @decl array(Second) seconds()
+//! @decl array(Second) seconds(int first,int last)
+//! @decl int number_of_seconds()
+//! @decl Minute minute()
+//! @decl Minute minute(int n)
+//! @decl array(Minute) minutes()
+//! @decl array(Minute) minutes(int first,int last)
+//! @decl int number_of_minutes()
+//! @decl Hour hour()
+//! @decl Hour hour(int n)
+//! @decl array(Hour) hours()
+//! @decl array(Hour) hours(int first,int last)
+//! @decl int number_of_hours()
 //!
-//!	If a range contains the seconds, say, 1..2 and 4..5,
-//!	the third second (number 2, since we start from 0)
-//!	in the range would be number 4, like this:
+//! Similar to @[TimeofDay], the Time::SuperTimeRange
+//! has a number of methods for digging out time parts of the
+//! range. Since a @[SuperTimeRange] is a bit more
+//! complex - the major reason for its existence is that it
+//! contains holes, this calculation is a bit more advanced too.
 //!
-//!	<pre>
-//!	no   means this second
-//!	0    1
-//!	1    2
-//!	2    4      &lt;- second three is missing,
-//!	3    5         as we don't have it in the example range
-//!	</pre>
+//! If a range contains the seconds, say, 1..2 and 4..5,
+//! the third second (number 2, since we start from 0)
+//! in the range would be number 4, like this:
 //!
-//!	<ref>number_of_seconds</ref>() will in this example
-//!	therefore also report 4, not 5, even if the time from
-//!	start of the range to the end of the range is 5 seconds.
+//! @pre{
+//! no   means this second
+//! 0    1
+//! 1    2
+//! 2    4      <- second three is missing,
+//! 3    5         as we don't have it in the example range
+//! @}
 //!
+//! @[number_of_seconds]() will in this example
+//! therefore also report 4, not 5, even if the time from
+//! start of the range to the end of the range is 5 seconds.
 
    array(cHour) hours(int ...range) { return get_units("hours",@range); }
    cHour hour(void|int n) { return get_unit("hours",n); }
@@ -1228,7 +1263,11 @@ class cSuperTimeRange
 	 return "Calendar."+calendar_name()+".TimeofDay";
       return ::_sprintf(t);
    }
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 class cNullTimeRange
 {
@@ -1250,15 +1289,18 @@ class cNullTimeRange
 }
 
 //------------------------------------------------------------------------
-//! class Hour
+
+//! @class Hour
+//! The time period of an hour.
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cHour) Hour=cHour; // inheritance purposes
 class cHour
 {
+//! @endignore
    constant is_hour=1;
-
-//! inherits TimeofDay
 
    inherit TimeofDay;
 
@@ -1359,18 +1401,25 @@ class cHour
 
       ::place(what,force);
    }
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
-//! class Minute
+
+//! @class Minute
+//! The time period of a minute.
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cMinute) Minute=cMinute; // inheritance purposes
 class cMinute
 {
+//! @endignore
    constant is_minute=1;
-
-//! inherits TimeofDay
 
    inherit TimeofDay;
 
@@ -1466,18 +1515,25 @@ class cMinute
 
       ::place(what,force);
    }
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
-//! class Second
+
+//! @class Second
+//! The time period of a second.
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cSecond) Second=cSecond; // inheritance purposes
 class cSecond
 {
+//! @endignore
    constant is_second=1;
-
-//! inherits TimeofDay
 
    inherit TimeofDay;
 
@@ -1573,28 +1629,34 @@ class cSecond
 
       ::place(what,force);
    }
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
-//! class Fraction
-//!	A Fraction is a part of a second, and/or a time period
-//!	with higher resolution then a second.
+
+//! @class Fraction
+//! A Fraction is a part of a second, and/or a time period
+//! with higher resolution than a second.
 //!
-//!	It contains everything that is possible to do with a
-//!	<ref>Second</ref>, and also some methods of grabbing
-//!	the time period with higher resolution.
+//! It contains everything that is possible to do with a
+//! @[Second], and also some methods of grabbing
+//! the time period with higher resolution.
 //!
-//! note:
-//!	Internally, the fraction time period is measured in
-//!	nanoseconds. A shorter or more precise time period then
-//!	in nanoseconds is not possible within the current Fraction class.
-//!
-//! inherits Second
+//! @note
+//!   Internally, the fraction time period is measured in
+//!   nanoseconds. A shorter or more precise time period than
+//!   in nanoseconds is not possible within the current Fraction class.
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cFraction) Fraction=cFraction;
 class cFraction
 {
+//! @endignore
    inherit cSecond;
 
    constant is_timeofday_f=1;
@@ -1604,25 +1666,25 @@ class cFraction
    int len_ns; // nanoseconds length
    int len_s;  // seconds length
 
-//! method void create()
-//! method void create("unix",int|float unixtime)
-//! method void create("unix",int|float unixtime,int|float len)
-//! method void create(int y,int m,int d,int h,int m,int s,int ns)
-//!	It is possible to create a Fraction in three ways,
-//!	either "now" with no arguments or
-//!	from a unix time (as from <tt>time(2)</tt>),
-//!	or the convenience way from ymd-hms integers.
+//! @decl void create()
+//! @decl void create("unix",int|float unixtime)
+//! @decl void create("unix",int|float unixtime,int|float len)
+//! @decl void create(int y,int mo,int d,int h,int mi,int s,int ns)
 //!
-//!	If created from unix time, both the start of the period
-//!	and the size of the period can be given in floats,
-//!	both representing seconds. Note that the default
-//!	float precision in pike is rather low (same as 'float' in C,
-//!	the 32 bit floating point precision, normally about 7 digits),
-//!	so beware that the resolution might bite you. (Internally
-//!	in a Fraction, the representation is an integer.)
+//! It is possible to create a Fraction in three ways,
+//! either "now" with no arguments or
+//! from a unix time (as from @tt{time(2)@}),
+//! or the convenience way from ymd-hms integers.
 //!
-//!	If created without explicit length, the fraction will always be
-//!	of zero length.
+//! If created from unix time, both the start of the period
+//! and the size of the period can be given in floats,
+//! both representing seconds. Note that a float has about
+//! 15 significant digits, so the resolution of unix times as
+//! floats is a fraction of a microsecond. (Internally
+//! in a Fraction, the representation is an integer.)
+//!
+//! If created without explicit length, the fraction will always be
+//! of zero length.
 
    protected void create(mixed ...args)
    {
@@ -2042,35 +2104,40 @@ class cFraction
       else
 	 predef::call_out(fun,-time(ux)+ns*1e-9,@args);
    }
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
-//  global convinience functions
+//  global convenience functions
 //------------------------------------------------------------------------
 
-//! method TimeofDay now()
-//!	Give the zero-length time period of the
-//!	current time.
+//! @decl TimeofDay now()
+//!
+//! Give the zero-length time period of the
+//! current time.
 
 TimeofDay now()
 {
    return Fraction();
 }
 
-//! method Calendar set_timezone(Timezone tz)
-//! method Calendar set_timezone(string|Timezone tz)
-//! method Timezone timezone()
-//!	Set or get the current timezone (including dst) rule.
-//!	<ref>set_timezone</ref> returns a new calendar object,
-//!	as the called calendar but with another set of rules.
+//! @decl Calendar set_timezone(string|Timezone tz)
+//! @decl Timezone timezone()
 //!
-//!	Example:
-//!	<pre>
-//!	&gt; Calendar.now();
-//!	Result: Fraction(Fri 2 Jun 2000 18:03:22.010300 CET)
-//!	&gt; Calendar.set_timezone(Calendar.Timezone.UTC)->now();
-//!	Result: Fraction(Fri 2 Jun 2000 16:03:02.323912 UTC)
-//!	</pre>
+//! Set or get the current timezone (including dst) rule.
+//! @[set_timezone] returns a new calendar object,
+//! as the called calendar but with another set of rules.
+//!
+//! @example
+//! @pre{
+//! > Calendar.Second("unix", 959962002);
+//! Result: Second(Fri 2 Jun 2000 18:06:42 CEST)
+//! > Calendar.set_timezone(Calendar.Timezone.UTC)->Second("unix", 959962002);
+//! Result: Second(Fri 2 Jun 2000 16:06:42 UTC)
+//! @}
 
 this_program set_timezone(string|Calendar.Rule.Timezone tz)
 {
@@ -2092,11 +2159,12 @@ Calendar.Rule.Language language()
    return default_rules->language;
 }
 
-//! method Calendar set_ruleset(Ruleset r)
-//! method Ruleset ruleset()
-//!	Set or read the ruleset for the calendar.
-//!	<ref>set_ruleset</ref> returns a new calendar object,
-//!	but with the new ruleset.
+//! @decl Calendar set_ruleset(Ruleset r)
+//! @decl Ruleset ruleset()
+//!
+//! Set or read the ruleset for the calendar.
+//! @[set_ruleset] returns a new calendar object,
+//! but with the new ruleset.
 
 this_program set_ruleset(Calendar.Ruleset r)
 {

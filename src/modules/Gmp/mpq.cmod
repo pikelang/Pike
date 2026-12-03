@@ -510,7 +510,7 @@ float_fallback:
     RETURN (FLOAT_TYPE) mpq_get_d(THISMPQ);
   }
 
-  static void format_dec_frac (mpz_t num, int prec)
+  static void format_dec_frac (mpz_t num, ptrdiff_t prec)
   {
     struct pike_string *s;
     ptrdiff_t len = mpz_sizeinbase (num, 10);
@@ -579,7 +579,8 @@ float_fallback:
   {
     if (dec_fract >= 1) {
       mpz_t den, f;
-      size_t strings = 0, twos, fives, prec;
+      int strings = 0;
+      unsigned long twos, fives, prec;
 
       /* Remove from the denominator all factors 2 and 5, which are
        * the only ones we can compensate for with a decimal
@@ -597,6 +598,11 @@ float_fallback:
        * means we need the same number of 10's as the max of the 2's
        * and 5's. */
       prec = MAXIMUM (twos, fives);
+      if ((UINT64)prec > (UINT64)MAX_INT_TYPE - 4) {
+        mpz_clear (den);
+        mpz_clear (f);
+        Pike_error("Rational precision exceeds the maximum string length.\n");
+      }
 
       if (prec) {
 	mpz_t num;

@@ -30,50 +30,52 @@
 
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule PVR
-**!
-**! Handle encoding and decoding of PVR images.
-**!
-**! PVR is the texture format of the NEC PowerVR system
-**! It is a rather simple, uncompressed, truecolor
-**! format.
-*/
+/*! @module Image
+ */
 
-/*
-**! method object decode(string data)
-**! method object decode_alpha(string data)
-**! method mapping decode_header(string data)
-**! method mapping _decode(string data)
-**!	decodes a PVR image
-**!
-**!	The <ref>decode_header</ref> and <ref>_decode</ref>
-**!	has these elements:
-**!
-**!	<pre>
-**!        "image":object            - image object    \- not decode_header
-**!	   "alpha":object            - decoded alpha   /
-**!
-**!	   "type":"image/x-pvr"      - image type
-**!	   "xsize":int               - horisontal size in pixels
-**!	   "ysize":int               - vertical size in pixels
-**!	   "attr":int		     - texture attributes
-**!	   "global_index":int	     - global index (if present)
-**!	</pre>
-**!
-**!
-**! method string encode(object image)
-**! method string encode(object image,mapping options)
-**!	encode a PVR image
-**!
-**!	options is a mapping with optional values:
-**!	<pre>
-**!	   "alpha":object            - alpha channel
-**!	   "global_index":int	     - global index
-**!	   "vq":int(0..1)	     - Vector Quantification compression
-**!	</pre>
-*/
+/*! @module PVR
+ *!
+ *! Handle encoding and decoding of PVR images.
+ *!
+ *! PVR is the texture format of the NEC PowerVR system
+ *! It is a rather simple, uncompressed, truecolor
+ *! format.
+ */
+
+/*! @decl object decode(string data)
+ *! @decl object decode_alpha(string data)
+ *! @decl mapping decode_header(string data)
+ *! @decl mapping _decode(string data)
+ *!
+ *! decodes a PVR image
+ *!
+ *! The @[decode_header] and @[_decode]
+ *! has these elements:
+ *!
+ *! @pre{
+ *!    "image":object            - image object    \- not decode_header
+ *!    "alpha":object            - decoded alpha   /
+ *!
+ *!    "type":"image/x-pvr"      - image type
+ *!    "xsize":int               - horisontal size in pixels
+ *!    "ysize":int               - vertical size in pixels
+ *!    "attr":int                - texture attributes
+ *!    "global_index":int        - global index (if present)
+ *! @}
+ */
+
+/*! @decl string encode(object image)
+ *! @decl string encode(object image,mapping options)
+ *!
+ *! encode a PVR image
+ *!
+ *! options is a mapping with optional values:
+ *! @pre{
+ *!    "alpha":object            - alpha channel
+ *!    "global_index":int        - global index
+ *!    "vq":int(0..1)            - Vector Quantification compression
+ *! @}
+ */
 
 #define MODE_ARGB1555 0x00
 #define MODE_RGB565   0x01
@@ -1262,3 +1264,9 @@ void init_image_pvr(void)
 void exit_image_pvr(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

@@ -810,12 +810,11 @@ PIKEFUN void reset()
   MYSQL *mysql = PIKE_MYSQL->mysql;
 
   if (mysql) {
-    const char *query = "UNLOCK TABLES";
-    size_t qlen = strlen(query);
+    static const char query[] = "UNLOCK TABLES";
     int tmp;
 
 #ifdef HAVE_MYSQL_REAL_QUERY
-    tmp = mysql_real_query(mysql, query, qlen);
+    tmp = mysql_real_query(mysql, query, (unsigned long)(sizeof(query) - 1));
 #else
     tmp = mysql_query(mysql, query);
 #endif /* HAVE_MYSQL_REAL_QUERY */

@@ -159,12 +159,10 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Crypto.pmod/ECC.pmod mixed_indent
 /lib/modules/Crypto.pmod/PGP.pmod mixed_indent
 /lib/modules/Crypto.pmod/Password.pmod mixed_indent
-/lib/modules/Crypto.pmod/Pipe.pike mixed_indent
 /lib/modules/Crypto.pmod/RSA.pmod mixed_indent
 /lib/modules/Crypto.pmod/SHA1.pmod mixed_indent
 /lib/modules/Crypto.pmod/Substitution.pike mixed_indent
 /lib/modules/Crypto.pmod/module.pmod mixed_indent
-/lib/modules/Crypto.pmod/testsuite.in mixed_indent
 /lib/modules/Debug.pmod/Subject.pike mixed_indent
 /lib/modules/Debug.pmod/Wrapper.pike mixed_indent
 /lib/modules/Debug.pmod/module.pmod mixed_indent
@@ -385,7 +383,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/BMMLParser.pike mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/CExtractor.pmod mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/DocParser.pmod mixed_indent
-/lib/modules/Tools.pmod/AutoDoc.pmod/MirarDocParser.pike mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/PikeExtractor.pmod mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/PikeObjects.pmod mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/PikeParser.pike mixed_indent
@@ -553,7 +550,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/DVB/psparser.c mixed_indent
 /src/modules/FSEvents/fsevents.cmod mixed_indent
 /src/modules/FSEvents/fseventstest.pike mixed_indent
-/src/modules/Gdbm/gdbmmod.c mixed_indent
 /src/modules/Gettext/configure.in mixed_indent
 /src/modules/Gettext/gettext.c mixed_indent
 /src/modules/Gmp/configure.in mixed_indent

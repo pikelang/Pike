@@ -8,28 +8,27 @@
 // by mkrules.pike.
 // ----------------------------------------------------------------
 
-//! module Calendar
-//! submodule TZnames
-//!	This module contains listnings of available timezones,
-//!	in some different ways
+//! This module contains listings of available timezones,
+//! in some different ways
 
 #pike __REAL_VERSION__
 
-//! method string _zone_tab()
-//! method array(array) zone_tab()
-//!	This returns the raw respectively parsed zone tab file
-//!	from the timezone data files.
+//! @decl string _zone_tab()
+//! @decl array(array) zone_tab()
 //!
-//!	The parsed format is an array of zone tab line arrays,
-//!	<pre>
-//!	({ string country_code,
-//!	   string position,
-//!	   string zone_name,
-//!	   string comment })
-//!	</pre>
+//! This returns the raw respectively parsed zone tab file
+//! from the timezone data files.
 //!
-//!	To convert the position to a Geography.Position, simply
-//!	feed it to the constructor.
+//! The parsed format is an array of zone tab line arrays,
+//! @pre{
+//! ({ string country_code,
+//!    string position,
+//!    string zone_name,
+//!    string comment })
+//! @}
+//!
+//! To convert the position to a Geography.Position, simply
+//! feed it to the constructor.
 
 protected string raw_zone_tab=0;
 string _zone_tab()
@@ -59,9 +58,10 @@ array(array(string))|zero zone_tab()
 	   -({0}));
 }
 
-//! method array(string) zonenames()
-//!	This reads the zone.tab file and returns name of all
-//!	standard timezones, like "Europe/Belgrade".
+//! @decl array(string) zonenames()
+//!
+//! This reads the zone.tab file and returns name of all
+//! standard timezones, like "Europe/Belgrade".
 
 protected array(string) zone_names=0;
 array(string) zonenames()
@@ -69,20 +69,21 @@ array(string) zonenames()
    return zone_names || (zone_names=column(zone_tab(),2));
 }
 
-//! constant mapping(string:array(string)) zones
-//!	This constant is a mapping that can be
-//!	used to loop over to get all the region-based
-//!	timezones.
+//! @decl constant mapping(string:array(string)) zones
 //!
-//!	It looks like this:
-//!	<pre>
-//!	([ "America": ({ "Los_Angeles", "Chicago", <i>[...]</i> }),
-//!	   "Europe":  ({ "Stockholm", <i>[...]</i> }),
-//!        <i>[...]</i> }),
-//!	</pre>
+//! This constant is a mapping that can be
+//! used to loop over to get all the region-based
+//! timezones.
 //!
-//!	Please note that loading all the timezones can take some
-//!	time, since they are generated and compiled on the fly.
+//! It looks like this:
+//! @pre{
+//! ([ "America": ({ "Adak", "Anchorage", @i{[...]@} }),
+//!    "Europe":  ({ "Amsterdam", @i{[...]@} }),
+//!    @i{[...]@} }),
+//! @}
+//!
+//! Please note that loading all the timezones can take some
+//! time, since they are generated and compiled on the fly.
 
 mapping zones =
 ([
@@ -189,44 +190,44 @@ mapping zones =
 
 // this is used to dwim timezone
 
-//! constant mapping(string:array(string)) abbr2zones
-//!	This mapping is used to look up abbreviation
-//!	to the possible regional zones.
+//! @decl constant mapping(string:array(string)) abbr2zones
 //!
-//!	It looks like this:
-//!	<pre>
-//!	([ "CET": ({ "Europe/Stockholm", <i>[...]</i> }),
-//!	   "CST": ({ "America/Chicago", "Australia/Adelaide", <i>[...]</i> }),
-//!        <i>[...]</i> }),
-//!	</pre>
+//! This mapping is used to look up abbreviation
+//! to the possible regional zones.
 //!
-//!	Note this: Just because it's noted "CST" doesn't mean it's a
-//!	unique timezone. There is about 7 *different* timezones that
-//!	uses "CST" as abbreviation; not at the same time,
-//!	though, so the DWIM routines checks this before
-//!	it's satisfied. Same with some other timezones.
+//! It looks like this:
+//! @pre{
+//! ([ "CET": ({ "Africa/Algiers", "Africa/Ceuta", @i{[...]@} }),
+//!    "CST": ({ "America/Atikokan", "America/Bahia_Banderas", @i{[...]@} }),
+//!    @i{[...]@} }),
+//! @}
 //!
-//!     For most timezones, there is a number of region timezones that for the
-//!     given time are equal. This is because region timezones include rules
-//!     about local summer time shifts and possible historic shifts.
+//! The zones for each abbreviation are sorted alphabetically.
 //!
-//!	The <ref>YMD.parse</ref> functions can handle timezone abbreviations
-//!	by guessing.
+//! Note this: Just because it's noted "CST" doesn't mean it's a
+//! unique timezone. Over 50 regional timezones have used
+//! "CST" as abbreviation, for several different UTC offsets;
+//! not all at the same time, though, so the DWIM routines
+//! prefer a zone that uses the abbreviation at the given time.
+//! Same with some other timezones.
+//!
+//! For most timezones, there is a number of region timezones that for the
+//! given time are equal. This is because region timezones include rules
+//! about local summer time shifts and possible historic shifts.
+//!
+//! The @[YMD.parse] functions can handle timezone abbreviations
+//! by guessing.
 
 mapping abbr2zones =
 ([
    "+00": ({
-     "Africa/Bissau",
      "Africa/Casablanca",
      "Africa/El_Aaiun",
      "America/Scoresbysund",
      "Antarctica/Troll",
      "Atlantic/Azores",
-     "Atlantic/Canary",
-     "Atlantic/Cape_Verde",
      "Atlantic/Madeira",
      "Atlantic/Reykjavik",
-     "Etc/GMT+1",
    }),
    "+0020": ({
      "Africa/Accra",
@@ -239,20 +240,20 @@ mapping abbr2zones =
    "+01": ({
      "Africa/Casablanca",
      "Africa/El_Aaiun",
+     "Atlantic/Azores",
+     "Atlantic/Madeira",
      "Etc/GMT-1",
    }),
    "+0120": ({
      "Europe/Amsterdam",
    }),
    "+0130": ({
-     "Africa/Lagos",
      "Africa/Windhoek",
    }),
    "+02": ({
      "Africa/Casablanca",
      "Africa/El_Aaiun",
      "Antarctica/Troll",
-     "Etc/GMT-1",
      "Etc/GMT-2",
      "Europe/Samara",
      "Europe/Ulyanovsk",
@@ -261,7 +262,6 @@ mapping abbr2zones =
      "Africa/Kampala",
      "Africa/Mogadishu",
      "Africa/Nairobi",
-     "Africa/Windhoek",
    }),
    "+0245": ({
      "Africa/Dar_es_Salaam",
@@ -284,7 +284,6 @@ mapping abbr2zones =
      "Asia/Riyadh",
      "Asia/Tbilisi",
      "Asia/Yerevan",
-     "Etc/GMT-2",
      "Etc/GMT-3",
      "Europe/Astrakhan",
      "Europe/Istanbul",
@@ -297,15 +296,10 @@ mapping abbr2zones =
      "Europe/Volgograd",
    }),
    "+0330": ({
-     "Africa/Nairobi",
      "Asia/Bahrain",
      "Asia/Tehran",
    }),
-   "+0345": ({
-     "Africa/Nairobi",
-   }),
    "+04": ({
-     "Asia/Amman",
      "Asia/Aqtau",
      "Asia/Aqtobe",
      "Asia/Ashgabat",
@@ -313,28 +307,22 @@ mapping abbr2zones =
      "Asia/Baghdad",
      "Asia/Bahrain",
      "Asia/Baku",
-     "Asia/Damascus",
      "Asia/Dubai",
-     "Asia/Famagusta",
      "Asia/Kabul",
      "Asia/Muscat",
      "Asia/Oral",
      "Asia/Qatar",
      "Asia/Qostanay",
      "Asia/Qyzylorda",
-     "Asia/Riyadh",
      "Asia/Samarkand",
      "Asia/Tbilisi",
      "Asia/Tehran",
      "Asia/Yekaterinburg",
      "Asia/Yerevan",
-     "Etc/GMT-3",
      "Etc/GMT-4",
      "Europe/Astrakhan",
      "Europe/Istanbul",
-     "Europe/Kaliningrad",
      "Europe/Kirov",
-     "Europe/Minsk",
      "Europe/Samara",
      "Europe/Saratov",
      "Europe/Ulyanovsk",
@@ -358,14 +346,11 @@ mapping abbr2zones =
      "Asia/Atyrau",
      "Asia/Baku",
      "Asia/Bishkek",
-     "Asia/Dubai",
      "Asia/Dushanbe",
-     "Asia/Kabul",
      "Asia/Karachi",
      "Asia/Kashgar",
      "Asia/Omsk",
      "Asia/Oral",
-     "Asia/Qatar",
      "Asia/Qostanay",
      "Asia/Qyzylorda",
      "Asia/Samarkand",
@@ -374,7 +359,6 @@ mapping abbr2zones =
      "Asia/Tehran",
      "Asia/Yekaterinburg",
      "Asia/Yerevan",
-     "Etc/GMT-4",
      "Etc/GMT-5",
      "Europe/Astrakhan",
      "Europe/Kirov",
@@ -391,20 +375,16 @@ mapping abbr2zones =
    "+0530": ({
      "Asia/Colombo",
      "Asia/Dhaka",
-     "Asia/Kabul",
      "Asia/Karachi",
      "Asia/Kashgar",
      "Asia/Kathmandu",
-     "Asia/Kolkata",
      "Asia/Thimphu",
    }),
    "+0545": ({
      "Asia/Kathmandu",
    }),
    "+06": ({
-     "Antarctica/Davis",
      "Antarctica/Mawson",
-     "Antarctica/Vostok",
      "Asia/Almaty",
      "Asia/Aqtau",
      "Asia/Aqtobe",
@@ -416,7 +396,6 @@ mapping abbr2zones =
      "Asia/Dhaka",
      "Asia/Dushanbe",
      "Asia/Hovd",
-     "Asia/Karachi",
      "Asia/Krasnoyarsk",
      "Asia/Novokuznetsk",
      "Asia/Novosibirsk",
@@ -430,37 +409,31 @@ mapping abbr2zones =
      "Asia/Tomsk",
      "Asia/Urumqi",
      "Asia/Yekaterinburg",
-     "Etc/GMT-5",
      "Etc/GMT-6",
+     "Europe/Astrakhan",
+     "Europe/Kirov",
+     "Europe/Samara",
+     "Europe/Saratov",
+     "Europe/Ulyanovsk",
+     "Europe/Volgograd",
      "Indian/Chagos",
-     "Indian/Maldives",
    }),
    "+0630": ({
      "Asia/Colombo",
      "Asia/Dhaka",
      "Asia/Karachi",
-     "Asia/Kathmandu",
      "Asia/Kolkata",
-     "Asia/Thimphu",
      "Asia/Yangon",
      "Indian/Cocos",
    }),
-   "+0645": ({
-     "Asia/Kathmandu",
-   }),
    "+07": ({
      "Antarctica/Davis",
-     "Antarctica/Mawson",
      "Antarctica/Vostok",
      "Asia/Almaty",
-     "Asia/Aqtau",
-     "Asia/Aqtobe",
-     "Asia/Atyrau",
      "Asia/Bangkok",
      "Asia/Barnaul",
      "Asia/Bishkek",
      "Asia/Chongqing",
-     "Asia/Colombo",
      "Asia/Dhaka",
      "Asia/Dushanbe",
      "Asia/Hanoi",
@@ -472,22 +445,15 @@ mapping abbr2zones =
      "Asia/Novokuznetsk",
      "Asia/Novosibirsk",
      "Asia/Omsk",
-     "Asia/Oral",
      "Asia/Phnom_Penh",
-     "Asia/Qostanay",
      "Asia/Qyzylorda",
-     "Asia/Samarkand",
      "Asia/Singapore",
      "Asia/Tashkent",
-     "Asia/Thimphu",
      "Asia/Tomsk",
      "Asia/Ulaanbaatar",
-     "Asia/Urumqi",
      "Asia/Vientiane",
      "Asia/Yekaterinburg",
-     "Etc/GMT-6",
      "Etc/GMT-7",
-     "Indian/Chagos",
      "Indian/Christmas",
    }),
    "+0720": ({
@@ -497,20 +463,14 @@ mapping abbr2zones =
    }),
    "+0730": ({
      "Asia/Brunei",
-     "Asia/Colombo",
-     "Asia/Dhaka",
      "Asia/Jakarta",
      "Asia/Kuala_Lumpur",
      "Asia/Kuching",
      "Asia/Pontianak",
      "Asia/Singapore",
-     "Asia/Yangon",
    }),
    "+08": ({
      "Antarctica/Casey",
-     "Antarctica/Davis",
-     "Antarctica/Vostok",
-     "Asia/Bangkok",
      "Asia/Barnaul",
      "Asia/Brunei",
      "Asia/Chita",
@@ -536,25 +496,19 @@ mapping abbr2zones =
      "Asia/Ust-Nera",
      "Asia/Vientiane",
      "Asia/Yakutsk",
-     "Etc/GMT-7",
      "Etc/GMT-8",
    }),
    "+0820": ({
-     "Asia/Jakarta",
-     "Asia/Singapore",
+     "Asia/Kuching",
    }),
    "+0830": ({
      "Asia/Harbin",
-     "Asia/Jakarta",
-     "Asia/Kuching",
-     "Asia/Pontianak",
-     "Asia/Singapore",
    }),
    "+0845": ({
      "Australia/Eucla",
    }),
    "+09": ({
-     "Antarctica/Casey",
+     "Asia/Barnaul",
      "Asia/Chita",
      "Asia/Dili",
      "Asia/Hanoi",
@@ -569,17 +523,19 @@ mapping abbr2zones =
      "Asia/Kuching",
      "Asia/Macau",
      "Asia/Makassar",
+     "Asia/Novokuznetsk",
+     "Asia/Novosibirsk",
      "Asia/Phnom_Penh",
      "Asia/Pontianak",
      "Asia/Sakhalin",
      "Asia/Singapore",
+     "Asia/Tomsk",
      "Asia/Ulaanbaatar",
      "Asia/Ust-Nera",
      "Asia/Vientiane",
      "Asia/Vladivostok",
      "Asia/Yakutsk",
      "Asia/Yangon",
-     "Etc/GMT-8",
      "Etc/GMT-9",
      "Pacific/Bougainville",
      "Pacific/Chuuk",
@@ -601,39 +557,25 @@ mapping abbr2zones =
    "+10": ({
      "Antarctica/DumontDUrville",
      "Asia/Chita",
-     "Asia/Dili",
-     "Asia/Ho_Chi_Minh",
      "Asia/Irkutsk",
-     "Asia/Jakarta",
-     "Asia/Jayapura",
      "Asia/Khandyga",
-     "Asia/Kuching",
      "Asia/Macau",
      "Asia/Magadan",
-     "Asia/Makassar",
-     "Asia/Pontianak",
      "Asia/Sakhalin",
-     "Asia/Singapore",
      "Asia/Srednekolymsk",
      "Asia/Ust-Nera",
      "Asia/Vladivostok",
      "Asia/Yakutsk",
-     "Asia/Yangon",
      "Etc/GMT-10",
-     "Etc/GMT-9",
      "Pacific/Bougainville",
      "Pacific/Chuuk",
-     "Pacific/Guam",
      "Pacific/Kosrae",
      "Pacific/Kwajalein",
      "Pacific/Majuro",
-     "Pacific/Nauru",
-     "Pacific/Palau",
      "Pacific/Pohnpei",
      "Pacific/Port_Moresby",
    }),
    "+1030": ({
-     "Asia/Jayapura",
      "Australia/Lord_Howe",
    }),
    "+11": ({
@@ -648,7 +590,7 @@ mapping abbr2zones =
      "Asia/Ust-Nera",
      "Asia/Vladivostok",
      "Asia/Yakutsk",
-     "Etc/GMT-10",
+     "Australia/Lord_Howe",
      "Etc/GMT-11",
      "Pacific/Bougainville",
      "Pacific/Efate",
@@ -659,7 +601,6 @@ mapping abbr2zones =
      "Pacific/Norfolk",
      "Pacific/Noumea",
      "Pacific/Pohnpei",
-     "Pacific/Port_Moresby",
    }),
    "+1112": ({
      "Pacific/Norfolk",
@@ -670,7 +611,6 @@ mapping abbr2zones =
      "Pacific/Norfolk",
    }),
    "+12": ({
-     "Antarctica/Casey",
      "Asia/Anadyr",
      "Asia/Kamchatka",
      "Asia/Khandyga",
@@ -679,13 +619,10 @@ mapping abbr2zones =
      "Asia/Srednekolymsk",
      "Asia/Ust-Nera",
      "Asia/Vladivostok",
-     "Etc/GMT-11",
      "Etc/GMT-12",
-     "Pacific/Bougainville",
      "Pacific/Efate",
      "Pacific/Fiji",
      "Pacific/Funafuti",
-     "Pacific/Guadalcanal",
      "Pacific/Kosrae",
      "Pacific/Kwajalein",
      "Pacific/Majuro",
@@ -696,9 +633,6 @@ mapping abbr2zones =
      "Pacific/Wake",
      "Pacific/Wallis",
    }),
-   "+1212": ({
-     "Pacific/Norfolk",
-   }),
    "+1215": ({
      "Pacific/Chatham",
    }),
@@ -706,7 +640,6 @@ mapping abbr2zones =
      "Pacific/Tongatapu",
    }),
    "+1230": ({
-     "Pacific/Nauru",
      "Pacific/Norfolk",
    }),
    "+1245": ({
@@ -716,24 +649,14 @@ mapping abbr2zones =
      "Asia/Anadyr",
      "Asia/Kamchatka",
      "Asia/Magadan",
+     "Asia/Sakhalin",
      "Asia/Srednekolymsk",
      "Asia/Ust-Nera",
-     "Etc/GMT-12",
      "Etc/GMT-13",
      "Pacific/Apia",
      "Pacific/Fakaofo",
      "Pacific/Fiji",
      "Pacific/Kanton",
-     "Pacific/Kosrae",
-     "Pacific/Kwajalein",
-     "Pacific/Nauru",
-     "Pacific/Tarawa",
-     "Pacific/Tongatapu",
-   }),
-   "+1315": ({
-     "Pacific/Chatham",
-   }),
-   "+1320": ({
      "Pacific/Tongatapu",
    }),
    "+1345": ({
@@ -741,17 +664,14 @@ mapping abbr2zones =
    }),
    "+14": ({
      "Asia/Anadyr",
-     "Etc/GMT-13",
+     "Asia/Kamchatka",
      "Etc/GMT-14",
      "Pacific/Apia",
-     "Pacific/Fakaofo",
-     "Pacific/Kanton",
      "Pacific/Kiritimati",
      "Pacific/Tongatapu",
    }),
    "+15": ({
-     "Etc/GMT-14",
-     "Pacific/Kiritimati",
+     "Asia/Anadyr",
    }),
    "-00": ({
      "America/Cambridge_Bay",
@@ -783,6 +703,7 @@ mapping abbr2zones =
      "Africa/Bamako",
      "Africa/Banjul",
      "Africa/Bissau",
+     "Africa/Casablanca",
      "Africa/Conakry",
      "Africa/Dakar",
      "Africa/El_Aaiun",
@@ -798,16 +719,10 @@ mapping abbr2zones =
      "Atlantic/Jan_Mayen",
      "Atlantic/Madeira",
      "Atlantic/Reykjavik",
-     "Atlantic/South_Georgia",
      "Etc/GMT+1",
-     "Etc/GMT+2",
    }),
    "-0130": ({
      "America/Montevideo",
-     "America/Paramaribo",
-   }),
-   "-0145": ({
-     "America/Guyana",
    }),
    "-02": ({
      "America/Araguaina",
@@ -824,42 +739,28 @@ mapping abbr2zones =
      "America/Argentina/San_Luis",
      "America/Argentina/Tucuman",
      "America/Argentina/Ushuaia",
-     "America/Asuncion",
      "America/Bahia",
      "America/Belem",
-     "America/Cayenne",
-     "America/Coyhaique",
      "America/Danmarkshavn",
      "America/Fortaleza",
-     "America/Guyana",
      "America/Maceio",
      "America/Miquelon",
      "America/Montevideo",
      "America/Noronha",
      "America/Nuuk",
-     "America/Paramaribo",
-     "America/Punta_Arenas",
      "America/Recife",
      "America/Rosario",
-     "America/Santarem",
      "America/Sao_Paulo",
      "America/Scoresbysund",
      "Antarctica/Palmer",
-     "Antarctica/Rothera",
      "Atlantic/Azores",
      "Atlantic/Cape_Verde",
      "Atlantic/South_Georgia",
      "Atlantic/Stanley",
      "Etc/GMT+2",
-     "Etc/GMT+3",
    }),
    "-0230": ({
-     "America/Caracas",
      "America/Montevideo",
-     "America/Paramaribo",
-   }),
-   "-0245": ({
-     "America/Guyana",
    }),
    "-03": ({
      "America/Araguaina",
@@ -881,15 +782,12 @@ mapping abbr2zones =
      "America/Belem",
      "America/Boa_Vista",
      "America/Campo_Grande",
-     "America/Caracas",
      "America/Cayenne",
      "America/Coyhaique",
      "America/Cuiaba",
      "America/Danmarkshavn",
-     "America/Eirunepe",
      "America/Fortaleza",
      "America/Guyana",
-     "America/La_Paz",
      "America/Maceio",
      "America/Manaus",
      "America/Miquelon",
@@ -899,7 +797,6 @@ mapping abbr2zones =
      "America/Porto_Velho",
      "America/Punta_Arenas",
      "America/Recife",
-     "America/Rio_Branco",
      "America/Rosario",
      "America/Santarem",
      "America/Santiago",
@@ -908,11 +805,14 @@ mapping abbr2zones =
      "Antarctica/Rothera",
      "Atlantic/Stanley",
      "Etc/GMT+3",
-     "Etc/GMT+4",
    }),
    "-0330": ({
      "America/Barbados",
-     "America/Caracas",
+     "America/Montevideo",
+     "America/Paramaribo",
+   }),
+   "-0345": ({
+     "America/Guyana",
    }),
    "-04": ({
      "America/Argentina/Buenos_Aires",
@@ -952,11 +852,10 @@ mapping abbr2zones =
      "Antarctica/Palmer",
      "Atlantic/Stanley",
      "Etc/GMT+4",
-     "Etc/GMT+5",
-     "Pacific/Galapagos",
    }),
    "-0430": ({
      "America/Aruba",
+     "America/Caracas",
      "America/Curacao",
      "America/Santo_Domingo",
    }),
@@ -970,7 +869,6 @@ mapping abbr2zones =
      "America/Rio_Branco",
      "America/Santiago",
      "Etc/GMT+5",
-     "Etc/GMT+6",
      "Pacific/Easter",
      "Pacific/Galapagos",
    }),
@@ -979,81 +877,55 @@ mapping abbr2zones =
    }),
    "-06": ({
      "Etc/GMT+6",
-     "Etc/GMT+7",
      "Pacific/Easter",
      "Pacific/Galapagos",
    }),
-   "-0630": ({
-     "Pacific/Pitcairn",
-   }),
    "-07": ({
      "Etc/GMT+7",
-     "Etc/GMT+8",
      "Pacific/Easter",
-     "Pacific/Pitcairn",
-   }),
-   "-0730": ({
-     "Pacific/Marquesas",
-     "Pacific/Pitcairn",
    }),
    "-08": ({
      "Etc/GMT+8",
-     "Etc/GMT+9",
-     "Pacific/Gambier",
      "Pacific/Pitcairn",
    }),
    "-0830": ({
+     "Pacific/Pitcairn",
+   }),
+   "-09": ({
+     "Etc/GMT+9",
+     "Pacific/Gambier",
+   }),
+   "-0930": ({
      "Pacific/Marquesas",
      "Pacific/Rarotonga",
    }),
-   "-0840": ({
-     "Pacific/Kiritimati",
-   }),
-   "-09": ({
-     "Etc/GMT+10",
-     "Etc/GMT+9",
-     "Pacific/Gambier",
-     "Pacific/Kiritimati",
-     "Pacific/Rarotonga",
-     "Pacific/Tahiti",
-   }),
-   "-0920": ({
-     "Pacific/Niue",
-   }),
-   "-0930": ({
-     "Pacific/Apia",
-     "Pacific/Rarotonga",
-   }),
-   "-0940": ({
-     "Pacific/Kiritimati",
-   }),
    "-10": ({
      "Etc/GMT+10",
-     "Etc/GMT+11",
      "Pacific/Apia",
-     "Pacific/Fakaofo",
-     "Pacific/Kanton",
      "Pacific/Kiritimati",
      "Pacific/Midway",
-     "Pacific/Niue",
      "Pacific/Rarotonga",
      "Pacific/Tahiti",
    }),
-   "-1020": ({
-     "Pacific/Niue",
-   }),
    "-1030": ({
-     "Pacific/Apia",
+     "Pacific/Rarotonga",
+   }),
+   "-1040": ({
+     "Pacific/Kiritimati",
    }),
    "-11": ({
      "Etc/GMT+11",
-     "Etc/GMT+12",
      "Pacific/Apia",
      "Pacific/Fakaofo",
      "Pacific/Kanton",
-     "Pacific/Kwajalein",
      "Pacific/Midway",
      "Pacific/Niue",
+   }),
+   "-1120": ({
+     "Pacific/Niue",
+   }),
+   "-1130": ({
+     "Pacific/Apia",
    }),
    "-12": ({
      "Etc/GMT+12",
@@ -2797,7 +2669,7 @@ mapping timezone_expert_tree =
    -43200:
       ([ "test":1285425000, // 2010-09-25 14:30:00
          -46800:
-            ([ "test":-599595300, // 1951-01-01 05:45:00
+            ([ "test":-599637600, // 1950-12-31 18:00:00
                -43200:"Pacific/Auckland",
                0:"Antarctica/McMurdo",
             ]),
@@ -2825,14 +2697,14 @@ mapping timezone_expert_tree =
          -41400:"Pacific/Nauru",
       ]),
    -39600:
-      ([ "test":1278072000, // 2010-07-02 12:00:00
+      ([ "test":1278032400, // 2010-07-02 01:00:00
          -43200:
             ([ "test":1437836400, // 2015-07-25 15:00:00
                -39600:"Asia/Srednekolymsk",
                -36000:"Asia/Magadan",
             ]),
          -39600:
-            ([ "test":776482200, // 1994-08-10 01:30:00
+            ([ "test":777699000, // 1994-08-24 03:30:00
                -43200:"Asia/Sakhalin",
                -39600:
                   ([ "test":-2003439184, // 1906-07-08 01:06:56
@@ -2844,11 +2716,11 @@ mapping timezone_expert_tree =
                -36000:"Antarctica/Macquarie",
             ]),
          -36000:
-            ([ "test":725763600, // 1992-12-31 01:00:00
+            ([ "test":725691600, // 1992-12-30 05:00:00
                -39600:
-                  ([ "test":-3333600, // 1969-11-23 10:00:00
+                  ([ "test":-3405600, // 1969-11-22 14:00:00
                      -39600:
-                        ([ "test":-66448800, // 1967-11-23 22:00:00
+                        ([ "test":-66520800, // 1967-11-23 02:00:00
                            -39600:"Australia/Hobart",
                            -36000:"Australia/Currie",
                         ]),
@@ -2868,7 +2740,7 @@ mapping timezone_expert_tree =
          -32400:"Australia/Adelaide",
       ]),
    -36000:
-      ([ "test":420639300, // 1983-05-01 12:15:00
+      ([ "test":420601500, // 1983-05-01 01:45:00
          -39600:"Asia/Vladivostok",
          -37800:"Australia/Lord_Howe",
          -36000:
@@ -2892,10 +2764,10 @@ mapping timezone_expert_tree =
       ]),
    -34200:"Australia/Darwin",
    -32400:
-      ([ "test":512654400, // 1986-03-31 12:00:00
+      ([ "test":512622000, // 1986-03-31 03:00:00
          -43200:"Asia/Ust-Nera",
          -36000:
-            ([ "test":1187051400, // 2007-08-14 00:30:00
+            ([ "test":1187019000, // 2007-08-13 15:30:00
                -39600:"Asia/Khandyga",
                -36000:
                   ([ "test":1436634000, // 2015-07-11 17:00:00
@@ -2906,7 +2778,7 @@ mapping timezone_expert_tree =
          -32400:
             ([ "test":1482505200, // 2016-12-23 15:00:00
                -32400:
-                  ([ "test":-381467700, // 1957-11-29 20:45:00
+                  ([ "test":-381530700, // 1957-11-29 03:15:00
                      -34200:"Asia/Jayapura",
                      -32400:
                         ([ "test":-2382598738, // 1894-07-01 15:01:02
@@ -2928,7 +2800,7 @@ mapping timezone_expert_tree =
          -28800:
             ([ "test":-2117087397, // 1902-11-30 16:10:03
                -28800:
-                  ([ "test":-708089400, // 1947-07-25 12:30:00
+                  ([ "test":-708121800, // 1947-07-25 03:30:00
                      -32400:
                         ([ "test":-1597651372, // 1919-05-17 15:57:08
                            -32400:"Asia/Shanghai",
@@ -2969,7 +2841,7 @@ mapping timezone_expert_tree =
                      -25200:"Asia/Novokuznetsk",
                   ]),
                -21600:
-                  ([ "test":910949400, // 1998-11-13 09:30:00
+                  ([ "test":910891800, // 1998-11-12 17:30:00
                      -25200:"Asia/Tomsk",
                      -21600:"Asia/Barnaul",
                   ]),
@@ -3017,9 +2889,9 @@ mapping timezone_expert_tree =
                0:"Antarctica/Mawson",
             ]),
          -18000:
-            ([ "test":670384800, // 1991-03-31 02:00:00
-               -25200:"Asia/Tashkent",
-               -21600:"Asia/Dushanbe",
+            ([ "test":-1441168572, // 1924-05-01 19:23:48
+               -18000:"Asia/Tashkent",
+               -16512:"Asia/Dushanbe",
             ]),
       ]),
    -19800:
@@ -3066,16 +2938,16 @@ mapping timezone_expert_tree =
                            -14400:"Asia/Aqtau",
                         ]),
                      -18000:
-                        ([ "test":670384800, // 1991-03-31 02:00:00
-                           -21600:"Asia/Ashgabat",
-                           -18000:"Asia/Yekaterinburg",
+                        ([ "test":998472600, // 2001-08-22 09:30:00
+                           -21600:"Asia/Yekaterinburg",
+                           -18000:"Asia/Ashgabat",
                         ]),
                   ]),
             ]),
       ]),
    -16200:"Asia/Kabul",
    -14400:
-      ([ "test":848104200, // 1996-11-16 00:30:00
+      ([ "test":796167000, // 1995-03-25 21:30:00
          -18000:"Asia/Tbilisi",
          -14400:
             ([ "test":670372200, // 1991-03-30 22:30:00
@@ -3089,59 +2961,48 @@ mapping timezone_expert_tree =
                   ]),
                -10800:
                   ([ "test":638618400, // 1990-03-28 10:00:00
-                     -18000:
-                        ([ "test":763608600, // 1994-03-14 01:30:00
-                           -14400:"Asia/Baku",
-                           -10800:"Asia/Yerevan",
-                        ]),
+                     -18000:"Asia/Baku",
                      -14400:"Europe/Samara",
                   ]),
             ]),
          -10800:
-            ([ "test":683076600, // 1991-08-24 23:30:00
+            ([ "test":638618400, // 1990-03-28 10:00:00
+               -18000:"Asia/Yerevan",
                -14400:
-                  ([ "test":1510743600, // 2017-11-15 11:00:00
+                  ([ "test":1469919600, // 2016-07-30 23:00:00
                      -14400:
-                        ([ "test":1469919600, // 2016-07-30 23:00:00
+                        ([ "test":683076600, // 1991-08-24 23:30:00
                            -14400:"Europe/Astrakhan",
-                           -10800:"Europe/Saratov",
+                           -10800:"Europe/Ulyanovsk",
                         ]),
                      -10800:
-                        ([ "test":1574850600, // 2019-11-27 10:30:00
-                           -14400:"Europe/Volgograd",
-                           -10800:"Europe/Kirov",
+                        ([ "test":1510743600, // 2017-11-15 11:00:00
+                           -14400:"Europe/Saratov",
+                           -10800:
+                              ([ "test":1574850600, // 2019-11-27 10:30:00
+                                 -14400:"Europe/Volgograd",
+                                 -10800:"Europe/Kirov",
+                              ]),
                         ]),
                   ]),
                -10800:
-                  ([ "test":341528400, // 1980-10-27 21:00:00
-                     -14400:"Europe/Ulyanovsk",
-                     -10800:
-                        ([ "test":-859217170, // 1942-10-10 08:33:50
-                           -14400:"Asia/Qatar",
-                           -12600:"Asia/Bahrain",
-                        ]),
+                  ([ "test":-859217170, // 1942-10-10 08:33:50
+                     -14400:"Asia/Qatar",
+                     -12600:"Asia/Bahrain",
                   ]),
             ]),
       ]),
    -12600:"Asia/Tehran",
    -10800:
-      ([ "test":646799400, // 1990-07-01 02:30:00
-         -14400:
-            ([ "test":1357727400, // 2013-01-09 10:30:00
-               -14400:"Europe/Moscow",
-               -10800:
-                  ([ "test":683094600, // 1991-08-25 04:30:00
+      ([ "test":1301182200, // 2011-03-26 23:30:00
+         -14400:"Europe/Moscow",
+         -10800:
+            ([ "test":711558000, // 1992-07-19 15:00:00
+               -14400:
+                  ([ "test":683076600, // 1991-08-24 23:30:00
                      -14400:"Asia/Baghdad",
                      -10800:"Europe/Tiraspol",
                   ]),
-               -7200:
-                  ([ "test":-825894000, // 1943-10-31 01:00:00
-                     -10800:"Europe/Zaporozhye",
-                     -3600:"Europe/Kyiv",
-                  ]),
-            ]),
-         -10800:
-            ([ "test":690166800, // 1991-11-15 01:00:00
                -10800:
                   ([ "test":-1896230920, // 1909-11-29 21:11:20
                      -11516:"Asia/Kuwait",
@@ -3162,33 +3023,39 @@ mapping timezone_expert_tree =
                      -7780:"Africa/Kampala",
                      0:"Antarctica/Syowa",
                   ]),
-               -7200:
-                  ([ "test":965088000, // 2000-08-01 00:00:00
+            ]),
+         -7200:
+            ([ "test":614734200, // 1989-06-24 23:30:00
+               -14400:
+                  ([ "test":658580400, // 1990-11-14 11:00:00
                      -10800:
-                        ([ "test":619016400, // 1989-08-13 13:00:00
-                           -14400:
-                              ([ "test":656173800, // 1990-10-17 14:30:00
-                                 -10800:"Europe/Minsk",
-                                 -7200:"Europe/Chisinau",
-                              ]),
-                           -10800:"Europe/Kaliningrad",
+                        ([ "test":638962200, // 1990-04-01 09:30:00
+                           -14400:"Europe/Kyiv",
+                           -10800:"Europe/Minsk",
                         ]),
                      -7200:
-                        ([ "test":898783200, // 1998-06-25 14:00:00
-                           -10800:
-                              ([ "test":996314400, // 2001-07-28 10:00:00
-                                 -10800:"Europe/Riga",
-                                 -7200:"Europe/Tallinn",
-                              ]),
+                        ([ "test":670501800, // 1991-04-01 10:30:00
+                           -10800:"Europe/Chisinau",
+                           -7200:"Europe/Simferopol",
+                        ]),
+                  ]),
+               -10800:
+                  ([ "test":996314400, // 2001-07-28 10:00:00
+                     -10800:
+                        ([ "test":965080800, // 2000-07-31 22:00:00
+                           -10800:"Europe/Kaliningrad",
+                           -7200:"Europe/Riga",
+                        ]),
+                     -7200:
+                        ([ "test":898772400, // 1998-06-25 11:00:00
+                           -10800:"Europe/Tallinn",
                            -7200:"Europe/Vilnius",
                         ]),
                   ]),
             ]),
-         -7200:"Europe/Simferopol",
-         -3600:"Europe/Uzhgorod",
       ]),
    -7200:
-      ([ "test":832248000, // 1996-05-16 12:00:00
+      ([ "test":832240800, // 1996-05-16 10:00:00
          -10800:
             ([ "test":1301230800, // 2011-03-27 13:00:00
                -10800:
@@ -3196,7 +3063,7 @@ mapping timezone_expert_tree =
                      -8148:"Asia/Famagusta",
                      -8008:"Asia/Nicosia",
                      -7200:
-                        ([ "test":-784981800, // 1945-02-15 13:30:00
+                        ([ "test":-784985400, // 1945-02-15 12:30:00
                            -7200:"Asia/Beirut",
                            -3600:"Europe/Sofia",
                         ]),
@@ -3207,20 +3074,20 @@ mapping timezone_expert_tree =
                -7200:
                   ([ "test":1285414230, // 2010-09-25 11:30:30
                      -10800:
-                        ([ "test":368033400, // 1981-08-30 15:30:00
+                        ([ "test":368013600, // 1981-08-30 10:00:00
                            -10800:
                               ([ "test":1348707600, // 2012-09-27 01:00:00
                                  -10800:"Europe/Istanbul",
                                  -7200:"Africa/Cairo",
                               ]),
                            -7200:
-                              ([ "test":1666915200, // 2022-10-28 00:00:00
-                                 -10800:"Asia/Amman",
+                              ([ "test":-1404354268, // 1925-07-01 21:35:32
+                                 -8624:"Asia/Amman",
                                  -7200:"Asia/Damascus",
                               ]),
                         ]),
                      -7200:
-                        ([ "test":1220099400, // 2008-08-30 12:30:00
+                        ([ "test":1220088600, // 2008-08-30 09:30:00
                            -10800:
                               ([ "test":-1913206842, // 1909-05-17 09:39:18
                                  -8460:"Asia/Tel_Aviv",
@@ -3232,14 +3099,14 @@ mapping timezone_expert_tree =
                   ]),
             ]),
          -7200:
-            ([ "test":15766200, // 1970-07-02 11:30:00
+            ([ "test":15762600, // 1970-07-02 10:30:00
                -10800:
                   ([ "test":1560805200, // 2019-06-17 21:00:00
                      -10800:"Africa/Juba",
                      -7200:"Africa/Khartoum",
                   ]),
                -7200:
-                  ([ "test":-580478400, // 1951-08-10 12:00:00
+                  ([ "test":-580482000, // 1951-08-10 11:00:00
                      -7200:
                         ([ "test":-2109290658, // 1903-02-28 21:55:42
                            -8400:"Africa/Blantyre",
@@ -3269,23 +3136,23 @@ mapping timezone_expert_tree =
       ([ "test":312116400, // 1979-11-22 11:00:00
          -7200:"Africa/Ndjamena",
          -3600:
-            ([ "test":362923200, // 1981-07-02 12:00:00
+            ([ "test":362919600, // 1981-07-02 11:00:00
                -7200:
-                  ([ "test":299764800, // 1979-07-02 12:00:00
+                  ([ "test":299761200, // 1979-07-02 11:00:00
                      -7200:
-                        ([ "test":402327000, // 1982-10-01 13:30:00
+                        ([ "test":402316200, // 1982-10-01 10:30:00
                            -7200:"Europe/Tirane",
                            -3600:
                               ([ "test":-2123583138, // 1902-09-16 11:47:42
                                  -5040:"Europe/Warsaw",
                                  -3600:
                                     ([ "test":-724888800, // 1947-01-12 02:00:00
-                                       -7200:"Europe/Prague",
                                        -3600:
                                           ([ "test":-2403521942, // 1893-11-01 11:00:58
                                              -3600:"Europe/Rome",
                                              -3484:"Europe/Malta",
                                           ]),
+                                       0:"Europe/Prague",
                                     ]),
                                  -1476:"Europe/Luxembourg",
                                  -1172:"Europe/Amsterdam",
@@ -3302,17 +3169,17 @@ mapping timezone_expert_tree =
                               ]),
                         ]),
                      -3600:
-                        ([ "test":331347600, // 1980-07-02 01:00:00
+                        ([ "test":331340400, // 1980-07-01 23:00:00
                            -7200:
-                              ([ "test":-766967400, // 1945-09-12 01:30:00
+                              ([ "test":-766974600, // 1945-09-11 23:30:00
                                  -10800:"Europe/Berlin",
                                  -7200:
-                                    ([ "test":-232754400, // 1962-08-17 02:00:00
+                                    ([ "test":-232761600, // 1962-08-17 00:00:00
                                        -7200:"Europe/Oslo",
                                        -3600:"Europe/Budapest",
                                     ]),
                                  -3600:
-                                    ([ "test":-780616800, // 1945-04-07 02:00:00
+                                    ([ "test":-780620400, // 1945-04-07 01:00:00
                                        -7200:
                                           ([ "test":-2410174671, // 1893-08-16 11:02:09
                                              -3600:"Europe/Vienna",
@@ -3375,7 +3242,7 @@ mapping timezone_expert_tree =
                0:"Antarctica/Troll",
             ]),
          -3600:
-            ([ "test":-69890400, // 1967-10-15 02:00:00
+            ([ "test":-69894000, // 1967-10-15 01:00:00
                -3600:
                   ([ "test":-2021169296, // 1905-12-14 20:05:04
                      0:
@@ -3394,7 +3261,7 @@ mapping timezone_expert_tree =
                0:
                   ([ "test":331389000, // 1980-07-02 12:30:00
                      -3600:
-                        ([ "test":277993800, // 1978-10-23 12:30:00
+                        ([ "test":277988400, // 1978-10-23 11:00:00
                            -3600:"Africa/Algiers",
                            0:"Atlantic/Canary",
                         ]),
@@ -3446,7 +3313,7 @@ mapping timezone_expert_tree =
             ]),
       ]),
    7200:
-      ([ "test":955110600, // 2000-04-07 12:30:00
+      ([ "test":955114200, // 2000-04-07 13:30:00
          0:"America/Scoresbysund",
          3600:"Atlantic/Cape_Verde",
          7200:
@@ -3460,15 +3327,15 @@ mapping timezone_expert_tree =
          0:"America/Danmarkshavn",
          7200:"America/Nuuk",
          10800:
-            ([ "test":129158100, // 1974-02-03 21:15:00
+            ([ "test":129176100, // 1974-02-04 02:15:00
                5400:"America/Montevideo",
                7200:
                   ([ "test":687326400, // 1991-10-13 04:00:00
                      7200:"America/Argentina/Jujuy",
                      10800:
-                        ([ "test":938908800, // 1999-10-03 00:00:00
-                           10800:"America/Rosario",
-                           14400:"America/Argentina/Buenos_Aires",
+                        ([ "test":-1567453394, // 1920-05-01 04:16:46
+                           14400:"America/Rosario",
+                           15408:"America/Argentina/Buenos_Aires",
                         ]),
                      14400:
                         ([ "test":-2372096446, // 1894-10-31 04:19:14
@@ -3477,9 +3344,9 @@ mapping timezone_expert_tree =
                         ]),
                   ]),
                10800:
-                  ([ "test":971863200, // 2000-10-18 10:00:00
+                  ([ "test":971877600, // 2000-10-18 14:00:00
                      7200:
-                        ([ "test":-192414600, // 1963-11-26 23:30:00
+                        ([ "test":-192403800, // 1963-11-27 02:30:00
                            7200:"America/Sao_Paulo",
                            10800:
                               ([ "test":-1767216694, // 1914-01-01 02:28:26
@@ -3501,9 +3368,9 @@ mapping timezone_expert_tree =
                   ]),
             ]),
          14400:
-            ([ "test":667872000, // 1991-03-02 00:00:00
+            ([ "test":667881000, // 1991-03-02 02:30:00
                7200:
-                  ([ "test":677939400, // 1991-06-26 12:30:00
+                  ([ "test":677948400, // 1991-06-26 15:00:00
                      10800:
                         ([ "test":1085972400, // 2004-05-31 03:00:00
                            10800:"America/Argentina/Rio_Gallegos",
@@ -3530,7 +3397,7 @@ mapping timezone_expert_tree =
                         ]),
                   ]),
                14400:
-                  ([ "test":636939000, // 1990-03-08 23:30:00
+                  ([ "test":636948000, // 1990-03-09 02:00:00
                      7200:"America/Argentina/San_Luis",
                      10800:
                         ([ "test":1086015600, // 2004-05-31 15:00:00
@@ -3542,20 +3409,20 @@ mapping timezone_expert_tree =
             ]),
       ]),
    12600:
-      ([ "test":892773000, // 1998-04-17 00:30:00
+      ([ "test":892782000, // 1998-04-17 03:00:00
          9000:"America/St_Johns",
          10800:"America/Paramaribo",
       ]),
    13500:"America/Guyana",
    14400:
-      ([ "test":1301866200, // 2011-04-03 21:30:00
+      ([ "test":1301891400, // 2011-04-04 04:30:00
          7200:"America/Miquelon",
          10800:
             ([ "test":74923200, // 1972-05-17 04:00:00
                10800:
-                  ([ "test":110448000, // 1973-07-02 08:00:00
+                  ([ "test":110476800, // 1973-07-02 16:00:00
                      10800:
-                        ([ "test":-646933500, // 1949-07-02 08:15:00
+                        ([ "test":-646905600, // 1949-07-02 16:00:00
                            9000:"America/Goose_Bay",
                            10800:"America/Halifax",
                            14400:"America/Glace_Bay",
@@ -3563,9 +3430,9 @@ mapping timezone_expert_tree =
                      14400:"America/Moncton",
                   ]),
                14400:
-                  ([ "test":458080200, // 1984-07-07 20:30:00
+                  ([ "test":458105400, // 1984-07-08 03:30:00
                      10800:
-                        ([ "test":304934400, // 1979-08-31 08:00:00
+                        ([ "test":304963200, // 1979-08-31 16:00:00
                            10800:"Atlantic/Bermuda",
                            14400:"Atlantic/Stanley",
                         ]),
@@ -3573,7 +3440,7 @@ mapping timezone_expert_tree =
                         ([ "test":110388600, // 1973-07-01 15:30:00
                            10800:"America/Asuncion",
                            14400:
-                              ([ "test":902145600, // 1998-08-03 12:00:00
+                              ([ "test":902160000, // 1998-08-03 16:00:00
                                  10800:"America/Thule",
                                  14400:"America/Santarem",
                               ]),
@@ -3583,7 +3450,7 @@ mapping timezone_expert_tree =
          14400:
             ([ "test":331399800, // 1980-07-02 15:30:00
                10800:
-                  ([ "test":-804744000, // 1944-07-01 20:00:00
+                  ([ "test":-804715200, // 1944-07-02 04:00:00
                      12600:"America/Barbados",
                      14400:"America/Martinique",
                   ]),
@@ -3620,15 +3487,15 @@ mapping timezone_expert_tree =
       ]),
    16200:"America/Santo_Domingo",
    18000:
-      ([ "test":1158759000, // 2006-09-20 13:30:00
+      ([ "test":1158780600, // 2006-09-20 19:30:00
          14400:
-            ([ "test":-15768000, // 1969-07-02 12:00:00
+            ([ "test":-15750000, // 1969-07-02 17:00:00
                14400:
-                  ([ "test":139370400, // 1974-06-02 02:00:00
+                  ([ "test":139388400, // 1974-06-02 07:00:00
                      14400:
-                        ([ "test":-1593709200, // 1919-07-02 07:00:00
+                        ([ "test":-1593673200, // 1919-07-02 17:00:00
                            14400:
-                              ([ "test":-881924400, // 1942-01-20 13:00:00
+                              ([ "test":-881906400, // 1942-01-20 18:00:00
                                  14400:
                                     ([ "test":-2540314446, // 1889-07-02 05:05:54
                                        18000:"America/Montreal",
@@ -3640,7 +3507,7 @@ mapping timezone_expert_tree =
                            19776:"America/Havana",
                         ]),
                      18000:
-                        ([ "test":110664000, // 1973-07-04 20:00:00
+                        ([ "test":110700000, // 1973-07-05 06:00:00
                            14400:
                               ([ "test":-47329200, // 1968-07-02 05:00:00
                                  14400:"America/Kentucky/Louisville",
@@ -3654,11 +3521,11 @@ mapping timezone_expert_tree =
                         ]),
                   ]),
                18000:
-                  ([ "test":110462400, // 1973-07-02 12:00:00
+                  ([ "test":110480400, // 1973-07-02 17:00:00
                      14400:
-                        ([ "test":957043800, // 2000-04-29 21:30:00
+                        ([ "test":957076200, // 2000-04-30 06:30:00
                            14400:
-                              ([ "test":47347200, // 1971-07-03 00:00:00
+                              ([ "test":47365200, // 1971-07-03 05:00:00
                                  14400:"America/Thunder_Bay",
                                  18000:"America/Detroit",
                               ]),
@@ -3669,9 +3536,9 @@ mapping timezone_expert_tree =
                               ]),
                         ]),
                      18000:
-                        ([ "test":1473256800, // 2016-09-07 14:00:00
+                        ([ "test":1473274800, // 2016-09-07 19:00:00
                            14400:
-                              ([ "test":-901753200, // 1941-06-05 01:00:00
+                              ([ "test":-901735200, // 1941-06-05 06:00:00
                                  14400:"America/Nipigon",
                                  18000:"America/Grand_Turk",
                               ]),
@@ -3687,9 +3554,9 @@ mapping timezone_expert_tree =
                      18000:"America/Rio_Branco",
                   ]),
                18000:
-                  ([ "test":1209902400, // 2008-05-04 12:00:00
+                  ([ "test":1209938400, // 2008-05-04 22:00:00
                      14400:
-                        ([ "test":1183840200, // 2007-07-07 20:30:00
+                        ([ "test":1183879800, // 2007-07-08 07:30:00
                            14400:"America/Indiana/Winamac",
                            18000:"America/Indiana/Vincennes",
                         ]),
@@ -3712,7 +3579,7 @@ mapping timezone_expert_tree =
                         ]),
                   ]),
                21600:
-                  ([ "test":-45095400, // 1968-07-28 01:30:00
+                  ([ "test":-45073800, // 1968-07-28 07:30:00
                      18000:"America/Indiana/Tell_City",
                      21600:"America/Menominee",
                   ]),
@@ -3720,29 +3587,29 @@ mapping timezone_expert_tree =
          21600:"Pacific/Galapagos",
       ]),
    21600:
-      ([ "test":1342508400, // 2012-07-17 07:00:00
+      ([ "test":1342553400, // 2012-07-17 19:30:00
          14400:
-            ([ "test":1058364000, // 2003-07-16 14:00:00
+            ([ "test":1058382000, // 2003-07-16 19:00:00
                14400:"America/Kentucky/Monticello",
                18000:"America/Indiana/Petersburg",
             ]),
          18000:
-            ([ "test":141742800, // 1974-06-29 13:00:00
+            ([ "test":141764400, // 1974-06-29 19:00:00
                18000:
-                  ([ "test":979439400, // 2001-01-14 02:30:00
+                  ([ "test":979457400, // 2001-01-14 07:30:00
                      18000:
-                        ([ "test":1167834600, // 2007-01-03 14:30:00
+                        ([ "test":1167852600, // 2007-01-03 19:30:00
                            18000:"America/Resolute",
                            21600:
-                              ([ "test":-218673000, // 1963-01-27 01:30:00
+                              ([ "test":-218651400, // 1963-01-27 07:30:00
                                  18000:"America/Indiana/Knox",
                                  21600:"America/Rankin_Inlet",
                               ]),
                         ]),
                      21600:
-                        ([ "test":-426060000, // 1956-07-01 18:00:00
+                        ([ "test":-426016800, // 1956-07-02 06:00:00
                            18000:
-                              ([ "test":-964524600, // 1939-06-09 12:30:00
+                              ([ "test":-964503000, // 1939-06-09 18:30:00
                                  18000:"America/Chicago",
                                  21600:"America/Winnipeg",
                               ]),
@@ -3757,7 +3624,7 @@ mapping timezone_expert_tree =
                            21600:"America/Merida",
                         ]),
                      21600:
-                        ([ "test":583804800, // 1988-07-02 00:00:00
+                        ([ "test":583826400, // 1988-07-02 06:00:00
                            18000:
                               ([ "test":-1428946200, // 1924-09-20 06:30:00
                                  21600:"America/Matamoros",
@@ -3768,19 +3635,22 @@ mapping timezone_expert_tree =
                   ]),
             ]),
          21600:
-            ([ "test":1076844600, // 2004-02-15 11:30:00
+            ([ "test":1077048000, // 2004-02-17 20:00:00
                18000:"Pacific/Easter",
                21600:
                   ([ "test":133421400, // 1974-03-25 05:30:00
                      18000:"America/Managua",
                      21600:
-                        ([ "test":-1581660034, // 1919-11-18 17:59:26
+                        ([ "test":-289958400, // 1960-10-24 00:00:00
                            19800:"America/Belize",
-                           20173:"America/Costa_Rica",
-                           20932:"America/Tegucigalpa",
-                           21408:"America/El_Salvador",
-                           21600:"America/Guatemala",
-                           25200:"America/Regina",
+                           21600:
+                              ([ "test":-1581660034, // 1919-11-18 17:59:26
+                                 20173:"America/Costa_Rica",
+                                 20932:"America/Tegucigalpa",
+                                 21408:"America/El_Salvador",
+                                 21600:"America/Guatemala",
+                                 25200:"America/Regina",
+                              ]),
                         ]),
                   ]),
                25200:
@@ -3795,31 +3665,31 @@ mapping timezone_expert_tree =
             ]),
       ]),
    25200:
-      ([ "test":1535396400, // 2018-08-27 19:00:00
+      ([ "test":1535439600, // 2018-08-28 07:00:00
          18000:
-            ([ "test":1168716600, // 2007-01-13 19:30:00
+            ([ "test":1168763400, // 2007-01-14 08:30:00
                21600:
-                  ([ "test":893534400, // 1998-04-25 20:00:00
+                  ([ "test":893577600, // 1998-04-26 08:00:00
                      18000:"America/North_Dakota/Center",
                      21600:"America/North_Dakota/New_Salem",
                   ]),
                25200:
-                  ([ "test":1279697400, // 2010-07-21 07:30:00
+                  ([ "test":1279744200, // 2010-07-21 20:30:00
                      18000:"America/Bahia_Banderas",
                      21600:"America/North_Dakota/Beulah",
                   ]),
             ]),
          21600:
-            ([ "test":973083600, // 2000-11-01 13:00:00
+            ([ "test":973101600, // 2000-11-01 18:00:00
                18000:"America/Cambridge_Bay",
                21600:"America/Swift_Current",
                25200:
-                  ([ "test":127659600, // 1974-01-17 13:00:00
+                  ([ "test":127684800, // 1974-01-17 20:00:00
                      21600:"America/Denver",
                      25200:
-                        ([ "test":332773200, // 1980-07-18 13:00:00
+                        ([ "test":332798400, // 1980-07-18 20:00:00
                            21600:
-                              ([ "test":-1735254784, // 1915-01-06 00:46:56
+                              ([ "test":-1735225984, // 1915-01-06 08:46:56
                                  25200:"America/Edmonton",
                                  28800:"America/Boise",
                               ]),
@@ -3828,28 +3698,28 @@ mapping timezone_expert_tree =
                   ]),
             ]),
          25200:
-            ([ "test":867801600, // 1997-07-02 00:00:00
+            ([ "test":867826800, // 1997-07-02 07:00:00
                21600:"America/Hermosillo",
                25200:
-                  ([ "test":-75470400, // 1967-08-11 12:00:00
+                  ([ "test":-75445200, // 1967-08-11 19:00:00
                      21600:"America/Phoenix",
                      25200:"America/Creston",
                   ]),
             ]),
       ]),
    28800:
-      ([ "test":1576071000, // 2019-12-11 13:30:00
+      ([ "test":1576096200, // 2019-12-11 20:30:00
          25200:
-            ([ "test":187853400, // 1975-12-15 05:30:00
+            ([ "test":189120600, // 1975-12-29 21:30:00
                25200:"America/Dawson_Creek",
                28800:
-                  ([ "test":303625800, // 1979-08-16 04:30:00
+                  ([ "test":304893000, // 1979-08-30 20:30:00
                      21600:"America/Inuvik",
                      25200:"America/Fort_Nelson",
                   ]),
             ]),
          28800:
-            ([ "test":110419200, // 1973-07-02 00:00:00
+            ([ "test":110448000, // 1973-07-02 08:00:00
                25200:
                   ([ "test":-641147400, // 1949-09-07 07:30:00
                      25200:"America/Vancouver",
@@ -3860,15 +3730,15 @@ mapping timezone_expert_tree =
                         ]),
                   ]),
                28800:
-                  ([ "test":-139568400, // 1965-07-30 15:00:00
+                  ([ "test":-139503600, // 1965-07-31 09:00:00
                      25200:"America/Whitehorse",
                      28800:"America/Ensenada",
                   ]),
             ]),
          32400:
-            ([ "test":333482400, // 1980-07-26 18:00:00
+            ([ "test":333540000, // 1980-07-27 10:00:00
                25200:
-                  ([ "test":437634000, // 1983-11-14 05:00:00
+                  ([ "test":437691600, // 1983-11-14 21:00:00
                      28800:"America/Metlakatla",
                      32400:"America/Sitka",
                   ]),
@@ -3877,17 +3747,17 @@ mapping timezone_expert_tree =
       ]),
    30600:"Pacific/Pitcairn",
    32400:
-      ([ "test":1021564800, // 2002-05-16 16:00:00
+      ([ "test":1021622400, // 2002-05-17 08:00:00
          25200:"America/Dawson",
          28800:"America/Yakutat",
          32400:"Pacific/Gambier",
       ]),
    34200:"Pacific/Marquesas",
    36000:
-      ([ "test":202397400, // 1976-05-31 13:30:00
+      ([ "test":202429800, // 1976-05-31 22:30:00
          32400:"America/Anchorage",
          36000:
-            ([ "test":-933831000, // 1940-05-29 18:30:00
+            ([ "test":-933793200, // 1940-05-30 05:00:00
                36000:"Pacific/Tahiti",
                37800:"Pacific/Honolulu",
             ]),
@@ -3897,7 +3767,7 @@ mapping timezone_expert_tree =
    39600:
       ([ "test":1341021600, // 2012-06-30 02:00:00
          -46800:
-            ([ "test":1325205000, // 2011-12-30 00:30:00
+            ([ "test":1325241000, // 2011-12-30 10:30:00
                -50400:"Pacific/Apia",
                39600:"Pacific/Fakaofo",
             ]),

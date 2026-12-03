@@ -322,7 +322,7 @@ PIKECLASS Shuffle
     _free_all_sources(THIS, 0);
   }
 
-  static void __send_more_callback( struct Shuffle_struct *t, int amount );
+  static void __send_more_callback( struct Shuffle_struct *t, ptrdiff_t amount );
   static void _request( struct Shuffle_struct *t, int amount)
   {
     SHUFFLE_DEBUG3("_request(%d) from %p\n", t, amount, t->throttler );
@@ -496,9 +496,9 @@ PIKECLASS Shuffle
     assign_svalue( &THIS->request_arg, arg );
   }
 
-  static void _give_back( struct Shuffle_struct *t, int amount )
+  static void _give_back( struct Shuffle_struct *t, ptrdiff_t amount )
   {
-    SHUFFLE_DEBUG2("_give_back(%d)\n", t, amount );
+    SHUFFLE_DEBUG2("_give_back(%"PRINTPTRDIFFT"d)\n", t, amount );
     if( t->throttler && t->throttler->prog )
     {
       ref_push_object( t->box.ref_obj );
@@ -518,9 +518,9 @@ PIKECLASS Shuffle
     }
   }
 
-  static int
-   add_to_iov(struct Shuffle_struct*t, char*ptr, int len, int amount) {
-    int reslen;
+  static ptrdiff_t
+   add_to_iov(struct Shuffle_struct*t, char*ptr, ptrdiff_t len, ptrdiff_t amount) {
+    ptrdiff_t reslen;
     struct iovec *iov;
     allocmore_iov(t);
     iov = t->iov;
@@ -530,7 +530,8 @@ PIKECLASS Shuffle
       amount = len;
     reslen = MINIMUM(len, amount);
     iov[t->iovfilled].iov_base = ptr;
-    amount -= iov[t->iovfilled].iov_len = reslen;
+    iov[t->iovfilled].iov_len = reslen;
+    amount -= reslen;
     t->iovfilled++;
     len -= reslen;
     if (len)
@@ -555,13 +556,13 @@ PIKECLASS Shuffle
     return res;
   }
 
-  static void __send_more_callback( struct Shuffle_struct *t, int amount )
+  static void __send_more_callback( struct Shuffle_struct *t, ptrdiff_t amount )
   {
     struct source *cursource = t->current_source;
     int reason = -2;
-    SHUFFLE_DEBUG2("__send_more_callback(%d)\n", t, amount );
+    SHUFFLE_DEBUG2("__send_more_callback(%"PRINTPTRDIFFT"d)\n", t, amount );
     do {		/* Outer loop, start over as long as amount > 0 */
-      int sent, amntleft = amount;
+      ptrdiff_t sent, amntleft = amount;
       struct iovec *iov;
 
       t->iovamount = -1;
@@ -570,14 +571,15 @@ PIKECLASS Shuffle
         if (amntleft) {
           if (t->iovamount + 1 < t->iovfilled) {
             int iova = ++t->iovamount;
-            int len;
-            amntleft -= t->iov[iova].iov_len;
+            ptrdiff_t len;
+            amntleft -= (ptrdiff_t)t->iov[iova].iov_len;
             if (amntleft >= 0)
               continue;
             allocmore_iov(t);
             memmove(t->iov + iova + 2, t->iov + iova + 1,
                     (t->iovfilled++ - iova - 1) * sizeof(*t->iov));
-            len = t->iov[iova].iov_len += amntleft;
+            len = (ptrdiff_t)t->iov[iova].iov_len + amntleft;
+            t->iov[iova].iov_len = len;
             t->iov[iova + 1].iov_base = ((char *)t->iov[iova].iov_base) + len;
             t->iov[iova + 1].iov_len = -amntleft;
             {
@@ -661,7 +663,7 @@ PIKECLASS Shuffle
         }
         {
           struct pike_string *wrap;
-          SHUFFLE_DEBUG2("__send_more_callback(): sending(%d)\n", t, amntleft);
+          SHUFFLE_DEBUG2("__send_more_callback(): sending(%"PRINTPTRDIFFT"d)\n", t, amntleft);
       
           if ((wrap = get_wrapstring(cursource, 0)))
             amntleft = add_to_iov(t, wrap->str, wrap->len, amntleft);
@@ -687,9 +689,9 @@ PIKECLASS Shuffle
         } else if (t->file_obj) {
           int i;
           for (i = 0; i < t->iovamount; i++) {
-            int wret, len;
+            ptrdiff_t wret, len = iov[i].iov_len;
             struct pike_string *s =
-             make_shared_binary_string(iov[i].iov_base, len = iov[i].iov_len);
+             make_shared_binary_string(iov[i].iov_base, len);
             push_string(s);
             apply (t->file_obj, "write", 1);
             if (TYPEOF(Pike_sp[-1]) == PIKE_T_INT)
@@ -701,7 +703,7 @@ PIKECLASS Shuffle
               wret = len;
             }
             pop_stack();
-            SHUFFLE_DEBUG3("__send_more_callback(): sending(%d): sent %d\n", t,
+            SHUFFLE_DEBUG3("__send_more_callback(): sending(%"PRINTPTRDIFFT"d): sent %"PRINTPTRDIFFT"d\n", t,
             	       MINIMUM(leftovers.len,amount),sent );
             if (wret < 0)
               break;
@@ -719,7 +721,7 @@ PIKECLASS Shuffle
           int i;
           amount -= sent;
           for (i = 0; i < t->iovamount; ) {
-            int n = iov[i].iov_len;
+            ptrdiff_t n = iov[i].iov_len;
             if (sent < n)
               n = sent;
             sent -= n;

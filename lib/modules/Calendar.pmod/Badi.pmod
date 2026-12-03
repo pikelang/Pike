@@ -477,7 +477,7 @@ class cYear
    }
 }
 
-//!
+//! A Vahid is a period of 19 years in the Badi calendar.
 class Vahid
 {
    inherit YMD;

@@ -566,7 +566,7 @@ class Query
     tokens = predef::filter(tokens,
                             lambda(string token) {
                               return sizeof(token) &&
-                                !(< ' ', '\t', '\n', '\r' >)[token[0]];
+                                !Parser.ECMAScript.is_whitespace(token[0]);
                             });
     // Group parenthesis.
     tokens = Parser.Pike.group(tokens);

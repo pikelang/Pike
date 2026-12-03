@@ -31,29 +31,29 @@
 
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule AVS
-**!
-**! An AVS file is a raw (uncompressed) 24 bit image file with alpha.
-**!
-**! The file starts with width and height as 32-bit ingegers, followed
-**! by 4 x width x height bytes of image data. The format is big
-**! endian.
-*/
+/*! @module Image
+ */
 
-/*
-**! method object decode(string data)
-**! method mapping _decode(string data)
-**! method string encode(object image, object|void alpha)
-**!
-**! Handle encoding and decoding of AVS-X images.
-**! AVS is rather trivial, and not really useful, but:
-**!
-**! An AVS file is a raw (uncompressed) 24 bit image file with alpha.
-**! The alpha channel is 8 bit, and there is no separate alpha for r,
-**! g and b.
-*/
+/*! @module AVS
+ *!
+ *! An AVS file is a raw (uncompressed) 24 bit image file with alpha.
+ *!
+ *! The file starts with width and height as 32-bit ingegers, followed
+ *! by 4 x width x height bytes of image data. The format is big
+ *! endian.
+ */
+
+/*! @decl object decode(string data)
+ *! @decl mapping _decode(string data)
+ *! @decl string encode(object image, object|void alpha)
+ *!
+ *! Handle encoding and decoding of AVS-X images.
+ *! AVS is rather trivial, and not really useful, but:
+ *!
+ *! An AVS file is a raw (uncompressed) 24 bit image file with alpha.
+ *! The alpha channel is 8 bit, and there is no separate alpha for r,
+ *! g and b.
+ */
 
 void image_avs_f__decode(INT32 args)
 {
@@ -175,3 +175,9 @@ void init_image_avs(void)
 void exit_image_avs(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

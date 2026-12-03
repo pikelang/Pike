@@ -20,11 +20,12 @@ protected constant punctuators = (<
   "^=", "=>", "/", "/=",
 >);
 
-//! Return whether @[c] is a white-space character or not.
+//! Return whether @[c] is a white-space or line terminator
+//! character or not.
 int(0..1) is_whitespace(int c) {
   return (< 0x9, 0xa, 0xb, 0xc, 0xd, 0x20, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002,
             0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009,
-            0x200a, 0x202f, 0x205f, 0x3000, 0xfeff >)[c];
+            0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff >)[c];
 }
 
 //! Splits the ECMAScript source @[data] in tokens.
@@ -35,6 +36,9 @@ array(string) split(string data)
 
   int pos;
   array(string) ret = ({});
+  // Unterminated strings, templates and comments extend to the end
+  // of the input; their scanners stop at len.
+  int len = sizeof(data);
   data += "\0\0\0";
 
   while(1)
@@ -102,59 +106,56 @@ array(string) split(string data)
       break;
 
     case '\'':
-      // We don't need to parse \x12 \x1234 or \x{0} for splitting
-      if( data[pos+1]=='\'' && data[pos+2]=='\'' ) {
-	pos += 2;
-	while( !(data[++pos]=='\'' && data[pos+1]=='\'' && data[pos+2]=='\'') )
-	  if( data[pos]=='\\' ) pos++;
-	pos += 2;
-      }
-      else
-      {
-        while( data[++pos]!='\'' )
-          if( data[pos]=='\\' ) pos++;
-      }
-
-      pos++;
-      break;
-
     case '"':
       // We don't need to parse \x12 \x1234 or \x{0} for splitting
-      if( data[pos+1]=='\"' && data[pos+2]=='\"' ) {
-	pos += 2;
-	while( !(data[++pos]=='\"' && data[pos+1]=='\"' && data[pos+2]=='\"') )
-	  if( data[pos]=='\\' ) pos++;
-	pos += 2;
+      {
+        int quote = data[pos];
+        while( ++pos < len && data[pos]!=quote )
+          if( data[pos]=='\\' ) pos++;
+        pos = min(pos+1, len);
       }
-      else
-	while( data[++pos]!='\"' )
-	  if( data[pos]=='\\' ) pos++;
-      pos++;
       break;
 
     case '`':
       array stack = ({ "template" });
-      while( pos++ < sizeof(data) ) {
-        switch( data[pos] ) {
-        case '`':
-          if( data[pos-1]!='\\' && stack[-1] == "template" )
+      // The stack tracks nesting: "template" for template text,
+      // "expr" for a ${...} substitution and "brace" for a {...}
+      // inside a substitution.
+      while( ++pos < len ) {
+        if( stack[-1] == "template" ) {
+          switch( data[pos] ) {
+          case '\\':
+            // Skip the escaped character, so that \` and \${ are
+            // literal and \\ does not escape what follows it.
+            pos++;
+            break;
+          case '`':
             stack = stack[..<1];
-          else if( stack[-1] == "expr" )
+            break;
+          case '$':
+            if( data[pos+1]=='{' ) {
+              stack += ({ "expr" });
+              pos++;
+            }
+            break;
+          }
+        } else {
+          switch( data[pos] ) {
+          case '`':
             stack += ({ "template" });
-          break;
-        case '{':
-          if( data[pos-1]=='$' )
-            stack += ({ "expr" });
-          break;
-        case '}':
-          if( data[pos-1]!='\\' && stack[-1] == "expr" )
+            break;
+          case '{':
+            stack += ({ "brace" });
+            break;
+          case '}':
             stack = stack[..<1];
-          break;
+            break;
+          }
         }
         if( !sizeof(stack) )
           break;
       }
-      pos++;
+      pos = min(pos+1, len);
       break;
 
     case '/':
@@ -229,8 +230,12 @@ array(string) split(string data)
         break;
 
       case '*':
-        while( !(data[pos++]=='*' && data[pos]=='/') );
+        // pos is at the '*' of the opening "/*", so start looking
+        // for the terminator after it ("/*/" is not a comment).
         pos++;
+        while( pos < len && !(data[pos]=='*' && data[pos+1]=='/') )
+          pos++;
+        pos = min(pos+2, len);
         break;
       }
       break;

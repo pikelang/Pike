@@ -2119,7 +2119,7 @@ PMOD_EXPORT struct array *subtract_array_svalue(struct array *a,
       assign_svalue_no_free(dp, ip);
       type_field = accumulate_type_field(dp, type_field);
     }
-    a->size = from;
+    a->size = (INT32)from;
   }
 
 #define MATCH_COPY(X)  do {                                                 \

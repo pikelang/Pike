@@ -2484,14 +2484,14 @@ int get_inet_addr(PIKE_SOCKADDR *addr,char *name,char *service, INT_TYPE port,
         addr_len = (found = p)->ai_addrlen;
     }
     if(found) {
-      SOCKWERR("Got %d bytes (family: %d (%d))\n",
+      SOCKWERR("Got %"PRINTSIZET"u bytes (family: %d (%d))\n",
                addr_len, found->ai_addr->sa_family, found->ai_family);
       memcpy(addr, found->ai_addr, addr_len);
     }
     freeaddrinfo(res);
     if(addr_len) {
       SOCKWERR("family: %d\n", SOCKADDR_FAMILY(*addr));
-      return addr_len;
+      return (int)addr_len;
     }
   } else {
     SOCKWERR("Failed with err: %d: %s, errno %d: %s, flags: %d\n",

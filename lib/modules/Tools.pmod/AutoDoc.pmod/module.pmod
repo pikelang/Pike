@@ -10,8 +10,7 @@ protected constant DOC_COMMENT = "//!";
 //! Flags affecting autodoc extractor behaviour.
 //!
 //! @seealso
-//!   @[ProcessXML.extractXML()], @[MirarDocParser],
-//!   @[Tools.Standalone.extract_autodoc()]
+//!   @[ProcessXML.extractXML()], @[Tools.Standalone.extract_autodoc()]
 enum Flags {
   FLAG_QUIET = 0,	//! Keep quiet about non-fatal errors.
   FLAG_NORMAL = 1,	//! Normal verbosity.

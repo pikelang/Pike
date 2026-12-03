@@ -110,6 +110,39 @@ test_js_token(".5")
 test_js_token("5.5e3")
 test_equal(Parser.ECMAScript.split("return\r\n/x/g"),
   ({"return", "\r", "\n", "/x/g"}))
+dnl U+2028 and U+2029 are line terminators, like \n.
+test_equal(Parser.ECMAScript.split("return\x2028/x/g"),
+  ({"return", "\x2028", "/x/g"}))
+test_equal(Parser.ECMAScript.split("return\x2029/x/g"),
+  ({"return", "\x2029", "/x/g"}))
+test_true(Parser.ECMAScript.is_whitespace(0x2028))
+test_true(Parser.ECMAScript.is_whitespace(0x2029))
+
+dnl Unterminated strings, templates and comments extend to the end of
+dnl input instead of reading past it.
+test_js_token("/* x")
+test_js_token("/* x *")
+test_js_token("/*/ x")
+test_js_token("/**/")
+test_js_token("`abc")
+test_js_token("`a${b")
+test_js_token("`a\\")
+test_js_token("'abc")
+test_js_token("\"abc")
+test_js_token("'a\\")
+test_js_token("\"a\\")
+dnl Escapes in template literals.
+test_equal(Parser.ECMAScript.split("`a\\\\`;"), ({"`a\\\\`", ";"}))
+test_js_token("`a\\``")
+test_js_token("`a\\\\\\``")
+test_equal(Parser.ECMAScript.split("`a\\${b}` c"), ({"`a\\${b}`", " ", "c"}))
+test_equal(Parser.ECMAScript.split("`a${ {x:1}.x }` c"),
+  ({"`a${ {x:1}.x }`", " ", "c"}))
+dnl ''' and """ are not ECMAScript tokens.
+test_equal(Parser.ECMAScript.split("x='''"), ({"x", "=", "''", "'"}))
+test_equal(Parser.ECMAScript.split("'''a'''"), ({"''", "'a'", "''"}))
+test_equal(Parser.ECMAScript.split("\"\"\"a\"\"\""),
+  ({"\"\"", "\"a\"", "\"\""}))
 
 dnl - Parser.HTML
 dnl Tested in src dir.
@@ -215,6 +248,42 @@ test_eq(Parser.Markdown.parse("| a | b |\n|---|---|\n"
 dnl image() renders both the alt text and the title attribute correctly.
 test_eq(Parser.Markdown.parse("![a](/i.png \"Real Title\")\n"),
         "<p><img alt=\"a\" src=\"/i.png\" title=\"Real Title\"></p>\n")
+
+dnl LaTeXRenderer->image() emits balanced braces.
+test_eq(Parser.Markdown.parse("![a](/i.png)\n",
+          ([ "renderer" : Parser.Markdown.LaTeXRenderer ])),
+        "\\par{\\includegraphics{/i.png}}\n")
+
+dnl GFM task lists.
+test_eq(Parser.Markdown.parse("- [ ] todo\n- [x] done\n- [X] Done\n"
+                              "- plain\n- [y] no\n"),
+        "<ul>\n"
+        "<li><input disabled=\"\" type=\"checkbox\"> todo</li>\n"
+        "<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> done</li>\n"
+        "<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> Done</li>\n"
+        "<li>plain</li>\n"
+        "<li>[y] no</li>\n"
+        "</ul>\n")
+dnl In a loose list the checkbox goes inside the first paragraph.
+test_eq(Parser.Markdown.parse("- [ ] a\n\n- [x] b\n"),
+        "<ul>\n"
+        "<li><p><input disabled=\"\" type=\"checkbox\"> a</p>\n"
+        "</li>\n"
+        "<li><p><input checked=\"\" disabled=\"\" type=\"checkbox\"> b</p>\n"
+        "</li>\n"
+        "</ul>\n")
+test_eq(Parser.Markdown.parse("1. [x] a\n", ([ "xhtml" : true ])),
+        "<ol>\n"
+        "<li><input checked=\"\" disabled=\"\" type=\"checkbox\"/> a</li>\n"
+        "</ol>\n")
+test_eq(Parser.Markdown.parse("- [ ] a\n", ([ "task_lists" : false ])),
+        "<ul>\n<li>[ ] a</li>\n</ul>\n")
+test_eq(Parser.Markdown.parse("- [ ] a\n", ([ "gfm" : false ])),
+        "<ul>\n<li>[ ] a</li>\n</ul>\n")
+test_eq(Parser.Markdown.parse("- [ ] a\n- [x] b\n",
+          ([ "renderer" : Parser.Markdown.LaTeXRenderer ])),
+        "\\begin{itemize}\n\\item $\\square$ a\n"
+        "\\item $\\boxtimes$ b\n\\end{itemize}\n")
 
 dnl An ordered list that starts at a number other than 1 keeps that
 dnl start number in the rendered <ol>.

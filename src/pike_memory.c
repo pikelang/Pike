@@ -566,7 +566,7 @@ PMOD_EXPORT char *debug_xstrdup(const char *src)
 {
   char *dst = NULL;
   if (src) {
-    int len = strlen (src) + 1;
+    size_t len = strlen (src) + 1;
     dst = xalloc (len);
     memcpy (dst, src, len);
   }

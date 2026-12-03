@@ -41,6 +41,9 @@ protected constant RI = OPTION.CASELESS;
 //!    Enable GFM tables. Requires "gfm"                                  (true)
 //!   @member bool "breaks"
 //!    Enable GFM "breaks". Requires "gfm"                               (false)
+//!   @member bool "task_lists"
+//!    Enable GFM task list items, @expr{- [ ]@} and @expr{- [x]@}.
+//!    Requires "gfm"                                                     (true)
 //!   @member bool "pedantic"
 //!    Conform to obscure parts of markdown.pl as much as possible.
 //!    Don't fix any of the original markdown bugs or poor behavior.     (false)
@@ -190,6 +193,7 @@ protected constant default_options = ([
   "gfm"           : true,
   "tables"        : true,
   "breaks"        : false,
+  "task_lists"    : true,
   "pedantic"      : false,
   "sanitize"      : false,
   "sanitizer"     : UNDEFINED,
@@ -555,23 +559,47 @@ class Parser
 
         return renderer->list(body, ordered, list_token);
 
-      case "list_item_start":
+      case "list_item_start": {
+        mapping item_token = token;
         body = "";
 
         while (next()->type != "list_item_end") {
           body += token->type == "text" ? parse_text() : tok();
         }
 
-        return renderer->listitem(body, token);
+        if (item_token->task) {
+          body = renderer->checkbox(item_token->checked, item_token) + body;
+        }
 
-      case "loose_item_start":
+        return renderer->listitem(body, item_token);
+      }
+
+      case "loose_item_start": {
+        mapping item_token = token;
+        string|zero cb = item_token->task &&
+          renderer->checkbox(item_token->checked, item_token);
         body = "";
 
         while (next()->type != "list_item_end") {
-          body += tok();
+          string type = token->type;
+          string t = tok();
+          if (cb) {
+            // Put the checkbox inside the item's first paragraph, if
+            // the item starts with one.
+            if ((type == "paragraph" || type == "text")
+                && has_prefix(t, "<p")) {
+              int gt = search(t, ">");
+              t = t[..gt] + cb + t[gt+1..];
+            } else {
+              t = cb + t;
+            }
+            cb = 0;
+          }
+          body += t;
         }
 
-        return renderer->listitem(body, token);
+        return renderer->listitem(body, item_token);
+      }
 
 
       case "html":
@@ -815,9 +843,22 @@ class Lexer
             if (!loose) loose = next;
           }
 
-          PUSH_TOKEN(([ "type" : loose
-                                 ? "loose_item_start"
-                                 : "list_item_start" ]));
+          // GFM task list item: "[ ] " or "[x] " first in the item.
+          bool task, checked;
+          if (options->gfm && options->task_lists) {
+            array(string) tc = REGX("^\\[([ xX])\\] +")->split2(item);
+            if (tc) {
+              task = true;
+              checked = tc[1] != " ";
+              item = item[sizeof(tc[0])..];
+            }
+          }
+
+          PUSH_TOKEN(([ "type"    : loose
+                                    ? "loose_item_start"
+                                    : "list_item_start",
+                        "task"    : task,
+                        "checked" : checked ]));
           // Recurse.
           tokenize(item, false, bq);
 
@@ -1245,6 +1286,15 @@ class Renderer
     return sprintf("<li%s>%s</li>%s", attrs(token), text, nl());
   }
 
+  //! Render the checkbox of a GFM task list item. The returned string
+  //! is prepended to the item's content.
+  string checkbox(bool checked, mapping token)
+  {
+    return sprintf("<input%s disabled=\"\" type=\"checkbox\"%s ",
+                   checked ? " checked=\"\"" : "",
+                   options->xhtml ? "/>" : ">");
+  }
+
   //!
   string paragraph(string text, mapping token)
   {
@@ -1426,6 +1476,13 @@ class LaTeXRenderer
     return sprintf("\\item %s\n", text);
   }
 
+  //! Render the checkbox of a GFM task list item. Requires the
+  //! amssymb package.
+  string checkbox(bool checked, mapping token)
+  {
+    return checked ? "$\\boxtimes$ " : "$\\square$ ";
+  }
+
   //!
   string paragraph(string text, mapping token)
   {
@@ -1491,6 +1548,6 @@ class LaTeXRenderer
   //!
   string image(string url, string title, string text, mapping token)
   {
-    return sprintf("\\includegraphics{%s}}", url);
+    return sprintf("\\includegraphics{%s}", url);
   }
 }

@@ -159,6 +159,13 @@ static void amd64_integer_global_fallback(
   label(prepared);
 }
 
+static struct label amd64_integer_label(void)
+{
+  struct label unbound = {0};
+  unbound.addr = -1;
+  return unbound;
+}
+
 static int amd64_integer_stack_run(const struct p_instr_s *code,
                                    ptrdiff_t available, int store_lines,
                                    struct pikecode_ssa_integer_stop *stop)
@@ -166,10 +173,10 @@ static int amd64_integer_stack_run(const struct p_instr_s *code,
   struct pikecode_ssa_integer_stack_plan p;
   struct pikecode_ssa_integer_profile *profile;
   struct label overflow[PIKE_SSA_INTEGER_LIMIT];
-  struct label slow[PIKE_SSA_INTEGER_CODE], done = { .addr = -1 };
-  struct label guard = { .addr = -1 }, indirect = { .addr = -1 };
-  struct label prepared = { .addr = -1 }, replay = { .addr = -1 };
-  struct label entry = { .addr = -1 }, initialize = { .addr = -1 };
+  struct label slow[PIKE_SSA_INTEGER_CODE], done = amd64_integer_label();
+  struct label guard = amd64_integer_label(), indirect = amd64_integer_label();
+  struct label prepared = amd64_integer_label(), replay = amd64_integer_label();
+  struct label entry = amd64_integer_label(), initialize = amd64_integer_label();
   int constant_entry;
   unsigned int i, stores = 0, write_only = 0;
   if (ssa_no_integer_stack ||
@@ -182,8 +189,8 @@ static int amd64_integer_stack_run(const struct p_instr_s *code,
     code[0].opcode == F_CLEAR_LOCAL;
   profile = pikecode_ssa_integer_profile_new(code, available, p.consumed,
                                              p.count, p.locals, "stack", stop);
-  for (i = 0; i < p.count; i++) overflow[i] = (struct label){ .addr = -1 };
-  for (i = 0; i < p.consumed; i++) slow[i] = (struct label){ .addr = -1 };
+  for (i = 0; i < p.count; i++) overflow[i] = amd64_integer_label();
+  for (i = 0; i < p.consumed; i++) slow[i] = amd64_integer_label();
   amd64_flush_code_generator_state();
   amd64_ssa_region_begin();
   /* Keep wide branches, but do not relocate published source records. */
@@ -478,8 +485,8 @@ int amd64_integer_run(const struct p_instr_s *code, ptrdiff_t available,
   struct pikecode_ssa_integer_plan p;
   struct pikecode_ssa_integer_profile *profile;
   struct label overflow[PIKE_SSA_INTEGER_LIMIT];
-  struct label slow[PIKE_SSA_INTEGER_LIMIT], done = { .addr = -1 };
-  struct label guard = { .addr = -1 };
+  struct label slow[PIKE_SSA_INTEGER_LIMIT], done = amd64_integer_label();
+  struct label guard = amd64_integer_label();
   unsigned int i, j;
   unsigned int stores = 0;
   struct pikecode_ssa_integer_stop stack_stop = {0}, stop = {0};
@@ -512,8 +519,8 @@ int amd64_integer_run(const struct p_instr_s *code, ptrdiff_t available,
                                              p.count, p.locals, "balanced",
                                       integer_profile_enabled ? &stop : NULL);
   for (i = 0; i < p.units; i++) {
-    overflow[i] = (struct label){ .addr = -1 };
-    slow[i] = (struct label){ .addr = -1 };
+    overflow[i] = amd64_integer_label();
+    slow[i] = amd64_integer_label();
   }
   amd64_ssa_region_begin();
   /* Keep wide branches, but do not relocate published source records. */

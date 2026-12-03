@@ -4,10 +4,6 @@
 || for more information.
 */
 
-/*
-**! module Image
-*/
-
 #include "global.h"
 #include "config.h"
 

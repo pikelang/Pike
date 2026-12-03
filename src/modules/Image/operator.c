@@ -4,10 +4,11 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! class Image
-*/
+/*! @module Image
+ */
+
+/*! @class Image
+ */
 
 #include "global.h"
 
@@ -98,23 +99,29 @@ extern struct program *image_program;
    if (oper)
 
 
-/*
-**! method object `-(object operand)
-**! method object `-(array(int) color)
-**! method object `-(int value)
-**!	makes a new image out of the difference
-**! returns the new image object
-**!
-**! arg object operand
-**!	the other image to compare with;
-**!	the images must have the same size.
-**! arg array(int) color
-**!	an array in format ({r,g,b}), this is equal
-**!	to using an uniform-colored image.
-**! arg int value
-**!	equal to ({value,value,value}).
-**! see also: `+, `|, `&, `*, Image.Layer, min, max, `==
-*/
+/*! @decl object `-(object operand)
+ *! @decl object `-(array(int) color)
+ *! @decl object `-(int value)
+ *!
+ *! makes a new image out of the difference
+ *!
+ *! @param operand
+ *!   the other image to compare with;
+ *!   the images must have the same size.
+ *!
+ *! @param color
+ *!   an array in format ({r,g,b}), this is equal
+ *!   to using an uniform-colored image.
+ *!
+ *! @param value
+ *!   equal to ({value,value,value}).
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[`+], @[`|], @[`&], @[`*], @[Image.Layer], @[min], @[max], @[`==]
+ */
 
 void image_operator_minus(INT32 args)
 {
@@ -139,22 +146,28 @@ STANDARD_OPERATOR_HEADER("`-")
    push_object(o);
 }
 
-/*
-**! method object `+(object operand)
-**! method object `+(array(int) color)
-**! method object `+(int value)
-**!	adds two images; values are truncated at 255.
-**! returns the new image object
-**!
-**! arg object operand
-**!	the image which to add.
-**! arg array(int) color
-**!	an array in format ({r,g,b}), this is equal
-**!	to using an uniform-colored image.
-**! arg int value
-**!	equal to ({value,value,value}).
-**! see also: `-, `|, `&, `*, Image.Layer
-*/
+/*! @decl object `+(object operand)
+ *! @decl object `+(array(int) color)
+ *! @decl object `+(int value)
+ *!
+ *! adds two images; values are truncated at 255.
+ *!
+ *! @param operand
+ *!   the image which to add.
+ *!
+ *! @param color
+ *!   an array in format ({r,g,b}), this is equal
+ *!   to using an uniform-colored image.
+ *!
+ *! @param value
+ *!   equal to ({value,value,value}).
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[`-], @[`|], @[`&], @[`*], @[Image.Layer]
+ */
 
 void image_operator_plus(INT32 args)
 {
@@ -218,30 +231,34 @@ STANDARD_OPERATOR_HEADER("`+")
    push_object(o);
 }
 
-/*
-**! method object `*(object operand)
-**! method object `*(array(int) color)
-**! method object `*(int value)
-**! method object `*(float value)
-**!	Multiplies pixel values and creates a new image.
-**! returns the new image object
-**!
-**!	This can be useful to lower the values of an image,
-**!	making it greyer, for instance:
-**!
-**!	<pre>image=image*128+64;</pre>
-**!
-**! arg object operand
-**!	the other image to multiply with;
-**!	the images must have the same size.
-**! arg array(int) color
-**!	an array in format ({r,g,b}), this is equal
-**!	to using an uniform-colored image.
-**! arg int value
-**!	equal to ({value,value,value}).
-**!
-**! see also: `-, `+, `|, `&, Image.Layer
-*/
+/*! @decl object `*(object operand)
+ *! @decl object `*(array(int) color)
+ *! @decl object `*(int value)
+ *! @decl object `*(float value)
+ *!
+ *! Multiplies pixel values and creates a new image.
+ *! This can be useful to lower the values of an image,
+ *! making it greyer, for instance:
+ *!
+ *! @pre{image=image*128+64;@}
+ *!
+ *! @param operand
+ *!   the other image to multiply with;
+ *!   the images must have the same size.
+ *!
+ *! @param color
+ *!   an array in format ({r,g,b}), this is equal
+ *!   to using an uniform-colored image.
+ *!
+ *! @param value
+ *!   equal to ({value,value,value}).
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[`-], @[`+], @[`|], @[`&], @[Image.Layer]
+ */
 
 void image_operator_multiply(INT32 args)
 {
@@ -313,33 +330,38 @@ STANDARD_OPERATOR_HEADER("`*")
    push_object(o);
 }
 
-/*
-**! method object `/(object operand)
-**! method object `/(Color color)
-**! method object `/(int value)
-**! method object `%(object operand)
-**! method object `%(Color color)
-**! method object `%(int value)
-**!	Divides pixel values and creates a new image from the result or
-**!	the rest.
-**! returns the new image object
-**!
-**! arg object operand
-**!	the other image to divide with;
-**!	the images must have the same size.
-**! arg Color color
-**! arg int value
-**!	if specified as color or value, it will act as a whole
-**!	image of that color (or value).
-**!
-**! see also: `-, `+, `|, `&, `*, Image.Layer
-**!
-**! note: For the object and Color overloads, divide is really not a/b
-**!       but a/((b+1)/255). The int/float value overload of `/ instead
-**!       divides by multiplying with the reciprocal (a*(1.0/b)), and does
-**!       not have this quantization.
-**!	  It isn't possible to do a modulo 256 either. (why?)
-*/
+/*! @decl object `/(object operand)
+ *! @decl object `/(Color color)
+ *! @decl object `/(int value)
+ *! @decl object `%(object operand)
+ *! @decl object `%(Color color)
+ *! @decl object `%(int value)
+ *!
+ *! Divides pixel values and creates a new image from the result or
+ *! the rest.
+ *!
+ *! @param operand
+ *!   the other image to divide with;
+ *!   the images must have the same size.
+ *!
+ *! @param color
+ *! @param value
+ *!   if specified as color or value, it will act as a whole
+ *!   image of that color (or value).
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @note
+ *!   For the object and Color overloads, divide is really not a/b
+ *!   but a/((b+1)/255). The int/float value overload of `/ instead
+ *!   divides by multiplying with the reciprocal (a*(1.0/b)), and does
+ *!   not have this quantization.
+ *!   It isn't possible to do a modulo 256 either. (why?)
+ *!
+ *! @seealso
+ *!   @[`-], @[`+], @[`|], @[`&], @[`*], @[Image.Layer]
+ */
 
 void image_operator_rest(INT32 args)
 {
@@ -411,24 +433,29 @@ void image_operator_divide(INT32 args)
 }
 
 
-/*
-**! method object `|(object operand)
-**! method object `|(array(int) color)
-**! method object `|(int value)
-**!	makes a new image out of the maximum pixels values
-**!
-**! returns the new image object
-**!
-**! arg object operand
-**!	the other image to compare with;
-**!	the images must have the same size.
-**! arg array(int) color
-**!	an array in format ({r,g,b}), this is equal
-**!	to using an uniform-colored image.
-**! arg int value
-**!	equal to ({value,value,value}).
-**! see also: `-, `+, `&, `*, Image.Layer
-*/
+/*! @decl object `|(object operand)
+ *! @decl object `|(array(int) color)
+ *! @decl object `|(int value)
+ *!
+ *! makes a new image out of the maximum pixels values
+ *!
+ *! @param operand
+ *!   the other image to compare with;
+ *!   the images must have the same size.
+ *!
+ *! @param color
+ *!   an array in format ({r,g,b}), this is equal
+ *!   to using an uniform-colored image.
+ *!
+ *! @param value
+ *!   equal to ({value,value,value}).
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[`-], @[`+], @[`&], @[`*], @[Image.Layer]
+ */
 
 void image_operator_maximum(INT32 args)
 {
@@ -453,24 +480,29 @@ STANDARD_OPERATOR_HEADER("`| 'maximum'")
    push_object(o);
 }
 
-/*
-**! method object `&(object operand)
-**! method object `&(array(int) color)
-**! method object `&(int value)
-**!	makes a new image out of the minimum pixels values
-**!
-**! returns the new image object
-**!
-**! arg object operand
-**!	the other image to compare with;
-**!	the images must have the same size.
-**! arg array(int) color
-**!	an array in format ({r,g,b}), this is equal
-**!	to using an uniform-colored image.
-**! arg int value
-**!	equal to ({value,value,value}).
-**! see also: `-, `+, `|, `*, Image.Layer
-*/
+/*! @decl object `&(object operand)
+ *! @decl object `&(array(int) color)
+ *! @decl object `&(int value)
+ *!
+ *! makes a new image out of the minimum pixels values
+ *!
+ *! @param operand
+ *!   the other image to compare with;
+ *!   the images must have the same size.
+ *!
+ *! @param color
+ *!   an array in format ({r,g,b}), this is equal
+ *!   to using an uniform-colored image.
+ *!
+ *! @param value
+ *!   equal to ({value,value,value}).
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @seealso
+ *!   @[`-], @[`+], @[`|], @[`*], @[Image.Layer]
+ */
 
 void image_operator_minimum(INT32 args)
 {
@@ -496,47 +528,51 @@ STANDARD_OPERATOR_HEADER("`& 'minimum'")
 }
 
 
-/*
-**! method int `==(object operand)
-**! method int `==(array(int) color)
-**! method int `==(int value)
-**! method int `&lt;(object operand)
-**! method int `&lt;(array(int) color)
-**! method int `&lt;(int value)
-**! method int `>(object operand)
-**! method int `>(array(int) color)
-**! method int `>(int value)
-**!	Compares an image with another image or a color.
-**!
-**!	Comparision is strict and on pixel-by-pixel basis.
-**!	(Means if not all pixel r,g,b values are
-**!	correct compared with the corresponding
-**!	pixel values, 0 is returned.)
-**!
-**! returns true (1) or false (0).
-**!
-**! arg object operand
-**!	the other image to compare with;
-**!	the images must have the same size.
-**! arg array(int) color
-**!	an array in format ({r,g,b}), this is equal
-**!	to using an uniform-colored image.
-**! arg int value
-**!	equal to ({value,value,value}).
-**!
-**! see also: `-, `+, `|, `*, `&
-**!
-**! note:
-**!	`&lt; or `> on empty ("no image") image objects or images
-**!	with different size will result in an error.
-**!	`== is always true on two empty image objects and
-**!	always false if one and only one of the image objects
-**!	is empty or the images differs in size.
-**!
-**!	a>=b and a&lt;=b between objects is equal to !(a&lt;b) and !(a>b),
-**!	which may not be what you want (since both &lt; and > can return
-**!	false, comparing the same images).
-*/
+/*! @decl int `==(object operand)
+ *! @decl int `==(array(int) color)
+ *! @decl int `==(int value)
+ *! @decl int `<(object operand)
+ *! @decl int `<(array(int) color)
+ *! @decl int `<(int value)
+ *! @decl int `>(object operand)
+ *! @decl int `>(array(int) color)
+ *! @decl int `>(int value)
+ *!
+ *! Compares an image with another image or a color.
+ *!
+ *! Comparision is strict and on pixel-by-pixel basis.
+ *! (Means if not all pixel r,g,b values are
+ *! correct compared with the corresponding
+ *! pixel values, 0 is returned.)
+ *!
+ *! @param operand
+ *!   the other image to compare with;
+ *!   the images must have the same size.
+ *!
+ *! @param color
+ *!   an array in format ({r,g,b}), this is equal
+ *!   to using an uniform-colored image.
+ *!
+ *! @param value
+ *!   equal to ({value,value,value}).
+ *!
+ *! @returns
+ *!   true (1) or false (0).
+ *!
+ *! @note
+ *!   `< or `> on empty ("no image") image objects or images
+ *!   with different size will result in an error.
+ *!   `== is always true on two empty image objects and
+ *!   always false if one and only one of the image objects
+ *!   is empty or the images differs in size.
+ *!
+ *!   a>=b and a<=b between objects is equal to !(a<b) and !(a>b),
+ *!   which may not be what you want (since both < and > can return
+ *!   false, comparing the same images).
+ *!
+ *! @seealso
+ *!   @[`-], @[`+], @[`|], @[`*], @[`&]
+ */
 
 void image_operator_equal(INT32 args)
 {
@@ -783,26 +819,26 @@ void image_operator_greater(INT32 args)
 }
 
 
-/*
-**! method array(float) average()
-**! method array(int) min()
-**! method array(int) max()
-**! method array(int) sum()
-**! method array(float) sumf()
-**!     Gives back the average, minimum, maximum color value,
-**!	and the sum of all pixel's color value.
-**!
-**! note:
-**!	sum() values can wrap! Most systems only have 31 bits
-**!	available for positive integers. (Meaning, be careful
-**!	with images that have more than 8425104 pixels.)
-**!
-**!	average() and sumf() may also wrap, but on a line basis.
-**!	(Meaning, be careful with images that are wider
-**!      than 8425104 pixels.) These functions may have a precision
-**!	problem instead, during to limits in the 'double' C type and/or
-**!	'float' Pike type.
-*/
+/*! @decl array(float) average()
+ *! @decl array(int) min()
+ *! @decl array(int) max()
+ *! @decl array(int) sum()
+ *! @decl array(float) sumf()
+ *!
+ *! Gives back the average, minimum, maximum color value,
+ *! and the sum of all pixel's color value.
+ *!
+ *! @note
+ *!   sum() values can wrap! Most systems only have 31 bits
+ *!   available for positive integers. (Meaning, be careful
+ *!   with images that have more than 8425104 pixels.)
+ *!
+ *!   average() and sumf() may also wrap, but on a line basis.
+ *!   (Meaning, be careful with images that are wider
+ *!   than 8425104 pixels.) These functions may have a precision
+ *!   problem instead, during to limits in the 'double' C type and/or
+ *!   'float' Pike type.
+ */
 
 void image_average(INT32 args)
 {
@@ -966,20 +1002,20 @@ void image_max(INT32 args)
 }
 
 
-/*
-**! method array(int) find_min()
-**! method array(int) find_max()
-**! method array(int) find_min(int r,int g,int b)
-**! method array(int) find_max(int r,int g,int b)
-**!     Gives back the position of the minimum or maximum
-**!	pixel value, weighted to grey.
-**!
-**! arg int r
-**! arg int g
-**! arg int b
-**!     weight of color, default is r=87,g=127,b=41, same
-**!	as the <ref>grey</ref>() method.
-*/
+/*! @decl array(int) find_min()
+ *! @decl array(int) find_max()
+ *! @decl array(int) find_min(int r,int g,int b)
+ *! @decl array(int) find_max(int r,int g,int b)
+ *!
+ *! Gives back the position of the minimum or maximum
+ *! pixel value, weighted to grey.
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   weight of color, default is r=87,g=127,b=41, same
+ *!   as the @[grey]() method.
+ */
 
 static inline void getrgbl(rgbl_group *rgb,INT32 args_start,INT32 args,
                            char *name)
@@ -1087,3 +1123,9 @@ void image_find_max(INT32 args)
 
    f_aggregate(2);
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

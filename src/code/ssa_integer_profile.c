@@ -5,6 +5,10 @@
 || for more information.
 */
 
+#ifdef _MSC_VER
+#include <process.h>
+#endif
+
 /* Included by ssa_integer.c on backends with integer regions. Native code
  * increments these counters while holding the interpreter lock. Records own
  * their source names and outlive reclaimed programs, since generated code
@@ -50,6 +54,11 @@ static void integer_profile_report(void)
   unsigned INT64 total[PIKE_SSA_INTEGER_COUNTERS] = {0};
   unsigned INT64 fast_ops = 0;
   unsigned int i;
+#ifdef _MSC_VER
+  long pid = _getpid();
+#else
+  long pid = (long)getpid();
+#endif
   for (p = integer_profiles; p; p = p->next) {
     for (i = 0; i < PIKE_SSA_INTEGER_COUNTERS; i++)
       total[i] += p->count[i];
@@ -59,7 +68,7 @@ static void integer_profile_report(void)
           "entries=%" PRINTINT64 "u guards=%" PRINTINT64 "u "
           "overflows=%" PRINTINT64 "u fast=%" PRINTINT64 "u "
           "fast_ops=%" PRINTINT64 "u rejected=%" PRINTINT64 "u\n",
-          (long)getpid(), integer_profile_count,
+          pid, integer_profile_count,
           total[PIKE_SSA_INTEGER_ENTRIES], total[PIKE_SSA_INTEGER_GUARDS],
           total[PIKE_SSA_INTEGER_OVERFLOWS], total[PIKE_SSA_INTEGER_FAST],
           fast_ops, total[PIKE_SSA_INTEGER_REJECTED]);
@@ -72,7 +81,7 @@ static void integer_profile_report(void)
               "%" PRINTINT64 "u\t%" PRINTINT64 "u\t"
               "%s\t%u\t%s\t%" PRINTINT64 "d\t%s\t%u\n",
               rejected ? "rejection" : "region",
-              (long)getpid(), p->id, p->program, p->file,
+              pid, p->id, p->program, p->file,
               (INT64)p->line, (INT64)p->last_line,
               p->planner, p->ops, p->locals, p->stop,
               rejected ? rejected : p->count[PIKE_SSA_INTEGER_ENTRIES],

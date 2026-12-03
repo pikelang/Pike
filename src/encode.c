@@ -786,6 +786,9 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
         if (i != (INT32)i)
         {
           MP_INT tmp;
+#if SIZEOF_INT_TYPE > SIZEOF_LONG
+          int neg = i < 0;
+#endif
 
           code_entry(TAG_OBJECT, 2, data);
           ETRACE({
@@ -802,8 +805,6 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	   * a proper pike_string anyway.
 	   */
 #if SIZEOF_INT_TYPE > SIZEOF_LONG
-          int neg = i < 0;
-
           if (neg) i = -i;
           mpz_init (&tmp);
           mpz_import (&tmp, 1, 1, SIZEOF_INT_TYPE, 0, 0, &i);
@@ -1125,7 +1126,7 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	case T_INT:
 	  if(SUBTYPEOF(Pike_sp[-1]) == NUMBER_UNDEFINED)
 	  {
-	    int to_change = buffer_content_length(&data->buf);
+            size_t to_change = buffer_content_length(&data->buf);
 	    struct svalue tmp = entry_id;
 
 	    EDB(5,fprintf(stderr, "%*s(UNDEFINED)\n", data->depth, ""));
@@ -1482,7 +1483,7 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 
 	    /* Find insertion point of next inherit. */
 	    if (inherit_num < p->num_inherits) {
-	      d_max = p->inherits[inherit_num].identifier_ref_offset;
+              d_max = (int)p->inherits[inherit_num].identifier_ref_offset;
 	    }
 
 	    EDB (4, fprintf (stderr, "%*sencode: inherit_num: %d, d_max: %d\n",

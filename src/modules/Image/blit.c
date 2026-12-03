@@ -6,10 +6,11 @@
 
 #include "global.h"
 
-/*
-**! module Image
-**! class Image
-*/
+/*! @module Image
+ */
+
+/*! @class Image
+ */
 
 #include <math.h>
 #include <ctype.h>
@@ -244,21 +245,24 @@ void img_clone(struct image *newimg,struct image *img)
    newimg->rgb=img->rgb;
 }
 
-/*
-**! method object paste(object image)
-**! method object paste(object image,int x,int y)
-**!    Pastes a given image over the current image.
-**!
-**! returns the object called
-**!
-**! arg object image
-**!	image to paste (may be empty, needs to be an image object)
-**! arg int x
-**! arg int y
-**!	where to paste the image; default is 0,0
-**!
-**! see also: paste_mask, paste_alpha, paste_alpha_color
-*/
+/*! @decl object paste(object image)
+ *! @decl object paste(object image,int x,int y)
+ *!
+ *! Pastes a given image over the current image.
+ *!
+ *! @param image
+ *!   image to paste (may be empty, needs to be an image object)
+ *!
+ *! @param x
+ *! @param y
+ *!   where to paste the image; default is 0,0
+ *!
+ *! @returns
+ *!   the object called
+ *!
+ *! @seealso
+ *!   @[paste_mask], @[paste_alpha], @[paste_alpha_color]
+ */
 
 void image_paste(INT32 args)
 {
@@ -315,28 +319,32 @@ void image_paste(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object paste_alpha(object image,int alpha)
-**! method object paste_alpha(object image,int alpha,int x,int y)
-**!    	Pastes a given image over the current image, with
-**!    	the specified alpha channel value.
-**!
-**!    	An alpha channel value of 0 leaves nothing of the original
-**!     image in the paste area, 255 is meaningless and makes the
-**!	given image invisible.
-**!
-**! returns the object called
-**!
-**! arg object image
-**!	image to paste
-**! arg int alpha
-**!	alpha channel value
-**! arg int x
-**! arg int y
-**!	where to paste the image; default is 0,0
-**!
-**! see also: paste_mask, paste, paste_alpha_color
-*/
+/*! @decl object paste_alpha(object image,int alpha)
+ *! @decl object paste_alpha(object image,int alpha,int x,int y)
+ *!
+ *! Pastes a given image over the current image, with
+ *! the specified alpha channel value.
+ *!
+ *! An alpha channel value of 0 leaves nothing of the original
+ *! image in the paste area, 255 is meaningless and makes the
+ *! given image invisible.
+ *!
+ *! @param image
+ *!   image to paste
+ *!
+ *! @param alpha
+ *!   alpha channel value
+ *!
+ *! @param x
+ *! @param y
+ *!   where to paste the image; default is 0,0
+ *!
+ *! @returns
+ *!   the object called
+ *!
+ *! @seealso
+ *!   @[paste_mask], @[paste], @[paste_alpha_color]
+ */
 
 void image_paste_alpha(INT32 args)
 {
@@ -399,29 +407,33 @@ void image_paste_alpha(INT32 args)
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object paste_mask(object image,object mask)
-**! method object paste_mask(object image,object mask,int x,int y)
-**!    Pastes a given image over the current image,
-**!    using the given mask as opaque channel.
-**!
-**!    A pixel value of 255 makes the result become a pixel
-**!    from the given image, 0 doesn't change anything.
-**!
-**!    The masks red, green and blue values are used separately.
-**!
-**! returns the object called
-**!
-**! arg object image
-**!	image to paste
-**! arg object mask
-**!	mask image
-**! arg int x
-**! arg int y
-**!	where to paste the image; default is 0,0
-**!
-**! see also: paste, paste_alpha, paste_alpha_color
-*/
+/*! @decl object paste_mask(object image,object mask)
+ *! @decl object paste_mask(object image,object mask,int x,int y)
+ *!
+ *! Pastes a given image over the current image,
+ *! using the given mask as opaque channel.
+ *!
+ *! A pixel value of 255 makes the result become a pixel
+ *! from the given image, 0 doesn't change anything.
+ *!
+ *! The masks red, green and blue values are used separately.
+ *!
+ *! @param image
+ *!   image to paste
+ *!
+ *! @param mask
+ *!   mask image
+ *!
+ *! @param x
+ *! @param y
+ *!   where to paste the image; default is 0,0
+ *!
+ *! @returns
+ *!   the object called
+ *!
+ *! @seealso
+ *!   @[paste], @[paste_alpha], @[paste_alpha_color]
+ */
 
 void image_paste_mask(INT32 args)
 {
@@ -497,36 +509,40 @@ CHRONO("image_paste_mask end");
    ref_push_object(THISOBJ);
 }
 
-/*
-**! method object paste_alpha_color(object mask)
-**! method object paste_alpha_color(object mask,int x,int y)
-**! method object paste_alpha_color(object mask,int r,int g,int b)
-**! method object paste_alpha_color(object mask,int r,int g,int b,int x,int y)
-**! method object paste_alpha_color(object mask,Color color)
-**! method object paste_alpha_color(object mask,Color color,int x,int y)
-**!    Pastes a given color over the current image,
-**!    using the given mask as opaque channel.
-**!
-**!    A pixel value of 255 makes the result become the color given,
-**!    0 doesn't change anything.
-**!
-**!    The masks red, green and blue values are used separately.
-**!    If no color are given, the current is used.
-**!
-**! returns the object called
-**!
-**! arg object mask
-**!     mask image
-**! arg int r
-**! arg int g
-**! arg int b
-**!     what color to paint with; default is current
-**! arg int x
-**! arg int y
-**!     where to paste the image; default is 0,0
-**!
-**! see also: paste_mask, paste_alpha, paste_alpha_color
-*/
+/*! @decl object paste_alpha_color(object mask)
+ *! @decl object paste_alpha_color(object mask,int x,int y)
+ *! @decl object paste_alpha_color(object mask,int r,int g,int b)
+ *! @decl object paste_alpha_color(object mask,int r,int g,int b,int x,int y)
+ *! @decl object paste_alpha_color(object mask,Color color)
+ *! @decl object paste_alpha_color(object mask,Color color,int x,int y)
+ *!
+ *! Pastes a given color over the current image,
+ *! using the given mask as opaque channel.
+ *!
+ *! A pixel value of 255 makes the result become the color given,
+ *! 0 doesn't change anything.
+ *!
+ *! The masks red, green and blue values are used separately.
+ *! If no color are given, the current is used.
+ *!
+ *! @param mask
+ *!   mask image
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   what color to paint with; default is current
+ *!
+ *! @param x
+ *! @param y
+ *!   where to paste the image; default is 0,0
+ *!
+ *! @returns
+ *!   the object called
+ *!
+ *! @seealso
+ *!   @[paste_mask], @[paste_alpha], @[paste_alpha_color]
+ */
 
 void image_paste_alpha_color(INT32 args)
 {
@@ -610,3 +626,9 @@ void img_box(INT32 x1,INT32 y1,INT32 x2,INT32 y2)
    if (y1<0) y1 = 0;
    img_box_nocheck(MAXIMUM(x1,0),MAXIMUM(y1,0),MINIMUM(x2,THIS->xsize-1),MINIMUM(y2,THIS->ysize-1));
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

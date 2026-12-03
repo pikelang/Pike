@@ -4,28 +4,30 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! submodule ILBM
-**!
-**!	This submodule keep the ILBM encode/decode capabilities
-**!	of the <ref>Image</ref> module.
-**!
-**! ILBM is a subtype of the Interchange File Format (IFF) used for
-**! storing picture data. ILBM stands for InterLeaved BitMap which
-**! refers to the way the pictures are stored. The image data is
-**! stored as a varying number of bitplanes, each storing one bit of
-**! data for each pixel in the image. The format supports horizontal
-**! and vertical RLE (Run Length Encoding) compression.
-**!
-**! The format also natively supports images using the somewhat
-**! esoteric image modes of the original Commodore Amiga, such as HAM
-**! (Hold And Modify)
-**!
-**! The format was commonly used for images on the Amiga.
-**!
-**! see also: Image, Image.Image, Image.Colortable
-*/
+/*! @module Image
+ */
+
+/*! @module ILBM
+ *!
+ *! This submodule keep the ILBM encode/decode capabilities
+ *! of the @[Image] module.
+ *!
+ *! ILBM is a subtype of the Interchange File Format (IFF) used for
+ *! storing picture data. ILBM stands for InterLeaved BitMap which
+ *! refers to the way the pictures are stored. The image data is
+ *! stored as a varying number of bitplanes, each storing one bit of
+ *! data for each pixel in the image. The format supports horizontal
+ *! and vertical RLE (Run Length Encoding) compression.
+ *!
+ *! The format also natively supports images using the somewhat
+ *! esoteric image modes of the original Commodore Amiga, such as HAM
+ *! (Hold And Modify)
+ *!
+ *! The format was commonly used for images on the Amiga.
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Image], @[Image.Colortable]
+ */
 #include "global.h"
 
 #include "stralloc.h"
@@ -80,25 +82,24 @@ struct BMHD {
 
 /** decoding *****************************************/
 
-/*
-**! method array __decode();
-**!     Decodes an ILBM image structure down to chunks and
-**!     returns an array containing the ILBM structure;
-**!
-**!     <pre>
-**!	({int xsize,int ysize,      // 0: size of image drawing area
-**!	  string bitmapheader,      // 2: BMHD chunk
-**!	  void|string colortable,   // 3: opt. colortable chunk (CMAP)
-**!	  void|string colormode,    // 4: opt. colormode chunk (CAMG)
-**!	  string body,		    // 5: BODY chunk
-**!	  mapping more_chunks})	    // 6: mapping with other chunks
-**!	</pre>
-**!
-**! returns the above array
-**!
-**! note
-**!	May throw errors if the ILBM header is incomplete or illegal.
-*/
+/*! @decl array __decode();
+ *!
+ *! Decodes an ILBM image structure down to chunks and
+ *! @pre{
+ *! ({int xsize,int ysize,      // 0: size of image drawing area
+ *!   string bitmapheader,      // 2: BMHD chunk
+ *!   void|string colortable,   // 3: opt. colortable chunk (CMAP)
+ *!   void|string colormode,    // 4: opt. colormode chunk (CAMG)
+ *!   string body,              // 5: BODY chunk
+ *!   mapping more_chunks})     // 6: mapping with other chunks
+ *! @}
+ *!
+ *! @returns
+ *!   the above array
+ *!
+ *! @note
+ *!   May throw errors if the ILBM header is incomplete or illegal.
+ */
 
 static void image_ilbm___decode(INT32 args)
 {
@@ -153,22 +154,21 @@ static void image_ilbm___decode(INT32 args)
 }
 
 
-/*
-**! method mapping _decode(string|array data)
-**! 	Decode an ILBM image file.
-**!
-**!     Result is a mapping,
-**!	<pre>
-**!	([
-**!	   "image": object image,
-**!
-**!        ... more ...
-**!     ])
-**!	</pre>
-**!
-**!	<tt>image</tt> is the stored image.
-**!
-*/
+/*! @decl mapping _decode(string|array data)
+ *!
+ *! Decode an ILBM image file.
+ *!
+ *! Result is a mapping,
+ *! @pre{
+ *! ([
+ *!    "image": object image,
+ *!
+ *!    ... more ...
+ *! ])
+ *! @}
+ *!
+ *! @tt{image@} is the stored image.
+ */
 
 static void parse_bmhd(struct BMHD *bmhd, unsigned char *s, ptrdiff_t len)
 {
@@ -553,21 +553,23 @@ static void image_ilbm__decode(INT32 args)
 }
 
 
-/*
-**! method object decode(string data)
-**! method object decode(array _decoded)
-**! method object decode(array __decoded)
-**!	Decodes ILBM data and creates an image object.
-**!
-**! see also: encode
-**!
-**! note
-**!	This function may throw errors upon illegal ILBM data.
-**!	This function uses <ref>__decode</ref> and
-**!	<ref>_decode</ref> internally.
-**!
-**! returns the decoded image as an image object
-*/
+/*! @decl object decode(string data)
+ *! @decl object decode(array _decoded)
+ *! @decl object decode(array __decoded)
+ *!
+ *! Decodes ILBM data and creates an image object.
+ *!
+ *! @returns
+ *!   the decoded image as an image object
+ *!
+ *! @note
+ *!   This function may throw errors upon illegal ILBM data.
+ *!   This function uses @[__decode] and
+ *!   @[_decode] internally.
+ *!
+ *! @seealso
+ *!   @[encode]
+ */
 
 void img_ilbm_decode(INT32 args)
 {
@@ -601,26 +603,26 @@ void img_ilbm_decode(INT32 args)
 
 /** encoding *****************************************/
 
-/*
-**! method string encode(object image)
-**! method string encode(object image, mapping options)
-**! 	Encodes an ILBM image.
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero or more encoding options:
-**!
-**!	<pre>
-**!	normal options:
-**!	    "alpha":image object
-**!		Use this image as mask
-**!		(Note: ILBM mask is boolean.
-**!		 The values are calculated by (r+2g+b)/4>=128.)
-**!
-**!	    "palette":colortable object
-**!		Use this as palette for pseudocolor encoding
-**!
-**!	</pre>
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode(object image, mapping options)
+ *!
+ *! Encodes an ILBM image.
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero or more encoding options:
+ *!
+ *! @pre{
+ *! normal options:
+ *!     "alpha":image object
+ *!         Use this image as mask
+ *!         (Note: ILBM mask is boolean.
+ *!          The values are calculated by (r+2g+b)/4>=128.)
+ *!
+ *!     "palette":colortable object
+ *!         Use this as palette for pseudocolor encoding
+ *!
+ *! @}
+ */
 
 static struct pike_string *make_bmhd(struct BMHD *bmhd)
 {
@@ -865,3 +867,9 @@ void exit_image_ilbm(void)
   for(n=0; n<4; n++)
     free_svalue(&string_[n]);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

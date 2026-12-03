@@ -187,6 +187,71 @@ test_any_equal([[
   return res;
 ]], ({ ([ "a":"1", "b":"2" ]), 1, 1, 1 }))
 
+dnl GDBM 1.15 introduced bucket validation. Earlier versions can treat
+dnl the corrupted buckets in this test as empty.
+cond_begin([[ Gdbm["__HAVE_BUCKET_VALIDATION__"] ]])
+test_any_equal([[
+  string path = "gdbm_corrupt.gdbm";
+  rm(path);
+  object db = Gdbm.DB(path);
+  for (int i = 0; i < 2000; i++) db->store("key" + i, "x" * 200);
+  db->close();
+  db = Gdbm.DB(path, "r");
+  Stdio.File f = Stdio.File(path, "rw");
+  int size = f->stat()->size;
+  if (size <= 4096 || f->seek(4096) != 4096 ||
+      f->write("\xff" * (size - 4096)) != size - 4096)
+    error("Could not corrupt the GDBM test database.\n");
+  f->close();
+  mixed err;
+  for (int i = 0; i < 2000 && !err; i++)
+    err = catch { db->fetch("key" + i); };
+  array res = ({ !!err, !!catch { db->fetch("key1"); },
+                 !!catch { foreach(db; string k; string v); } });
+  db->close();
+  rm(path);
+  return res;
+]], ({ 1, 1, 1 }))
+cond_end // Bucket validation
+
+dnl Closing a database while other threads use it gives "not open"
+dnl errors in those threads instead of crashing.
+cond_resolv(Thread.Thread, [[
+  test_any([[
+    string path = "gdbm_close_race.gdbm";
+    int other_errors;
+    for (int r = 0; r < 50; r++) {
+      rm(path);
+      object db = Gdbm.DB(path);
+      for (int i = 0; i < 100; i++) db->store("k" + i, "v" + i);
+      array threads = ({});
+      for (int t = 0; t < 4; t++)
+        threads += ({ Thread.Thread(lambda() {
+          for (int i = 0; i < 1000; i++) {
+            mixed err = catch {
+              switch (i % 4) {
+              case 0: db->fetch("k" + (i % 100)); break;
+              case 1: db->store("x" + i, "y"); break;
+              case 2: foreach(db; string k; string v) break; break;
+              case 3: db->firstkey(); break;
+              }
+            };
+            if (err) {
+              if (!has_value(describe_error(err), "not open"))
+                other_errors++;
+              return;
+            }
+          }
+        }) });
+      sleep(0.001 * random(5));
+      db->close();
+      threads->wait();
+    }
+    rm(path);
+    return other_errors;
+  ]], 0)
+]])
+
 cond_end // Gdbm
 
 END_MARKER

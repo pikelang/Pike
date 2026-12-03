@@ -1,13 +1,7 @@
 /* -*- mode: Pike; c-basic-offset: 3; -*- */
 
-//!
-//! module Calendar
-//! submodule YMD
-//!
 //! base for all Roman-kind of Calendars,
 //! ie, one with years, months, weeks and days
-//!
-//! inherits Time
 
 #charset utf-8
 #pike __REAL_VERSION__
@@ -100,20 +94,22 @@ protected constant deltat_polynomials = ({
      -20.0, 0.0, 32.0, }),
 });
 
-//! method float deltat(int unadjusted_utc)
+//! @decl float deltat(int unadjusted_utc)
+//!
 //! Terrestrial Dynamical Time difference from standard time.
 //!
-//! returns
+//! @returns
 //!   An approximation of the difference between TDT and UTC
 //!   in fractional seconds at the specified time.
 //!
-//! The zero point is 1901-06-25T14:23:01 UTC
-//! (unix time -2162281019), ie the accumulated number
-//! of leap seconds since then is returned.
+//!   The zero point is 1901-06-25T14:23:01 UTC
+//!   (unix time -2162281019), ie the accumulated number
+//!   of leap seconds since then is returned.
 //!
-//! note
+//! @note
 //!   The function is based on polynomials provided by NASA,
 //!   and the result may differ from actual for dates after 2004.
+
 float deltat(int unadjusted_utc)
 {
   // Approximation of the year. This ought to be good enough for
@@ -144,11 +140,9 @@ float deltat(int unadjusted_utc)
 }
 
 //------------------------------------------------------------------------
-//! class YMD
-//! 	Base (virtual) time period of the Roman-kind of calendar.
-//! inherits TimeRange
 //------------------------------------------------------------------------
 
+//! Base (virtual) time period of the Roman-kind of calendar.
 class YMD
 {
    inherit TimeRange;
@@ -222,38 +216,43 @@ class YMD
 
 // --- query
 
-//! method float fraction_no()
-//! method int hour_no()
-//! method int julian_day()
-//! method int leap_year()
-//! method int minute_no()
-//! method int month_day()
-//! method int month_days()
-//! method int month_no()
-//! method int second_no()
-//! method int utc_offset()
-//! method int week_day()
-//! method int week_no()
-//! method int year_day()
-//! method int year_no()
-//! method string month_name()
-//! method string month_shortname()
-//! method string month_day_name()
-//! method string week_day_name()
-//! method string week_day_shortname()
-//! method string week_name()
-//! method string year_name()
-//! method string tzname()
-//! method string tzname_iso()
+//! @decl float fraction_no()
+//! @decl int hour_no()
+//! @decl int julian_day()
+//! @decl int leap_year()
+//! @decl int minute_no()
+//! @decl int month_day()
+//! @decl int month_days()
+//! @decl int month_no()
+//! @decl int second_no()
+//! @decl int utc_offset()
+//! @decl int week_day()
+//! @decl int week_no()
+//! @decl int year_day()
+//! @decl int year_no()
+//! @decl string month_name()
+//! @decl string month_shortname()
+//! @decl string month_day_name()
+//! @decl string week_day_name()
+//! @decl string week_day_shortname()
+//! @decl string week_name()
+//! @decl string year_name()
+//! @decl string tzname()
+//! @decl string tzname_iso()
+//!
+//! Get information about the start of the time period, like its
+//! julian day, the number or name of its month or weekday, or the
+//! name of its timezone. The names are language dependent.
 
    int julian_day()
    {
       return jd;
    }
 
-//! method int unix_time()
-//!     Returns the unix time integer corresponding to the start
-//!	of the time range object. (An unix time integer is UTC.)
+//! @decl int unix_time()
+//!
+//! Returns the unix time integer corresponding to the start
+//! of the time range object. (An unix time integer is UTC.)
 
    int unix_time()
    {
@@ -382,44 +381,44 @@ class YMD
    int second_no() { return 0; }
    float fraction_no() { return 0.0; }
 
-//! method mapping datetime()
-//!     This gives back a mapping with the relevant
-//!	time information (representing the start of the period);
-//!	<pre>
-//!	 ([ "year":     int        // year number (2000 AD=2000, 1 BC==0)
-//!	    "month":    int(1..)   // month of year
-//!	    "day":      int(1..)   // day of month
-//!	    "yearday":  int(0..)   // day of year
-//!	    "week":	int(1..)   // week of year
-//!	    "week_day": int(0..)   // day of week
-//!	    "timezone": int        // offset to utc, including dst
+//! @decl mapping datetime()
 //!
-//!	    "unix":     int        // unix time
-//!	    "julian":   int        // julian day
-//!      // for compatibility:
-//!	    "hour":     0          // hour of day, including dst
-//!	    "minute":   0          // minute of hour
-//!	    "second":   0          // second of minute
-//!	    "fraction": 0.0        // fraction of second
-//!	 ]);
-//!	</pre>
+//! This gives back a mapping with the relevant
+//! time information (representing the start of the period);
+//! @pre{
+//!  ([ "year":     int        // year number (2000 AD=2000, 1 BC==0)
+//!     "month":    int(1..)   // month of year
+//!     "day":      int(1..)   // day of month
+//!     "yearday":  int(0..)   // day of year
+//!     "week":     int(1..)   // week of year
+//!     "week_day": int(0..)   // day of week
+//!     "timezone": int        // offset to utc, including dst
 //!
-//! note:
-//!	Day of week is compatible with old versions,
-//!	ie, 0 is sunday, 6 is saturday, so it shouldn't be
-//!	used to calculate the day of the week with the given
-//!	week number. Year day is also backwards compatible,
-//!	ie, one (1) less then from the year_day() function.
+//!     "unix":     int        // unix time
+//!     "julian":   int        // julian day
+//!  // for compatibility:
+//!     "hour":     0          // hour of day, including dst
+//!     "minute":   0          // minute of hour
+//!     "second":   0          // second of minute
+//!     "fraction": 0.0        // fraction of second
+//!  ]);
+//! @}
 //!
-//! note:
-//!     If this function is called in a Week object that begins with
-//!     the first week of a year, it returns the previous year if that
-//!     is where the week starts. To keep the representation
-//!     unambiguous, the returned week number is then one more than
-//!     the number of weeks in that year.
+//! @note
+//!   Day of week is compatible with old versions,
+//!   ie, 0 is sunday, 6 is saturday, so it shouldn't be
+//!   used to calculate the day of the week with the given
+//!   week number. Year day is also backwards compatible,
+//!   ie, one (1) less than from the year_day() function.
 //!
-//!     E.g. Week(2008,1)->datetime() will return year 2007 and week
-//!     53 since the first week of 2008 starts in 2007.
+//!   If this function is called in a Week object that begins with
+//!   the first week of a year, it returns the previous year if that
+//!   is where the week starts. To keep the representation
+//!   unambiguous, the returned week number is then one more than
+//!   the number of weeks in that year.
+//!
+//!   E.g. Week(2008,1)->datetime() will return year 2007 and week
+//!   53 since the first week of 2008 starts in 2007.
 
    mapping datetime(void|int skip_stuff)
    {
@@ -464,64 +463,96 @@ class YMD
 
 // --- string format ----
 
-//! method string format_iso_ymd();
-//! method string format_ymd();
-//! method string format_ymd_short();
-//! method string format_ymd_xshort();
-//! method string format_mdy();
-//! method string format_iso_week();
-//! method string format_iso_week_short();
-//! method string format_week();
-//! method string format_week_short();
-//! method string format_month();
-//! method string format_month_short();
-//! method string format_iso_time();
-//! method string format_time();
-//! method string format_time_short();
-//! method string format_time_xshort();
-//! method string format_mtime();
-//! method string format_xtime();
-//! method string format_tod();
-//! method string format_todz();
-//! method string format_xtod();
-//! method string format_mod();
-//!	Format the object into nice strings;
-//!	<pre>
-//!	iso_ymd        "2000-06-02 (Jun) -W22-5 (Fri)" [2]
-//!	ext_ymd        "Friday, 2 June 2000" [2]
-//!     ymd            "2000-06-02"
-//!     ymd_short      "20000602"
-//!     ymd_xshort     "000602" [1]
-//!	iso_week       "2000-W22"
-//!	iso_week_short "2000W22"
-//!	week           "2000-w22" [2]
-//!	week_short     "2000w22" [2]
-//!	month          "2000-06"
-//!	month_short    "200006" [1]
-//!	iso_time       "2000-06-02 (Jun) -W22-5 (Fri) 00:00:00 UTC+1" [2]
-//!	ext_time       "Friday, 2 June 2000, 00:00:00" [2]
-//!	ctime          "Fri Jun  2 00:00:00 2000\n" [2] [3]
-//!	http           "Fri, 02 Jun 2000 00:00:00 GMT" [4]
-//!     time           "2000-06-02 00:00:00"
-//!	time_short     "20000602 00:00:00"
-//!	time_xshort    "000602 00:00:00"
-//!	iso_short      "2000-06-02T00:00:00"
-//!     mtime          "2000-06-02 00:00"
-//!     xtime          "2000-06-02 00:00:00.000000"
-//!     tod            "00:00:00"
-//!     tod_short      "000000"
-//!     todz           "00:00:00 CET"
-//!     todz_iso       "00:00:00 UTC+1"
-//!     xtod           "00:00:00.000000"
-//!     mod            "00:00"
-//!	</pre>
-//!	<tt>[1]</tt> note conflict (think 1 February 2003)
-//!	<br><tt>[2]</tt> language dependent
-//!	<br><tt>[3]</tt> as from the libc function ctime()
-//!	<br><tt>[4]</tt> as specified by the HTTP standard;
-//!	not language dependent.
+//! @decl string format_iso_ymd()
+//! @decl string format_ext_ymd()
+//! @decl string format_ymd()
+//! @decl string format_ymd_short()
+//! @decl string format_ymd_xshort()
+//! @decl string format_mdy()
+//! @decl string format_iso_week()
+//! @decl string format_iso_week_short()
+//! @decl string format_week()
+//! @decl string format_week_short()
+//! @decl string format_month()
+//! @decl string format_month_short()
+//! @decl string format_iso_time()
+//! @decl string format_ext_time()
+//! @decl string format_ext_time_short()
+//! @decl string format_ctime()
+//! @decl string format_http()
+//! @decl string format_time()
+//! @decl string format_time_short()
+//! @decl string format_time_xshort()
+//! @decl string format_iso_short()
+//! @decl string format_mtime()
+//! @decl string format_xtime()
+//! @decl string format_tod()
+//! @decl string format_tod_short()
+//! @decl string format_todz()
+//! @decl string format_todz_iso()
+//! @decl string format_xtod()
+//! @decl string format_mod()
+//! @decl string format_nice()
+//! @decl string format_nicez()
+//! @decl string format_smtp()
+//! @decl string format_commonlog()
 //!
-//!	The iso variants aim to be compliant with ISO-8601.
+//! Format the object into nice strings. These are the formats
+//! of the day 2 Jun 2000 in the Europe/Stockholm timezone:
+//! @pre{
+//! iso_ymd        "2000-06-02 (Jun) -W22-5 (Fri)" [2]
+//! ext_ymd        "Friday, 2 June 2000" [2]
+//! ymd            "2000-06-02"
+//! ymd_short      "20000602"
+//! ymd_xshort     "000602" [1]
+//! mdy            "6/2/00" [1]
+//! iso_week       "2000-W22"
+//! iso_week_short "200022"
+//! week           "2000-w22" [2]
+//! week_short     "2000w22" [2]
+//! month          "2000-06"
+//! month_short    "200006" [1]
+//! iso_time       "2000-06-02 (Jun) -W22-5 (Fri) 00:00:00 UTC+2" [2]
+//! ext_time       "Friday, 2 June 2000 00:00:00" [2]
+//! ext_time_short "Fri, 2 Jun 2000 00:00:00 CEST" [2]
+//! ctime          "Fri Jun  2 00:00:00 2000\n" [2] [3]
+//! http           "Thu, 01 Jun 2000 22:00:00 GMT" [4]
+//! time           "2000-06-02 00:00:00"
+//! time_short     "20000602 00:00:00"
+//! time_xshort    "000602 00:00:00"
+//! iso_short      "20000602T00:00:00"
+//! mtime          "2000-06-02 00:00"
+//! xtime          "2000-06-02 00:00:00.000000"
+//! tod            "00:00:00"
+//! tod_short      "000000"
+//! todz           "00:00:00 CEST"
+//! todz_iso       "00:00:00 UTC+2"
+//! xtod           "00:00:00.000000"
+//! mod            "00:00"
+//! nice           "2 Jun 2000" [2] [5]
+//! nicez          "2 Jun 2000 CEST" [2] [5]
+//! smtp           "Fri, 2 Jun 2000 00:00:00 +0200" [6]
+//! commonlog      "02/Jun/2000:00:00:00 +0200" [2]
+//! @}
+//! @tt{[1]@} note conflict (think 1 February 2003)
+//!
+//! @tt{[2]@} language dependent
+//!
+//! @tt{[3]@} as from the libc function ctime()
+//!
+//! @tt{[4]@} as specified by the HTTP standard;
+//! this is always in GMT, ie, UTC. The timezone calculations
+//! needed will be executed implicitly. It is not language
+//! dependent.
+//!
+//! @tt{[5]@} adaptive to type and with special cases
+//! for yesterday, tomorrow and other years
+//!
+//! @tt{[6]@} as seen in Date: headers in mails
+//!
+//! The iso variants aim to be compliant with ISO-8601,
+//! except @tt{iso_week_short@}, which isn't the ISO 8601
+//! basic format (@tt{2000W22@}).
 
    string format_iso_ymd()
    {
@@ -553,6 +584,10 @@ class YMD
 
    string format_http()
    {
+      // HTTP dates are in GMT, so a day in another timezone
+      // doesn't start at 00:00:00 GMT.
+      if (utc_offset()) return second()->format_http();
+
       if (wd==CALUNKNOWN) make_week();
       if (md==CALUNKNOWN) make_month();
 
@@ -570,9 +605,9 @@ class YMD
       if (md==CALUNKNOWN) make_month();
 
       return
-         sprintf("%s, %d %s %d 00:00:00 GMT",
-                     week_day_shortname(),
-		     month_day(),month_shortname(),y);
+         sprintf("%s, %d %s %d %s",
+                 week_day_shortname(),
+                 month_day(),month_shortname(),y,format_todz());
    }
 
    string format_ymd()
@@ -584,7 +619,7 @@ class YMD
    string format_mdy()
    {
       if (m==CALUNKNOWN) make_month();
-      return sprintf("%d/%d/%d",m,md,y%100);
+      return sprintf("%d/%d/%02d",m,md,y%100);
    }
 
    string format_ymd_short()
@@ -637,7 +672,7 @@ class YMD
 
    string format_iso_time()
    {
-      return format_iso_ymd()+" 00:00:00";
+      return format_iso_ymd()+" "+format_todz_iso();
    }
 
    string format_ext_time()
@@ -867,13 +902,15 @@ class YMD
 
 // days
 
-//! method int number_of_days()
-//!	Get the number of days in the current range.
+//! @decl int number_of_days()
+//!
+//! Get the number of days in the current range.
 
    int number_of_days();
 
-//! method array(Day) days(int|void from, int|void to)
-//!	Get the days in the current range.
+//! @decl array(Day) days(int|void from, int|void to)
+//!
+//! Get the days in the current range.
 
    array(cDay) days(void|int from, void|int to)
    {
@@ -921,11 +958,12 @@ class YMD
       return res;
    }
 
-//! method Day day()
-//! method Day day(int n)
-//!	Get day number n in the current range.
+//! @decl Day day()
+//! @decl Day day(int n)
 //!
-//!     If n is negative, it is counted from the end of the range.
+//! Get day number n in the current range.
+//!
+//! If n is negative, it is counted from the end of the range.
 
    cDay day(int m = 1, mixed... ignored)
    {
@@ -968,8 +1006,10 @@ class YMD
 		 { return Month("ymd_ym",rules,y,x,1); });
    }
 
-   //! method Month month()
-   //! method Month month(int n)
+   //! @decl Month month()
+   //! @decl Month month(int n)
+   //!
+   //! Get the first or @i{n@}th month of the time period.
 
    cMonth month(int ... mp)
    {
@@ -1016,8 +1056,10 @@ class YMD
 		 { return Week("ymd_yw",rules,wy,x,1); });
    }
 
-   //! method Week	week()
-   //! method Week	week(int n)
+   //! @decl Week    week()
+   //! @decl Week    week(int n)
+   //!
+   //! Get the first or @i{n@}th week of the time period.
 
    cWeek week(int ... mp)
    {
@@ -1114,23 +1156,28 @@ class YMD
       return z;
    }
 
-//! method Second second()
-//! method Second second(int n)
-//! method Minute minute(int hour,int minute,int second)
-//! method array(Second) seconds()
-//! method array(Second) seconds(int first,int last)
-//! method int number_of_seconds()
-//! method Minute minute()
-//! method Minute minute(int n)
-//! method Minute minute(int hour,int minute)
-//! method array(Minute) minutes()
-//! method array(Minute) minutes(int first,int last)
-//! method int number_of_minutes()
-//! method Hour hour()
-//! method Hour hour(int n)
-//! method array(Hour) hours()
-//! method array(Hour) hours(int first,int last)
-//! method int number_of_hours()
+//! @decl Second second()
+//! @decl Second second(int n)
+//! @decl Second second(int hour,int minute,int second)
+//! @decl array(Second) seconds()
+//! @decl array(Second) seconds(int first,int last)
+//! @decl int number_of_seconds()
+//! @decl Minute minute()
+//! @decl Minute minute(int n)
+//! @decl Minute minute(int hour,int minute)
+//! @decl array(Minute) minutes()
+//! @decl array(Minute) minutes(int first,int last)
+//! @decl int number_of_minutes()
+//! @decl Hour hour()
+//! @decl Hour hour(int n)
+//! @decl array(Hour) hours()
+//! @decl array(Hour) hours(int first,int last)
+//! @decl int number_of_hours()
+//!
+//! Get the time of day units of the time period, like
+//! for @[Time.TimeofDay]. @expr{minute(hour, minute)@} and
+//! @expr{second(hour, minute, second)@} get a unit by its time
+//! of day.
 
    int number_of_hours() { return (number_of_seconds()+3599)/3600; }
    cHour hour(void|int n) { return get_unit("hour",n); }
@@ -1242,32 +1289,33 @@ class YMD
 }
 
 //------------------------------------------------------------------------
-//! class Year
-//! 	This is the time period of a year.
-//! inherits TimeRange
-//! inherits YMD
+
+//! @class Year
+//! This is the time period of a year.
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cYear) Year=cYear;
 class cYear
 {
+//! @endignore
    inherit YMD;
 
    constant is_year=1;
 
 // ---
 
+//! @decl void create("unix",int unix_time)
+//! @decl void create("julian",int|float julian_day)
+//! @decl void create(int year)
+//! @decl void create(string year)
+//! @decl void create(TimeRange range)
 //!
-//! method void create("unix",int unix_time)
-//! method void create("julian",int|float julian_day)
-//! method void create(int year)
-//! method void create(string year)
-//! method void create(TimeRange range)
-//!	It's possible to create the standard year
-//!	by using three different methods; either the normal
-//!	way - from standard unix time or the julian day,
-//!	and also, for more practical use, from the year number.
-//!
+//! It's possible to create the standard year
+//! by using three different methods; either the normal
+//! way - from standard unix time or the julian day,
+//! and also, for more practical use, from the year number.
 
    protected void create(mixed ...args)
    {
@@ -1495,17 +1543,18 @@ class cYear
 
    int number_of_weeks();
 
-//! method Month month()
-//! method Month month(int n)
-//! method Month month(string name)
-//!	The Year type overloads the month() method,
-//!	so it is possible to get a specified month
-//!	by string:
+//! @decl Month month()
+//! @decl Month month(int n)
+//! @decl Month month(string name)
 //!
-//!	<tt>year-&gt;month("April")</tt>
+//! The Year type overloads the month() method,
+//! so it is possible to get a specified month
+//! by string:
 //!
-//!	The integer and no argument behavior is inherited
-//!	from <ref to=YMD.month>month</ref>().
+//! @tt{year->month("April")@}
+//!
+//! The integer and no argument behavior is inherited
+//! from @[month]().
 
    cMonth month(int|string ... mp)
    {
@@ -1523,23 +1572,23 @@ class cYear
 	 return ::month(@mp);
    }
 
-//! method Week	week()
-//! method Week	week(int n)
-//! method Week	week(string name)
-//!	The Year type overloads the week() method,
-//!	so it is possible to get a specified week
-//!	by name:
+//! @decl Week    week()
+//! @decl Week    week(int n)
+//! @decl Week    week(string name)
 //!
-//!	<tt>year-&gt;week("17")</tt>
-//!	<tt>year-&gt;week("w17")</tt>
+//! The Year type overloads the week() method,
+//! so it is possible to get a specified week
+//! by name:
 //!
-//!	The integer and no argument behavior is inherited
-//!	from <ref to=YMD.week>week</ref>().
+//! @tt{year->week("17")@}
+//! @tt{year->week("w17")@}
 //!
-//!	This is useful, since the first week of a year
-//!	not always (about half the years, in the ISO calendar)
-//!	is numbered '1'.
+//! The integer and no argument behavior is inherited
+//! from @[week]().
 //!
+//! This is useful, since the first week of a year
+//! not always (about half the years, in the ISO calendar)
+//! is numbered '1'.
 
    cWeek week(int|string ... mp)
    {
@@ -1562,17 +1611,25 @@ class cYear
    {
       return Year("ymd_y",r,y,yjd,n);
    }
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 
 // ----------------------------------------------------------------
-//! class Month
-//! inherits YMD
+
+//! @class Month
+//! The time period of a month.
+
 // ----------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cMonth) Month=cMonth;
 class cMonth
 {
+//! @endignore
    inherit YMD;
 
    constant is_month=1;
@@ -1831,56 +1888,61 @@ class cMonth
 // --- needs to be defined
 
    protected int months_to_month(int y,int m);
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 // ----------------------------------------------------------------
-//! class Week
-//!	The Calendar week represents a standard time period of
-//!	a week. In the Gregorian calendar, the standard week
-//!	starts on a sunday and ends on a saturday; in the ISO
-//!	calendar, it starts on a monday and ends on a sunday.
+
+//! @class Week
+//! The Calendar week represents a standard time period of
+//! a week. In the Gregorian calendar, the standard week
+//! starts on a sunday and ends on a saturday; in the ISO
+//! calendar, it starts on a monday and ends on a sunday.
 //!
-//!	The week are might not be aligned to the year, and thus
-//!	the week may cross year borders and the year of
-//!	the week might not be the same as the year of all the
-//!	days in the week. The basic rule is that the week year
-//!	is the year that has the most days in the week, but
-//!	since week number only is specified in the ISO calendar
-//!	- and derivates - the week number of most calendars
-//!	is the week number of most of the days in the ISO
-//!	calendar, which modifies this rule for the Gregorian calendar;
-//!	the week number and year is the same as for the ISO calendar,
-//!	except for the sundays.
+//! The week might not be aligned to the year, and thus
+//! the week may cross year borders and the year of
+//! the week might not be the same as the year of all the
+//! days in the week. The basic rule is that the week year
+//! is the year that has the most days in the week, but
+//! since week number only is specified in the ISO calendar
+//! - and derivates - the week number of most calendars
+//! is the week number of most of the days in the ISO
+//! calendar, which modifies this rule for the Gregorian calendar;
+//! the week number and year is the same as for the ISO calendar,
+//! except for the sundays.
 //!
-//!	When adding, moving and subtracting months
-//!	to a week, it falls back to using days.
+//! When adding, moving and subtracting months
+//! to a week, it falls back to using days.
 //!
-//!	When adding, moving or subtracting years,
-//!	if tries to place the moved week in the
-//!	resulting year.
-//!
-//! inherits YMD
+//! When adding, moving or subtracting years,
+//! it tries to place the moved week in the
+//! resulting year.
+
 // ----------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cWeek) Week=cWeek;
 class cWeek
 {
+//! @endignore
    inherit YMD;
 
    // Note: wy, w and wd are never CALUNKNOWN in this class.
 
    constant is_week=1;
 
+//! @decl void create("unix",int unix_time)
+//! @decl void create("julian",int|float julian_day)
+//! @decl void create(int year,int week)
 //!
-//! method void create("unix",int unix_time)
-//! method void create("julian",int|float julian_day)
-//! method void create(int year,int week)
-//!	It's possible to create the standard week
-//!	by using three different methods; either the normal
-//!	way - from standard unix time or the julian day,
-//!	and also, for more practical use, from year and week
-//!	number.
-//!
+//! It's possible to create the standard week
+//! by using three different methods; either the normal
+//! way - from standard unix time or the julian day,
+//! and also, for more practical use, from year and week
+//! number.
 
    protected void create(mixed ...args)
    {
@@ -2156,20 +2218,21 @@ class cWeek
 
    int number_of_days();
 
-//! method Day day()
-//! method Day day(int n)
-//! method Day day(string name)
-//!	The Week type overloads the day() method,
-//!	so it is possible to get a specified weekday
-//!	by string:
+//! @decl Day day()
+//! @decl Day day(int n)
+//! @decl Day day(string name)
 //!
-//!	<tt>week-&gt;day("sunday")</tt>
+//! The Week type overloads the day() method,
+//! so it is possible to get a specified weekday
+//! by string:
 //!
-//!	The integer and no argument behavior is inherited
-//!	from <ref to=YMD.day>day</ref>().
+//! @tt{week->day("sunday")@}
 //!
-//! note:
-//!	the weekday-from-string routine is language dependent.
+//! The integer and no argument behavior is inherited
+//! from @[day]().
+//!
+//! @note
+//!   the weekday-from-string routine is language dependent.
 
    cDay day(int|string ... mp)
    {
@@ -2195,32 +2258,40 @@ class cWeek
 // --- needs to be defined
 
    protected int weeks_to_week(int y,int m);
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 // ----------------------------------------------------------------
-//! class Day
-//! inherits YMD
+
+//! @class Day
+//! The time period of a day.
+
 // ----------------------------------------------------------------
 
+//! @ignore
 class cDay
 {
+//! @endignore
    inherit YMD;
 
    constant is_day=1;
    int nw;
 
+//! @decl void create("unix",int unix_time)
+//! @decl void create("julian",int|float julian_day)
+//! @decl void create(int year,int month,int day)
+//! @decl void create(int year,int year_day)
+//! @decl void create(int julian_day)
 //!
-//! method void create("unix",int unix_time)
-//! method void create("julian",int|float julian_day)
-//! method void create(int year,int month,int day)
-//! method void create(int year,int year_day)
-//! method void create(int julian_day)
-//!	It's possible to create the day
-//!	by using five different methods; either the normal
-//!	way - from standard unix time or the julian day,
-//!	and also, for more practical use, from year, month and day,
-//!	from year and day of year, and from julian day
-//!	without extra fuzz.
+//! It's possible to create the day
+//! by using five different methods; either the normal
+//! way - from standard unix time or the julian day,
+//! and also, for more practical use, from year, month and day,
+//! from year and day of year, and from julian day
+//! without extra fuzz.
 
    protected void create(mixed ...args)
    {
@@ -2553,7 +2624,11 @@ class cDay
 // backwards compatible with calendar I
    string iso_name() { return format_ymd(); }
    string iso_short_name() { return format_ymd_short(); }
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 function(mixed...:cDay) Day=cDay;
 
@@ -2609,6 +2684,7 @@ class YMD_Time
    string format_ymd() { return RBASE->format_ymd(); }
    string format_ymd_short() { return RBASE->format_ymd_short(); }
    string format_ymd_xshort() { return RBASE->format_ymd_xshort(); }
+   string format_mdy() { return RBASE->format_mdy(); }
    string format_iso_week() { return RBASE->format_iso_week(); }
    string format_iso_week_short()
    { return RBASE->format_iso_week_short(); }
@@ -2620,6 +2696,7 @@ class YMD_Time
 #undef RBASE
 }
 
+//! @ignore
 #define OVERLOAD_TIMEOFDAY						\
 									\
    protected int(0..1) create_backtry(mixed ... args)			\
@@ -2634,71 +2711,117 @@ class YMD_Time
       }									\
       return ::create_backtry(@args);					\
    }
+//! @endignore
 
 
 //------------------------------------------------------------------------
-//! class Hour
-//! inherits Time.Hour
-//! inherits YMD
+
+//! @class Hour
+//! An hour in this calendar, with the day methods of this calendar
+//! added to @[Time.Hour].
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cHour) Hour=cHour;
 class cHour
 {
+//! @endignore
    inherit Time::cHour;
    inherit YMD_Time;
+   //! @ignore
    OVERLOAD_TIMEOFDAY;
+   //! @endignore
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
-//! class Minute
-//! inherits Time.Minute
-//! inherits YMD
+
+//! @class Minute
+//! A minute in this calendar, with the day methods of this calendar
+//! added to @[Time.Minute].
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cMinute) Minute=cMinute;
 class cMinute
 {
+//! @endignore
    inherit Time::cMinute;
    inherit YMD_Time;
+   //! @ignore
    OVERLOAD_TIMEOFDAY;
+   //! @endignore
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
-//! class Second
-//! inherits Time.Second
-//! inherits YMD
+
+//! @class Second
+//! A second in this calendar, with the day methods of this calendar
+//! added to @[Time.Second].
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cSecond) Second=cSecond;
 class cSecond
 {
+//! @endignore
    inherit Time::cSecond;
    inherit YMD_Time;
+   //! @ignore
    OVERLOAD_TIMEOFDAY;
+   //! @endignore
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
-//! class Fraction
-//! inherits Time.Fraction
-//! inherits YMD
+
+//! @class Fraction
+//! A fraction of a second in this calendar, with the day methods of
+//! this calendar added to @[Time.Fraction].
+
 //------------------------------------------------------------------------
 
+//! @ignore
 function(mixed...:cFraction) Fraction=cFraction;
 class cFraction
 {
+//! @endignore
    inherit Time::cFraction;
    inherit YMD_Time;
+   //! @ignore
    OVERLOAD_TIMEOFDAY;
+   //! @endignore
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
-//! class SuperTimeRange
-//! inherits Time.SuperTimeRange
+
+//! @class SuperTimeRange
+//! A time period with holes in this calendar, with the day methods
+//! of this calendar added to @[Time.SuperTimeRange].
+
 //------------------------------------------------------------------------
 
+//! @ignore
 class cSuperTimeRange
 {
+//! @endignore
    inherit Time::cSuperTimeRange;
 
    array(cYear) years(int ...range) { return get_units("years",@range); }
@@ -2738,6 +2861,7 @@ class cSuperTimeRange
    string format_ymd() { return RBASE->format_ymd(); }
    string format_ymd_short() { return RBASE->format_ymd_short(); }
    string format_ymd_xshort() { return RBASE->format_ymd_xshort(); }
+   string format_mdy() { return RBASE->format_mdy(); }
    string format_iso_week() { return RBASE->format_iso_week(); }
    string format_iso_week_short() { return RBASE->format_iso_week_short(); }
    string format_week() { return RBASE->format_week(); }
@@ -2746,64 +2870,58 @@ class cSuperTimeRange
    string format_month_short() { return RBASE->format_month_short(); }
 
 #undef RBASE
+//! @ignore
 }
+//! @endignore
+
+//! @endclass
 
 //------------------------------------------------------------------------
 // Pop out doc-extractor context to the top-level scope.
-//! module Calendar
-//! submodule YMD
 // global convenience functions
 //------------------------------------------------------------------------
 
-//! method TimeRange parse(string fmt,string arg)
-//!	parse a date, create relevant object
-//!	fmt is in the format "abc%xdef..."
-//!	where abc and def is matched, and %x is
-//!	one of those time units:
-//!	<pre>
-//!	%Y absolute year
-//!	%y dwim year (70-99 is 1970-1999, 0-69 is 2000-2069)
-//!	%M month (number, name or short name) (needs %y)
-//!	%W week (needs %y)
-//!	%D date (needs %y, %m)
-//!	%d short date (20000304, 000304)
-//!	%a day (needs %y)
-//!	%e weekday (needs %y, %w)
-//!	%h hour (needs %d, %D or %W)
-//!	%m minute (needs %h)
-//!	%s second (needs %m)
-//!     %S seconds since the Epoch (only combines with %f)
-//!     %f fraction of a second (needs %s or %S)
-//!	%t short time (205314, 2053)
-//!	%z zone
-//!	%p "am" or "pm"
-//!	%n empty string (to be put at the end of formats)
-//!	</pre>
+//! @decl TimeRange|zero parse(string fmt,string arg, @
+//!                            void|TimeRange context)
 //!
-//! returns 0 if format doesn't match data, or the appropriate time object.
+//! Parse a date and create the relevant object.
+//! @[fmt] is in the format "abc%xdef..."
+//! where abc and def is matched, and %x is
+//! one of those time units:
+//! @pre{
+//! %Y absolute year
+//! %y dwim year (70-99 is 1970-1999, 0-69 is 2000-2069)
+//! %M month (number, name or short name) (needs %y)
+//! %W week (needs %y)
+//! %D date (needs %y, %M)
+//! %d short date (20000304, 000304)
+//! %a day (needs %y)
+//! %e weekday (needs %y, %W)
+//! %h hour (needs %d, %D or %W)
+//! %m minute (needs %h)
+//! %s second (needs %m)
+//! %S seconds since the Epoch (only combines with %f)
+//! %f fraction of a second (needs %s or %S)
+//! %t short time (205314, 2053)
+//! %z zone
+//! %p "am" or "pm"
+//! %n empty string (to be put at the end of formats)
+//! @}
 //!
-//! note:
-//!	The zone will be a guess if it doesn't state an exact
-//!	regional timezone (like "Europe/Stockholm") -
-//!	most zone abbriviations (like "CET") are used by more
-//!	then one region with it's own daylight saving rules.
-//!	Also beware that for instance CST can be up to four different zones,
-//!	central Australia or America being the most common.
+//! Units that are not in the format are taken from @[context], or
+//! from the current time if no context is given.
 //!
-//!	<pre>
-//! 	Abbreviation Interpretation
-//!	AMT          America/Manaus       [UTC-4]
-//!	AST	     America/Curacao      [UTC-4]
-//!	CDT	     America/Costa_Rica   [UTC-6]
-//!	CST	     America/El Salvador  [UTC-6]
-//!	EST	     America/Panama       [UTC-5]
-//!	GST          Asia/Dubai           [UTC+4]
-//!	IST          Asia/Jerusalem       [UTC+2]
-//!	WST          Australia/Perth      [UTC+8]
-//!	</pre>
+//! @returns
+//!   0 if format doesn't match data, or the appropriate time object.
 //!
-//!	This mapping is modifiable in the ruleset, see
-//!	<ref>Ruleset.set_abbr2zone</ref>.
+//! @note
+//!   The zone will be a guess if it doesn't state an exact
+//!   regional timezone (like "Europe/Stockholm") -
+//!   most zone abbreviations (like "CET") are used by more
+//!   than one region with its own daylight saving rules.
+//!   A zone that uses the abbreviation at the given time is
+//!   preferred. Some abbreviations are first looked up in a
+//!   mapping in the ruleset, see @[Ruleset.set_abbr2zone].
 
 
 // dwim time of day; needed to correct timezones
@@ -2866,6 +2984,7 @@ protected object(TimeRange)|zero dwim_zone(TimeRange origin,string zonename,
 
    if (zonename[0]=='"') sscanf(zonename,"\"%s\"",zonename);
    sscanf(zonename,"%*[ \t]%s",zonename);
+   string requested = zonename;
 
    if(sizeof(zonename)==4 && zonename[2]=='S')
      zonename = zonename[0..1] + zonename[3..3];
@@ -2894,6 +3013,11 @@ protected object(TimeRange)|zero dwim_zone(TimeRange origin,string zonename,
      if(!abbr2zones)
        abbr2zones = master()->resolv("Calendar")["TZnames"]["abbr2zones"];
      array pz=abbr2zones[zonename];
+     if (!pz) {
+       // The rewritten name may be unknown, like AEST -> AET.
+       pz = abbr2zones[requested];
+       zonename = requested;
+     }
      if (!pz) return 0;
      foreach (pz,string zn)
      {
@@ -2903,7 +3027,21 @@ protected object(TimeRange)|zero dwim_zone(TimeRange origin,string zonename,
      return 0;
    }
 
-   return dwim_tod(origin->set_timezone(zone),whut,@args);
+   TimeRange tr = dwim_tod(origin->set_timezone(zone),whut,@args);
+
+   // An abbreviation is resolved to one zone that uses it, but that
+   // zone may use another abbreviation at this time. Then prefer a
+   // zone that uses the given abbreviation at this time.
+   if (tr && tr->tzname() != requested) {
+     if(!abbr2zones)
+       abbr2zones = master()->resolv("Calendar")["TZnames"]["abbr2zones"];
+     foreach (abbr2zones[requested] || ({}), string zn)
+     {
+       TimeRange try=dwim_tod(origin->set_timezone(zn),whut,@args);
+       if (try && try->tzname()==requested) return try;
+     }
+   }
+   return tr;
 }
 
 protected mapping(string:array) parse_format_cache=([]);
@@ -3068,6 +3206,11 @@ object(TimeRange)|zero parse(string fmt,string arg,void|TimeRange context)
 	       if (i==20) return 0;
 	       low=m->day=d2;
 	    }
+         else if (m->day && m->e &&
+                  (!undefinedp(m->D) || !undefinedp(m->a)))
+            // The weekday isn't used, but it must be a weekday.
+            // Throws, and thus fails, for something like "2001".
+            m->day->week()->day(m->e);
       }
 
       int h=0,mi=0,s=0;
@@ -3120,53 +3263,54 @@ object(TimeRange)|zero parse(string fmt,string arg,void|TimeRange context)
        return 0;
 }
 
-//! method Day dwim_day(string date)
-//! method Day dwim_day(string date,TimeRange context)
-//!	Tries a number of different formats on the given date (in order):
-//!     <matrix>
-//!       <r><c><b><ref>parse</ref> format</b></c><c><b>as in</b></c></r>
-//!	  <r><c><expr>"%y-%M-%D (%M) -W%W-%e (%e)"</expr></c>
-//!          <c><expr>"2000-03-20 (Mar) -W12-1 (Mon)"</expr></c></r>
-//!	  <r><c><expr>"%y-%M-%D"</expr></c>
-//!          <c><expr>"2000-03-20", "00-03-20"</expr></c></r>
-//!	  <r><c><expr>"%M%/%D/%y"</expr></c><c><expr>"3/20/2000"</expr></c></r>
-//!	  <r><c><expr>"%D%*[ /]%M%*[ /-,]%y"</expr></c>
-//!          <c><expr>"20/3/2000" "20 mar 2000" "20/3 -00"</expr></c></r>
-//!	  <r><c><expr>"%e%*[ ]%D%*[ /]%M%*[ /-,]%y"</expr></c>
-//!          <c><expr>"Mon 20 Mar 2000" "Mon 20/3 2000"</expr></c></r>
-//!	  <r><c><expr>"-%y%*[ /]%D%*[ /]%M"</expr></c>
-//!          <c><expr>"-00 20/3" "-00 20 mar"</expr></c></r>
-//!	  <r><c><expr>"-%y%*[ /]%M%*[ /]%D"</expr></c>
-//!          <c><expr>"-00 3/20" "-00 march 20"</expr></c></r>
-//!	  <r><c><expr>"%y%*[ /]%D%*[ /]%M"</expr></c>
-//!          <c><expr>"00 20 mar" "2000 20/3"</expr></c></r>
-//!	  <r><c><expr>"%y%*[ /]%M%*[ /]%D"</expr></c>
-//!          <c><expr>"2000 march 20"</expr></c></r>
-//!	  <r><c><expr>"%D%.%M.%y"</expr></c><c><expr>"20.3.2000"</expr></c></r>
-//!	  <r><c><expr>"%D%*[ -/]%M"</expr></c>
-//!          <c><expr>"20/3" "20 mar" "20-03"</expr></c></r>
-//!	  <r><c><expr>"%M%*[ -/]%D"</expr></c>
-//!          <c><expr>"3/20" "march 20"</expr></c></r>
-//!       <r><c><expr>"%M-%D-%y"</expr></c><c><expr>"03-20-2000"</expr></c></r>
-//!       <r><c><expr>"%D-%M-%y"</expr></c><c><expr>"20-03-2000"</expr></c></r>
-//!       <r><c><expr>"%e%*[- /]%D%*[- /]%M"</expr></c>
-//!          <c><expr>"mon 20 march"</expr></c></r>
-//!       <r><c><expr>"%e%*[- /]%M%*[- /]%D"</expr></c>
-//!          <c><expr>"mon/march/20"</expr></c></r>
-//!	  <r><c><expr>"%e%*[ -/wv]%W%*[ -/]%y"</expr></c>
-//!          <c><expr>"mon w12 -00" "1 w12 2000"</expr></c></r>
-//!	  <r><c><expr>"%e%*[ -/wv]%W"</expr></c>
-//!          <c><expr>"mon w12"</expr></c></r>
-//!       <r><c><expr>"%d"</expr></c>
-//!          <c><expr>"20000320", "000320"</expr></c></r>
-//!       <r><c><expr>"today"</expr></c><c><expr>"today"</expr></c></r>
-//!	  <r><c><expr>"last %e"</expr></c><c><expr>"last monday"</expr></c></r>
-//!	  <r><c><expr>"next %e"</expr></c><c><expr>"next monday"</expr></c></r>
-//!	</matrix>
+//! @decl Day dwim_day(string date)
+//! @decl Day dwim_day(string date,TimeRange context)
 //!
-//! note:
-//!	Casts exception if it fails to dwim out a day.
-//!	"dwim" means do-what-i-mean.
+//! Tries a number of different formats on the given date (in order):
+//! @xml{<matrix>@}
+//! @xml{<r><c>@}@b{@[parse] format@}@xml{</c><c>@}@b{as in@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%y-%M-%D (%M) -W%W-%e (%e)"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"2000-03-20 (Mar) -W12-1 (Mon)"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%y-%M-%D"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"2000-03-20", "00-03-20"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%M%/%D/%y"@}@xml{</c><c>@}@expr{"3/20/2000"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%D%*[ /]%M%*[ /-,]%y"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"20/3/2000" "20 mar 2000" "20/3 -00"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%e%*[ ]%D%*[ /]%M%*[ /-,]%y"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"Mon 20 Mar 2000" "Mon 20/3 2000"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"-%y%*[ /]%D%*[ /]%M"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"-00 20/3" "-00 20 mar"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"-%y%*[ /]%M%*[ /]%D"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"-00 3/20" "-00 march 20"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%y%*[ /]%D%*[ /]%M"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"00 20 mar" "2000 20/3"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%y%*[ /]%M%*[ /]%D"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"2000 march 20"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%D%.%M.%y"@}@xml{</c><c>@}@expr{"20.3.2000"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%D%*[ -/]%M"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"20/3" "20 mar" "20-03"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%M%*[ -/]%D"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"3/20" "march 20"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%M-%D-%y"@}@xml{</c><c>@}@expr{"03-20-2000"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%D-%M-%y"@}@xml{</c><c>@}@expr{"20-03-2000"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%e%*[- /]%D%*[- /]%M"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"mon 20 march"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%e%*[- /]%M%*[- /]%D"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"mon/march/20"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%e%*[ -/wv]%W%*[ -/]%y"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"mon w12 -00" "1 w12 2000"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%e%*[ -/wv]%W"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"mon w12"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"%d"@}@xml{</c>@}
+//! @xml{<c>@}@expr{"20000320", "000320"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"today"@}@xml{</c><c>@}@expr{"today"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"last %e"@}@xml{</c><c>@}@expr{"last monday"@}@xml{</c></r>@}
+//! @xml{<r><c>@}@expr{"next %e"@}@xml{</c><c>@}@expr{"next monday"@}@xml{</c></r>@}
+//! @xml{</matrix>@}
+//!
+//! @note
+//!   Casts exception if it fails to dwim out a day.
+//!   "dwim" means do-what-i-mean.
 
 /* tests:
 
@@ -3268,13 +3412,14 @@ cDay dwim_day(string day,void|TimeRange context)
    error("Failed to dwim day from %O\n",day);
 }
 
-//! method Day dwim_time(string date_time)
-//! method Day dwim_time(string date_time, TimeRange context)
-//!	Tries a number of different formats on the given date_time.
+//! @decl TimeofDay dwim_time(string date_time)
+//! @decl TimeofDay dwim_time(string date_time, TimeRange context)
 //!
-//! note:
-//!	Casts exception if it fails to dwim out a time.
-//!	"dwim" means do-what-i-mean.
+//! Tries a number of different formats on the given date_time.
+//!
+//! @note
+//!   Casts exception if it fails to dwim out a time.
+//!   "dwim" means do-what-i-mean.
 
 TimeofDay dwim_time(string what,void|TimeRange cx)
 {
@@ -3344,8 +3489,11 @@ TimeofDay dwim_time(string what,void|TimeRange cx)
 	 }
 	 else
 	 {
-	    if ( (t=parse(dayformat+"%*[ ,:]"+todformat,what,cx)) ) return t;
-	    if ( (t=parse(todformat+"%*[ ,:]"+dayformat,what,cx)) ) return t;
+            // Require a full match, or the rest of the string is ignored.
+            if ( (t=parse(dayformat+"%*[ ,:]"+todformat+"%*[ ]%n",what,cx)) )
+               return t;
+            if ( (t=parse(todformat+"%*[ ,:]"+dayformat+"%*[ ]%n",what,cx)) )
+               return t;
 	 }
       }
 
@@ -3385,43 +3533,45 @@ object(TimeofDay)|zero http_time(string what, void|TimeRange cx)
 
 //-- auxillary functions------------------------------------------------
 
+//! @decl mapping(string:int) datetime(int|void unix_time)
 //!
-//! function mapping(string:int) datetime(int|void unix_time)
-//!     Replacement for localtime; gives back a mapping:
-//!	<pre>
-//!	 ([ "year":     int        // year number (2000 AD=2000, 1 BC==0)
-//!	    "month":    int(1..)   // month of year
-//!	    "day":      int(1..)   // day of month
-//!	    "yearday":  int(1..)   // day of year
-//!	    "week":	int(1..)   // week of year
-//!	    "week_day": int(1..)   // day of week (depending on calendar)
-//!	    "unix":     int        // unix time
-//!	    "julian":   float      // julian day
-//!	    "hour":     int(0..)   // hour of day, including dst
-//!	    "minute":   int(0..59) // minute of hour
-//!	    "second":   int(0..59) // second of minute
-//!	    "fraction": float      // fraction of second
-//!	    "timezone": int        // offset to utc, including dst
-//!	 ]);
-//!	</pre>
-//!	This is the same as calling <ref>Second</ref>()-><ref to=Second.datetime>datetime</ref>().
+//! Replacement for localtime; gives back a mapping:
+//! @pre{
+//!  ([ "year":     int        // year number (2000 AD=2000, 1 BC==0)
+//!     "month":    int(1..)   // month of year
+//!     "day":      int(1..)   // day of month
+//!     "yearday":  int(1..)   // day of year
+//!     "week":     int(1..)   // week of year
+//!     "week_day": int(1..)   // day of week (depending on calendar)
+//!     "unix":     int        // unix time
+//!     "julian":   float      // julian day
+//!     "hour":     int(0..)   // hour of day, including dst
+//!     "minute":   int(0..59) // minute of hour
+//!     "second":   int(0..59) // second of minute
+//!     "fraction": float      // fraction of second
+//!     "timezone": int        // offset to utc, including dst
+//!  ]);
+//! @}
+//! This is the same as calling @[Second]()->@[datetime]().
+
+//! @decl string datetime_name(int|void unix_time)
+//! @decl string datetime_short_name(int|void unix_time)
 //!
-//! function string datetime_name(int|void unix_time)
-//! function string datetime_short_name(int|void unix_time)
-//!     Compat functions; same as <ref>format_iso</ref>
-//!	and <ref>format_iso_short</ref>.
+//! Compat functions; same as @[format_iso]
+//! and @[format_iso_short].
+
+//! @decl string format_iso(void|int unix_time)
+//! @decl string format_iso_short(void|int unix_time)
+//! @decl string format_iso_tod(void|int unix_time)
+//! @decl string format_day_iso(void|int unix_time)
+//! @decl string format_day_iso_short(void|int unix_time)
 //!
-//! function string format_iso(void|int unix_time)
-//! function string format_iso_short(void|int unix_time)
-//! function string format_iso_tod(void|int unix_time)
-//! function string format_day_iso(void|int unix_time)
-//! function string format_day_iso_short(void|int unix_time)
-//!	Format the object into nice strings;
-//!	<pre>
-//!	iso    "2000-06-02 (Jun) -W22-5 (Fri) 11:57:18 CEST"
-//!     iso_short   "2000-06-02 11:57:18"
-//!	iso_tod     "11:57:18"
-//!	</pre>
+//! Format the object into nice strings;
+//! @pre{
+//! iso    "2000-06-02 (Jun) -W22-5 (Fri) 11:57:18 CEST"
+//! iso_short   "2000-06-02 11:57:18"
+//! iso_tod     "11:57:18"
+//! @}
 
 // Sane replacement for localtime().
 mapping(string:int) datetime(int|void unix_time)

@@ -650,7 +650,10 @@ OPCODE2(F_ADD_LOCALS_AND_POP, "local += local", I_ARG_T_LOCAL|I_ARG2_T_LOCAL,
            *  pike_string_cpy(MKPCHARP_STR_OFF(dsts,tmp), srcs);
            * does bad stuff
            */
-          dsts = new_realloc_shared_string( dsts, tmp+srcs->len, MAXIMUM(srcs->size_shift,dsts->size_shift) );
+          if (tmp > MAX_INT32 || tmp2 > MAX_INT32 - tmp)
+            Pike_error("Resulting string is too long.\n");
+          dsts = new_realloc_shared_string(dsts, (INT32)(tmp + tmp2),
+                                          MAXIMUM(srcs->size_shift, dsts->size_shift));
           update_flags_for_add( dsts, srcs );
           generic_memcpy(MKPCHARP_STR_OFF(dsts,tmp), MKPCHARP_STR(srcs), tmp2);
           dst->u.string = low_end_shared_string( dsts );

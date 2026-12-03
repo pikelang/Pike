@@ -202,7 +202,7 @@ int do_jump(int token,INT32 lbl)
 #define CURRENT_INSTR (buffer_content_length(&instrbuf) / sizeof(p_instr))
 #define MAX_UNWIND 100
 
-static int lbl_cache[LBLCACHESIZE];
+static size_t lbl_cache[LBLCACHESIZE];
 
 static int do_branch(INT32 lbl)
 {
@@ -211,7 +211,7 @@ static int do_branch(INT32 lbl)
   {
     lbl=alloc_label();
   }else{
-    INT32 last,pos=lbl_cache[lbl % LBLCACHESIZE];
+    size_t last,pos=lbl_cache[lbl % LBLCACHESIZE];
     if(pos < (last=CURRENT_INSTR) &&  (CURRENT_INSTR - pos) < MAX_UNWIND)
     {
 #define BUF ((p_instr *)buffer_ptr(&instrbuf))

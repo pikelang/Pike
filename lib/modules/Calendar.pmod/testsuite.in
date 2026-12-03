@@ -75,6 +75,65 @@ test_eq(Calendar.ISO.set_timezone("Europe/Stockholm")->
         parse("%y-%M-%DT%h:%m:%s", "1899-12-31T23:59:59")->
         unix_time(), -2208992415)
 
+dnl Weekday-based UNTIL clauses and their time-of-day suffixes.
+test_any_equal([[
+  object zone = Calendar.Timezone["America/Ciudad_Juarez"];
+  int change = Calendar.ISO_UTC.Second(1998, 4, 5, 9, 0, 0)->unix_time();
+  return ({ zone->tz_ux(change - 1), zone->tz_ux(change) });
+]], ({ ({ 21600, "CST" }), ({ 21600, "MDT" }) }))
+test_any_equal([[
+  object zone = Calendar.Timezone["Europe/Dublin"];
+  int change = Calendar.ISO_UTC.Second(1925, 9, 20, 2, 0, 0)->unix_time();
+  return ({ zone->tz_ux(change - 1), zone->tz_ux(change) });
+]], ({ ({ -3600, "IST" }), ({ 0, "GMT" }) }))
+
+dnl %z uses the actual offset including the rule's half-hour SAVE.
+test_any_equal([[
+  int when = Calendar.ISO_UTC.Day(1942, 5, 1)->unix_time();
+  return Calendar.Timezone["Asia/Colombo"]->tz_ux(when);
+]], ({ -21600, "+06" }))
+
+dnl A nonempty rule letter does not necessarily mean daylight saving.
+test_any_equal([[
+  int when = Calendar.ISO_UTC.Day(1944, 12, 31)->unix_time();
+  return Calendar.Timezone["America/Barbados"]->tz_ux(when);
+]], ({ 14400, "AST" }))
+dnl A local January 1 rule can take effect in December UTC.
+test_any_equal([[
+  int when = Calendar.ISO_UTC.Second(1945, 12, 31, 12, 0, 0)->unix_time();
+  return Calendar.Timezone["Pacific/Auckland"]->tz_ux(when);
+]], ({ -43200, "NZST" }))
+
+test_equal(Calendar.Timezone["Etc/GMT+1"]->tz_ux(0), ({ 3600, "-01" }))
+test_equal(Calendar.Timezone["Etc/GMT-2"]->tz_ux(0), ({ -7200, "+02" }))
+
+test_any_equal([[
+  object compiler = Calendar.Timezone.Runtime_timezone_compiler;
+  object zone = compiler->ZoneCompiler("Test/Until", ({
+    "-4:00\t-0:30\t%z\t2000 Apr Sun>=1 -1:30u",
+    "+5:30:45\t-\t%z",
+  }), ({ "Test/Until" }))->compile();
+  int change = Calendar.ISO_UTC.Second(2000, 4, 1, 22, 30, 0)->unix_time();
+  return ({ zone->tz_ux(change - 1), zone->tz_ux(change) });
+]], ({ ({ 16200, "-0430" }), ({ -19845, "+053045" }) }))
+test_eval_error([[
+  object compiler = Calendar.Timezone.Runtime_timezone_compiler;
+  compiler->ZoneCompiler("Test/Invalid", ({ "5:30junk\t-\t%z" }),
+                         ({ "Test/Invalid" }))->compile();
+]])
+test_any_equal([[
+  return Calendar.mkexpert()->generate_expert_tree(({
+    Calendar.Timezone["Etc/GMT+1"], Calendar.Timezone["Etc/GMT-2"],
+  }));
+]], ([ "test":0, 3600:"-01", -7200:"+02" ]))
+
+test_any_equal([[
+  object zone = Calendar.Timezone["America/Havana"];
+  int first = Calendar.ISO_UTC.Day(2026, 11, 2)->unix_time();
+  int second = Calendar.ISO_UTC.Day(2027, 11, 8)->unix_time();
+  return ({ zone->tz_ux(first), zone->tz_ux(second) });
+]], ({ ({ 14400, "CDT" }), ({ 18000, "CST" }) }))
+
 define(test_http,[[
   test_eq(Calendar.ISO.http_time($1)->format_time(),$2)
 ]])
@@ -456,5 +515,48 @@ test_deltat(1990, 56.9, 0.05)
 test_deltat(1995, 60.8, 0.05)
 test_deltat(2000, 63.8, 0.08)
 test_deltat(2005, 64.7, 0.05)
+
+dnl dwim_time() must not ignore the end of the string, or take a
+dnl number for a weekday.
+test_eq([[Calendar.ISO_UTC.dwim_time("2001 2 3 23:14")->format_time()]],
+        "2001-02-03 23:14:00")
+test_eq([[Calendar.ISO_UTC.dwim_time("2001 2 3 23:14:23 UTC+9")->format_time()]],
+        "2001-02-03 23:14:23")
+test_eq([[Calendar.ISO_UTC.dwim_time("1638 dec 23 7:02 pm")->format_time()]],
+        "1638-12-23 19:02:00")
+
+dnl Timezone abbreviations should give a zone that uses them at the time.
+test_eq([[Calendar.ISO_UTC.dwim_time("3 feb 2001 23:14:23 PST")->tzname()]],
+        "PST")
+test_eq([[Calendar.ISO_UTC.dwim_time("1 aug 2001 23:14 EDT")->tzname()]],
+        "EDT")
+test_eq([[Calendar.ISO_UTC.dwim_time("1 aug 2001 12:00 CDT")->utc_offset()]],
+        5*3600)
+test_eq([[Calendar.ISO_UTC.dwim_time("1 aug 2001 12:00 MESZ")->utc_offset()]],
+        -2*3600)
+test_eq([[Calendar.ISO_UTC.dwim_time("1 aug 2001 12:00 AEST")->utc_offset()]],
+        -10*3600)
+
+dnl Formats of days in other timezones than UTC.
+test_eq([[Calendar.ISO.set_timezone("Europe/Stockholm")->Day(2000, 6, 2)
+          ->format_http()]], [["Thu, 01 Jun 2000 22:00:00 GMT"]])
+test_eq([[Calendar.ISO.set_timezone("Europe/Stockholm")->Day(2000, 6, 2)
+          ->format_ext_time_short()]], [["Fri, 2 Jun 2000 00:00:00 CEST"]])
+test_eq([[Calendar.ISO.set_timezone("Europe/Stockholm")->Day(2000, 6, 2)
+          ->format_iso_time()]], "2000-06-02 (Jun) -W22-5 (Fri) 00:00:00 UTC+2")
+test_eq([[Calendar.ISO_UTC.Day(2000, 6, 2)->format_http()]],
+        [["Fri, 02 Jun 2000 00:00:00 GMT"]])
+test_eq([[Calendar.ISO_UTC.Day(2000, 6, 2)->format_mdy()]], "6/2/00")
+test_eq([[Calendar.ISO_UTC.Second(2000, 6, 2, 20, 53, 14)->format_mdy()]],
+        "6/2/00")
+
+dnl is_next_to() and is_previous_to() are each other's opposites.
+test_true([[Calendar.ISO_UTC.Day(2001, 1, 2)->is_next_to(Calendar.ISO_UTC.Day(2001, 1, 1))]])
+test_false([[Calendar.ISO_UTC.Day(2001, 1, 1)->is_next_to(Calendar.ISO_UTC.Day(2001, 1, 2))]])
+test_true([[Calendar.ISO_UTC.Day(2001, 1, 1)->is_previous_to(Calendar.ISO_UTC.Day(2001, 1, 2))]])
+
+test_eq([[sprintf("%O", Calendar.ISO_UTC.Day(2001, 2, 3) |
+                        Calendar.ISO_UTC.Day(2001, 2, 5))]],
+        [["SuperTimeRange(Day(Sat 3 Feb 2001), Day(Mon 5 Feb 2001))"]])
 
 END_MARKER

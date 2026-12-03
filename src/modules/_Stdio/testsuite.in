@@ -1044,6 +1044,12 @@ test_any( [[
 
 dnl add_ints
 
+test_any([[
+  Stdio.Buffer buf = Stdio.Buffer("abc");
+  buf->add_ints(({}), 1);
+  return buf->read();
+]], "abc");
+
 test_any( [[
  array q = allocate(100000,random)(8438439834983948938439849834983498349834983498);
  Stdio.Buffer i = Stdio.Buffer();

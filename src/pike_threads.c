@@ -166,12 +166,15 @@ void th_atfork_child(void)
 
 #ifdef __NT__
 
-PMOD_EXPORT int low_nt_create_thread(unsigned Pike_stack_size,
+PMOD_EXPORT int low_nt_create_thread(size_t stack_size,
                                      unsigned (TH_STDCALL *fun)(void *),
                                      void *arg,
                                      unsigned *id)
 {
-  HANDLE h = (HANDLE)_beginthreadex(NULL, Pike_stack_size, fun, arg, 0, id);
+  HANDLE h;
+
+  if (stack_size > UINT_MAX) return EINVAL;
+  h = (HANDLE)_beginthreadex(NULL, (unsigned int)stack_size, fun, arg, 0, id);
   if(h)
   {
     CloseHandle(h);

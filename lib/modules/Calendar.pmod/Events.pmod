@@ -30,24 +30,26 @@ void read_all_data()
 //!     You can ask this object to filter out the holidays,
 //!
 //! @code
-//!        Events.se.holidays();
+//!        Events.se->holidays();
 //! @endcode
 //!
 //!     Which will be a superevent containing only holidays.
 //!
 //!     To use this information, you can for instance use ->scan,
 //!     here in an example to see what red days there were in Sweden
-//!     in 2001
+//!     in January 2001. The days are returned in no particular
+//!     order, so they are sorted here.
 //!
 //! @code
-//!       > Calendar.Events.se->filter_flag("h")->scan(Calendar.Month());
+//!       > sort(Calendar.Events.se->filter_flag("h")->scan(Calendar.Month(2001,1)));
 //!       Result: ({ /* 6 elements */
-//!      		   Day(Sun 7 Jan 2001),
-//!      		   Day(Sun 14 Jan 2001),
-//!      		   Day(Sun 21 Jan 2001),
-//!      		   Day(Sun 28 Jan 2001),
-//!      		   Day(Sat 6 Jan 2001),
-//!      		   Day(Mon 1 Jan 2001)
+//!                   Day(Mon 1 Jan 2001),
+//!                   Day(Sat 6 Jan 2001),
+//!                   Day(Sun 7 Jan 2001),
+//!                   Day(Sun 14 Jan 2001),
+//!                   Day(Sun 21 Jan 2001),
+//!                   Day(Sun 28 Jan 2001)
+//!               })
 //! @endcode
 
 Event.Event make_event(string source)
