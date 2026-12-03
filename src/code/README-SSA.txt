@@ -687,3 +687,23 @@ adjacent updates while masking results back into the native integer
 range. For a paired comparison, run -x benchmark --json -s1 with
 -t'Adjacent arithmetics (locals)' with PIKE_SSA_NO_INTEGER_REGIONS unset
 and set.
+
+SPARC64 countdown benchmarks
+----------------------------
+
+PIKE_SPARC_INLINE_LOOP=1 enables native F_LOOP countdowns in release
+builds. In a Shoot sweep on megalon, it grew 21 of 60 driver sources
+by 3,640 emitted bytes in total (6.6% across the suite).
+
+A separate profiling run counted visits to 34 sites across one stock
+invocation per affected driver. The 20 sites with fewer than 10,000
+visits each accounted for 0.003% of recorded visits. The 13 drivers
+with only such sites accounted for 1,404 added bytes. Twelve of their
+CPU medians were within 0.8% of baseline. The remaining driver,
+SortUnorderedInts, showed both gains and losses across pairs.
+
+In uninstrumented runs, all eight drivers with a million-visit site
+used less CPU in every accepted pair. Median savings were 7.25 to 31.80%.
+The three NestedLoops drivers used a bound of 20 for timing. The
+other drivers used stock inputs. Of 63 pairs, 62 met the CPU/wall
+cutoff of 0.97.
