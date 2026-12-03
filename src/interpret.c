@@ -2169,6 +2169,26 @@ static void *lower_mega_apply_after_checks(INT32 args, struct object *o,
                                            ptrdiff_t fun);
 #endif
 
+static inline int call_other_lfun(struct svalue *slot, INT32 args,
+                                  struct object *object, int fun,
+                                  PIKE_OPCODE_T **addr)
+{
+#ifdef TRY_CALL_OTHER_GETTERS
+  if (!args && call_other_getters_enabled()) {
+    int getter = try_call_other_getter(slot, fun);
+    if (getter > 0) return 1;
+    if (getter < 0) {
+      *addr = lower_mega_apply_after_checks(0, object, fun);
+      return 0;
+    }
+  }
+#else
+  (void)slot;
+#endif
+  *addr = lower_mega_apply(args, object, fun);
+  return 0;
+}
+
 #define ADVERTISE_FALLTHROUGH
 #include "interpret_functions_fixed.h"
 #undef ADVERTISE_FALLTHROUGH
