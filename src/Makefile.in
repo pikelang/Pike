@@ -130,6 +130,7 @@ CONFIG_HEADERS=@CONFIG_HEADERS@
 
 CANDLE=@CANDLE@ -nologo $(CANDLE_OPTS)
 CANDLE_VERSION=@CANDLE_VERSION@
+CANDLE_ARCH=@CANDLE_ARCH@
 CANDLE_OPTS=@CANDLE_OPTS@
 LIGHT=@LIGHT@ -nologo $(LIGHT_OPTS)
 LIGHT_VERSION=@LIGHT_VERSION@
@@ -635,6 +636,10 @@ $(PMOD_TARGETS): precompile.sh-stamp $(TMP_BINDIR)/precompile.pike $(PIKE_SRC_DI
 	@if test -f "$@"; then rm -f "$@"; else :; fi # Paranoia
 	$(CANDLE) "$<" -out "$@" || { rm -f "$@"; exit 1; }
 
+Pike_ui.wixobj: $(SRCDIR)/Pike_ui.wxs
+	cp "$<" Pike_ui.wxs
+	$(CANDLE) Pike_ui.wxs -out "$@" || { rm -f "$@"; exit 1; }
+
 .wixobj.msm:
 	@test -d cab_cache || mkdir cab_cache
 	@if test -f "$@"; then rm -f "$@"; else :; fi # Paranoia
@@ -664,12 +669,14 @@ PikeWin32Installer.vbs: $(PACKAGINGDIR)/windows/installer.vbs
 
 Pike_module.msm: PikeWin32Installer.vbs
 
-Pike_module.wxs: pike-complete-stamp $(TMP_BINDIR)/install.pike Makefile
+Pike_module.wxs: pike-complete-stamp $(TMP_BINDIR)/install.pike $(TMP_BINDIR)/gather_dlls.pike Makefile
 	@no_autodoc="--no-autodoc"; \
 	if [ -f autodoc.xml ]; then no_autodoc=""; fi; \
-	$(RUNPIKE) $(TMP_BINDIR)/gather_dlls.pike pike@EXEEXT@ lib/modules; \
+	$(RUNPIKE) $(TMP_BINDIR)/gather_dlls.pike --wix-list wix-dlls.txt \
+	  pike@EXEEXT@ lib/modules || exit $$?; \
 	$(RUNPIKE) $(TMP_BINDIR)/install.pike --wix-module $$no_autodoc \
-	--wix-version=$(CANDLE_VERSION) $(INSTALL_EXPORT_ARGS) \
+	--wix-version=$(CANDLE_VERSION) WIX_ARCH="$(CANDLE_ARCH)" \
+	WIX_DLL_LIST=wix-dlls.txt $(INSTALL_EXPORT_ARGS) \
 	exec_prefix="$(bindir)" lib_prefix="$(lib_prefix)" \
 	TMP_LIBDIR="$(TMP_LIBDIR)" LIBDIR_SRC="$(LIBDIR_SRC)" \
 	SRCDIR="$(SRCDIR)" prefix="$(prefix)" DOCDIR_SRC="$(DOCDIR_SRC)" \
@@ -682,7 +689,8 @@ Pike.wxs: $(TMP_BINDIR)/install.pike Makefile
 	@no_autodoc="--no-autodoc"; \
 	if [ -f autodoc.xml ]; then no_autodoc=""; fi; \
 	$(RUNPIKE) $(TMP_BINDIR)/install.pike --wix $$no_autodoc \
-	--wix-version=$(CANDLE_VERSION) $(INSTALL_EXPORT_ARGS) \
+	--wix-version=$(CANDLE_VERSION) WIX_ARCH="$(CANDLE_ARCH)" \
+	$(INSTALL_EXPORT_ARGS) \
 	exec_prefix="$(bindir)" lib_prefix="$(lib_prefix)" \
 	TMP_LIBDIR="$(TMP_LIBDIR)" LIBDIR_SRC="$(LIBDIR_SRC)" \
 	SRCDIR="$(SRCDIR)" prefix="$(prefix)" DOCDIR_SRC="$(DOCDIR_SRC)" \
@@ -759,7 +767,7 @@ tidy:
 	-rm -f core core.* *.o *.obj *.i *.i~ dynloadtest* cfl.*
 	-rm -f conftest.* hdrlist.h a.out.exe
 	-rm testsuite testsuite.tmp testsuite_test.pike testsuite_test_dir.pmod
-	-rm -f *.wixobj *.wxs Pike_banner.bmp UpFldrBtn.ibd NewFldrBtn.ibd PikeWin32Installer.vbs
+	-rm -f *.wixobj *.wxs Pike_banner.bmp UpFldrBtn.ibd NewFldrBtn.ibd PikeWin32Installer.vbs wix-dlls.txt
 	-rm -f pike.ico pike_icon.rc pike_icon.res
 	-find lib -type f -name \*.o -o -name \*.obj | xargs rm -f
 
@@ -1190,6 +1198,8 @@ bin_export:
 	@case " $(CC)" in \
 	  *\ rnt*) \
 	    set -e; $(MAKE) $(MAKE_FLAGS) uncompress_header ;\
+	    $(RUNPIKE) $(TMP_BINDIR)/gather_dlls.pike --check-standalone \
+	      uncompress_header.exe ;\
 	    echo "Compressing..." ;\
 	    destdir="$(INSTALLER_DESTDIR)"; \
 	    filename="$${destdir:-.}"/`echo *.burk | sed 's@\.burk$$@@g'`.exe ;\

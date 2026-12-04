@@ -8890,7 +8890,7 @@ AC_SUBST(INSTALL_EXPORT_ARGS)
 # check if there is such a thing in the build environment with the
 # nonstandard name "z_static".
 UNCOMPRESS_LIBZ=-lz
-AC_CHECK_LIB(z_static, inflate, [UNCOMPRESS_LIBZ=-lz_static])
+AC_CHECK_LIB(z_static, gzdopen, [UNCOMPRESS_LIBZ=-lz_static])
 AC_SUBST(UNCOMPRESS_LIBZ)
 
 #######################################################################

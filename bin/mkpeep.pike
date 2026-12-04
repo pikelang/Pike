@@ -181,10 +181,12 @@ class Rule {
   array(string) to = ({});
   int opcodes;
   string line = "";
+  array(string) c_directives = ({});
 
   mapping(string:array(string)) varmap = ([]);
 
-  protected void create(string _line) {
+  protected void create(string _line, array(string) directives) {
+    c_directives = directives;
     line = _line;
     array(string) tokens = tokenize(line);
 
@@ -473,6 +475,8 @@ array(Switch|Breakable) make_switches(array(Rule) data)
     int(0..) ind;
     foreach(data, Rule d)
     {
+      foreach(d->c_directives, string directive)
+        buf->add_line(directive);
       buf->add_line(" "*ind+"/* ", d->line, " */");
 
       if(sizeof(d->from))
@@ -509,6 +513,8 @@ array(Switch|Breakable) make_switches(array(Rule) data)
       buf->add_line( sprintf("%*nreturn 1;", ind) );
       ind -= 2;
       buf->add_line( sprintf("%*n}", ind) );
+      foreach(d->c_directives, string directive)
+        if (has_prefix(directive, "#if")) buf->add_line("#endif");
     }
     ret += ({ buf });
   }
@@ -534,23 +540,72 @@ void check_duplicates(array(Rule) data)
     exit(1, "Found %d rule collisions.\n", err);
 }
 
+// Only #peep_ directives are evaluated by Pike. On older bootstraps,
+// protect the C directives with string literals while running cpp().
+string preprocess(string file)
+{
+  string source = [string]Stdio.read_file(file);
+#if constant(Pike.__HAVE_CPP_PREFIX_SUPPORT__)
+  return cpp(source, ([ "current_file": file, "prefix": "peep" ]));
+#else
+  array(string) lines = source / "\n";
+  foreach(lines; int i; string line) {
+    string directive = String.trim_whites(line);
+    if (has_prefix(directive, "#peep_"))
+      lines[i] = "#" + directive[6..];
+    else if (has_prefix(directive, "#"))
+      lines[i] = sprintf("\"#%s\"", String.string2hex(directive));
+  }
+  return cpp(lines * "\n", file);
+#endif
+}
+
 int main(int argc, array(string) argv)
 {
-  array(Rule) data=({});
+  array(Rule) data = ({});
+  array(array(string)) guards = ({});
 
-  // Read input file
-  string f=cpp(Stdio.read_file(argv[1]), argv[1]);
-  foreach(f/"\n",f)
-  {
-    if(f=="" || f[0]=='#') continue;
+  foreach(preprocess(argv[1]) / "\n", string line) {
+    line = String.trim_whites(line);
+    if (!sizeof(line)) continue;
+#if !constant(Pike.__HAVE_CPP_PREFIX_SUPPORT__)
+    if (has_prefix(line, "\"#")) line = String.hex2string(line[2..sizeof(line)-2]);
+#endif
+    if (has_prefix(line, "#")) {
+      string rest = String.trim_whites(line[1..]);
+      string directive = "";
+      sscanf(rest, "%[a-z]", directive);
+      line = "#" + rest;
+      switch (directive) {
+      case "line":
+        break;
+      case "if": case "ifdef": case "ifndef":
+        guards += ({ ({ line }) });
+        break;
+      case "elif": case "else":
+        if (!sizeof(guards) || has_prefix(guards[-1][-1], "#else"))
+          err("Unexpected directive in %s: %s\n", argv[1], line);
+        guards[-1] += ({ line });
+        break;
+      case "endif":
+        if (!sizeof(guards))
+          err("Unexpected directive in %s: %s\n", argv[1], line);
+        guards = guards[..sizeof(guards)-2];
+        break;
+      default:
+        err("Unsupported directive in %s: %s\n", argv[1], line);
+      }
+      continue;
+    }
 
-    // Parse expressions
-    foreach(f/";",f) {
-      f = String.trim_all_whites(f);
-      if(!sizeof(f)) continue;
-      data += ({ Rule(f) });
+    foreach(line / ";", string rule) {
+      rule = String.trim_whites(rule);
+      if (sizeof(rule))
+        data += ({ Rule(rule, guards * ({})) });
     }
   }
+  if (sizeof(guards))
+    err("Missing #endif in %s.\n", argv[1]);
 
   check_duplicates(data);
 
