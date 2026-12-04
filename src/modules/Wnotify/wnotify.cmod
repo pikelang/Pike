@@ -180,7 +180,7 @@ PIKECLASS EventPoller
       /* TODO: proper value checking of the items in the array! */
       OBJ2_WNOTIFY_NOTIFICATIONHANDLE(sv->u.object)->triggered = 1;
       push_svalue(&ITEM(THIS->phandles)[res]);
-      FindNextChangeNotification(THIS->handles+res);
+      FindNextChangeNotification(THIS->handles[res]);
     }
     else if(res >= WAIT_ABANDONED_0 && res <= (WAIT_ABANDONED_0 + THIS->handles_used - 1))
     {
