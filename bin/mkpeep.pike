@@ -534,12 +534,31 @@ void check_duplicates(array(Rule) data)
     exit(1, "Found %d rule collisions.\n", err);
 }
 
+/* Process only #peep_ directives during rule generation. */
+string preprocess(string file)
+{
+  string source = [string]Stdio.read_file(file);
+#if constant(Pike.__HAVE_CPP_PREFIX_SUPPORT__)
+  return cpp(source, ([ "current_file": file, "prefix": "peep" ]));
+#else
+  array(string) lines = source / "\n";
+  foreach(lines; int i; string line) {
+    string directive = String.trim_whites(line);
+    if (has_prefix(directive, "#peep_"))
+      lines[i] = "#" + directive[6..];
+    else if (has_prefix(directive, "#"))
+      lines[i] = "";
+  }
+  return cpp(lines * "\n", file);
+#endif
+}
+
 int main(int argc, array(string) argv)
 {
   array(Rule) data=({});
 
   // Read input file
-  string f=cpp(Stdio.read_file(argv[1]), argv[1]);
+  string f=preprocess(argv[1]);
   foreach(f/"\n",f)
   {
     if(f=="" || f[0]=='#') continue;
