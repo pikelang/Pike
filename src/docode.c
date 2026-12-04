@@ -3751,7 +3751,7 @@ INT32 do_code_block(node *n, int identifier_flags)
 
     DO_CODE_BLOCK(n);
   }
-  entry_point = assemble(1);
+  entry_point = assemble_docode(1);
   instrbuf=instrbuf_save;
 
   current_stack_depth = cleanup_frame__.stack_depth;

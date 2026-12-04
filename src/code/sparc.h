@@ -91,6 +91,12 @@ void sparc_update_pc(void);
 #if defined(PIKE_BYTECODE_SPARC64) && !defined(PIKE_DEBUG)
 INT32 sparc_ins_f_jump_to(unsigned int opcode, INT32 target);
 #define INS_F_JUMP_TO sparc_ins_f_jump_to
+struct p_instr_s;
+void sparc_prepare_function_code(const struct p_instr_s *code,
+                                 ptrdiff_t length, int from_docode);
+#define PREPARE_FUNCTION_CODE sparc_prepare_function_code
+void sparc_ins_start_function(void);
+#define INS_START_FUNCTION sparc_ins_start_function
 /* F_LOOP retains the ordinary relative displacement for the C fallback. */
 #define READ_F_JUMP(OFF) \
   ((INT32)((unsigned INT32)read_pointer(OFF) + (unsigned INT32)(OFF)))

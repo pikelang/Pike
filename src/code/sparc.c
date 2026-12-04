@@ -42,6 +42,9 @@
  * PIKE_SPARC_INLINE_LOOP=1 enables experimental SPARC64 countdown
  * lowering in release builds. The C opcode handles boxed counters
  * and backedges that need to run the evaluator callbacks.
+ * PIKE_SPARC_HOIST_COUNTDOWN_POLL=1 also initializes the poll counter
+ * address once in source-compiled functions with multiple countdowns
+ * and a single entry.
  *
  * Negation uses SUBcc from G0; partial sums use O3 and leave argument banks
  * intact until every ADDcc overflow check succeeds.
@@ -387,6 +390,7 @@ static int sparc_instrs_offset(const void *address, int *offset)
  *
  * I0	Scratch
  * I3	Biased instrs address-field base in vectored SPARC64 functions
+ * I4	Countdown poll counter address in eligible SPARC64 functions
  *
  * I6	Frame pointer
  * I7	Return address
@@ -1149,21 +1153,80 @@ void ins_f_byte(unsigned int opcode)
 }
 
 #if defined(PIKE_BYTECODE_SPARC64) && !defined(PIKE_DEBUG)
-INT32 sparc_ins_f_jump_to(unsigned int opcode, INT32 target)
+#include "peep.h"
+
+static enum {
+  COUNTDOWN_POLL_INLINE,
+  COUNTDOWN_POLL_PENDING,
+  COUNTDOWN_POLL_HOISTED
+} sparc_countdown_poll_address;
+
+static int sparc_inline_loop_enabled(void)
 {
   static int enabled = -1;
+  if (enabled < 0) enabled = getenv("PIKE_SPARC_INLINE_LOOP") != NULL;
+  return enabled;
+}
+
+void sparc_prepare_function_code(const p_instr *code, ptrdiff_t length,
+                                 int from_docode)
+{
+  ptrdiff_t i = 0;
+  int loops = 0;
+
+  sparc_countdown_poll_address = COUNTDOWN_POLL_INLINE;
+  if (!from_docode || !getenv("PIKE_SPARC_HOIST_COUNTDOWN_POLL") ||
+      !sparc_inline_loop_enabled())
+    return;
+
+  /* Internal calls skip SAVE and reach F_START_FUNCTION. Catch and
+   * generator re-entry can start at other points in the function. */
+  while (i < length && (code[i].opcode == F_LABEL || code[i].opcode == F_NOP))
+    i++;
+  if (i + 1 >= length || code[i].opcode != F_ENTRY ||
+      code[i + 1].opcode != F_START_FUNCTION)
+    return;
+
+  for (i += 2; i < length; i++) {
+    switch (code[i].opcode) {
+    case F_ENTRY:
+    case F_START_FUNCTION:
+    case F_CATCH:
+    case F_CATCH_AT:
+    case F_GENERATOR:
+    case F_RESTORE_STACK_FROM_LOCAL:
+    case F_SAVE_STACK_TO_LOCAL:
+      return;
+    case F_LOOP:
+      loops++;
+      break;
+    }
+  }
+  if (loops >= 2) sparc_countdown_poll_address = COUNTDOWN_POLL_PENDING;
+}
+
+void sparc_ins_start_function(void)
+{
+  if (sparc_countdown_poll_address == COUNTDOWN_POLL_PENDING) {
+    SET_REG(SPARC_REG_I4, (ptrdiff_t)&fast_check_threads_counter);
+    sparc_countdown_poll_address = COUNTDOWN_POLL_HOISTED;
+  }
+}
+
+INT32 sparc_ins_f_jump_to(unsigned int opcode, INT32 target)
+{
   const INT32 counter = -(INT32)sizeof(struct svalue);
   const INT32 type = counter + (INT32)OFFSETOF(svalue, tu);
   const INT32 value = counter + (INT32)OFFSETOF(svalue, u.integer);
   INT32 boxed, exhausted, poll, skip, displacement;
+  int poll_address = SPARC_REG_O2;
 
   if (opcode != F_LOOP || target < 0 || sizeof(INT_TYPE) != 8) return -1;
   if (MAKE_TYPE_WORD(PIKE_T_INT, NUMBER_NUMBER) != 0) return -1;
   /* The backedge uses a signed 22-bit word displacement. Allow room for
    * the instructions emitted before the branch. */
   if (PIKE_PC - (size_t)target >= (1U << 21) - 64) return -1;
-  if (enabled < 0) enabled = getenv("PIKE_SPARC_INLINE_LOOP") != NULL;
-  if (!enabled) return -1;
+  if (!sparc_inline_loop_enabled()) return -1;
 
   sparc_instrs_entry();
   LOAD_PIKE_INTERPRETER();
@@ -1181,14 +1244,18 @@ INT32 sparc_ins_f_jump_to(unsigned int opcode, INT32 target)
   SPARC_NOOP();
 
   /* Leave the stack and counter intact when the C opcode must poll. */
-  SET_REG(SPARC_REG_O2, (ptrdiff_t)&fast_check_threads_counter);
-  SPARC_LDUW(SPARC_REG_O3, SPARC_REG_O2, 0, 1);
+  if (sparc_countdown_poll_address == COUNTDOWN_POLL_HOISTED) {
+    poll_address = SPARC_REG_I4;
+  } else {
+    SET_REG(SPARC_REG_O2, (ptrdiff_t)&fast_check_threads_counter);
+  }
+  SPARC_LDUW(SPARC_REG_O3, poll_address, 0, 1);
   SPARC_ADD(SPARC_REG_O3, SPARC_REG_O3, 1, 1);
   SPARC_SUBcc(SPARC_REG_G0, SPARC_REG_O3, 256, 1);
   poll = PIKE_PC;
   add_to_program(0x16400000); /* bge,pn %icc */
   SPARC_ADD(SPARC_REG_O1, SPARC_REG_O1, -1, 1);
-  SPARC_STW(SPARC_REG_O3, SPARC_REG_O2, 0, 1);
+  SPARC_STW(SPARC_REG_O3, poll_address, 0, 1);
 
   /* SPARC_BA's forward-only mask omits the displacement sign bit. */
   add_to_program(0x10800000 | (((unsigned INT32)target - PIKE_PC) & 0x3fffff));

@@ -229,7 +229,7 @@ static inline int integer_region_candidate(unsigned int op)
 #define INS_F_JUMP_TO(OPCODE, TARGET) INS_F_JUMP((OPCODE), (TARGET) != -1)
 #endif
 
-INT32 assemble(int store_linenumbers)
+static INT32 assemble_internal(int store_linenumbers, int from_docode)
 {
   INT32 entry_point;
   INT32 max_label=-1,tmp;
@@ -566,6 +566,12 @@ INT32 assemble(int store_linenumbers)
 
 #ifdef START_NEW_FUNCTION
   START_NEW_FUNCTION(store_linenumbers);
+#endif
+
+#ifdef PREPARE_FUNCTION_CODE
+  PREPARE_FUNCTION_CODE(c, length, from_docode && store_linenumbers);
+#else
+  (void)from_docode;
 #endif
 
 #ifdef CODE_GENERATOR_INTEGER_RUN
@@ -1043,6 +1049,16 @@ INT32 assemble(int store_linenumbers)
   exit_bytecode();
 
   return entry_point;
+}
+
+INT32 assemble(int store_linenumbers)
+{
+  return assemble_internal(store_linenumbers, 0);
+}
+
+INT32 assemble_docode(int store_linenumbers)
+{
+  return assemble_internal(store_linenumbers, 1);
 }
 
 /**** Peephole optimizer ****/

@@ -14753,6 +14753,33 @@ test_any([[
   return ret;
 ]],4)
 
+// Exercise two countdowns across a call and across catch re-entry.
+test_any([[
+  function count = lambda(int limit, function(int:int) between) {
+    int first, second;
+    for (int i = 0; i < limit; i++)
+      first = (first + 3) ^ 1;
+    first = between(first);
+    for (int i = 0; i < limit; i++)
+      second = (second + 3) ^ 1;
+    return ({ first, second });
+  };
+  function caught = lambda(int limit, int fail) {
+    int first, second;
+    mixed err = catch {
+      for (int i = 0; i < limit; i++)
+        first = (first + 3) ^ 1;
+      if (fail) error("test catch re-entry\n");
+    };
+    for (int i = 0; i < limit; i++)
+      second = (second + 3) ^ 1;
+    return ({ first, second, !!err });
+  };
+  return equal(count(300, lambda(int x) { return x + 3; }), ({603, 600})) &&
+    equal(caught(300, 0), ({600, 600, 0})) &&
+    equal(caught(300, 1), ({600, 600, 1}));
+]], 1)
+
 test_any([[
   int ret;
   foreach( (<1,3,7,13>) ; int a; ) ret+=a;
