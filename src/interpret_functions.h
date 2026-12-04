@@ -1766,15 +1766,28 @@ LOOP(F_DEC_NEQ_LOOP, "--Loop!=", -1, !=, !is_eq);
  * loop(l1)
  */
 OPCODE0_BRANCH(F_LOOP, "loop", I_UPDATE_SP, { /* loopcnt */
-  /* Use >= and 1 to be able to reuse the 1 for the subtraction. */
-  push_int(1);
-  if (!is_lt(Pike_sp-2, Pike_sp-1)) {
-    o_subtract();
-    DO_BRANCH();
+  int take_branch;
+  if (TYPEOF(Pike_sp[-1]) == T_INT) {
+    take_branch = Pike_sp[-1].u.integer > 0;
+    if (take_branch) {
+      SET_SVAL(Pike_sp[-1], PIKE_T_INT, NUMBER_NUMBER, integer,
+               Pike_sp[-1].u.integer - 1);
+    } else {
+      DONT_BRANCH();
+      pop_stack();
+    }
   } else {
-    DONT_BRANCH();
-    pop_2_elems();
+    /* Reuse the comparison operand for the subtraction. */
+    push_int(1);
+    take_branch = !is_lt(Pike_sp-2, Pike_sp-1);
+    if (take_branch) {
+      o_subtract();
+    } else {
+      DONT_BRANCH();
+      pop_2_elems();
+    }
   }
+  if (take_branch) DO_BRANCH();
 });
 
 OPCODE0_BRANCH(F_FOREACH, "foreach", 0, { /* array, lvalue, i */

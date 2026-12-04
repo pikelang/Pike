@@ -14864,6 +14864,18 @@ test_any([[
 ]],4)
 
 test_any([[
+  function count = lambda(mixed limit) {
+    int result;
+    for (int ignored = 0; ignored < limit; ignored++)
+      result = (result + 3) ^ 1;
+    return result;
+  };
+  return equal(map(({ -1, 0, UNDEFINED, 1, 2, 31, Gmp.mpz(-1), Gmp.mpz(0),
+                      Gmp.mpz(1), Gmp.mpz(7) }), count),
+               ({ 0, 0, 0, 2, 4, 62, 0, 0, 2, 14 }));
+]], 1)
+
+test_any([[
   int ret;
   foreach( "foobar" ; int a; int b) ret+=a*b;
   return ret;
