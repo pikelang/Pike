@@ -3,6 +3,11 @@
 // for more information.
 //
 // Use #peep_define, #peep_if and other #peep_ directives for rule generation.
+// Use #if, #ifdef or #ifndef with #endif to guard rules when compiling peep.c.
+// The C guards can nest and use #elif or #else. Put each directive on one line.
+// Match opcodes must exist on all platforms, since the generated switches
+// can share them with other rules. Guarded rules still count for collision
+// checks.
 
 NOP :
 POP_N_ELEMS (0) :
