@@ -1347,16 +1347,26 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
     snapshot_start = sparc_integer_code_words();
     sparc_integer_snapshot(&p, &p.step[i].before);
     snapshot_words = sparc_integer_code_words() - snapshot_start;
-    if (!profile && snapshot_words > 1 && overflow[i].count == 1 &&
+    if (!profile && snapshot_words > 1 && overflow[i].count &&
         (value->kind == PIKE_SSA_INTEGER_ADD ||
-         value->kind == PIKE_SSA_INTEGER_SUBTRACT)) {
+         value->kind == PIKE_SSA_INTEGER_SUBTRACT ||
+         value->kind == PIKE_SSA_INTEGER_NEGATE ||
+         value->kind == PIKE_SSA_INTEGER_SUM)) {
       struct program *program = Pike_compiler->new_program;
-      INT32 branch = overflow[i].use[0];
-      if (program->program[branch + 1] == 0x01000000) { /* nop */
+      unsigned int use;
+      for (use = 0; use < overflow[i].count; use++) {
+        INT32 branch = overflow[i].use[use];
+        if (program->program[branch + 1] != 0x01000000) break; /* nop */
+      }
+      if (use == overflow[i].count) {
         PIKE_OPCODE_T *snapshot = program->program + snapshot_start;
-        /* An annulled conditional branch runs its slot only on overflow. */
-        program->program[branch] |= 0x20000000;
-        program->program[branch + 1] = snapshot[0];
+        /* A sum can overflow before its result bank is written at any
+         * addition. Every edge needs the same pre-operation snapshot. */
+        for (use = 0; use < overflow[i].count; use++) {
+          INT32 branch = overflow[i].use[use];
+          program->program[branch] |= 0x20000000; /* annul */
+          program->program[branch + 1] = snapshot[0];
+        }
         snapshot_words--;
         memmove(snapshot, snapshot + 1, snapshot_words * sizeof(*snapshot));
         program->num_program--;
