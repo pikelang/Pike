@@ -979,6 +979,7 @@ static void sparc_integer_pair_inherited(
 
 struct sparc_integer_size {
   size_t start, hot, overflow, snapshots, replay, nested;
+  int compact;
 };
 
 static size_t sparc_integer_code_words(void)
@@ -1008,7 +1009,7 @@ static void sparc_integer_report_size(
     else fprintf(stderr, "\\U%08lx", (unsigned long)c);
   }
   fprintf(stderr, "\t%ld\t%ld\t%u\t%u\t%u\t%u"
-          "\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\n",
+          "\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\n",
           (long)code[0].line, (long)code[p->consumed - 1].line,
           p->consumed, p->count, (unsigned int)p->global_input, multiplies,
           (unsigned long)(total * sizeof(PIKE_OPCODE_T)),
@@ -1016,7 +1017,7 @@ static void sparc_integer_report_size(
           (unsigned long)(size->overflow * sizeof(PIKE_OPCODE_T)),
           (unsigned long)(size->snapshots * sizeof(PIKE_OPCODE_T)),
           (unsigned long)(size->replay * sizeof(PIKE_OPCODE_T)),
-          (unsigned long)(other * sizeof(PIKE_OPCODE_T)));
+          (unsigned long)(other * sizeof(PIKE_OPCODE_T)), size->compact);
   if (profile) {
     fprintf(stderr, "SSA SPARC stack profile\t%ld\t%lu\t%u\t%u",
             (long)getpid(), profile->id, p->locals, p->inputs);
@@ -1025,6 +1026,97 @@ static void sparc_integer_report_size(
     fputc('\n', stderr);
   }
 }
+
+#ifdef PIKE_BYTECODE_SPARC64
+/* A replay word holds the opcode index plus one. Its high half holds the
+ * signed first argument, or the full argument follows with WIDE set.
+ * A second argument is always a separate word. Zero ends the suffix. */
+#define SPARC_REPLAY_WIDE 0x8000
+#define SPARC_REPLAY_OPCODE 0x7fff
+
+static void sparc_integer_replay(unsigned int offset, PIKE_OPCODE_T *data)
+{
+  data += offset;
+  while (*data) {
+    PIKE_OPCODE_T *pc = data;
+    unsigned INT32 word = *data++;
+    unsigned int opcode = (word & SPARC_REPLAY_OPCODE) - 1;
+    unsigned int flags = instrs[opcode].flags;
+    void *address = instrs[opcode].address;
+    INT32 first = word & SPARC_REPLAY_WIDE ?
+      (INT32)*data++ : (INT16)(word >> 16);
+    Pike_fp->pc = pc;
+    if (flags & I_HASARG2) ((void (*)(INT32, INT32))address)(first, *data++);
+    else if (flags & I_HASARG) ((void (*)(INT32))address)(first);
+    else ((void (*)(void))address)();
+  }
+}
+
+/* Guard and overflow paths have already restored canonical stack state.
+ * Route each reachable entry to the shared C dispatcher with an offset
+ * into the inline opcode data. Descriptor positions carry the original
+ * source lines, including for callbacks and exceptions. */
+static int sparc_integer_compact_replay(
+    const struct p_instr_s *code, unsigned int consumed, int store_lines,
+    struct sparc_integer_label *slow, struct sparc_integer_label *done)
+{
+  struct program *program = Pike_compiler->new_program;
+  unsigned INT32 headers[PIKE_SSA_INTEGER_CODE];
+  unsigned int offsets[PIKE_SSA_INTEGER_CODE];
+  unsigned int i, words = 0, entries = 0;
+  size_t pc;
+
+  if (!sparc_ssa_compact_replay || !store_lines || consumed < 6) return 0;
+#ifdef PIKE_DEBUG
+  if (d_flag) return 0;
+#endif
+  for (i = 0; i < consumed; i++) {
+    unsigned int opcode = code[i].opcode - F_OFFSET;
+    unsigned int flags;
+    if (opcode >= F_MAX_OPCODE - F_OFFSET || opcode >= SPARC_REPLAY_OPCODE)
+      return 0;
+    flags = instrs[opcode].flags;
+    if (!instrs[opcode].address ||
+        (flags & (I_POINTER | I_HASPOINTER | I_BRANCH | I_JUMP |
+                  I_RETURN | I__DATA)))
+      return 0;
+    offsets[i] = words++;
+    headers[i] = opcode + 1;
+    if (flags & I_HASARG) {
+      INT32 arg = code[i].arg;
+      if (arg < -32768 || arg > 32767) {
+        headers[i] |= SPARC_REPLAY_WIDE;
+        words++;
+      } else headers[i] |= ((unsigned INT32)arg & 0xffff) << 16;
+    }
+    if (flags & I_HASARG2) words++;
+    entries += slow[i].count != 0;
+  }
+  sparc_flush_codegen_state();
+  for (i = 0; i < consumed; i++) {
+    if (!slow[i].count) continue;
+    sparc_integer_bind(&slow[i]);
+    if (--entries) SPARC_BA((2 * entries + 1) * 4, 0);
+    SPARC_OR(SPARC_REG_O0, SPARC_REG_G0, offsets[i], 1);
+  }
+  pc = sparc_integer_code_words();
+  SPARC_CALL(8);
+  SPARC_ADD(SPARC_REG_O1, SPARC_REG_O7, 0, 1);
+  low_ins_call(sparc_integer_replay, 0, I_UPDATE_ALL);
+  sparc_flush_codegen_state();
+  sparc_integer_branch(done, 0x10800000);
+  program->program[pc + 1] |= (sparc_integer_code_words() - pc) * 4;
+  for (i = 0; i < consumed; i++) {
+    pikecode_ssa_integer_source(&code[i], store_lines);
+    add_to_program(headers[i]);
+    if (headers[i] & SPARC_REPLAY_WIDE) add_to_program(code[i].arg);
+    if (instrs[code[i].opcode - F_OFFSET].flags & I_HASARG2)
+      add_to_program(code[i].arg2);
+  }
+  add_to_program(0);
+  return 1;
+}
+#endif
 
 static int sparc_integer_stack_run(const struct p_instr_s *code,
                                    ptrdiff_t available, int store_lines,
@@ -1322,7 +1414,14 @@ static int sparc_integer_stack_run(const struct p_instr_s *code,
                                       &guard, &indirect, &prepared, &replay);
     }
     section = sparc_integer_code_words();
-    for (i = p.global_input ? 1 : 0; i < p.consumed; i++) {
+    i = p.global_input ? 1 : 0;
+#ifdef PIKE_BYTECODE_SPARC64
+    if (!i && !p.write_only && !constant_entry)
+      size.compact = sparc_integer_compact_replay(code, p.consumed,
+                                                  store_lines, slow, &done);
+    if (size.compact) i = p.consumed;
+#endif
+    for (; i < p.consumed; i++) {
       const struct p_instr_s *op = &code[i];
       unsigned int flags = instrs[op->opcode - F_OFFSET].flags;
       /* Other plans enter with different stack snapshots. The isolated

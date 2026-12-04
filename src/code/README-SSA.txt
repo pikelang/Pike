@@ -632,12 +632,19 @@ range, opcode and operation counts, global inputs, multiply steps,
 and byte counts for the region, fast path, overflow handling, overflow
 snapshots, opcode replay, and other code. Overflow bytes include the
 snapshot bytes. Each recursively emitted suffix gets its own row.
-The report counts emitted code, including temporary programs and
-repeated loads.
+The final field indicates whether compact replay was used. The report
+counts emitted code, including temporary programs and repeated loads.
 With runtime profiling also enabled, each size row is followed by a
 companion row with the compiler PID, region profile ID, local and
 stack-input counts, and source opcodes. The profile ID links the
 emission to its runtime record in that process and its fork children.
+
+PIKE_SSA_SPARC_COMPACT_REPLAY=1 tries compact opcode replay on SPARC64.
+Eligible local-only regions share a dispatcher. Their replay entries
+select a suffix of inline opcode words after the regular guard or
+overflow snapshot. Each descriptor carries a source location for
+ordinary opcode callbacks and errors. The fast path uses the same
+native instructions and skips the replay data.
 
 Rejected candidates have their own rows and counters, even if a program
 emits no integer regions. Candidates start at the same local-load/update
