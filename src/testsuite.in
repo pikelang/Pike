@@ -528,6 +528,23 @@ test_compile_error([[
 
 test_eq((["answer":42])->?answer, 42)
 
+test_any_equal([[
+  int when_true(mixed value)
+  {
+    if (destructedp(value)) return 1;
+    return 0;
+  }
+  int when_false(mixed value)
+  {
+    if (!destructedp(value)) return 1;
+    return 0;
+  }
+  object value = class {}();
+  destruct(value);
+  return ({ when_true(value), when_true(UNDEFINED),
+            when_false(value), when_false(UNDEFINED) });
+]], ({ 1, 0, 0, 1 }))
+
 test_do([[
   add_constant("FOO",
                ([ "a": ([ "x" : ([ "i": ([]), "j": 0 ]), "y": 0 ]), "b": 0,
