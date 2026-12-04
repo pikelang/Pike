@@ -529,6 +529,19 @@ test_compile_error([[
 test_eq((["answer":42])->?answer, 42)
 
 test_any_equal([[
+  array(int) comparisons(mapping m, mixed key)
+  {
+    return ({ search(indices(m), key) < 0,
+              search(indices(m), key) == -1,
+              search(indices(m), key) >= 0,
+              search(indices(m), key) > -1,
+              search(indices(m), key) >= -1 });
+  }
+  mapping m = (["present": UNDEFINED]);
+  return ({ comparisons(m, "present"), comparisons(m, "missing") });
+]], ({ ({ 0, 0, 1, 1, 1 }), ({ 1, 1, 0, 0, 1 }) }))
+
+test_any_equal([[
   int when_true(mixed value)
   {
     if (destructedp(value)) return 1;

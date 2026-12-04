@@ -126,7 +126,7 @@ F_LT(
   F_CONSTANT [TYPEOF($$->u.sval) == T_INT] [!$$->u.sval.u.integer]
 ):
 {
-  $$ = mkefuncallnode("zero_type",mkarglist($0, $1));
+  $$ = mkefuncallnode("zero_type",mknode(F_INDEX, $0, $1));
 };
 
 // search(indices(map), key) == -1)  =>  zero_type(map[key]) if typeof(map) <= mapping
@@ -150,7 +150,7 @@ F_EQ(
   F_CONSTANT [TYPEOF($$->u.sval) == T_INT] [$$->u.sval.u.integer == -1]
 ):
 {
-  $$ = mkefuncallnode("zero_type",mkarglist($0, $1));
+  $$ = mkefuncallnode("zero_type",mknode(F_INDEX, $0, $1));
 };
 
 // search(indices(map), key) >= 0)  =>  !zero_type(map[key]) if typeof(map) <= mapping
@@ -174,11 +174,11 @@ F_GE(
   F_CONSTANT [TYPEOF($$->u.sval) == T_INT] [!$$->u.sval.u.integer]
 ):
 {
-  $$ = mknode(F_NOT,mkefuncallnode("zero_type",mkarglist($0, $1)),0);
+  $$ = mknode(F_NOT, mkefuncallnode("zero_type", mknode(F_INDEX, $0, $1)), 0);
 };
 
 // search(indices(map), key) > -1)  =>  !zero_type(map[key]) if typeof(map) <= mapping
-F_GE(
+F_GT(
   F_APPLY(
     F_CONSTANT
       [TYPEOF($$->u.sval) == T_FUNCTION]
@@ -198,7 +198,7 @@ F_GE(
   F_CONSTANT [TYPEOF($$->u.sval) == T_INT] [$$->u.sval.u.integer == -1]
 ):
 {
-  $$ = mknode(F_NOT,mkefuncallnode("zero_type",mkarglist($0, $1)),0);
+  $$ = mknode(F_NOT, mkefuncallnode("zero_type", mknode(F_INDEX, $0, $1)), 0);
 };
 
 // sscanf(s[A..], "xxxx", ...)
