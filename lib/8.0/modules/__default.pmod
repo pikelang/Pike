@@ -56,10 +56,26 @@ class Iterator
   //! @note
   //!   This differs from the @[predef::Iterator] API, where the
   //!   iterator is initialized to point before the first element.
-  protected void create(predef::Iterator it)
+  protected void create(predef::Iterator it, int|void positioned)
   {
     this::it = it;
-    index_value = iterator_next(it);
+    if (positioned) {
+      update_position();
+    } else {
+      index_value = iterator_next(it);
+    }
+  }
+
+  protected void update_position()
+  {
+    index_value = UNDEFINED;
+    catch {
+      index_value = iterator_index(it);
+      return;
+    };
+    catch {
+      index_value = iterator_value(it);
+    };
   }
 
   //! Returns @expr{0@} (zero) when the iterator points to an item,
@@ -90,6 +106,11 @@ class Iterator
   //!   @[`+], @[`+=], @[`-], @[lfun::_iterator_next()]
   optional int(0..1) next()
   {
+    if (undefinedp(index_value) &&
+        (object_program(it) == __builtin.mapping_iterator ||
+         object_program(it) == __builtin.multiset_iterator)) {
+      return 0;
+    }
     index_value = iterator_next(it);
     return !undefinedp(index_value);
   }
@@ -125,15 +146,18 @@ class Iterator
   //!
   //! @seealso
   //!   @[next], @[`+], @[`-]
-  optional protected int(0..1) `+=(int steps)
+  optional protected Iterator `+=(int steps)
   {
-    if (steps < 0) error("Stepping backwards not supported.\n");
-    if (!steps) return !undefinedp(index_value);
-    while (steps--) {
-      index_value = iterator_next(it);
-      if (undefinedp(index_value)) return 0;
+    program kind = object_program(it);
+    if (steps &&
+        (steps < 0 || kind == __builtin.array_iterator ||
+         kind == __builtin.string_iterator)) {
+      it = it + steps;
+      update_position();
+    } else {
+      while (steps-- > 0 && next()) {}
     }
-    return !undefinedp(index_value);
+    return this;
   }
 
   //! Returns a clone of this iterator which is advanced the specified
@@ -146,7 +170,14 @@ class Iterator
   //!
   //! @seealso
   //!   @[next], @[`+=], @[`-]
-  optional protected Iterator `+(int steps);
+  optional protected Iterator `+(int steps)
+  {
+    if (steps > 0 && undefinedp(index_value) &&
+        object_program(it) == __builtin.mapping_iterator) {
+      steps = 0;
+    }
+    return Iterator(it + steps, 1);
+  }
 
   //! This lfun should be defined if and only if the iterator supports
   //! backward movement to some degree. It should back up the
@@ -158,7 +189,10 @@ class Iterator
   //!
   //! @seealso
   //!   @[next], @[`+], @[`+=]
-  optional protected Iterator `-(int steps);
+  optional protected Iterator `-(int steps)
+  {
+    return `+(-steps);
+  }
 
   //! Returns the current index, or @[UNDEFINED] if the iterator
   //! doesn't point to any item.
@@ -208,11 +242,13 @@ class Iterator
 
   protected int(0..1) internal_first()
   {
-    if (it->first) {
-      it->first();
+    it->first();
+    if (object_program(it) == __builtin.multiset_iterator) {
+      // The native multiset iterator resets directly to its first element.
+      update_position();
+    } else {
+      index_value = iterator_next(it);
     }
-
-    index_value = iterator_next(it);
 
     return !undefinedp(index_value);
   }
@@ -240,14 +276,11 @@ class Iterator
 
   protected void internal_set_index(mixed index)
   {
-    if (it->set_index) {
-      it->set_index(index);
-    }
-
-    index_value = iterator_next(it);
+    it->set_index(index);
+    update_position();
   }
 
-  //! @decl optional void set_index(zero index)
+  //! @decl optional void set_index(mixed index)
   //!
   //! If this function is defined it should set the iterator at
   //! the specified index.
@@ -267,7 +300,12 @@ class Iterator
 
 protected Iterator get_iterator(mixed x)
 {
-  return Iterator(predef::get_iterator(x));
+  predef::Iterator native = predef::get_iterator(x);
+  if (object_program(native) == predef::CompatIterator) {
+    object old_iterator = native->_get_compat_iterator();
+    if (old_iterator) return old_iterator;
+  }
+  return Iterator(native);
 }
 
 //! @decl void _assembler_debug()

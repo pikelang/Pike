@@ -460,6 +460,69 @@ test_any([[
 ]], 4)
 test_eq( sizeof(get_iterator(({1,2,3,4}))), 4 )
 
+test_any_equal([[
+  object it = get_iterator(({ 10, 20, 30 }));
+  object copy = it + 0;
+  object alias = it;
+  it += 1;
+  object previous = it - 1;
+  it += -1;
+  it->set_index(3);
+  int at_end = undefinedp(it->value());
+  it += -1;
+  return ({ copy != it, alias == it, copy->value(), previous->value(),
+            at_end, it->index(), it->value() });
+]], [[({ 1, 0, 10, 10, 1, 2, 30 })]])
+
+test_any_equal([[
+  object it = String.Iterator("abc");
+  it->set_index(1);
+  int selected = it->value();
+  object copy = it + 1;
+  it += -1;
+  return ({ selected, copy->value(), it->value(), it->first(), it->index() });
+]], [[({ 'b', 'c', 'a', 1, 0 })]])
+
+test_any_equal([[
+  mapping source = ([ "a": 1, "b": 2 ]);
+  object it = Mapping.Iterator(source);
+  mixed key = it->index();
+  m_delete(source, key);
+  object copy = it + 1;
+  int independent = it->index() == key && copy->index() != key;
+  it += 1;
+  int same_position = it->index() == copy->index();
+  it += 1;
+  return ({ independent, same_position, !it, it->next(), !(it + 1),
+            it->first(), it->index() == key });
+]], [[({ 1, 1, 1, 0, 1, 1, 1 })]])
+
+test_any_equal([[
+  object it = Multiset.Iterator((< 1, 2, 3 >));
+  it += 2;
+  object previous = it - 1;
+  int reset = it->first();
+  return ({ previous->index(), reset, it->index() });
+]], [[({ 2, 1, 1 })]])
+
+test_any_equal([[
+  class OldIterator {
+    int pos = 1;
+    int(0..1) next() { return ++pos <= 2; }
+    int index() { return pos; }
+    int value() { return pos * 10; }
+    protected int(0..1) `!() { return pos > 2; }
+    int(0..1) first() { pos = 1; return 1; }
+  };
+  class Source(object cursor) {
+    protected object _get_iterator() { return cursor; }
+  };
+  object cursor = OldIterator();
+  object it = get_iterator(Source(cursor));
+  it->next();
+  return ({ it == cursor, it->value(), it->first(), it->value() });
+]], [[({ 1, 20, 1, 10 })]])
+
 dnl - Serializer callbacks and variable hooks retain their 8.0 signatures.
 test_any_equal([[
   class Record {

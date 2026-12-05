@@ -493,6 +493,11 @@ o Iterator API changes.
       }
       foreach(foo(2);; int val) { werror("val: %d\n", val); }
 
+  - Pike 8.0 compatibility mode preserves iterator copying, relative
+    movement, and positioning where supported by the iterator.
+    get_iterator() returns custom legacy iterators directly, preserving
+    their identity and methods.
+
 o Floats are no longer by default sorted before added. This may reduce
   the precision but increases the speed of adding large number of
   floats by a factor of 500. Applications handling floats with large

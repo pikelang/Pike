@@ -312,6 +312,13 @@ PIKECLASS CompatIterator
     THIS->count = 0;
   }
 
+  /* The 8.0 get_iterator() can return the original iterator directly. */
+  PIKEFUN object|zero _get_compat_iterator()
+  {
+    if (THIS->iter) REF_RETURN THIS->iter;
+    RETURN 0;
+  }
+
   PIKEFUN int(0..1) _iterator_next()
     flags ID_PROTECTED;
   {
@@ -526,7 +533,11 @@ PIKECLASS mapping_iterator
 	return 0;
       }
 
-      if (++i->current >= i->md->free_list) {
+      if (i->current)
+        i->current++;
+      else
+        i->current = MD_KEYPAIRS(i->md, i->md->hashsize);
+      if (i->current >= i->md->free_list) {
 	i->current = NULL;
 	return 0;
       }
@@ -568,6 +579,28 @@ PIKECLASS mapping_iterator
       return 1;
     }
 #endif /* PIKE_MAPPING_KEYPAIR_LOOP */
+
+  PIKEFUN object `+(int steps)
+    flags ID_PROTECTED;
+  {
+    struct object *o;
+    struct mapping_iterator_struct *copy;
+
+    if (steps < 0) {
+      SIMPLE_ARG_ERROR("`+", 1,
+                       "This iterator doesn't support going backwards.\n");
+    }
+    if (!THIS->md) Pike_error("Iterator not initialized.\n");
+
+    o = low_clone(mapping_iterator_program);
+    copy = OBJ2_MAPPING_ITERATOR(o);
+    *copy = *THIS;
+    add_ref(copy->m);
+    add_ref(copy->md);
+    copy->md->valrefs++;
+    while (steps-- > 0 && mi_step(copy)) {}
+    RETURN o;
+  }
 
   PIKEFUN int first()
     {
@@ -648,6 +681,19 @@ PIKECLASS mapping_iterator
  */
 
 
+/* Keep positions outside the collection so a subsequent relative move
+ * can bring the cursor back into range. Bound extreme offsets safely.
+ */
+static int offset_iterator_position(int pos, INT_TYPE steps)
+{
+  if (steps > 0 && pos > MAX_INT_TYPE - steps) return INT_MAX;
+  if (steps < 0 && pos < MIN_INT_TYPE - steps) return INT_MIN;
+  steps += pos;
+  if (steps > INT_MAX) return INT_MAX;
+  if (steps < INT_MIN) return INT_MIN;
+  return (int)steps;
+}
+
 /*! @module Array
  */
 /*! @class Iterator
@@ -716,6 +762,16 @@ PIKECLASS array_iterator
       push_int(0);
   }
 
+  PIKEFUN object `+(int steps)
+    flags ID_PROTECTED;
+  {
+    struct object *o = low_clone(array_iterator_program);
+    struct array_iterator_struct *copy = OBJ2_ARRAY_ITERATOR(o);
+    copy->pos = offset_iterator_position(THIS->pos, steps);
+    if ((copy->a = THIS->a)) add_ref(copy->a);
+    RETURN o;
+  }
+
   PIKEFUN int first()
     {
       THIS->pos = -1;
@@ -746,13 +802,13 @@ PIKECLASS array_iterator
   PIKEFUN int _iterator_next()
     flags ID_PROTECTED;
     {
-      THIS->pos++;
+      if (THIS->pos < INT_MAX) THIS->pos++;
       RETURN THIS->a && THIS->pos >= 0 && THIS->pos < THIS->a->size;
     }
 
   PIKEFUN int next()		/* Compat. */
     {
-      THIS->pos++;
+      if (THIS->pos < INT_MAX) THIS->pos++;
       RETURN THIS->a && THIS->pos >= 0 && THIS->pos < THIS->a->size;
     }
 
@@ -1113,6 +1169,16 @@ PIKECLASS string_iterator
       push_int(0);
   }
 
+  PIKEFUN object `+(int steps)
+    flags ID_PROTECTED;
+  {
+    struct object *o = low_clone(string_iterator_program);
+    struct string_iterator_struct *copy = OBJ2_STRING_ITERATOR(o);
+    copy->pos = offset_iterator_position(THIS->pos, steps);
+    if ((copy->s = THIS->s)) add_ref(copy->s);
+    RETURN o;
+  }
+
   PIKEFUN int first()
     {
       THIS->pos = -1;
@@ -1141,13 +1207,13 @@ PIKECLASS string_iterator
   PIKEFUN int _iterator_next()
     flags ID_PROTECTED;
     {
-      THIS->pos++;
+      if (THIS->pos < INT_MAX) THIS->pos++;
       RETURN THIS->s && THIS->pos >= 0 && THIS->pos < THIS->s->len;
     }
 
   PIKEFUN int next()		/* Compat. */
     {
-      THIS->pos++;
+      if (THIS->pos < INT_MAX) THIS->pos++;
       RETURN THIS->s && THIS->pos >= 0 && THIS->pos < THIS->s->len;
     }
 
@@ -2338,10 +2404,11 @@ int foreach_iterate(struct object *o)
         (struct array_iterator_struct *)(o->storage +
                                          array_foreach_storage_offset);
 
-      if (++i->pos >= i->a->size) {
-	i->pos = -1;
-	return 0;
+      if (i->pos >= i->a->size - 1) {
+        i->pos = -1;
+        return 0;
       }
+      if (++i->pos < 0) return 0;
 
       if(TYPEOF(Pike_sp[-4]) != T_INT)
       {
@@ -2394,10 +2461,11 @@ int foreach_iterate(struct object *o)
         (struct string_iterator_struct *)(o->storage +
                                           string_foreach_storage_offset);
 
-      if (++i->pos >= i->s->len) {
-	i->pos = -1;
-	return 0;
+      if (i->pos == INT_MAX || ++i->pos >= i->s->len) {
+        i->pos = -1;
+        return 0;
       }
+      if (i->pos < 0) return 0;
 
       if(TYPEOF(Pike_sp[-4]) != T_INT)
       {
