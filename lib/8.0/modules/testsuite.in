@@ -53,6 +53,18 @@ test_any_equal([[
   return ({ same_program, same_parent, entry->get_pri(), queue->pop() });
 ]], [[({ 1, 1, 1, "item" })]])
 
+test_any_equal([[
+#pragma no_deprecation_warnings
+  mixed identifiers = Standards.PKCS.Identifiers;
+  object original = Standards.PKCS.Identifiers.mgf1_id;
+  object replacement = original->append(1);
+  int same = Standards.PKCS.Identifiers.mfg1_id == original;
+  identifiers->mfg1_id = replacement;
+  int written = identifiers->mgf1_id == replacement;
+  identifiers->mfg1_id = original;
+  return ({ same, written, Standards.PKCS.Identifiers.mfg1_id == original });
+]], [[({ 1, 1, 1 })]])
+
 // Concurrent.AggregateState remains an aggregation diagnostics extension point.
 test_do([[
   class TracedConcurrent {
