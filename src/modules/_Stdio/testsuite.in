@@ -230,6 +230,14 @@ test_any(object o=Stdio.File(); return o->open(testfile,"r") && o->read(4711) &&
 
 dnl - file->stat
 test_equal([[Stdio.File(testfile,"r")->stat()[..1]]],[[file_stat(testfile)[..1]]])
+test_any([[
+  Stdio.Stat by_fd = Stdio.File(testfile, "r")->stat();
+  if (!by_fd->ino) return 1; // File identity is optional on some filesystems.
+  Stdio.Stat by_path = file_stat(testfile);
+  Stdio.Stat by_lstat = file_stat(testfile, 1);
+  return by_fd->ino == by_path->ino && by_fd->dev == by_path->dev &&
+         by_fd->ino == by_lstat->ino && by_fd->dev == by_lstat->dev;
+]], 1)
 
 dnl - file->errno
 test_do(Stdio.File("stdin")->errno())

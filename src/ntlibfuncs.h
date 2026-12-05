@@ -20,6 +20,15 @@ NTLIBFUNC(kernel32, BOOL, CancelSynchronousIo, (
   HANDLE hThread
 ));
 
+/* Available starting with Vista / Server 2008. Use DWORD for the
+ * information class to support SDKs without FILE_INFO_BY_HANDLE_CLASS. */
+NTLIBFUNC(kernel32, BOOL, GetFileInformationByHandleEx, (
+  HANDLE hFile,
+  DWORD FileInformationClass,
+  LPVOID lpFileInformation,
+  DWORD dwBufferSize
+));
+
 NTLIBFUNC(kernel32, BOOL, MoveFileExW, (
   LPCWSTR lpExistingFileName,  /* file name     */
   LPCWSTR lpNewFileName,       /* new file name */
