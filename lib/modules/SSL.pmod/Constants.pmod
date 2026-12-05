@@ -165,6 +165,9 @@ enum CipherMode {
   MODE_poly1305	= 4,	//! Poly1305 - Used only with ChaCha20.
 }
 
+//! @deprecated CipherMode
+typedef __deprecated__(CipherMode) CipherModes;
+
 //! Lookup from @[HashAlgorithm] to corresponding @[Crypto.Hash].
 constant HASH_lookup = ([
 #if constant(Crypto.SHA512)
@@ -1477,6 +1480,9 @@ enum NamedGroup {
   GROUP_arbitrary_explicit_char2_curves	= 0xFF02,	//! Deprecated @rfc{8422:5.1.1@}
 }
 
+//! @deprecated NamedGroup
+typedef __deprecated__(NamedGroup) NamedCurve;
+
 //! Lookup for Pike ECC name to @[NamedGroup].
 constant ECC_NAME_TO_CURVE = ([
   "SECP_192R1": GROUP_secp192r1,
@@ -1955,3 +1961,152 @@ class CertificatePair
     return sprintf("CertificatePair(%s, %s, ({%{%O, %}}))", k, h, globs);
   }
 }
+
+// Keep deprecation on the legacy names, outside the enum types.
+#pragma no_deprecation_warnings
+
+//! @deprecated PROTOCOL_TLS_1_0
+constant __deprecated__(typeof(PROTOCOL_TLS_1_0)) PROTOCOL_SSL_3_1 =
+  PROTOCOL_TLS_1_0;
+
+//! @deprecated PROTOCOL_TLS_1_1
+constant __deprecated__(typeof(PROTOCOL_TLS_1_1)) PROTOCOL_SSL_3_2 =
+  PROTOCOL_TLS_1_1;
+
+//! @deprecated PROTOCOL_TLS_1_2
+constant __deprecated__(typeof(PROTOCOL_TLS_1_2)) PROTOCOL_SSL_3_3 =
+  PROTOCOL_TLS_1_2;
+
+//! @deprecated PROTOCOL_TLS_MAX
+constant __deprecated__(typeof(PROTOCOL_TLS_MAX)) PROTOCOL_SSL_MAX =
+  PROTOCOL_TLS_MAX;
+
+//! @deprecated ALERT_export_restriction
+constant __deprecated__(typeof(ALERT_export_restriction))
+  ALERT_export_restriction_RESERVED = ALERT_export_restriction;
+
+//! @deprecated GROUP_sect163k1
+constant __deprecated__(typeof(GROUP_sect163k1))
+  CURVE_sect163k1 = GROUP_sect163k1;
+
+//! @deprecated GROUP_sect163r1
+constant __deprecated__(typeof(GROUP_sect163r1))
+  CURVE_sect163r1 = GROUP_sect163r1;
+
+//! @deprecated GROUP_sect163r2
+constant __deprecated__(typeof(GROUP_sect163r2))
+  CURVE_sect163r2 = GROUP_sect163r2;
+
+//! @deprecated GROUP_sect193r1
+constant __deprecated__(typeof(GROUP_sect193r1))
+  CURVE_sect193r1 = GROUP_sect193r1;
+
+//! @deprecated GROUP_sect193r2
+constant __deprecated__(typeof(GROUP_sect193r2))
+  CURVE_sect193r2 = GROUP_sect193r2;
+
+//! @deprecated GROUP_sect233k1
+constant __deprecated__(typeof(GROUP_sect233k1))
+  CURVE_sect233k1 = GROUP_sect233k1;
+
+//! @deprecated GROUP_sect233r1
+constant __deprecated__(typeof(GROUP_sect233r1))
+  CURVE_sect233r1 = GROUP_sect233r1;
+
+//! @deprecated GROUP_sect239k1
+constant __deprecated__(typeof(GROUP_sect239k1))
+  CURVE_sect239k1 = GROUP_sect239k1;
+
+//! @deprecated GROUP_sect283k1
+constant __deprecated__(typeof(GROUP_sect283k1))
+  CURVE_sect283k1 = GROUP_sect283k1;
+
+//! @deprecated GROUP_sect283r1
+constant __deprecated__(typeof(GROUP_sect283r1))
+  CURVE_sect283r1 = GROUP_sect283r1;
+
+//! @deprecated GROUP_sect409k1
+constant __deprecated__(typeof(GROUP_sect409k1))
+  CURVE_sect409k1 = GROUP_sect409k1;
+
+//! @deprecated GROUP_sect409r1
+constant __deprecated__(typeof(GROUP_sect409r1))
+  CURVE_sect409r1 = GROUP_sect409r1;
+
+//! @deprecated GROUP_sect571k1
+constant __deprecated__(typeof(GROUP_sect571k1))
+  CURVE_sect571k1 = GROUP_sect571k1;
+
+//! @deprecated GROUP_sect571r1
+constant __deprecated__(typeof(GROUP_sect571r1))
+  CURVE_sect571r1 = GROUP_sect571r1;
+
+//! @deprecated GROUP_secp160k1
+constant __deprecated__(typeof(GROUP_secp160k1))
+  CURVE_secp160k1 = GROUP_secp160k1;
+
+//! @deprecated GROUP_secp160r1
+constant __deprecated__(typeof(GROUP_secp160r1))
+  CURVE_secp160r1 = GROUP_secp160r1;
+
+//! @deprecated GROUP_secp160r2
+constant __deprecated__(typeof(GROUP_secp160r2))
+  CURVE_secp160r2 = GROUP_secp160r2;
+
+//! @deprecated GROUP_secp192k1
+constant __deprecated__(typeof(GROUP_secp192k1))
+  CURVE_secp192k1 = GROUP_secp192k1;
+
+//! @deprecated GROUP_secp192r1
+constant __deprecated__(typeof(GROUP_secp192r1))
+  CURVE_secp192r1 = GROUP_secp192r1;
+
+//! @deprecated GROUP_secp224k1
+constant __deprecated__(typeof(GROUP_secp224k1))
+  CURVE_secp224k1 = GROUP_secp224k1;
+
+//! @deprecated GROUP_secp224r1
+constant __deprecated__(typeof(GROUP_secp224r1))
+  CURVE_secp224r1 = GROUP_secp224r1;
+
+//! @deprecated GROUP_secp256k1
+constant __deprecated__(typeof(GROUP_secp256k1))
+  CURVE_secp256k1 = GROUP_secp256k1;
+
+//! @deprecated GROUP_secp256r1
+constant __deprecated__(typeof(GROUP_secp256r1))
+  CURVE_secp256r1 = GROUP_secp256r1;
+
+//! @deprecated GROUP_secp384r1
+constant __deprecated__(typeof(GROUP_secp384r1))
+  CURVE_secp384r1 = GROUP_secp384r1;
+
+//! @deprecated GROUP_secp521r1
+constant __deprecated__(typeof(GROUP_secp521r1))
+  CURVE_secp521r1 = GROUP_secp521r1;
+
+//! @deprecated GROUP_brainpoolP256r1
+constant __deprecated__(typeof(GROUP_brainpoolP256r1))
+  CURVE_brainpoolP256r1 = GROUP_brainpoolP256r1;
+
+//! @deprecated GROUP_brainpoolP384r1
+constant __deprecated__(typeof(GROUP_brainpoolP384r1))
+  CURVE_brainpoolP384r1 = GROUP_brainpoolP384r1;
+
+//! @deprecated GROUP_brainpoolP512r1
+constant __deprecated__(typeof(GROUP_brainpoolP512r1))
+  CURVE_brainpoolP512r1 = GROUP_brainpoolP512r1;
+
+//! @deprecated GROUP_arbitrary_explicit_prime_curves
+constant __deprecated__(typeof(GROUP_arbitrary_explicit_prime_curves))
+  CURVE_arbitrary_explicit_prime_curves = GROUP_arbitrary_explicit_prime_curves;
+
+//! @deprecated GROUP_arbitrary_explicit_char2_curves
+constant __deprecated__(typeof(GROUP_arbitrary_explicit_char2_curves))
+  CURVE_arbitrary_explicit_char2_curves = GROUP_arbitrary_explicit_char2_curves;
+
+//! @deprecated EXTENSION_session_ticket
+constant __deprecated__(typeof(EXTENSION_session_ticket))
+  EXTENSION_session_ticket_tls = EXTENSION_session_ticket;
+
+#pragma deprecation_warnings

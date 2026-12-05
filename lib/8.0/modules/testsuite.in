@@ -55,6 +55,32 @@ test_any_equal([[
 
 test_any_equal([[
 #pragma no_deprecation_warnings
+  SSL.Constants.NamedCurve curve = SSL.Constants.CURVE_secp521r1;
+  SSL.Constants.CipherModes mode = SSL.Constants.MODE_ccm;
+  return ({ SSL.Constants.PROTOCOL_SSL_3_1,
+            SSL.Constants.PROTOCOL_SSL_3_2,
+            SSL.Constants.PROTOCOL_SSL_3_3,
+            SSL.Constants.PROTOCOL_SSL_MAX,
+            curve, mode, SSL.Constants.ALERT_export_restriction_RESERVED,
+            SSL.Constants.EXTENSION_session_ticket_tls });
+]], [[({ 0x301, 0x302, 0x303, 0x303, 25, 2, 60, 35 })]])
+
+test_compile_warning([[
+#pragma strict_types
+#pragma deprecation_warnings
+  SSL.Constants.ProtocolVersion version = SSL.Constants.PROTOCOL_SSL_3_3;
+  return version;
+]])
+
+test_compile_any([[
+#pragma strict_types
+#pragma deprecation_warnings
+  int version = SSL.Constants.PROTOCOL_TLS_1_2;
+  SSL.Constants.ProtocolVersion protocol = SSL.Constants.PROTOCOL_TLS_1_2;
+]])
+
+test_any_equal([[
+#pragma no_deprecation_warnings
   mixed identifiers = Standards.PKCS.Identifiers;
   object original = Standards.PKCS.Identifiers.mgf1_id;
   object replacement = original->append(1);

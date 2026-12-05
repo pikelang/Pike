@@ -1975,6 +1975,11 @@ o Regexp.PCRE2.Widestring and Regexp.PCRE2.StudiedWidestring are
 o Sql.mysql_result and Sql.mysqls_result have been deprecated.
   Use Sql.Result instead.
 
+o SSL.Constants retains the old PROTOCOL_SSL_3_1 through PROTOCOL_SSL_3_3
+  and PROTOCOL_SSL_MAX names as aliases for the corresponding TLS names.
+  CipherModes, NamedCurve, CURVE_* and the old export-restriction alert
+  and session-ticket extension names are also deprecated aliases.
+
 o Stdio.Buffer()->match has been deprecated.
   Use Stdio.Buffer()->sscanf() instead.
 
