@@ -485,7 +485,9 @@ class Operations
     //!   takes a short read anywhere as the end of the file, so the
     //!   reader doesn't get the rest of it (unless the
     //!   @tt{direct_io@} mount option is used, in which case the short
-    //!   count is passed on to @tt{read(2)@}).
+    //!   count is passed on to @tt{read(2)@}; some versions of libfuse
+    //!   3 reject that option, and @[run()] then returns @expr{3@}
+    //!   without mounting).
     //!
     //!   Returning more than @[len] bytes, or a wide string, is an
     //!   error (@[System.EIO]).

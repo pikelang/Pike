@@ -34,7 +34,8 @@ void test(string name, function(:mixed) f)
   } else {
     failed++;
     werror("Fuse: Test %O failed: %s\n", name,
-           err ? describe_backtrace(err) : stringp(res) ? res : describe(res));
+           stringp(err) ? err : err ? describe_backtrace(err) :
+           stringp(res) ? res : describe(res));
   }
 }
 
@@ -361,6 +362,56 @@ class FullFS
   }
 }
 
+// Filesystem with a regular file "/f", and none of the callbacks that
+// MinimalFS adds but doesn't need (eg flush()).
+class BareFS
+{
+  inherit Fuse.Operations;
+
+  string contents = "";
+
+  Stdio.Stat|int getattr(string path, mixed|void h)
+  {
+    Stdio.Stat st = Stdio.Stat();
+    st->nlink = 1;
+    st->uid = getuid();
+    st->gid = getgid();
+    switch (path) {
+    case "/": st->mode = 040755; break;
+    case "/f": st->mode = 0100666; st->size = sizeof(contents); break;
+    default: return System.ENOENT;
+    }
+    return st;
+  }
+
+  mixed opendir(string path) { return 0; }
+
+  int readdir(string path, function cb, int|void off, mixed|void h)
+  {
+    cb("f", 0);
+    return 0;
+  }
+
+  mixed open(string path, int flags) { return 0; }
+
+  string|int read(string path, int len, int off, mixed|void h)
+  {
+    return contents[off..off+len-1];
+  }
+
+  int write(string path, string data, int off, mixed|void h)
+  {
+    contents = contents[..off-1] + data + contents[off+sizeof(data)..];
+    return sizeof(data);
+  }
+
+  int truncate(string path, int len, mixed|void h)
+  {
+    contents = contents[..len-1];
+    return 0;
+  }
+}
+
 //
 // Mounting.
 //
@@ -368,6 +419,7 @@ class FullFS
 string fusermount;
 string|zero cant_mount;  // Why mounting isn't possible, if it isn't.
 int mount_count;         // For unique mount points.
+int(0..1) has_mounted;   // Set when a mount has succeeded.
 
 // Aborts the FUSE connection of the mount at @[mnt], so that all
 // pending and future requests fail with ENOTCONN. Linux only.
@@ -426,13 +478,16 @@ mixed mount(object fs, function(string:mixed) action,
                                               ++mount_count));
   mkdir(mnt);
   mixed run_err;
+  int run_res = -1;  // Result of Fuse.run(), when it has returned.
   Process.Process watchdog = start_watchdog(mnt, timeout);
   Thread.Thread t = Thread.Thread(lambda() {
       run_err = catch {
           if (force_foreground)
-            Fuse.run(fs, ({ "pike_fuse_test" }) + options + ({ mnt }), 1);
+            run_res = Fuse.run(fs, ({ "pike_fuse_test" }) + options +
+                               ({ mnt }), 1);
           else
-            Fuse.run(fs, ({ "pike_fuse_test", "-f" }) + options + ({ mnt }));
+            run_res = Fuse.run(fs, ({ "pike_fuse_test", "-f" }) + options +
+                               ({ mnt }));
         };
     });
 
@@ -445,7 +500,10 @@ mixed mount(object fs, function(string:mixed) action,
   }
 
   mixed res, err;
-  if (mounted) err = catch { res = action(mnt); };
+  if (mounted) {
+    has_mounted = 1;
+    err = catch { res = action(mnt); };
+  }
 
   if (watchdog) {
     kill(-watchdog->pid(), signum("SIGKILL"));
@@ -464,8 +522,15 @@ mixed mount(object fs, function(string:mixed) action,
   }
   rm(mnt);
 
+  string run_failure = run_err ? String.trim(describe_error(run_err)) :
+    (run_res >= 0) ? sprintf("run() returned %d", run_res) : "timeout";
+  if (!mounted && !err && has_mounted) {
+    // NB: Not a reason to skip the remaining tests, since mounting
+    //     has worked (eg the options were rejected).
+    err = sprintf("Mounting failed (%s).\n", run_failure);
+  }
   if (!mounted && !err) {
-    cant_mount = run_err ? String.trim(describe_error(run_err)) : "timeout";
+    cant_mount = run_failure;
     werror("Fuse: Mounting not permitted (%s), skipping tests.\n", cant_mount);
     throw(SKIP);
   }
@@ -789,6 +854,49 @@ void test_minimal()
                     1);
     });
 
+  test("unimplemented fsync() and flush() succeed", lambda() {
+      BareFS fs = BareFS();
+      array res = mount(fs, lambda(string mnt) {
+          Stdio.File f = Stdio.File(mnt + "/f", "w");
+          int written = f->write("hello");
+          int synced = f->sync();
+          mixed err = catch { f->close(); };
+          return ({ written, synced, !!err });
+        });
+      return expect(({ res, fs->contents }), ({ ({ 5, 1, 0 }), "hello" }));
+    });
+
+  test("a short read() is passed on with direct_io", lambda() {
+      class DirectFS {
+        inherit MinimalFS;
+        string contents = "0123456789" * 1000;
+        string read(string path, int len, int off, mixed|void h)
+        {
+          return contents[off..off + min(len, 100) - 1];
+        }
+      };
+      DirectFS fs = DirectFS();
+      // NB: Without direct_io, the file would end after 100 bytes
+      //     (see "a short read() ends the file").
+      array res;
+      mixed err = catch {
+          res = mount(fs, lambda(string mnt) {
+              Stdio.File f = Stdio.File(mnt + "/f", "r");
+              string first = f->read(1000, 1);
+              string rest = f->read();
+              f->close();
+              return ({ sizeof(first), first + rest });
+            }, 0, ({ "-o", "direct_io" }));
+        };
+      // NB: Some versions of libfuse 3 (eg 3.10) don't accept the
+      //     direct_io option, and fail with "unknown option(s)".
+      if (stringp(err) && has_prefix(err, "Mounting failed") &&
+          (Fuse.FUSE_MAJOR_VERSION >= 3))
+        throw(SKIP);
+      if (err) throw(err);
+      return expect(res, ({ 100, fs->contents }));
+    });
+
   test("read() returning too much data gives EIO", lambda() {
       class OverreadFS {
         inherit MinimalFS;
@@ -1008,6 +1116,16 @@ void test_full()
         });
       return (sizeof(got) && sizeof(got) < sizeof(long) &&
               has_prefix(long, got)) || sprintf("Got %d bytes.", sizeof(got));
+    });
+
+  test("a NUL byte ends the readlink() target", lambda() {
+      FullFS fs = FullFS();
+      fs->nodes["/l"] = 0120777;
+      fs->targets["/l"] = "some\0target";
+      return expect(mount(fs, lambda(string mnt) {
+                        return predef::readlink(mnt + "/l");
+                      }),
+                    "some");
     });
 
   test("link()", lambda() {
@@ -1233,6 +1351,32 @@ os.close(fd)
                        ({ ({ "/f", Fuse.F_SETLK, Fuse.F_WRLCK, 5, 10, 1 }),
                           ({ "/f", Fuse.F_GETLK, Fuse.F_RDLCK, 0, 0, 1 }),
                        }) }));
+    });
+
+  test("flock(2) locks are handled locally", lambda() {
+      if (!Stdio.File()->lock) throw(SKIP);
+      FullFS fs = FullFS();
+      array res = mount(fs, lambda(string mnt) {
+          Stdio.File f = Stdio.File(mnt + "/f", "r");
+          Stdio.File g = Stdio.File(mnt + "/f", "r");
+          object key = f->lock();
+          // NB: The kernel refuses the second lock on its own.
+          object other = g->trylock();
+          array res = ({ !!key, !!other, g->errno() });
+          destruct(key);
+          object again = g->trylock();
+          res += ({ !!again });
+          if (again) destruct(again);
+          f->close();
+          g->close();
+          return res;
+        });
+      // NB: lock() is called with F_UNLCK on close(), to release any
+      //     POSIX locks.
+      return expect(({ res, filter(fs->calls_to("lock"), lambda(array c) {
+                                     return c[2]->type != Fuse.F_UNLCK;
+                                   }) }),
+                    ({ ({ 1, 0, System.EWOULDBLOCK, 1 }), ({}) }));
     });
 
   test("lock() returning a mapping for F_SETLK is an error", lambda() {
