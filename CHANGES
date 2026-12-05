@@ -1959,6 +1959,8 @@ Deprecated symbols and modules
 
 o call_function() has been deprecated. Use `()() instead.
 
+o ADT.Priority_queue.elem is retained as a deprecated alias for Element.
+
 o Fuse.Operations.utime() has been deprecated. Use utimens() instead.
 
 o Regexp.PCRE2.Widestring and Regexp.PCRE2.StudiedWidestring are

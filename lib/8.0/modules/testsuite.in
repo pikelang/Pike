@@ -43,6 +43,16 @@ test_any_equal([[
             sizeof(shadow) });
 ]], [[({ "old", 1, 0, 2 })]])
 
+test_any_equal([[
+#pragma no_deprecation_warnings
+  ADT.Priority_queue queue = ADT.Priority_queue();
+  ADT.Priority_queue.elem entry = queue->push(2, "item");
+  queue->adjust_pri(entry, 1);
+  int same_program = ADT.Priority_queue.elem == ADT.Priority_queue.Element;
+  int same_parent = function_object(queue->elem) == queue;
+  return ({ same_program, same_parent, entry->get_pri(), queue->pop() });
+]], [[({ 1, 1, 1, "item" })]])
+
 // Concurrent.AggregateState remains an aggregation diagnostics extension point.
 test_do([[
   class TracedConcurrent {
