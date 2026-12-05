@@ -9,14 +9,14 @@
 // presence of system libs at runtime.
 optional constant dont_dump_program = 1;
 
-inherit Odbc.odbc;
+inherit Odbc.odbc : odbc;
 
 constant list_dbs = Odbc.list_dbs;
 
 //!
 class TypedResult
 {
-  inherit ::this_program;
+  inherit odbc::TypedResult;
 
   //! Value to use to represent NULL.
   mixed _null_value = Val.null;
@@ -118,3 +118,7 @@ class TypedResult
     return raw;
   }
 }
+
+//! @deprecated TypedResult
+constant __deprecated__(typeof(TypedResult)) typed_result =
+  [__deprecated__(typeof(TypedResult))]TypedResult;

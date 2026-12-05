@@ -1964,6 +1964,8 @@ o ADT.Priority_queue.elem is retained as a deprecated alias for Element.
 o Standards.PKCS.Identifiers.mfg1_id is retained as a deprecated alias
   for mgf1_id.
 
+o Sql.odbc.typed_result is retained as a deprecated alias for TypedResult.
+
 o Fuse.Operations.utime() has been deprecated. Use utimens() instead.
 
 o Regexp.PCRE2.Widestring and Regexp.PCRE2.StudiedWidestring are

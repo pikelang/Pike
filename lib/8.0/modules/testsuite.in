@@ -65,6 +65,14 @@ test_any_equal([[
   return ({ same, written, Standards.PKCS.Identifiers.mfg1_id == original });
 ]], [[({ 1, 1, 1 })]])
 
+cond_resolv( Sql.odbc.TypedResult, [[
+  test_any_equal([[
+#pragma no_deprecation_warnings
+    return ({ Sql.odbc.typed_result == Sql.odbc.TypedResult,
+              Sql.dsn.typed_result == Sql.odbc.TypedResult });
+  ]], [[({ 1, 1 })]])
+]])
+
 // Concurrent.AggregateState remains an aggregation diagnostics extension point.
 test_do([[
   class TracedConcurrent {
