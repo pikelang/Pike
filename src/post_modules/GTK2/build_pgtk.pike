@@ -2102,12 +2102,12 @@ void main(int argc, array argv)
   }
   werror("Parsing input files...     ");
   float t1 = gauge {
-  foreach( glob( "*.pre",get_dir( source_dir )), string f) {
-    parse_pre_file( source_dir + f );
-  }
-  };
+      foreach( sort(glob( "*.pre", get_dir( source_dir ))), string f) {
+        parse_pre_file( source_dir + f );
+      }
+    };
   Class c = get_class_ref("_global", "*.c", 0, 0);
-  foreach( glob( "*.c",get_dir( source_dir )), string f)
+  foreach( sort(glob( "*.c", get_dir( source_dir ))), string f)
     c->pre += SPLIT( Stdio.read_bytes( source_dir+f ),source_dir+f);
 
   werror("%4.1fs\n", t1);
