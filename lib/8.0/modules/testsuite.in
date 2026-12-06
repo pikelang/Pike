@@ -63,7 +63,8 @@ test_any_equal([[
             SSL.Constants.PROTOCOL_SSL_MAX,
             curve, mode, SSL.Constants.ALERT_export_restriction_RESERVED,
             SSL.Constants.EXTENSION_session_ticket_tls });
-]], [[({ 0x301, 0x302, 0x303, 0x303, 25, 2, 60, 35 })]])
+]], [[({ 0x301, 0x302, 0x303, SSL.Constants.PROTOCOL_TLS_MAX,
+       25, 2, 60, 35 })]])
 
 test_compile_warning([[
 #pragma strict_types
