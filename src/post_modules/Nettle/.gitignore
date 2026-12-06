@@ -5,6 +5,7 @@
 /dependencies
 /hash.c
 /hogweed.c
+/kem.c
 /mac.c
 /nettle.c
 /nettle_config.h.in

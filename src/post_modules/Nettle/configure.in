@@ -167,6 +167,8 @@ else
     #   sm4.h
     # Nettle 3.10 and later:
     #   drbg-ctr.h
+    # Nettle 4.1 and later:
+    #   ml-kem.h
     AC_CHECK_HEADERS(nettle/sha1.h nettle/sha2.h \
                      nettle/camellia.h \
 		     nettle/gcm.h \
@@ -184,6 +186,7 @@ else
                      nettle/balloon.h nettle/ocb.h nettle/siv-gcm.h \
                      nettle/sm4.h \
                      nettle/drbg-ctr.h \
+                     nettle/ml-kem.h \
 		    )
     # Check that the libraries match.
     #
@@ -205,6 +208,7 @@ else
                    nettle_balloon nettle_ocb_encrypt nettle_sm4_crypt \
                    nettle_drbg_ctr_aes256_init nettle_sha3_128_shake \
                    nettle_hmac_set_key \
+                   nettle_ml_kem_768_encap \
 		   )
 
     # Nettle 4.0 always writes the full digest and omits the length

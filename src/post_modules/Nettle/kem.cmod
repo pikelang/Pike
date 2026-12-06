@@ -1,0 +1,102 @@
+/* -*- c -*-
+|| This file is part of Pike. For copyright information see COPYRIGHT.
+|| Pike is distributed under GPL, LGPL and MPL. See the file COPYING
+|| for more information.
+*/
+
+#include "module.h"
+#include "interpret.h"
+#include "pike_memory.h"
+#include "builtin_functions.h"
+#include "module_support.h"
+#include "pike_compiler.h"
+
+#include "nettle_config.h"
+
+#ifdef HAVE_LIBNETTLE
+
+DECLARATIONS
+
+#include "nettle.h"
+
+#if defined(HAVE_NETTLE_ML_KEM_H) && defined(HAVE_NETTLE_ML_KEM_768_ENCAP)
+#include <nettle/ml-kem.h>
+#include <nettle/sha3.h>
+
+/*! @module Nettle */
+
+/* The modulus of ML-KEM (FIPS 203 2.4). */
+#define ML_KEM_Q 3329
+
+/* FIPS 203 7.2: the encapsulation key check. The public key is k
+ * vectors of 256 12-bit coefficients (384 bytes each), all of which
+ * must be reduced modulo q, followed by the 32-byte seed rho.
+ */
+static int ml_kem_check_public_key(const uint8_t *key, size_t len)
+{
+  size_t i;
+  if ((len < 32) || ((len - 32) % 384)) return 0;
+  for (i = 0; i < len - 32; i += 3) {
+    unsigned a0 = key[i] | ((key[i+1] & 0x0f) << 8);
+    unsigned a1 = (key[i+1] >> 4) | (key[i+2] << 4);
+    if ((a0 >= ML_KEM_Q) || (a1 >= ML_KEM_Q)) return 0;
+  }
+  return 1;
+}
+
+/* FIPS 203 7.3: the decapsulation key check. The private key contains
+ * the public key at pub_offset, followed by its SHA3-256 hash.
+ */
+static int ml_kem_check_private_key(const uint8_t *key, size_t pub_offset,
+                                    size_t pub_len)
+{
+  struct sha3_256_ctx ctx;
+  uint8_t digest[SHA3_256_DIGEST_SIZE];
+  sha3_256_init(&ctx);
+  sha3_256_update(&ctx, pub_len, key + pub_offset);
+  sha3_256_digest(&ctx, PIKE_NETTLE_DIGEST_LENGTH(sizeof(digest)) digest);
+  return !memcmp(digest, key + pub_offset + pub_len, sizeof(digest));
+}
+
+/* A nettle_random_func returning bytes fetched in advance. */
+static void ml_kem_copy_random(void *ctx, pike_nettle_size_t len,
+                               uint8_t *dst)
+{
+  memcpy(dst, ctx, len);
+}
+
+#cmod_define PIKE_NAME ML_KEM_768
+#cmod_define NETTLE_NAME ml_kem_768
+#cmod_define SIZE_PREFIX ML_KEM_768
+#cmod_include "kem.H"
+#cmod_undef PIKE_NAME
+#cmod_undef NETTLE_NAME
+#cmod_undef SIZE_PREFIX
+
+#cmod_define PIKE_NAME ML_KEM_1024
+#cmod_define NETTLE_NAME ml_kem_1024
+#cmod_define SIZE_PREFIX ML_KEM_1024
+#cmod_include "kem.H"
+#cmod_undef PIKE_NAME
+#cmod_undef NETTLE_NAME
+#cmod_undef SIZE_PREFIX
+
+/*! @endmodule Nettle */
+
+#endif /* HAVE_NETTLE_ML_KEM_H && HAVE_NETTLE_ML_KEM_768_ENCAP */
+
+void
+kem_init(void)
+{
+  werror("Nettle, kem init\n");
+  INIT;
+}
+
+void
+kem_exit(void)
+{
+  werror("Nettle, kem exit\n");
+  EXIT;
+}
+
+#endif /* HAVE_LIBNETTLE */

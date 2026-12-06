@@ -2083,4 +2083,38 @@ test_eq( Crypto.DH.FFDHE8192.q, Gmp.mpz(#"
 ",16) )
 
 
+dnl ML-KEM (FIPS 203). The known answer tests are in
+dnl src/post_modules/Nettle/ml_kem.test.
+define(test_ml_kem, [[
+cond_resolv( Crypto.$1, [[
+  test_eq(object_program(Crypto.$1()), Crypto.$1.State)
+  test_any([[
+    object receiver = Crypto.$1()->generate_key();
+    [string secret, string ct] =
+      Crypto.$1()->set_public_key(receiver->get_public_key())->encapsulate();
+    return receiver->decapsulate(ct) == secret;
+  ]], 1)
+  test_any([[
+    return Crypto.$1()->generate_key()->get_public_key() !=
+      Crypto.$1()->generate_key()->get_public_key();
+  ]], 1)
+  dnl An explicit seed and random function are used as given.
+  test_any([[
+    string seed = random_string(64);
+    return Crypto.$1()->generate_key(seed)->get_private_key() ==
+      Nettle.$1()->generate_key(seed)->get_private_key();
+  ]], 1)
+  test_any([[
+    string pub = Crypto.$1()->generate_key()->get_public_key();
+    string m = random_string(32);
+    function rnd = lambda(int n) { return m; };
+    return equal(Crypto.$1()->set_public_key(pub)->encapsulate(rnd),
+                 Nettle.$1()->set_public_key(pub)->encapsulate(rnd));
+  ]], 1)
+]])
+]])
+
+test_ml_kem(ML_KEM_768)
+test_ml_kem(ML_KEM_1024)
+
 END_MARKER
