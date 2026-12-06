@@ -1307,8 +1307,10 @@ string sign_key(Sequence issuer, Crypto.Sign.State c, Crypto.Sign.State ca,
 		Crypto.Hash h, Sequence subject, int serial, int ttl,
 		array|mapping|void extensions)
 {
-  Sequence algorithm_id = c->pkcs_signature_algorithm_id(h);
-  if(!algorithm_id) error("Can't use %O for %O.\n", h, c);
+  // RFC 5280 4.1.2.3: the signature algorithm of the issuer, the same
+  // as the one sign_tbs() puts outside the TBSCertificate.
+  Sequence algorithm_id = ca->pkcs_signature_algorithm_id(h);
+  if(!algorithm_id) error("Can't use %O for %O.\n", h, ca);
   if(serial<=0) error("Conforming CA serial number needs to be >0.\n");
   if(serial>1<<142) error("Serial needs to be less than 20 bytes encoded.\n");
 
