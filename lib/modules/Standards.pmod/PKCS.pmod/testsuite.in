@@ -79,6 +79,20 @@ test_true( Standards.PKCS.RSA )
 test_eq( Standards.PKCS.RSA.pss_signature_algorithm_id(Crypto.SHA1)->get_der(),
 	 String.hex2string("30 0D 06 09 2A 86 48 86 F7 0D 01 01 0A 30 00") )
 
+cond_resolv(Crypto.ECC.Curve, [[
+  // ECPrivateKey (RFC 5915 3): encode, and parse back with the curve
+  // from its parameters.
+  test_equal([[ lambda() {
+    Crypto.ECC.Curve.ECDSA key = Crypto.ECC.SECP_384R1.ECDSA()->generate_key();
+    string der = Standards.PKCS.ECDSA.private_key(key);
+    object seq = Standards.ASN1.Decode.simple_der_decode(der);
+    object parsed = Standards.X509.parse_private_key(der);
+    return ({ (int)seq->elements[0]->value, parsed->get_curve(),
+              parsed->get_private_key() == key->get_private_key(),
+              parsed->get_public_key() == key->get_public_key() });
+  }() ]], [[ ({ 1, Crypto.ECC.SECP_384R1, 1, 1 }) ]])
+]])
+
 test_true( Standards.PKCS.Signature )
 
 test_false( Standards.PKCS.Signature.decode_signed("0\0z") )

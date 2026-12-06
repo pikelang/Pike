@@ -50,8 +50,8 @@ string(8bit) private_key(Crypto.ECC.SECP_521R1.ECDSA ecdsa)
 {
   // ECPrivateKey ::= SEQUENCE {
   return Sequence(({
-		    // version        INTEGER,
-		    1,
+                    // version        INTEGER,
+                    Integer(1),
 		    // privateKey     OCTET STRING,
 		    OctetString(sprintf("%*c",
 					[int(0..)]((ecdsa->size() + 7)>>3),
