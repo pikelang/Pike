@@ -229,6 +229,7 @@ mapping(int:program(.Types.Object)) universal_types =
    U(22) : .Types.IA5String,
    U(23) : .Types.UTC,
    U(24) : .Types.GeneralizedTime,
+   U(26) : .Types.VisibleString,
    U(28) : .Types.UniversalString,
    // 29 : UnrestrictedCharacterString
    U(30) : .Types.BMPString,
