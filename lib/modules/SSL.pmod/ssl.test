@@ -614,9 +614,6 @@ int test_ssl_connection(int client_min, int client_max,
   }
 
   exp_version = min(exp_version, server_max, client_max);
-  // Client certificates aren't implemented for TLS 1.3.
-  if (server_ctx->auth_level >= AUTHLEVEL_ask)
-    exp_version = min(exp_version, PROTOCOL_TLS_1_2);
 
   int exp_suite = -1;
 
@@ -1990,6 +1987,151 @@ array test_leaf_key_type()
 }
 #endif
 
+#if constant(Crypto.ECC.Curve25519)
+// Runs a TLS 1.3 handshake with client certificates, resuming
+// @[session] if given. Returns the server's version, whether it
+// resumed, and the client certificate chain it got.
+array|string client_cert_1_3(SSL.Context server_ctx, SSL.Context client_ctx,
+                             SSL.Session|void session,
+                             string|void server_name)
+{
+  [SSL.File server, SSL.File client] = ssl_pair(server_ctx, client_ctx);
+  server->set_nonblocking(0, 0, 0);
+  client->set_nonblocking(0, 0, 0);
+  server->accept();
+  client->connect(server_name, session);
+  function handshaking = lambda(SSL.File f) {
+    object c = f->query_connection();
+    return !c || (c->state & CONNECTION_handshaking);
+  };
+  for (int i = 0; (handshaking(client) || handshaking(server)) && (i < 100);
+       i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  object c = server->query_connection();
+  if (handshaking(client) || handshaking(server) || !c ||
+      !client->query_connection())
+    return "Handshake failed";
+  // Let the client read the NewSessionTicket.
+  for (int i = 0; i < 5; i++) Pike.DefaultBackend(0.01);
+  return ({ c->version, c->reuse, c->session->peer_certificate_chain });
+}
+
+// TLS 1.3 client certificate authentication, for each auth_level, with
+// and without certificate_authorities, with RSA and ECDSA client
+// certificates, and with resumption.
+array test_client_certs_1_3()
+{
+  object server_key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  // Client certificates for an RSA and an ECDSA key, from one CA each.
+  // NB: A TLS 1.2 client only sends a certificate whose issuer has the
+  //     same type of key.
+  array(string) make_client_cert(object key, object ca_key, string name) {
+    string ca = Standards.X509.make_root_certificate(
+      ca_key, 3600, ([ "commonName": name + " CA" ]));
+    return ({ Standards.X509.make_site_certificate(
+                Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+                ([ "commonName": name ])),
+              ca });
+  };
+  object rsa = Crypto.RSA()->generate_key(1024);
+  object ecdsa = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  [string rsa_cert, string rsa_ca] =
+    make_client_cert(rsa, Crypto.RSA()->generate_key(1024), "rsa client");
+  [string ecdsa_cert, string ecdsa_ca] =
+    make_client_cert(ecdsa, Crypto.ECC.SECP_256R1.ECDSA()->generate_key(),
+                     "ecdsa client");
+
+  SSL.Context make_server(int auth_level, array(string) trusted,
+                          array(string)|void authorities) {
+    SSL.Context ctx = SSL.Context();
+    ctx->add_cert(server_key, ({
+      Standards.X509.make_selfsigned_certificate(server_key, 3600,
+                                                 ([ "commonName": "*" ])) }));
+    ctx->min_version = PROTOCOL_TLS_1_3;
+    ctx->auth_level = auth_level;
+    ctx->set_trusted_issuers(map(trusted, lambda(string c) {
+                                            return ({ c });
+                                          }));
+    ctx->set_authorities(authorities || trusted);
+    return ctx;
+  };
+  SSL.Context make_client(array(array) keys_certs) {
+    SSL.Context ctx = SSL.Context();
+    ctx->min_version = PROTOCOL_TLS_1_3;
+    foreach(keys_certs, [object key, array(string) certs])
+      ctx->add_cert(key, certs);
+    return ctx;
+  };
+
+  array res = ({});
+  object rsa_client = make_client(({ ({ rsa, ({ rsa_cert, rsa_ca }) }) }));
+  object ecdsa_client =
+    make_client(({ ({ ecdsa, ({ ecdsa_cert, ecdsa_ca }) }) }));
+  object no_client = make_client(({}));
+
+  foreach(({ AUTHLEVEL_none, AUTHLEVEL_verify, AUTHLEVEL_ask,
+             AUTHLEVEL_require }), int level) {
+    object trusting = make_server(level, ({ rsa_ca, ecdsa_ca }));
+    res += ({
+      client_cert_1_3(trusting, no_client),
+      client_cert_1_3(trusting, rsa_client),
+      client_cert_1_3(trusting, ecdsa_client),
+      client_cert_1_3(make_server(level, ({ ecdsa_ca })), rsa_client),
+    });
+  }
+
+  // The server's name doesn't apply to client certificates.
+  res += ({ client_cert_1_3(make_server(AUTHLEVEL_require, ({ rsa_ca })),
+                            rsa_client, 0, "localhost") });
+
+  // Only a certificate from one of the certificate_authorities is
+  // sent.
+  object both = make_client(({ ({ rsa, ({ rsa_cert, rsa_ca }) }),
+                               ({ ecdsa, ({ ecdsa_cert, ecdsa_ca }) }) }));
+  res += ({
+    client_cert_1_3(make_server(AUTHLEVEL_require, ({ rsa_ca, ecdsa_ca }),
+                                ({ ecdsa_ca })), both),
+    client_cert_1_3(make_server(AUTHLEVEL_require, ({ rsa_ca, ecdsa_ca }),
+                                ({ ecdsa_ca })), rsa_client),
+  });
+
+  // A certificate that isn't trusted is only accepted when it isn't
+  // required.
+  foreach(({ AUTHLEVEL_ask, AUTHLEVEL_require }), int level) {
+    res += ({ client_cert_1_3(make_server(level, ({ ecdsa_ca }),
+                                          ({ rsa_ca })), rsa_client) });
+  }
+
+  // Resuming keeps the client certificate of the original session.
+  object server = make_server(AUTHLEVEL_require, ({ rsa_ca }));
+  SSL.Session session = SSL.Session();
+  res += ({ client_cert_1_3(server, rsa_client, session),
+            client_cert_1_3(server, rsa_client, session) });
+
+  // A ticket from a session without a client certificate isn't
+  // resumed when one is required.
+  server = make_server(AUTHLEVEL_ask, ({ rsa_ca }));
+  session = SSL.Session();
+  res += ({ client_cert_1_3(server, no_client, session) });
+  server->auth_level = AUTHLEVEL_require;
+  res += ({ client_cert_1_3(server, rsa_client, session) });
+
+  // A TLS 1.2 server with a name, too.
+  rsa_client->min_version = PROTOCOL_TLS_1_2;
+  server = make_server(AUTHLEVEL_require, ({ rsa_ca }));
+  server->min_version = server->max_version = PROTOCOL_TLS_1_2;
+  res += ({ client_cert_1_3(server, rsa_client, 0, "localhost") });
+
+  // Name the client certificates.
+  mapping(string:string) names = ([ rsa_cert: "rsa", ecdsa_cert: "ecdsa" ]);
+  return map(res, lambda(array|string r) {
+      if (arrayp(r) && r[2]) r[2] = names[r[2][0]] || "unknown";
+      return r;
+    });
+}
+#endif
+
 // Certificates signed with sha512WithRSAEncryption are recognized as
 // such, and a TLS 1.2 server gives each client the certificate signed
 // with the algorithm it lists, whatever order they were added in.
@@ -2090,6 +2232,24 @@ int main()
   test_equal("TLS 1.3 EdDSA certificates", test_eddsa_tls_1_3,
              ({ ({ PROTOCOL_TLS_1_3, Crypto.ECC.Curve25519 }),
                 ({ PROTOCOL_TLS_1_3, Crypto.ECC.Curve448 }) }));
+#endif
+#if constant(Crypto.ECC.Curve25519)
+  array none = ({ PROTOCOL_TLS_1_3, 0, 0 });
+  array rsa = ({ PROTOCOL_TLS_1_3, 0, "rsa" });
+  array ecdsa = ({ PROTOCOL_TLS_1_3, 0, "ecdsa" });
+  string failed = "Handshake failed";
+  test_equal("TLS 1.3 client certificates", test_client_certs_1_3,
+             ({ none, none, none, none,           // AUTHLEVEL_none
+                none, none, none, none,           // AUTHLEVEL_verify
+                none, rsa, ecdsa, none,           // AUTHLEVEL_ask
+                failed, rsa, ecdsa, failed,       // AUTHLEVEL_require
+                rsa,                              // Server name
+                ecdsa, failed,                    // Authorities
+                rsa, failed,                      // Untrusted
+                rsa, ({ PROTOCOL_TLS_1_3, 1, "rsa" }), // Resumption
+                none, rsa,                        // No resumption
+                ({ PROTOCOL_TLS_1_2, 0, "rsa" }), // TLS 1.2, server name
+             }));
 #endif
   test_equal("sha512WithRSAEncryption certificates",
              test_sha512_certificates,

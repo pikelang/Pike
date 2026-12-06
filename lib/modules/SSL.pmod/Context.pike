@@ -900,9 +900,10 @@ optional string(8bit) get_psk(string(8bit) id);
 //! Defaults to SSL.Constants.AUTHLEVEL_none.
 //!
 //! @note
-//!   Client certificates are not implemented for TLS 1.3, so a
-//!   server with @[SSL.Constants.AUTHLEVEL_ask] or
-//!   @[SSL.Constants.AUTHLEVEL_require] doesn't negotiate TLS 1.3.
+//!   In TLS 1.3, a client certificate is only requested during the
+//!   handshake (post-handshake authentication isn't supported), and
+//!   a resumed session keeps the client certificate of the session
+//!   that issued its ticket.
 int auth_level = AUTHLEVEL_none;
 
 //! Array of authorities that are accepted for client certificates.

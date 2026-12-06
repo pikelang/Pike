@@ -364,6 +364,7 @@ enum AlertMessage {
   ALERT_bad_certificate_status_response	= 113,	//! @rfc{3546@}
   ALERT_bad_certificate_hash_value	= 114,	//! @rfc{3546@}
   ALERT_unknown_psk_identity		= 115,  //! @rfc{4279@}
+  ALERT_certificate_required            = 116,  //! @rfc{8446@}
   ALERT_no_application_protocol		= 120,	//! @rfc{7301@}
 }
 
@@ -401,6 +402,7 @@ constant ALERT_descriptions = ([
   ALERT_bad_certificate_status_response: "Bad certificate status response.",
   ALERT_bad_certificate_hash_value: "Invalid certificate signature.",
   ALERT_unknown_psk_identity: "Unknown PSK identity.",
+  ALERT_certificate_required: "Certificate required.",
   ALERT_no_application_protocol: "No compatible application layer protocol.",
 ]);
 
