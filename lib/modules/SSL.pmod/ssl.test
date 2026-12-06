@@ -1,0 +1,2110 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// Tests for SSL.pmod.
+//
+// See also async_tls_close.test and optional_nettle.test.
+
+#pike __REAL_VERSION__
+
+#if constant(Crypto.Hash)
+
+import SSL.Constants;
+import Tools.Testsuite;
+
+int successes, failures, skipped;
+
+// Keeps the testsuite watchdog from timing out during long tests.
+void signal_watchdog()
+{
+  write("WD ping\n");
+}
+
+// Runs the test @[f] named @[name], and checks that the result is
+// @[expected], with @[equal()] if @[use_equal] is set and otherwise
+// with @expr{==@}.
+void test(string name, function(:mixed) f, mixed expected,
+          int(0..1)|void use_equal)
+{
+  write("WD cur %s\n", name);
+  mixed res;
+  mixed err = catch { res = f(); };
+  if (!err && (use_equal ? equal(res, expected) : (res == expected))) {
+    successes++;
+    return;
+  }
+  failures++;
+  if (err) {
+    log_msg("Test %O failed:\n%s", name, describe_backtrace(err));
+  } else {
+    log_msg("Test %O failed:\nGot: %O\nExp: %O\n", name, res, expected);
+  }
+}
+
+// Like @[test()], with @[equal()].
+void test_equal(string name, function(:mixed) f, mixed expected)
+{
+  test(name, f, expected, 1);
+}
+
+// Runs the tests in @[f], which returns
+// @expr{({ successes, failures, skipped })@} (skipped is optional).
+void test_tests(string name, function(:array(int)) f)
+{
+  write("WD cur %s\n", name);
+  array(int) res;
+  mixed err = catch { res = f(); };
+  if (err) {
+    failures++;
+    log_msg("Test %O failed:\n%s", name, describe_backtrace(err));
+    return;
+  }
+  successes += res[0];
+  failures += res[1];
+  if (sizeof(res) > 2) skipped += res[2];
+}
+
+//
+// Test fixtures.
+//
+
+// Data that the client sends, and the server sends back.
+string client_msg =
+  random_string((getenv("TEST_OMIT_SLOW_TESTS") == "1") ? 4079 : 65519);
+
+class TestContext {
+  inherit SSL.Context;
+
+  int(0..1) expect_fail;
+  SSL.Alert alert_factory(SSL.Connection con,
+                          int level, int description,
+                          ProtocolVersion version,
+                          string|void message)
+  {
+    if (message && !expect_fail &&
+        (description != ALERT_close_notify)) {
+      log_msg("ALERT [%s: %d: %s]: %s",
+              fmt_version(version), level,
+              fmt_constant(description, "ALERT"), message);
+    }
+    return ::alert_factory(con, level, description, version, message);
+  }
+
+  Crypto.RSA export_key;
+  Crypto.RSA get_export_rsa_key()
+  {
+    return export_key || (export_key=::get_export_rsa_key());
+  }
+
+  protected void create()
+  {
+    ::create();
+    // Test support for private FFDHE groups with the weakest MODP group.
+    private_ffdhe_groups[GROUP_ffdhe_private0] = Crypto.DH.MODPGroup1;
+  }
+}
+
+// The server context for the connection tests, with all suites and
+// certificates. See setup_server_ctx().
+TestContext server_ctx;
+
+// Self-signed RSA certificate (SHA256, SHA1 and MD5 signed) and key.
+string pem_key, pem_cert, cert_sha1, cert_md5;
+
+// Mapping from suite to the last TLS version it was valid in (if any).
+mapping(int:int) obsoleted_suites = ([
+#if 0
+  // Duplicates. Listed further below under their SSL_* names.
+  TLS_rsa_with_idea_cbc_sha: PROTOCOL_TLS_1_1,
+  TLS_rsa_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  TLS_dh_dss_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  TLS_dh_rsa_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  TLS_dhe_dss_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  TLS_dhe_rsa_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  TLS_dh_anon_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+#endif
+
+  // Obsoleted in TLS 1.1:
+  SSL_dhe_dss_export_with_des40_cbc_sha: PROTOCOL_TLS_1_0,
+  SSL_dhe_rsa_export_with_des40_cbc_sha: PROTOCOL_TLS_1_0,
+  SSL_dh_dss_export_with_des40_cbc_sha: PROTOCOL_TLS_1_0,
+  SSL_dh_rsa_export_with_des40_cbc_sha: PROTOCOL_TLS_1_0,
+  SSL_dh_anon_export_with_des40_cbc_sha: PROTOCOL_TLS_1_0,
+  SSL_dh_anon_export_with_rc4_40_md5: PROTOCOL_TLS_1_0,
+  SSL_rsa_export_with_rc4_40_md5: PROTOCOL_TLS_1_0,
+  SSL_rsa_export_with_rc2_cbc_40_md5: PROTOCOL_TLS_1_0,
+  SSL_rsa_export_with_des40_cbc_sha: PROTOCOL_TLS_1_0,
+  SSL_null_with_null_null: PROTOCOL_TLS_1_0,
+
+  // Obsoleted in TLS 1.2:
+  SSL_rsa_with_idea_cbc_md5: PROTOCOL_TLS_1_1,
+  SSL_rsa_with_idea_cbc_sha: PROTOCOL_TLS_1_1,
+  SSL_dhe_rsa_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  SSL_dh_anon_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  SSL_rsa_with_des_cbc_md5: PROTOCOL_TLS_1_1,
+  SSL_rsa_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  SSL_dh_rsa_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  SSL_dh_dss_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  SSL_dhe_dss_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  SSL_rsa_fips_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+  SSL_rsa_oldfips_with_des_cbc_sha: PROTOCOL_TLS_1_1,
+]);
+
+protected void create()
+{
+  foreach(CIPHER_SUITES; int suite; array(int) def) {
+    if (obsoleted_suites[suite] || (def[0] == KE_tls13)) continue;
+    if ((sizeof(def) < 4) || (def[3] == MODE_cbc)) {
+      // CBC and RC4 suites obsoleted in TLS 1.3.
+      obsoleted_suites[suite] = PROTOCOL_TLS_1_2;
+    }
+    if (!(< KE_dhe_dss, KE_dhe_rsa, KE_dh_anon,
+            KE_ecdhe_ecdsa, KE_ecdhe_rsa, KE_ecdh_anon >)[def[0] ]) {
+      // Only DHE and ECDHE are valid key exchanges in TLS 1.3.
+      obsoleted_suites[suite] = PROTOCOL_TLS_1_2;
+    }
+  }
+}
+
+#define ASSERT(X) if(!(X)) error("Assertion failed: %s\n", #X)
+
+// Creates the RSA key and certificates in pem_key, pem_cert, cert_sha1
+// and cert_md5.
+void make_rsa_cert()
+{
+  object rsa = Crypto.RSA();
+  rsa->set_random(random_string);
+  rsa->generate_key( 1024 );
+  pem_key = Standards.PEM.build("RSA PRIVATE KEY",
+    Standards.PKCS.RSA.private_key(rsa));
+
+  string key = Standards.PEM.Messages(pem_key)->get_private_key();
+  object rsa_again=Standards.PKCS.RSA.parse_private_key(key);
+
+  ASSERT(rsa->public_key_equal(rsa_again));
+
+  array attrs = ({
+    (["commonName":"*"]),
+    (["organizationName":"Test"]),
+  });
+
+  // NB: Default hash is SHA256.
+  pem_cert = Standards.PEM.build("CERTIFICATE",
+    Standards.X509.make_selfsigned_certificate(rsa_again, 3600*24, attrs));
+
+  // Same public key, but with SHA1.
+  cert_sha1 =
+    Standards.X509.make_selfsigned_certificate(rsa_again, 3600*24, attrs,
+                                               UNDEFINED, Crypto.SHA1);
+
+  // Same public key, but with MD5.
+  cert_md5 =
+    Standards.X509.make_selfsigned_certificate(rsa_again, 3600*24, attrs,
+                                               UNDEFINED, Crypto.MD5);
+}
+
+// Creates server_ctx, with RSA, DSA and ECDSA certificates.
+void setup_server_ctx()
+{
+  server_ctx = TestContext();
+  server_ctx->random = random_string;
+  server_ctx->ffdhe_groups += ({ GROUP_ffdhe_private0 });
+  server_ctx->preferred_compressors = ({ COMPRESSION_null,
+#if constant(Gz.deflate)
+    COMPRESSION_deflate,
+#endif
+  });
+
+  // Disable use of session tickets.
+  server_ctx->extensions[EXTENSION_session_ticket] = 0;
+
+  // RSA.
+  string cert = Standards.PEM.Messages( pem_cert )->get_certificate();
+  ASSERT(cert);
+
+  string key = Standards.PEM.Messages( pem_key )->get_private_key();
+  ASSERT(key);
+
+  object rsa = Standards.PKCS.RSA.parse_private_key(key);
+  ASSERT(rsa->key_size()>512);
+
+  object tbs = Standards.X509.decode_certificate(cert);
+  ASSERT(tbs->public_key->pkc->public_key_equal(rsa));
+
+  server_ctx->add_cert(rsa, ({ cert }));
+  server_ctx->add_cert(rsa, ({ cert_sha1 }));
+  server_ctx->add_cert(rsa, ({ cert_md5 }));
+
+  // Make sure that all cipher suites are available server side.
+  // get_suites()'s version-dependent filtering (removing suites
+  // obsoleted at various versions) is keyed on min(@supported_versions)
+  // at call time, independent of whatever min_version/max_version
+  // individual tests later narrow this same server_ctx to -- so compute
+  // this exhaustive list with the minimum pinned at SSL 3.0 explicitly,
+  // rather than relying on whatever Context's own default happens to be.
+  server_ctx->min_version = PROTOCOL_SSL_3_0;
+  server_ctx->preferred_suites = server_ctx->get_suites(-1, 2, (<>));
+
+  // DSA.
+  object dsa = Crypto.DSA()->generate_key(1024, 160);
+  mapping attrs = ([
+    "organizationName" : "Test",
+    "commonName" : "*",
+  ]);
+
+  // NB: Default hash is SHA256.
+  cert = Standards.X509.make_selfsigned_certificate(dsa, 3600*24, attrs);
+  server_ctx->add_cert(dsa, ({ cert }));
+
+  // Same public key, but with SHA1.
+  cert = Standards.X509.make_selfsigned_certificate(dsa,
+    3600*24, attrs, UNDEFINED, Crypto.SHA1);
+  server_ctx->add_cert(dsa, ({ cert }));
+
+  // ECDSA.
+#if constant(Crypto.ECC.Curve)
+#if constant(Crypto.ECC.SECP_192R1)
+  object ecdsa = Crypto.ECC.SECP_192R1.ECDSA()->
+#else
+  object ecdsa = Crypto.ECC.SECP_256R1.ECDSA()->
+#endif
+    set_random(random_string)->generate_key();
+  // NB: Default hash is SHA256.
+  cert = Standards.X509.make_selfsigned_certificate(ecdsa, 3600*24, attrs);
+  server_ctx->add_cert(ecdsa, ({ cert }));
+
+  // Same public key, but with SHA1.
+  cert = Standards.X509.make_selfsigned_certificate(ecdsa,
+    3600*24, attrs, UNDEFINED, Crypto.SHA1);
+  server_ctx->add_cert(ecdsa, ({ cert }));
+#endif
+}
+
+void log_ssl_failure(int cmin, int cmax, int smin, int smax,
+                     string failure, array(int) suites)
+{
+  log_msg("%s..%s client with %s..%s server failed.\n",
+          fmt_version(cmin), fmt_version(cmax),
+          fmt_version(smin), fmt_version(smax));
+  log_msg("Cipher_suite: %s", fmt_cipher_suites(suites));
+  if (server_ctx->extensions[EXTENSION_session_ticket]) {
+    log_msg("  (Session tickets enabled)\n");
+  }
+  log_msg("%s", failure);
+}
+
+// Connects a client using @[client_ctx] to a server using
+// @[server_ctx], and has the client send client_msg, which the server
+// sends back. Returns a description of the failure, if any.
+//
+// Without @[exp_data], the connection must fail: the client's data
+// only comes back if the server accepted it.
+string low_test_ssl_connection(SSL.Context server_ctx,
+                               SSL.Context client_ctx,
+                               string|zero exp_data, int exp_suite,
+                               int exp_version, SSL.Session|void session)
+{
+  Stdio.File client_con = Stdio.File();
+  Stdio.File server_con =
+    client_con->pipe(Stdio.PROP_NONBLOCK | Stdio.PROP_BIDIRECTIONAL);
+  SSL.File server = SSL.File(server_con, server_ctx);
+  SSL.File client = SSL.File(client_con, client_ctx);
+  if (!client->connect(UNDEFINED, session)) return 0;
+  if (!server->accept()) return 0;
+
+  int state;
+  int trigged = 15;
+  int remaining = sizeof(client_msg);
+  string fail;
+  string server_buf = "";
+  void server_send_data() {
+    trigged = 10;
+    int bytes = server->write(server_buf);
+    server_buf = server_buf[bytes..];
+    remaining -= bytes;
+    if (!sizeof(server_buf)) {
+      server->set_write_callback(UNDEFINED);
+      if (!remaining) {
+        server->close();
+        state = 2;
+      }
+    }
+  };
+  void server_got_data(mixed ignored, string data) {
+    trigged = 10;
+    if (!sizeof(server_buf)) server->set_write_callback(server_send_data);
+    server_buf += data;
+  };
+  void server_got_close() {
+    trigged = 2;
+  };
+  void server_alert(mixed ... ignored) {
+    trigged = 0;
+    // server->close();
+  };
+  void server_check_suite() {
+    if (((exp_suite != -1) && (server->query_version() != exp_version)) ||
+        (server->query_suite() != exp_suite)) {
+      fail =
+        sprintf("Unexpected cipher suite (server):\n"
+                "Got: %s [%s]\n"
+                "Exp: %s [%s]\n",
+                fmt_cipher_suite(server->query_suite()),
+                fmt_version(server->query_version()),
+                fmt_cipher_suite(exp_suite),
+                fmt_version(exp_version));
+      return;
+    }
+    server->set_write_callback(sizeof(server_buf) && server_send_data);
+  };
+
+  string client_recv_buf = "";
+  string client_send_buf = client_msg;
+  void client_got_data(mixed ignored, string data) {
+    trigged = 10;
+    client_recv_buf += data;
+  };
+  void client_send_data() {
+    trigged = 10;
+    int bytes = client->write(client_send_buf[..4095]);
+    client_send_buf = client_send_buf[bytes..];
+    if (!sizeof(client_send_buf)) {
+      client->set_write_callback(UNDEFINED);
+      state = 1;
+    }
+  };
+  void client_got_close() {
+    trigged = 2;
+    if (state == 2) state = 3;
+    client->close();
+  };
+  void client_alert(mixed ... ignored) {
+    trigged = 0;
+  };
+  void client_check_suite() {
+    if (((exp_suite != -1) && (client->query_version() != exp_version)) ||
+        (client->query_suite() != exp_suite)) {
+      fail =
+        sprintf("Unexpected cipher suite (client):\n"
+                "Got: %s [%s]\n"
+                "Exp: %s [%s]\n",
+                fmt_cipher_suite(client->query_suite()),
+                fmt_version(client->query_version()),
+                fmt_cipher_suite(exp_suite),
+                fmt_version(exp_version));
+      return;
+    }
+    client->set_write_callback(client_send_data);
+    client_send_data();
+  };
+
+  server->set_nonblocking(server_got_data, server_check_suite,
+                          server_got_close);
+  server->set_alert_callback(server_alert);
+  client->set_nonblocking(client_got_data, client_check_suite,
+                          client_got_close);
+  client->set_alert_callback(client_alert);
+
+  // We loop the backend while something happens...
+  while (!fail && trigged--) {
+    mixed err = catch {
+      Pike.DefaultBackend(0.005);
+    };
+    if (err) {
+      state = -1;
+      master()->handle_error(err);
+      break;
+    }
+  }
+
+  if (fail) {
+  } else if (!exp_data) {
+    if (sizeof(client_recv_buf))
+      fail = "Succeeded where failure expected.\n";
+  } else if ((state == 3) && (client_recv_buf == exp_data)) {
+    // if (exp_data) log_status("OK: %s\n", fmt_cipher_suite(exp_suite));
+  } else {
+    if (state != 3) {
+      fail = sprintf("Unexpected exit state: %d.\n", state);
+    } else {
+      fail =
+        sprintf("Unexpected result:\n"
+                "Got: %O\n"
+                "Exp: %O\n",
+                client_recv_buf[..32], exp_data[..32]);
+    }
+  }
+  client->close();
+  server->close();
+  destruct(client);
+  destruct(server);
+  return fail;
+}
+
+// Like low_test_ssl_connection(), but with the files in buffer mode.
+string low_test_buffered_ssl_connection(SSL.Context server_ctx,
+                                        SSL.Context client_ctx,
+                                        string|zero exp_data, int exp_suite,
+                                        int exp_version,
+                                        SSL.Session|void session)
+{
+  Stdio.File client_con = Stdio.File();
+  Stdio.File server_con =
+    client_con->pipe(Stdio.PROP_NONBLOCK | Stdio.PROP_BIDIRECTIONAL);
+
+  SSL.File server = SSL.File(server_con, server_ctx);
+
+  SSL.File client = SSL.File(client_con, client_ctx);
+
+  if (!client->connect(UNDEFINED, session)) return 0;
+  if (!server->accept()) return 0;
+
+  int state;
+
+  int trigged = 15;
+  int remaining = sizeof(client_msg);
+
+  string fail;
+
+  Stdio.Buffer server_recv_buf = Stdio.Buffer();
+  Stdio.Buffer server_send_buf = Stdio.Buffer();
+  server->set_buffer_mode(server_recv_buf, server_send_buf);
+  void server_send_data() {
+    trigged = 10;
+    if (!sizeof(server_recv_buf)) {
+      server->set_write_callback(UNDEFINED);
+      if (!remaining) {
+        server->close();
+        state = 2;
+      }
+    } else {
+      string data = server_recv_buf->read();
+      werror("Server sending %O\n", data);
+      server_send_buf->add(server_recv_buf->read());
+    }
+  };
+  void server_got_data(mixed ignored, Stdio.Buffer data) {
+    trigged = 10;
+    if (!sizeof(server_send_buf)) server->set_write_callback(server_send_data);
+    server_send_buf->add(data->read());
+  };
+  void server_got_close() {
+    trigged = 2;
+  };
+  void server_alert(mixed ... ignored) {
+    trigged = 0;
+    // server->close();
+  };
+
+  void server_check_suite() {
+    if (((exp_suite != -1) && (server->query_version() != exp_version)) ||
+        (server->query_suite() != exp_suite)) {
+      fail =
+        sprintf("Unexpected cipher suite (server):\n"
+                "Got: %s [%s]\n"
+                "Exp: %s [%s]\n",
+                fmt_cipher_suite(server->query_suite()),
+                fmt_version(server->query_version()),
+                fmt_cipher_suite(exp_suite),
+                fmt_version(exp_version));
+      return;
+    }
+    server->set_write_callback(sizeof(server_recv_buf) && server_send_data);
+  };
+
+  Stdio.Buffer client_recv_buf = Stdio.Buffer();
+  Stdio.Buffer client_send_buf = Stdio.Buffer(client_msg);
+  client->set_buffer_mode(client_recv_buf, client_send_buf);
+  void client_got_close() {
+    trigged = 2;
+    if (state == 2) state = 3;
+    client->close();
+  };
+  void client_alert(mixed ... ignored) {
+    trigged = 0;
+    // client->close();
+  };
+
+  void client_check_suite() {
+    if (((exp_suite != -1) && (client->query_version() != exp_version)) ||
+        (client->query_suite() != exp_suite)) {
+      fail =
+        sprintf("Unexpected cipher suite (client):\n"
+                "Got: %s [%s]\n"
+                "Exp: %s [%s]\n",
+                fmt_cipher_suite(client->query_suite()),
+                fmt_version(client->query_version()),
+                fmt_cipher_suite(exp_suite),
+                fmt_version(exp_version));
+      return;
+    }
+    client->set_write_callback(0);
+  };
+
+  server->set_nonblocking((mixed)server_got_data, (mixed)server_check_suite,
+                          (mixed)server_got_close);
+  server->set_alert_callback(server_alert);
+  client->set_nonblocking(0, client_check_suite, client_got_close);
+  client->set_alert_callback(client_alert);
+
+  // We loop the backend while something happens...
+  while (!fail && trigged--) {
+    mixed err = catch {
+      Pike.DefaultBackend(0.005);
+    };
+    if (err) {
+      state = -1;
+      master()->handle_error(err);
+      break;
+    }
+  }
+
+  string client_res;
+  if (fail) {
+  } else if (!exp_data) {
+    if (sizeof(client_recv_buf))
+      fail = "Succeeded where failure expected.\n";
+  } else if ((client_res = client_recv_buf->read()) == exp_data) {
+    // if (exp_data) log_status("OK: %s\n", fmt_cipher_suite(exp_suite));
+  } else {
+    fail =
+      sprintf("Unexpected result:\n"
+              "Got: %O\n"
+              "Exp: %O\n",
+              client_res && client_res[..32], exp_data[..32]);
+    //exit(1);
+  }
+  client->close();
+  server->close();
+  destruct(client);
+  destruct(server);
+  return fail;
+}
+
+// Connects a client supporting @[suites] and the versions
+// @[client_min]..@[client_max] to @[server_ctx] supporting
+// @[server_min]..@[server_max], and checks that the expected version
+// and suite are negotiated, and that @[exp_data] is sent back (or the
+// connection fails if it is zero). Resumes the session if possible.
+// Returns the number of successful tests.
+int test_ssl_connection(int client_min, int client_max,
+                        int server_min, int server_max,
+                        string|zero exp_data, object server_ctx,
+                        array(int) suites,
+                        array(CertificatePair)|void client_certs,
+                        array(int)|void ffdhe_groups)
+{
+  server_ctx->min_version = server_min;
+  server_ctx->max_version = server_max;
+
+  int exp_version = PROTOCOL_SSL_3_0;
+
+  foreach(suites, int suite)
+  {
+    if( obsoleted_suites[suite] )
+      exp_version = max(exp_version, obsoleted_suites[suite]);
+    else
+    {
+      // TLS 1.3 uses a separate suite-id space from every earlier
+      // version, so only a genuine KE_tls13 suite may reach
+      // PROTOCOL_TLS_MAX once that is TLS 1.3.
+      exp_version = (CIPHER_SUITES[suite][0] == KE_tls13)
+        ? PROTOCOL_TLS_MAX : min(PROTOCOL_TLS_MAX, PROTOCOL_TLS_1_2);
+      break;
+    }
+  }
+
+  exp_version = min(exp_version, server_max, client_max);
+  // Client certificates aren't implemented for TLS 1.3.
+  if (server_ctx->auth_level >= AUTHLEVEL_ask)
+    exp_version = min(exp_version, PROTOCOL_TLS_1_2);
+
+  int exp_suite = -1;
+
+  foreach(suites, int suite) {
+    if ((exp_version < PROTOCOL_TLS_1_3) &&
+        (CIPHER_SUITES[suite][0] == KE_tls13)) {
+      continue;
+    }
+    // NB: Cf SSL.Session()->is_supported_suite().
+    if (exp_version < PROTOCOL_TLS_1_2) {
+      int ke = CIPHER_SUITES[suite ][0];
+      if ((ke == KE_ecdh_rsa) || (ke == KE_dh_rsa)) {
+        // We only have self-signed certificates, so all ECDH_RSA and
+        // DH_RSA suites will fail prior to TLS 1.2, since they require
+        // the certificate to be signed with RSA.
+        continue;
+      }
+      if (sizeof(CIPHER_SUITES[suite ]) == 4) {
+        // AEAD ciphers and cipher specific prfs not supported prior
+        // to TLS 1.2.
+        continue;
+      }
+      if (CIPHER_SUITES[suite][2] > HASH_sha1) {
+        // TLS 1.1 and earlier do not support hashes other than
+        // SHA1 and MD5.
+        continue;
+      }
+      if (client_max < PROTOCOL_TLS_1_0) {
+        // SSL 3.0 doesn't support extensions, so it can't support ECC.
+        if ((ke == KE_ecdh_ecdsa) || (ke == KE_ecdhe_ecdsa) ||
+            (ke == KE_ecdhe_rsa) || (ke == KE_ecdh_anon)) {
+          continue;
+        }
+      }
+    }
+    exp_suite = suite;
+    break;
+  }
+
+  if ((exp_version < server_min) ||
+      (exp_version < client_min)) {
+    exp_data = 0;
+    exp_suite = -1;
+  }
+
+  if (exp_suite == -1) exp_data = 0;
+
+  // A client that supports just a single cipher suite.
+  SSL.Context client_ctx = TestContext();
+  client_ctx->random = random_string;
+  client_ctx->preferred_suites = suites;
+  client_ctx->min_version = client_min;
+  client_ctx->max_version = client_max;
+
+  if (ffdhe_groups) client_ctx->ffdhe_groups = ffdhe_groups;
+
+  server_ctx->expect_fail = client_ctx->expect_fail = !exp_data;
+
+  if (client_certs) {
+    // Add the certificates.
+    foreach(client_certs, CertificatePair cp) {
+      client_ctx->add_cert(cp);
+    }
+  }
+
+  SSL.Session session = SSL.Session();
+
+  string fail =
+    low_test_ssl_connection(server_ctx, client_ctx,
+                            exp_data, exp_suite, exp_version,
+                            session);
+
+  if (fail) {
+    log_ssl_failure(client_min, client_max, server_min, server_max,
+                    fail, suites);
+
+    return 0;
+  }
+
+  string sessionid = session->identity;
+  if (!sessionid) return 1;
+
+  if (!`==(client_min, client_max, server_min, server_max)) return 1;
+
+  // Try resuming the session.
+
+  fail =
+    low_test_ssl_connection(server_ctx, client_ctx,
+                            exp_data, suites[0], exp_version,
+                            session);
+
+  if (!fail && (sessionid != session->identity)) {
+    fail = "New session.";
+  }
+
+  if (fail) {
+    log_ssl_failure(client_min, client_max, server_min, server_max,
+                    "RESUME: " + fail, suites);
+
+    return 0;
+  }
+
+  fail =
+    low_test_buffered_ssl_connection(server_ctx, client_ctx,
+                                     exp_data, suites[0], exp_version,
+                                     session);
+
+  if (!fail && (sessionid != session->identity)) {
+    fail = "New session.";
+  }
+
+  if (fail) {
+    log_ssl_failure(client_min, client_max, server_min, server_max,
+                    "BUFFERED+RESUME: " + fail, suites);
+
+    return 0;
+  }
+  return 2;
+}
+
+#if constant(thread_create)
+// Like low_test_ssl_connection(), but with blocking files in threads.
+// Returns the failures.
+array(string) threaded_low_test_ssl_connection(SSL.Context server_ctx,
+                                               SSL.Context client_ctx,
+                                               string|zero exp_data,
+                                               int exp_suite,
+                                               ProtocolVersion exp_version)
+{
+  Stdio.File client_con = Stdio.File();
+  Stdio.File server_con =
+    client_con->pipe(Stdio.PROP_NONBLOCK | Stdio.PROP_BIDIRECTIONAL);
+  SSL.File server;
+  SSL.File client;
+
+  if (!server_con) {
+    return ({ sprintf("Failed to create pipe: %s.\n",
+                      strerror(client_con->errno())) });
+  }
+
+  Thread.Thread server_thread =
+    Thread.Thread(lambda(int bytes) {
+      server = SSL.File(server_con, server_ctx);
+      server->set_blocking();
+      if (!server->accept()) {
+        server->close();
+        return exp_data && "Server accept failed.\n";
+      }
+
+      if (exp_data &&
+          (((exp_suite != -1) && (server->query_version() != exp_version)) ||
+           (server->query_suite() != exp_suite))) {
+        return
+          sprintf("Unexpected cipher suite (server):\n"
+                  "Got: %s [%s]\n"
+                  "Exp: %s [%s]\n",
+                  fmt_cipher_suite(server->query_suite()),
+                  fmt_version(server->query_version()),
+                  fmt_cipher_suite(exp_suite),
+                  fmt_version(exp_version));
+      }
+      while (bytes) {
+        // NB: Client doesn't close connection before all data has
+        //     been returned, so we can't just use read(1024) here.
+        if (!server->is_open()) {
+          return exp_data && "Server connection was closed.\n";
+        }
+        string data = server->read(min(1024, bytes));
+        if (!data) {
+          return exp_data && "Server failed to receive all data.\n";
+        }
+        bytes -= sizeof(data);
+        int sent_bytes = server->write(data);
+      }
+      server->close();
+      return 0;
+    }, sizeof(client_msg));
+
+  client = SSL.File(client_con, client_ctx);
+
+  client->set_blocking();
+  if (!client->connect()) {
+    server_thread->wait();
+    return exp_data ? ({ "Client failed to connect.\n" }) : ({});
+  }
+  if (exp_data &&
+      (((exp_suite != -1) && (client->query_version() != exp_version)) ||
+       (client->query_suite() != exp_suite))) {
+    return ({
+      sprintf("Unexpected cipher suite (client):\n"
+              "Got: %s [%s]\n"
+              "Exp: %s [%s]\n",
+              fmt_cipher_suite(client->query_suite()),
+              fmt_version(client->query_version()),
+              fmt_cipher_suite(exp_suite),
+              fmt_version(exp_version)),
+    });
+  }
+  Thread.Thread sender_thread =
+    Thread.Thread(lambda() {
+      if (!client->is_open()) {
+        return exp_data && "Client connection was closed.\n";
+      }
+      int bytes = client->write(client_msg);
+      if (bytes == sizeof(client_msg)) return 0;
+      return exp_data && "Client failed to write all data.\n";
+    });
+
+  Thread.Thread reader_thread =
+    Thread.Thread(lambda() {
+      string recv = client->read(sizeof(client_msg));
+      client->close();
+      if (recv == client_msg) {
+        if (exp_data) return 0;
+        return "Succeeded where failure expected.\n";
+      }
+      return exp_data && "Failed to read all data.\n";
+    });
+
+  array(string) failures = ({
+    sender_thread, server_thread, reader_thread,
+  })->wait() - ({ 0 });
+
+#ifdef SSL3_DEBUG
+  if (sizeof(failures)) {
+    werror("Failures: %O\n", failures);
+  }
+#endif
+  client->close();
+  server->close();
+  destruct(client);
+  destruct(server);
+  return failures;
+}
+
+// Like test_ssl_connection(), but with
+// threaded_low_test_ssl_connection(), and without resumption.
+int threaded_test_ssl_connection(int client_min, int client_max,
+                                 int server_min, int server_max,
+                                 string|zero exp_data, object server_ctx,
+                                 array(int) suites,
+                                 array(CertificatePair)|void client_certs,
+                                 array(int)|void ffdhe_groups)
+{
+  server_ctx->min_version = server_min;
+  server_ctx->max_version = server_max;
+
+  int exp_version = PROTOCOL_SSL_3_0;
+
+  foreach(suites, int suite)
+  {
+    if( obsoleted_suites[suite] )
+      exp_version = max(exp_version, obsoleted_suites[suite]);
+    else
+    {
+      // TLS 1.3 uses a separate suite-id space from every earlier
+      // version, so only a genuine KE_tls13 suite may reach
+      // PROTOCOL_TLS_MAX once that is TLS 1.3.
+      exp_version = (CIPHER_SUITES[suite][0] == KE_tls13)
+        ? PROTOCOL_TLS_MAX : min(PROTOCOL_TLS_MAX, PROTOCOL_TLS_1_2);
+      break;
+    }
+  }
+
+  exp_version = min(exp_version, server_max, client_max);
+
+  if ((exp_version < server_min) ||
+      (exp_version < client_min)) {
+    exp_data = 0;
+  }
+
+  // We only have self-signed certificates, so all ECDH_RSA and
+  // DH_RSA suites will fail prior to TLS 1.2, since they require
+  // the certificate to be signed with RSA.
+  if ((exp_version < PROTOCOL_TLS_1_2) && (sizeof(suites) == 1)) {
+    int ke = CIPHER_SUITES[suites[0] ][0];
+    if ((ke == KE_ecdh_rsa) || (ke == KE_dh_rsa)) {
+      exp_data = 0;
+    }
+    if (sizeof(CIPHER_SUITES[suites[0] ]) == 4) {
+      // AEAD ciphers and cipher specific prfs not supported prior
+      // to TLS 1.2.
+      exp_data = 0;
+    }
+    if (client_max < PROTOCOL_TLS_1_0) {
+      // SSL 3.0 doesn't support extensions, so it can't support ECC.
+      if ((ke == KE_ecdh_ecdsa) || (ke == KE_ecdhe_ecdsa) ||
+          (ke == KE_ecdhe_rsa) || (ke == KE_ecdh_anon)) {
+        exp_data = 0;
+      }
+    }
+  }
+
+  // A client that supports just a single cipher suite.
+  SSL.Context client_ctx = TestContext();
+  client_ctx->random = random_string;
+  client_ctx->preferred_suites = suites;
+  client_ctx->min_version = client_min;
+  client_ctx->max_version = client_max;
+
+  if (ffdhe_groups) client_ctx->ffdhe_groups = ffdhe_groups;
+
+  server_ctx->expect_fail = client_ctx->expect_fail = !exp_data;
+
+  if (client_certs) {
+    // Add the certificates.
+    foreach(client_certs, CertificatePair cp) {
+      client_ctx->add_cert(cp);
+    }
+  }
+
+  array(string) failures =
+    threaded_low_test_ssl_connection(server_ctx, client_ctx,
+                                     exp_data, suites[0], exp_version);
+
+  if (!sizeof(failures)) return 1;
+
+  log_ssl_failure(client_min, client_max, server_min, server_max,
+                  failures * "\n", suites);
+  return 0;
+}
+#endif /* constant(thread_create) */
+
+// Runs a handshake between @[server] and @[client] with nonblocking
+// files. Returns 1 if it completed.
+int(0..1) handshake(SSL.File server, SSL.File client)
+{
+  server->set_nonblocking(0, 0, 0);
+  client->set_nonblocking(0, 0, 0);
+  server->accept();
+  client->connect();
+  function handshaking = lambda(SSL.File f) {
+    object c = f->query_connection();
+    return !c || (c->state & CONNECTION_handshaking);
+  };
+  for (int i = 0; (handshaking(client) || handshaking(server)) && (i < 100);
+       i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  return !handshaking(client) && !handshaking(server);
+}
+
+// Returns server and client SSL.Files, connected with a pipe.
+array(SSL.File) ssl_pair(SSL.Context server_ctx, SSL.Context client_ctx)
+{
+  object a = Stdio.File();
+  object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+  return ({ SSL.File(a, server_ctx), SSL.File(b, client_ctx) });
+}
+
+//
+// Tests without connections.
+//
+
+void test_aead_limits()
+{
+  // AEAD usage limits must work with and without optional ciphers.
+  class State {
+    inherit SSL.State;
+    protected void create() {}
+  };
+
+#if constant(Crypto.AES.GCM)
+  test_equal("AES-GCM usage limits", lambda() {
+      State state = State();
+      state->session = SSL.Session();
+      state->session->cipher_spec = SSL.Cipher.lookup(
+        TLS_aes_128_gcm_sha256, PROTOCOL_TLS_1_3, 0, 0);
+      array(int) result = ({ state->check_aead_usage_limit() });
+      state->crypt = Crypto.AES.GCM.State();
+      state->next_seq_num = 16000000;
+      result += ({ state->check_aead_usage_limit(),
+                   state->check_aead_usage_limit() });
+      state->next_seq_num = 23726566;
+      return result + ({ state->check_aead_usage_limit(),
+                         state->check_aead_usage_limit() });
+    }, ({ 0, 1, 0, 2, 0 }));
+#endif
+
+#if constant(Crypto.ChaCha20.POLY1305)
+  if (CIPHER_SUITES[TLS_chacha20_poly1305_sha256]) {
+    test("ChaCha20-Poly1305 usage limits", lambda() {
+        State state = State();
+        state->session = SSL.Session();
+        state->session->cipher_spec = SSL.Cipher.lookup(
+          TLS_chacha20_poly1305_sha256, PROTOCOL_TLS_1_3, 0, 0);
+        state->crypt = Crypto.ChaCha20.POLY1305.State();
+        state->next_seq_num = 1 << 63;
+        return state->check_aead_usage_limit();
+      }, AEAD_LIMIT_none);
+  }
+#endif
+}
+
+void test_macs()
+{
+  test("SSL.https", lambda() { return programp(SSL.https); }, 1);
+
+  function S = String.string2hex;
+  test("MACsha", lambda() { return S(SSL.Cipher.MACsha("foo")->hash("bar")); },
+       "2e6eda2d36d2a2f4b5d7c28c920a0b679f17d76c");
+  test("MACmd5", lambda() { return S(SSL.Cipher.MACmd5("foo")->hash("bar")); },
+       "c413fb96a80f160c25d0e61f5b5d8078");
+  test("MAChmac_sha", lambda() {
+      return S(SSL.Cipher.MAChmac_sha("foo")->hash("bar"));
+    }, "46b4ec586117154dacd49d664e5d63fdc88efb51");
+  test("MAChmac_md5", lambda() {
+      return S(SSL.Cipher.MAChmac_md5("foo")->hash("bar"));
+    }, "0c7a250281315ab863549f66cd8a3a53");
+  test("MAChmac_sha256", lambda() {
+      return S(SSL.Cipher.MAChmac_sha256("foo")->hash("bar"));
+    }, "f9320baf0249169e73850cd6156ded0106e2bb6ad8cab01b7bbbebe6d1065317");
+#if constant(Crypto.SHA384)
+  test("MAChmac_sha384", lambda() {
+      return S(SSL.Cipher.MAChmac_sha384("foo")->hash("bar"));
+    }, "3d10d391bee2364df2c55cf605759373e1b5a4ca9355d8f3fe42970471eca2e4"
+       "22a79271a0e857a69923839015877fc6");
+#endif
+#if constant(Crypto.SHA512)
+  test("MAChmac_sha512", lambda() {
+      return S(SSL.Cipher.MAChmac_sha512("foo")->hash("bar"));
+    }, "114682914c5d017dfe59fdc804118b56a3a652a0b8870759cf9e792ed7426b08"
+       "197076bf7d01640b1b0684df79e4b67e37485669e8ce98dbab60445f0db94fce");
+#endif
+}
+
+array(int) parse_fields(array(string) fields, int fno,
+                        mapping(string:mapping|int) tab)
+{
+  while (fno < sizeof(fields)) {
+    int|mapping val = tab[fields[fno++] ];
+    if (undefinedp(val))
+    {
+      if (val=tab["fallback"])
+        return ({ val, fno-1 });
+      break;
+    }
+    if (intp(val)) return ({ val, fno });
+    tab = val;
+  }
+  return ({ -1, fno });
+}
+
+mapping KE_mapping = ([
+  "null":KE_null,
+  "rsa":([
+    "export":KE_rsa_export,
+    "fallback":KE_rsa,
+    "fips":KE_rsa_fips,
+    "oldfips":KE_rsa_fips,
+    "psk":KE_rsa_psk,
+  ]),
+  "dh":([
+    "dss":KE_dh_dss,
+    "rsa":KE_dh_rsa,
+    "anon":KE_dh_anon,
+  ]),
+  "dhe":([
+    "dss":KE_dhe_dss,
+    "rsa":KE_dhe_rsa,
+    "psk":KE_dhe_psk,
+  ]),
+#if constant(Crypto.ECC.Curve)
+  "ecdh":([
+    "ecdsa":KE_ecdh_ecdsa,
+    "rsa":KE_ecdh_rsa,
+    "anon":KE_ecdh_anon,
+  ]),
+  "ecdhe":([
+    "ecdsa":KE_ecdhe_ecdsa,
+    "rsa":KE_ecdhe_rsa,
+    "psk":KE_ecdhe_psk,
+  ]),
+#endif
+  "psk":([
+    "fallback":KE_psk,
+    "dhe":KE_dhe_psk,
+  ]),
+]);
+
+// Checks CIPHER_SUITES against the names of the suites.
+array(int) test_suite_table()
+{
+  log_status("Testing the cipher suite lookup table...");
+
+  int successes;
+  int tests;
+
+  foreach(indices(SSL.Constants), string sym) {
+    if (!has_prefix(sym, "SSL_") && !has_prefix(sym, "TLS_")) continue;
+    array(string) fields = sym/"_";
+    int fno = 1;
+    int ke = -1;
+
+    if (has_prefix(sym, "TLS_") && !has_value(fields, "with")) {
+      // Bare TLS 1.3 suite name, e.g. "TLS_aes_128_gcm_sha256".
+      ke = KE_tls13;
+    } else {
+      [ke, fno] = parse_fields(fields, fno, KE_mapping);
+
+      if ((sizeof(fields) > fno) &&
+          !(<"export", "with">)[fields[fno] ]) {
+        // Probably something like "psk".
+        ke = -1;
+      }
+
+      // Skip ahead to the cipher.
+      while ((sizeof(fields) > fno) && (fields[fno++] != "with"))
+        ;
+    }
+
+    int cipher = -1;
+    [cipher, fno] = parse_fields(fields, fno,
+      ([
+        "null":CIPHER_null,
+        "rc4":([
+          "40":CIPHER_rc4_40,
+          "128":CIPHER_rc4,
+        ]),
+#if constant(Crypto.Arctwo)
+        "rc2":([
+          "cbc":([
+            "40":CIPHER_rc2_40,
+          ]),
+        ]),
+#endif
+        "des40":CIPHER_des40,
+        "des":CIPHER_des,
+#if constant(Crypto.IDEA)
+        "idea":CIPHER_idea,
+#endif
+        "3des":([
+          "ede":cipher = CIPHER_3des,
+        ]),
+        "aes":([
+          "128":CIPHER_aes,
+          "256":CIPHER_aes256,
+        ]),
+#if constant(Crypto.Camellia)
+        "camellia":([
+          "128":CIPHER_camellia128,
+          "256":CIPHER_camellia256,
+        ]),
+#endif
+#if constant(Crypto.ChaCha20)
+        "chacha20":CIPHER_chacha20,
+#endif
+      ]));
+    if ((cipher == CIPHER_null) && (ke == KE_rsa)) ke = KE_rsa_export;
+    int mode = -1;
+    if (sizeof(fields) > fno) {
+      switch(fields[fno]) {
+      case "cbc":
+        fno++;
+        break;
+      case "ccm":
+        fno++;
+        mode = MODE_ccm;
+        if ((sizeof(fields) > fno) &&
+            (fields[fno] == "8")) {
+          mode = MODE_ccm_8;
+          fno++;
+        }
+        break;
+#if constant(Crypto.AES.GCM)
+      case "gcm":
+        mode = MODE_gcm;
+        fno++;
+        break;
+#endif
+#if constant(Crypto.ChaCha20.POLY1305)
+      case "poly1305":
+        // Only KE_tls13 (bare TLS 1.3 names); legacy with_chacha20
+        // suites stay gated behind NOT_BROKEN (never defined).
+        if ((ke == KE_tls13)
+#ifdef NOT_BROKEN
+            || 1
+#endif
+            ) {
+          mode = MODE_poly1305;
+          fno++;
+        }
+        break;
+#endif
+      }
+    }
+    int hash = -1;
+    [hash, fno] = parse_fields(fields, fno,
+      ([
+        "null":HASH_none,
+        "md5":HASH_md5,
+        "sha":HASH_sha1,
+        "sha256":HASH_sha256,
+        "sha384":HASH_sha384,
+        "sha512":HASH_sha512,
+      ]));
+    array(int)|zero expected = UNDEFINED;
+    if ((hash == -1) && (< MODE_ccm, MODE_ccm_8 >)[mode]) {
+      // RFC 6655 3.
+      // RFC 7251 2.
+      hash = HASH_sha256;
+    }
+    if ((ke >= 0) && (cipher >= 0) && (hash >= 0)) {
+      int suite = SSL.Constants[sym];
+      if ((mode == -1) && (hash >= HASH_sha256) &&
+          ((suite < 0xc072) || (suite > 0xc079))) {
+        // CBC with a custom PRF and not a suite in RFC 6367 section 2.1.
+        // These suites are only supported with TLS 1.2.
+        mode = MODE_cbc;
+      }
+
+      if (mode >= 0) {
+        expected = ({ ke, cipher, hash, mode });
+      } else {
+        expected = ({ ke, cipher, hash });
+      }
+    }
+
+    tests++;
+    if (equal(CIPHER_SUITES[SSL.Constants[sym] ], expected)) {
+      successes++;
+    } else if (expected) {
+      if (!CIPHER_SUITES[SSL.Constants[sym] ]) {
+        log_msg("Unimplemented cipher suite: %s\n", sym);
+      } else {
+        log_msg("Cipher suite lookup table error for suite %s.\n"
+                "Got: ({ %{%d, %}}).\n"
+                "Exp: ({ %{%d, %})).\n",
+                sym, CIPHER_SUITES[SSL.Constants[sym] ],
+                expected);
+      }
+    } else {
+      log_msg("Cipher suite %s not supported by test script.\n", sym);
+    }
+  }
+  return ({ successes, tests - successes });
+}
+
+//
+// Connection tests with server_ctx.
+//
+
+#if constant(thread_create)
+// An alert from a client that sends HTTP instead of TLS includes the
+// data.
+int test_http_alert()
+{
+  Stdio.File client_con = Stdio.File();
+  Stdio.File server_con =
+    client_con->pipe(Stdio.PROP_NONBLOCK | Stdio.PROP_BIDIRECTIONAL);
+
+  SSL.Context server_ctx = TestContext();
+  SSL.File server = SSL.File(server_con, server_ctx);
+
+  if (!server->accept()) return 0;
+
+  void dummy() { };
+  server->set_nonblocking(dummy, dummy, dummy);
+  string cb_data;
+  void alert_cb(object p, object s, string data)
+  {
+    cb_data = data;
+  };
+  server->set_alert_callback(alert_cb);
+
+  Stdio.Buffer out = Stdio.Buffer("GET / HTTP/1.0\r\n\r\n");
+
+  void my_write()
+  {
+    if(!sizeof(out))
+      return;
+    client_con->write(out->read(1));
+    my_write();
+  };
+  Thread.Thread(my_write);
+
+  while(!cb_data)
+    Pike.DefaultBackend(0.005);
+
+  return has_prefix("GET / HTTP/1.0\r\n\r\n", cb_data);
+}
+#endif
+
+// PROTOCOL VERSION MATCH TEST: Run through the different permutations
+// of client and server ranges and see that they can connect properly.
+array(int) test_version_match()
+{
+  int successes;
+  int tests;
+
+  string trim(string i) {
+    sscanf(i, "TLS %s", i);
+    sscanf(i, "SSL %s", i);
+    return i;
+  };
+
+  for (int server_max = PROTOCOL_SSL_3_0;
+       server_max <= PROTOCOL_TLS_MAX; server_max++) {
+    for (int server_min = PROTOCOL_SSL_3_0;
+         server_min <= server_max; server_min++) {
+      string server = sprintf("%s..%s",
+                              fmt_version(server_min),
+                              trim(fmt_version(server_max)));
+      for (int client_max = PROTOCOL_SSL_3_0;
+           client_max <= PROTOCOL_TLS_MAX; client_max++) {
+        for (int client_min = PROTOCOL_SSL_3_0;
+             client_min <= client_max; client_min++) {
+          string client = sprintf("%s..%s",
+                                  fmt_version(client_min),
+                                  trim(fmt_version(client_max)));
+
+          signal_watchdog();
+
+          string|zero exp_res = client_msg;
+          if ((client_max < server_min) || (server_max < client_min)) {
+            exp_res = UNDEFINED;
+          }
+
+          array(int) suites = ({ SSL_null_with_null_null });
+
+          log_status("%s client against %s", client, server);
+
+          int res = test_ssl_connection(client_min, client_max,
+                                        server_min, server_max, exp_res,
+                                        server_ctx, suites );
+          successes += res;
+          tests += res || 1;
+        }
+      }
+    }
+  }
+  return ({ successes, tests-successes });
+}
+
+// MTI TESTS: Verify the mandatory to implement suits. We only check
+// that they are actually enabled in the server context and rely on
+// test_ciphers() to actually test them.
+void test_mti()
+{
+  // The preceding test_version_match() loop leaves server_ctx at
+  // whatever version range its own last iteration used. Pin it back to
+  // the full range explicitly, since get_suites() below is keyed on
+  // min(@supported_versions) at call time.
+  server_ctx->min_version = PROTOCOL_SSL_3_0;
+
+  mapping(string:int) mti = ([
+    "TLS 1.0": SSL_dhe_dss_with_3des_ede_cbc_sha,
+    "TLS 1.1": SSL_rsa_with_3des_ede_cbc_sha,
+    "TLS 1.2": TLS_rsa_with_aes_128_cbc_sha,
+  ]);
+  foreach(sort(indices(mti)), string version) {
+    test("Suite required by " + version, lambda() {
+        return has_value(server_ctx->get_suites(-1, 2, (<>)), mti[version]);
+      }, 1);
+  }
+#if constant(Crypto.ECC)
+  // Required by TLS 1.3.
+  foreach(({ TLS_ecdhe_ecdsa_with_aes_128_gcm_sha256,
+             TLS_ecdhe_rsa_with_aes_128_gcm_sha256 }), int suite) {
+    test("Suite required by TLS 1.3", lambda() {
+        return has_value(server_ctx->get_suites(-1, 2, (<>)), suite);
+      }, 1);
+  }
+#endif
+}
+
+// CIPHER TEST: Iterate over all protocol versions and attempt to
+// connect with all suites defined for that version.
+array(int) test_ciphers()
+{
+  int successes;
+  int tests;
+  for (int version = PROTOCOL_SSL_3_0;
+       version <= PROTOCOL_TLS_MAX; version++) {
+    signal_watchdog();
+
+    array(int) suites = server_ctx->get_suites(-1, 2, (<>));
+
+    // Null cipher tested in test_version_match().
+    suites -= ({ SSL_null_with_null_null });
+
+    foreach(suites, int suite) {
+      log_status("%s : %s", fmt_version(version), fmt_cipher_suite(suite));
+
+      int res = test_ssl_connection(version, version,
+                                    version, version, client_msg,
+                                    server_ctx, ({ suite }) );
+      successes += res;
+      tests += res || 1;
+    }
+  }
+  return ({ successes, tests-successes });
+}
+
+array(int) test_session_tickets()
+{
+  int successes;
+  int tests;
+
+  log_status("Testing session tickets...");
+
+  // Enable session tickets.
+  server_ctx->extensions[EXTENSION_session_ticket] = 1;
+
+  for (int protocol_version = PROTOCOL_SSL_3_0;
+       protocol_version <= PROTOCOL_TLS_MAX; protocol_version++) {
+    string version = fmt_version(protocol_version);
+
+    signal_watchdog();
+
+    array(int) suites = ({ SSL_null_with_null_null });
+
+    log_status("%s client against %s", version, version);
+
+    int res = test_ssl_connection(protocol_version, protocol_version,
+                                  protocol_version, protocol_version,
+                                  client_msg, server_ctx, suites );
+    successes += res;
+    tests += res || 1;
+  }
+
+  // Disable session tickets again.
+  server_ctx->extensions[EXTENSION_session_ticket] = 0;
+
+  return ({ successes, tests-successes });
+}
+
+#if constant(Crypto.ECC)
+// ECC CURVES TEST: Attempt to connect, supporting only one curve at a
+// time.
+array(int) test_ecc_curves()
+{
+  object make_context(Crypto.ECC.Curve curve, int|void group) {
+    SSL.Context ctx = TestContext();
+
+    if (group) {
+      ctx->ecc_curves = ({ group });
+    }
+
+    ctx->random = random_string;
+    Crypto.Sign ecdsa;
+    if (curve->ECDSA) {
+      ecdsa =
+        curve->ECDSA()->set_random(random_string)->generate_key();
+    } else {
+      ecdsa =
+        curve->EdDSA()->set_random(random_string)->generate_key();
+    }
+    mapping attrs = ([
+      "organizationName" : "Test",
+      "commonName" : "*",
+    ]);
+    string cert = Standards.X509.make_selfsigned_certificate(ecdsa,
+      3600*24, attrs);
+
+    ctx->add_cert(ecdsa, ({ cert }));
+
+    ctx->preferred_suites = ctx->get_suites(-1, 2, (<>));
+    return ctx;
+  };
+
+  int successes;
+  int tests;
+
+  foreach(sort(indices(ECC_CURVES)), int group) {
+    Crypto.ECC.Curve curve = ECC_CURVES[group];
+    log_status("Testing ECDSA curve %O (%s)...",
+               curve->name(), fmt_constant(group, "GROUP"));
+    object server_ctx = make_context(curve, group);
+    array suites = server_ctx->get_suites(128, 2);
+    int count = test_ssl_connection(0x300, 0x303, 0x303, 0x303,
+                                    client_msg,server_ctx,suites);
+    successes += count;
+    tests += count || 1;
+  }
+
+  return ({ successes, tests-successes });
+}
+
+int test_suite_b(int client_ver, int client_bits, int client_strict,
+                 int server_ver, int server_bits, int server_strict,
+                 int exp_suite)
+{
+  log_status("Testing Suite B with %d bit %s client and %d bit %s server...",
+             client_bits, fmt_version(client_ver),
+             server_bits, fmt_version(server_ver));
+
+  server_ctx->configure_suite_b(server_bits, server_strict);
+  server_ctx->max_version = server_ver;
+
+  TestContext client_ctx = TestContext();
+  client_ctx->random = random_string;
+  client_ctx->configure_suite_b(client_bits, client_strict);
+  client_ctx->max_version = client_ver;
+
+  server_ctx->expect_fail = client_ctx->expect_fail = !exp_suite;
+
+  int exp_version = server_ctx->max_version;
+  if (exp_version > client_ctx->max_version) {
+    exp_version = client_ctx->max_version;
+  }
+  if (obsoleted_suites[exp_suite] &&
+      (exp_version > obsoleted_suites[exp_suite])) {
+    exp_version = obsoleted_suites[exp_suite];
+  }
+
+  if ((exp_version < server_ctx->min_version) ||
+      (exp_version < client_ctx->min_version)) {
+    exp_version = 0;
+    exp_suite = 0;
+  }
+
+  string fail =
+    low_test_ssl_connection(server_ctx, client_ctx, exp_suite && client_msg,
+                            exp_suite, exp_version);
+  if (fail && exp_suite) {
+    log_ssl_failure(client_ctx->min_version, client_ctx->max_version,
+                    server_ctx->min_version, server_ctx->max_version,
+                    fail, server_ctx->preferred_suites);
+    return 0;
+  }
+  return 1;
+}
+#endif /* constant(Crypto.ECC) */
+
+// CERTIFICATE MODE TESTS: Test the semantics of the different
+// auth_level:s.
+array(int) test_auth_levels()
+{
+  int successes;
+  int tests;
+  // NB: Earlier tests leave server_ctx limited to old versions,
+  //     which would leave out the TLS 1.3 suites.
+  server_ctx->min_version = PROTOCOL_SSL_3_0;
+  server_ctx->max_version = PROTOCOL_TLS_MAX;
+  array suites = server_ctx->get_suites(128, 2);
+  // NB: test_ssl_connection() expects the first suite, so the TLS 1.3
+  //     suites go first.
+  array suites_1_2 = filter(suites, lambda(int s) {
+      return CIPHER_SUITES[s][0] != KE_tls13;
+    });
+  suites = (suites - suites_1_2) + suites_1_2;
+  server_ctx->preferred_suites = suites;
+  array authlevels = ({
+    AUTHLEVEL_none, AUTHLEVEL_verify, AUTHLEVEL_ask, AUTHLEVEL_require,
+  });
+
+  // First without any client certs.
+  foreach(authlevels, server_ctx->auth_level) {
+    log_status("Client certificates: NONE, %s",
+               fmt_constant(server_ctx->auth_level, "AUTHLEVEL"));
+
+    string|zero exp = client_msg;
+    if (server_ctx->auth_level == AUTHLEVEL_require) exp = UNDEFINED;
+    int count = test_ssl_connection(PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
+                                    PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
+                                    exp, server_ctx, suites);
+    successes += count;
+    tests += count || 1;
+  }
+
+  // Then with client certs, but none accepted. We're using the
+  // servers own certificates, but they are not backed by any
+  // (client) root certificate on the server side.
+  array(CertificatePair) certs = server_ctx->get_certificates();
+  foreach(authlevels, server_ctx->auth_level) {
+    log_status("Client certificates: INVALID, %s",
+               fmt_constant(server_ctx->auth_level, "AUTHLEVEL"));
+
+    string|zero exp = client_msg;
+    if (server_ctx->auth_level == AUTHLEVEL_require) exp = UNDEFINED;
+    int count = test_ssl_connection(PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
+                                    PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
+                                    exp, server_ctx, suites, certs);
+    successes += count;
+    tests += count || 1;
+  }
+
+  // Then with correct but selfsigned certs, one at a time. Again,
+  // using the servers selfsigned certificates, but now also adding it
+  // as a root certificate, technically signing it.
+  foreach(certs, CertificatePair cp) {
+    server_ctx->set_authorities(({ cp->certs[0] }));
+    foreach(authlevels, server_ctx->auth_level) {
+      log_status("Client certificates: %s(%d bits), %s",
+                 fmt_constant(cp->cert_type, "AUTH"),
+                 cp->key->key_size(),
+                 fmt_constant(server_ctx->auth_level, "AUTHLEVEL"));
+
+      string|zero exp = client_msg;
+      if (server_ctx->auth_level == AUTHLEVEL_require) exp = UNDEFINED;
+      for (int ver = PROTOCOL_TLS_1_2; ver <= PROTOCOL_TLS_MAX; ver++) {
+        int count = test_ssl_connection(PROTOCOL_SSL_3_0, ver,
+                                        PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
+                                        exp, server_ctx, suites, certs);
+        successes += count;
+        tests += count || 1;
+      }
+    }
+  }
+
+  return ({ successes, tests-successes });
+}
+
+// FIXME: Test TLS 1.2 and earlier server and client (separately)
+//        without EXTENSION_encrypt_then_mac.
+// Hmm... This might be already be tested with SSL 3.0 (client-side only).
+
+//
+// PSK TESTS: Connect using all the different PSK handshakes, with and
+// without ciphers and with and without certificate.
+//
+
+class PSKContext
+{
+  inherit SSL.Context;
+
+  string(8bit) get_psk_hint()
+  {
+    return "hint";
+  }
+
+  string(8bit) get_psk_id(void|string(8bit) hint)
+  {
+    if (hint=="hint") return "key id";
+    return 0;
+  }
+
+  string(8bit) get_psk(string(8bit) id)
+  {
+    if (id=="key id") return sprintf("%32s", "key");
+    return 0;
+  }
+
+  protected void create(void|array(int) suites)
+  {
+    preferred_suites = filter(suites || ({
+      TLS_psk_with_null_sha,
+      TLS_psk_with_rc4_128_sha,
+      TLS_psk_with_3des_ede_cbc_sha,
+      TLS_psk_with_aes_128_cbc_sha,
+      TLS_psk_with_aes_256_cbc_sha,
+      TLS_psk_with_aes_128_gcm_sha256,
+      TLS_psk_with_aes_256_gcm_sha384,
+      TLS_psk_with_aes_128_cbc_sha256,
+      TLS_psk_with_aes_256_cbc_sha384,
+      TLS_psk_with_null_sha256,
+      TLS_psk_with_null_sha384,
+      TLS_psk_with_camellia_128_gcm_sha256,
+      TLS_psk_with_camellia_256_gcm_sha384,
+      TLS_psk_with_camellia_128_cbc_sha256,
+      TLS_psk_with_camellia_256_cbc_sha384,
+      TLS_psk_with_aes_128_ccm,
+      TLS_psk_with_aes_256_ccm,
+      TLS_psk_with_aes_128_ccm_8,
+      TLS_psk_with_aes_256_ccm_8,
+
+      TLS_dhe_psk_with_null_sha,
+      TLS_dhe_psk_with_rc4_128_sha,
+      TLS_dhe_psk_with_3des_ede_cbc_sha,
+      TLS_dhe_psk_with_aes_128_cbc_sha,
+      TLS_dhe_psk_with_aes_256_cbc_sha,
+      TLS_dhe_psk_with_aes_128_gcm_sha256,
+      TLS_dhe_psk_with_aes_256_gcm_sha384,
+      TLS_dhe_psk_with_aes_128_cbc_sha256,
+      TLS_dhe_psk_with_aes_256_cbc_sha384,
+      TLS_dhe_psk_with_null_sha256,
+      TLS_dhe_psk_with_null_sha384,
+      TLS_dhe_psk_with_camellia_128_gcm_sha256,
+      TLS_dhe_psk_with_camellia_256_gcm_sha384,
+      TLS_dhe_psk_with_camellia_128_cbc_sha256,
+      TLS_dhe_psk_with_camellia_256_cbc_sha384,
+      TLS_dhe_psk_with_aes_128_ccm,
+      TLS_dhe_psk_with_aes_256_ccm,
+
+      TLS_rsa_psk_with_null_sha,
+      TLS_rsa_psk_with_rc4_128_sha,
+      TLS_rsa_psk_with_3des_ede_cbc_sha,
+      TLS_rsa_psk_with_aes_128_cbc_sha,
+      TLS_rsa_psk_with_aes_256_cbc_sha,
+      TLS_rsa_psk_with_aes_128_gcm_sha256,
+      TLS_rsa_psk_with_aes_256_gcm_sha384,
+      TLS_rsa_psk_with_aes_128_cbc_sha256,
+      TLS_rsa_psk_with_aes_256_cbc_sha384,
+      TLS_rsa_psk_with_null_sha256,
+      TLS_rsa_psk_with_null_sha384,
+      TLS_rsa_psk_with_camellia_128_gcm_sha256,
+      TLS_rsa_psk_with_camellia_256_gcm_sha384,
+      TLS_rsa_psk_with_camellia_128_cbc_sha256,
+      TLS_rsa_psk_with_camellia_256_cbc_sha384,
+
+      TLS_ecdhe_psk_with_null_sha,
+      TLS_ecdhe_psk_with_null_sha256,
+      TLS_ecdhe_psk_with_null_sha384,
+      TLS_ecdhe_psk_with_rc4_128_sha,
+      TLS_ecdhe_psk_with_3des_ede_cbc_sha,
+      TLS_ecdhe_psk_with_aes_128_cbc_sha,
+      TLS_ecdhe_psk_with_aes_256_cbc_sha,
+      TLS_ecdhe_psk_with_aes_128_cbc_sha256,
+      TLS_ecdhe_psk_with_aes_256_cbc_sha384,
+      TLS_ecdhe_psk_with_camellia_128_cbc_sha256,
+      TLS_ecdhe_psk_with_camellia_256_cbc_sha384,
+    }), CIPHER_SUITES);
+  }
+}
+
+// Connects a client supporting only @[suite] to @[psk_ctx].
+int test_psk(PSKContext psk_ctx, int suite)
+{
+  PSKContext client_ctx = PSKContext(({ suite }));
+  // These are all legacy (TLS 1.2 and earlier) PSK suite ids, so
+  // the expected version can never reach PROTOCOL_TLS_MAX once
+  // that is TLS 1.3.
+  string fail =
+    low_test_ssl_connection(psk_ctx, client_ctx, client_msg,
+                            suite, min(PROTOCOL_TLS_MAX, PROTOCOL_TLS_1_2));
+  if (fail) {
+    log_ssl_failure(client_ctx->min_version, client_ctx->max_version,
+                    psk_ctx->min_version, psk_ctx->max_version,
+                    fail, psk_ctx->preferred_suites);
+    return 0;
+  }
+  return 1;
+}
+
+void test_psks()
+{
+  PSKContext psk_ctx = PSKContext();
+  psk_ctx->random = random_string;
+  // Disable use of session tickets.
+  psk_ctx->extensions[EXTENSION_session_ticket] = 0;
+
+  array(int) suites = ({
+    TLS_psk_with_null_sha,
+    TLS_psk_with_aes_128_cbc_sha,
+    TLS_psk_with_null_sha256,
+    TLS_psk_with_null_sha384,
+#if constant(Crypto.AES.GCM)
+    TLS_psk_with_aes_256_gcm_sha384,
+#endif
+    TLS_dhe_psk_with_aes_128_cbc_sha,
+#if constant(Crypto.ECC.Curve)
+    TLS_ecdhe_psk_with_aes_128_cbc_sha,
+#endif
+  });
+  foreach(suites, int suite) {
+    test("PSK " + fmt_cipher_suite(suite), lambda() {
+        return test_psk(psk_ctx, suite);
+      }, 1);
+  }
+
+  // With a certificate.
+  Crypto.Sign key = Crypto.RSA()->generate_key(1024);
+  mapping attrs = ([
+    "organizationName" : "Test",
+    "commonName" : "*",
+  ]);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600*24, attrs);
+  psk_ctx->add_cert(key, ({ cert }), ({ "*" }));
+
+  suites = ({
+    TLS_psk_with_aes_128_cbc_sha,
+    TLS_dhe_psk_with_aes_128_cbc_sha,
+    TLS_rsa_psk_with_aes_128_cbc_sha,
+#if constant(Crypto.ECC.Curve)
+    TLS_ecdhe_psk_with_aes_128_cbc_sha,
+#endif
+  });
+  foreach(suites, int suite) {
+    test("PSK with certificate " + fmt_cipher_suite(suite), lambda() {
+        return test_psk(psk_ctx, suite);
+      }, 1);
+  }
+}
+
+//
+// Tests with their own contexts.
+//
+
+// The write queue is empty after the server has accepted.
+int test_write_queue()
+{
+  int queue_size;
+  void read_cb(object sock, string data) {
+    object tlsctx = SSL.Context();
+    Crypto.Sign pk = Crypto.RSA()->generate_key(1024);
+    tlsctx->add_cert(pk, ({Standards.X509.make_selfsigned_certificate(pk, 86400, (["commonName": "*"]))}));
+    SSL.File ssl = SSL.File(sock, tlsctx);
+    ssl->accept(data);
+    queue_size = ssl->query_connection()->query_write_queue_size(); //The queue should be empty
+  };
+  object server = Stdio.File();
+  object client = server->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+  server->set_read_callback(read_cb);
+  SSL.File ssl = SSL.File(client, SSL.Context());
+  ssl->connect();
+  while(Pike.DefaultBackend(0.0)) ;
+  return queue_size;
+}
+
+// RFC 8446 4.2.3: The RSASSA-PSS salt is as long as the digest.
+int|string test_pss_salt()
+{
+  object key = Crypto.RSA()->generate_key(1024);
+  string data = "Signed data";
+  foreach(({ ({ SIGNATURE_rsa_pss_sha256, Crypto.SHA256 }),
+             ({ SIGNATURE_rsa_pss_sha384, Crypto.SHA384 }) }),
+          [int scheme, object hash]) {
+    string sig = SSL.Cipher.sign_1_3(key, scheme, data);
+    if (!key->PSS->pkcs_verify(data, hash, sig, hash->digest_size()))
+      return "sign_1_3";
+    if (!SSL.Cipher.verify_1_3(key, scheme, data, sig))
+      return "verify_1_3";
+    if (SSL.Cipher.verify_1_3(key, scheme, data,
+                              key->PSS->pkcs_sign(data, hash, 20)))
+      return "verify_1_3 with a 20 byte salt";
+  }
+  // The default of the key is left alone.
+  return key->PSS->salt_size();
+}
+
+// TLS 1.2 ServerKeyExchange signed with RSASSA-PSS by an RSA key.
+array test_pss_server_key_exchange()
+{
+  object key = Crypto.RSA()->generate_key(1024);
+  object session = SSL.Session();
+  session->version = PROTOCOL_TLS_1_2;
+  session->peer_public_key = key;
+  object cs = SSL.Cipher.CipherSpec();
+  cs->signature_alg = SIGNATURE_rsa;
+  string data = "Signed data";
+  array res = ({});
+  foreach(({ 32, 20 }), int salt) {
+    Stdio.Buffer input = Stdio.Buffer();
+    input->add_int(SIGNATURE_rsa_pss_sha256, 2);
+    input->add_hstring(key->PSS->pkcs_sign(data, Crypto.SHA256, salt), 2);
+    res += ({ cs->verify(session, data, input) });
+  }
+  return res;
+}
+
+#if constant(Crypto.ECC.Curve25519)
+// TLS 1.2 ServerKeyExchange signed with EdDSA for an ECDSA suite.
+array test_eddsa_server_key_exchange()
+{
+  object key = Crypto.ECC.Curve25519.EdDSA()->generate_key();
+  object session = SSL.Session();
+  session->version = PROTOCOL_TLS_1_2;
+  session->peer_public_key = key;
+  object cs = SSL.Cipher.CipherSpec();
+  cs->signature_alg = SIGNATURE_ecdsa;
+  string data = "Signed data";
+  array res = ({});
+  foreach(({ SIGNATURE_ed25519_intrinsic,
+             SIGNATURE_ed448_intrinsic,
+             SIGNATURE_rsa_pss_sha256 }), int scheme) {
+    Stdio.Buffer input = Stdio.Buffer();
+    input->add_int(scheme, 2);
+    input->add_hstring(key->pkcs_sign(data), 2);
+    res += ({ cs->verify(session, data, input) });
+  }
+  return res;
+}
+#endif
+
+// TLS 1.2 with a client that only lists RSASSA-PSS, and a certificate
+// signed with RSASSA-PKCS1-v1_5.
+int|string test_pss_only_client()
+{
+  Crypto.Sign key = Crypto.RSA()->generate_key(1024);
+  object server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({
+    Standards.X509.make_selfsigned_certificate(key, 3600,
+                                               ([ "commonName": "*" ])) }));
+  object client_ctx = SSL.Context();
+  client_ctx->max_version = PROTOCOL_TLS_1_2;
+  client_ctx->signature_algorithms = ({ SIGNATURE_rsa_pss_sha256 });
+  [SSL.File server, SSL.File client] = ssl_pair(server_ctx, client_ctx);
+  if (!handshake(server, client)) return "Handshake failed";
+  return server->query_connection()->session->cipher_spec->signature_alg;
+}
+
+#if constant(Crypto.ECC.Curve448)
+// TLS 1.2 servers with EdDSA certificates sign with EdDSA.
+array test_eddsa_tls_1_2()
+{
+  array res = ({});
+  foreach(({ Crypto.ECC.Curve25519, Crypto.ECC.Curve448 }), object curve) {
+    Crypto.Sign key = curve->EdDSA()->generate_key();
+    object server_ctx = SSL.Context();
+    server_ctx->add_cert(key, ({
+      Standards.X509.make_selfsigned_certificate(key, 3600,
+                                                 ([ "commonName": "*" ])) }));
+    object client_ctx = SSL.Context();
+    client_ctx->max_version = PROTOCOL_TLS_1_2;
+    [SSL.File server, SSL.File client] = ssl_pair(server_ctx, client_ctx);
+    if (!handshake(server, client)) {
+      res += ({ "Handshake failed" });
+    } else {
+      res += ({ server->query_connection()->session->cipher_spec->signature_alg });
+    }
+  }
+  return res;
+}
+
+// TLS 1.3 servers with EdDSA certificates sign CertificateVerify with
+// EdDSA, and the client verifies it.
+array test_eddsa_tls_1_3()
+{
+  array res = ({});
+  foreach(({ Crypto.ECC.Curve25519, Crypto.ECC.Curve448 }), object curve) {
+    Crypto.Sign key = curve->EdDSA()->generate_key();
+    object server_ctx = SSL.Context();
+    server_ctx->add_cert(key, ({
+      Standards.X509.make_selfsigned_certificate(key, 3600,
+                                                 ([ "commonName": "*" ])) }));
+    object client_ctx = SSL.Context();
+    [SSL.File server, SSL.File client] = ssl_pair(server_ctx, client_ctx);
+    if (!handshake(server, client)) {
+      res += ({ "Handshake failed" });
+    } else {
+      object c = client->query_connection();
+      res += ({ ({ c->version, c->session->peer_public_key->get_curve() }) });
+    }
+  }
+  return res;
+}
+#endif
+
+#if constant(Crypto.ECC.Curve25519)
+// The key exchange follows the type of the leaf certificate's key, not
+// the type of the key that signed it.
+array test_leaf_key_type()
+{
+  object rsa = Crypto.RSA()->generate_key(1024);
+  object ecdsa = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  object ed25519 = Crypto.ECC.Curve25519.EdDSA()->generate_key();
+  array res = ({});
+  foreach(({ ({ ecdsa, rsa }), ({ rsa, ecdsa }), ({ ed25519, rsa }),
+             ({ rsa, ed25519 }) }), array(object) pair) {
+    object key = pair[0], ca = pair[1];
+    mapping ca_name = ([ "commonName": "CA" ]);
+    object tbs = Standards.X509.make_tbs(
+      Standards.PKCS.Certificate.build_distinguished_name(ca_name),
+      ca->pkcs_signature_algorithm_id(Crypto.SHA256),
+      Standards.PKCS.Certificate.build_distinguished_name(
+        ([ "commonName": "*" ])),
+      key->pkcs_public_key(), Standards.ASN1.Types.Integer(2), 3600, 0);
+    array(string) certs = ({
+      Standards.X509.sign_tbs(tbs, ca, Crypto.SHA256)->get_der(),
+      Standards.X509.make_selfsigned_certificate(ca, 3600, ca_name) });
+    foreach(({ PROTOCOL_TLS_1_2, PROTOCOL_TLS_1_3 }), int version) {
+      object server_ctx = SSL.Context();
+      server_ctx->add_cert(key, certs);
+      object client_ctx = SSL.Context();
+      client_ctx->min_version = client_ctx->max_version = version;
+      [SSL.File server, SSL.File client] = ssl_pair(server_ctx, client_ctx);
+      int ok;
+      mixed err = catch { ok = handshake(server, client); };
+      if (err || !ok) {
+        res += ({ "Handshake failed" });
+      } else if (version == PROTOCOL_TLS_1_2) {
+        res += ({ CIPHER_SUITES[client->query_suite()][0] });
+      } else {
+        res += ({ key->public_key_equal(
+                    client->query_connection()->session->peer_public_key) });
+      }
+    }
+  }
+  return res;
+}
+#endif
+
+// Certificates signed with sha512WithRSAEncryption are recognized as
+// such, and a TLS 1.2 server gives each client the certificate signed
+// with the algorithm it lists, whatever order they were added in.
+array test_sha512_certificates()
+{
+  object k256 = Crypto.RSA()->generate_key(1024);
+  object k512 = Crypto.RSA()->generate_key(1024);
+  string c256 = Standards.X509.make_selfsigned_certificate(k256, 3600,
+    ([ "commonName": "*" ]), ([]), Crypto.SHA256);
+  string c512 = Standards.X509.make_selfsigned_certificate(k512, 3600,
+    ([ "commonName": "*" ]), ([]), Crypto.SHA512);
+  array res = ({ CertificatePair(k512, ({ c512 }))->sign_algs });
+  foreach(({ SIGNATURE_rsa_pkcs1_sha256,
+             SIGNATURE_rsa_pkcs1_sha512 }), int scheme) {
+    foreach(({ 0, 1 }), int sha512_first) {
+      object server_ctx = SSL.Context();
+      if (sha512_first) {
+        server_ctx->add_cert(k512, ({ c512 }));
+        server_ctx->add_cert(k256, ({ c256 }));
+      } else {
+        server_ctx->add_cert(k256, ({ c256 }));
+        server_ctx->add_cert(k512, ({ c512 }));
+      }
+      object client_ctx = SSL.Context();
+      client_ctx->max_version = PROTOCOL_TLS_1_2;
+      client_ctx->signature_algorithms = ({ scheme });
+      [SSL.File server, SSL.File client] = ssl_pair(server_ctx, client_ctx);
+      if (!handshake(server, client)) {
+        res += ({ "Handshake failed" });
+      } else {
+        string cert = server->query_connection()->session->certificate_chain[0];
+        res += ({ (cert == c512) ? 512 : 256 });
+      }
+    }
+  }
+  return res;
+}
+
+int main()
+{
+  test_aead_limits();
+  test_macs();
+  test_tests("Cipher suite lookup table", test_suite_table);
+
+  make_rsa_cert();
+  setup_server_ctx();
+
+#if constant(thread_create)
+  test("Alert with the data from an HTTP client", test_http_alert, 1);
+#endif
+  test_tests("Protocol version match", test_version_match);
+  test_mti();
+  test_tests("Cipher suites", test_ciphers);
+#if constant(thread_create)
+  test("Threaded connection", lambda() {
+      return threaded_test_ssl_connection(PROTOCOL_TLS_1_0, PROTOCOL_TLS_1_0,
+                                          PROTOCOL_TLS_1_0, PROTOCOL_TLS_1_0,
+                                          client_msg, server_ctx,
+                                          ({ TLS_rsa_with_aes_128_cbc_sha }));
+    }, 1);
+#endif
+  test_tests("Session tickets", test_session_tickets);
+#if constant(Crypto.ECC)
+  test_tests("ECC curves", test_ecc_curves);
+  test("Suite B TLS 1.2", lambda() {
+      return test_suite_b(0x303, 256, 2, 0x303, 256, 2,
+                          TLS_ecdhe_ecdsa_with_aes_256_gcm_sha384);
+    }, 1);
+  test("Suite B TLS 1.1", lambda() {
+      return test_suite_b(0x302, 256, 1, 0x302, 256, 1,
+                          TLS_ecdhe_ecdsa_with_aes_256_cbc_sha);
+    }, 1);
+#endif
+  test_tests("Client certificate modes", test_auth_levels);
+  test_psks();
+  test("Empty write queue after accept", test_write_queue, 0);
+
+  test("RSASSA-PSS salt length", test_pss_salt, 20);
+  test_equal("TLS 1.2 ServerKeyExchange with RSASSA-PSS",
+             test_pss_server_key_exchange, ({ 1, 0 }));
+#if constant(Crypto.ECC.Curve25519)
+  test_equal("TLS 1.2 ServerKeyExchange with EdDSA",
+             test_eddsa_server_key_exchange, ({ 1, 0, 0 }));
+#endif
+  test("TLS 1.2 client with only RSASSA-PSS", test_pss_only_client,
+       SIGNATURE_rsa_pss_256);
+#if constant(Crypto.ECC.Curve448)
+  test_equal("TLS 1.2 EdDSA certificates", test_eddsa_tls_1_2,
+             ({ SIGNATURE_ed25519, SIGNATURE_ed448 }));
+#endif
+#if constant(Crypto.ECC.Curve25519)
+  test_equal("Key exchange from the leaf certificate's key",
+             test_leaf_key_type,
+             ({ KE_ecdhe_ecdsa, 1, KE_ecdhe_rsa, 1,
+                KE_ecdhe_ecdsa, 1, KE_ecdhe_rsa, 1 }));
+#endif
+#if constant(Crypto.ECC.Curve448)
+  test_equal("TLS 1.3 EdDSA certificates", test_eddsa_tls_1_3,
+             ({ ({ PROTOCOL_TLS_1_3, Crypto.ECC.Curve25519 }),
+                ({ PROTOCOL_TLS_1_3, Crypto.ECC.Curve448 }) }));
+#endif
+  test_equal("sha512WithRSAEncryption certificates",
+             test_sha512_certificates,
+             ({ ({ SIGNATURE_rsa_pkcs1_sha512 }), 256, 256, 512, 512 }));
+
+  report_result(successes, failures, skipped);
+  return 0;
+}
+
+#else /* !constant(Crypto.Hash) */
+
+int main()
+{
+  Tools.Testsuite.report_result(0, 0, 1);
+  return 0;
+}
+
+#endif /* constant(Crypto.Hash) */

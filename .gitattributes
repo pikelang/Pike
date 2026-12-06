@@ -312,7 +312,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/SSL.pmod/Session.pike mixed_indent
 /lib/modules/SSL.pmod/State.pike mixed_indent
 /lib/modules/SSL.pmod/https.pike mixed_indent
-/lib/modules/SSL.pmod/testsuite.in mixed_indent
 /lib/modules/Search.pmod/Database.pmod/Base.pike mixed_indent
 /lib/modules/Search.pmod/Database.pmod/MySQL.pike mixed_indent
 /lib/modules/Search.pmod/Filter.pmod/Base.pike mixed_indent
@@ -705,7 +704,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/_Protocols_DNS_SD/sd.c mixed_indent
 /src/modules/_Roxen/roxen.c mixed_indent
 /src/modules/_Roxen/testsuite.in mixed_indent
-/src/modules/_Stdio/async_tls_close_test.pike mixed_indent
 /src/modules/_Stdio/buffer.cmod mixed_indent
 /src/modules/_Stdio/configure.in mixed_indent
 /src/modules/_Stdio/connecttest.pike mixed_indent
