@@ -927,6 +927,9 @@ test_any([[
 #endif
     Crypto.MD5,
     Crypto.SHA1,
+#if constant(Crypto.SHA224)
+    Crypto.SHA224,
+#endif
     Crypto.SHA256,
 #if constant(Crypto.SHA384)
     Crypto.SHA384,
@@ -967,6 +970,38 @@ test_any([[
   }
   return 1;
 ]], 1)
+]])
+
+// RSASSA-PSS (RFC 4055 3.1), with a salt length that isn't the
+// default, so the parameters have both [1] and [2].
+test_any([[
+  Crypto.RSA.State rsa = Crypto.RSA()->generate_key(1024);
+  object pss = rsa->PSS;
+  pss->set_salt_size(32);
+  foreach(({ Crypto.SHA1, Crypto.SHA256 }), object h) {
+    string s = Standards.X509.make_selfsigned_certificate(pss, 3600,
+      ([ "commonName":"*" ]), 0, h);
+    if (!Standards.X509.verify_certificate(s, ([])))
+      return h;
+  }
+  return 1;
+]], 1)
+
+cond_resolv(Crypto.ECC.Curve25519, [[
+  // EdDSA (RFC 8410 6): no hash in the signature algorithm.
+  test_any([[
+    foreach(({ Crypto.ECC.Curve25519,
+#if constant(Crypto.ECC.Curve448)
+               Crypto.ECC.Curve448,
+#endif
+            }), object curve) {
+      string s = Standards.X509.make_selfsigned_certificate(
+        curve->EdDSA()->generate_key(), 3600, ([ "commonName":"*" ]));
+      if (!Standards.X509.verify_certificate(s, ([])))
+        return curve;
+    }
+    return 1;
+  ]], 1)
 ]])
 
 cond_resolv(Crypto.ECC.Curve, [[

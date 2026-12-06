@@ -26,17 +26,21 @@ string public_key(Crypto.DSA dsa)
 }
 
 
-// FIXME
-// Niels: I don't know if this format interoperates with anything else.
-// Nilsson: PKCS#11 v2.01 section 11.9 encodes private key as the ASN.1
-// Integers p, q and g. x is however not included. Why does that work?
-
+//! Generates the DER-encoded DSA private key in the format used by
+//! OpenSSL (and in PEM files as @expr{DSA PRIVATE KEY@}): a sequence
+//! of the integers version (0), p, q, g, y and x.
 //!
+//! @note
+//!   Earlier versions of Pike left out the version.
+//!   @[parse_private_key()] reads both.
+//!
+//! @seealso
+//!   @[build_private_key()] for PKCS#8.
 string private_key(Crypto.DSA dsa)
 {
-  return Sequence(map( ({ dsa->get_p(), dsa->get_q(), dsa->get_g(),
-			  dsa->get_y(), dsa->get_x() }),
-		       Integer))->get_der();
+  return Sequence(map( ({ 0, dsa->get_p(), dsa->get_q(), dsa->get_g(),
+                          dsa->get_y(), dsa->get_x() }),
+                       Integer))->get_der();
 }
 
 //! Decodes a DER-encoded DSAPublicKey structure.
@@ -61,17 +65,45 @@ object(Crypto.DSA)|zero parse_public_key(string key,
   return dsa;
 }
 
-//!
+//! Decodes a DSA private key, as made by @[private_key()]: the
+//! integers version (0), p, q, g, y and x, or without the version, as
+//! earlier versions of Pike made it.
 Crypto.DSA parse_private_key(Sequence seq)
 {
-  if ((sizeof(seq->elements) != 5)
-      || (sizeof(seq->elements->type_name - ({ "INTEGER" }))) )
+  array(Object) a = seq->elements;
+  if (sizeof(a->type_name - ({ "INTEGER" })))
     return UNDEFINED;
+  if (sizeof(a) == 6) {
+    if (a[0]->value) return UNDEFINED;
+    a = a[1..];
+  }
+  if (sizeof(a) != 5) return UNDEFINED;
 
   Crypto.DSA dsa = Crypto.DSA();
-  dsa->set_public_key(@ seq->elements[..3]->value);
-  dsa->set_private_key(seq->elements[4]->value);
+  dsa->set_public_key(@ a[..3]->value);
+  dsa->set_private_key(a[4]->value);
 
+  return dsa;
+}
+
+//! Decodes the private key of a PKCS#8 PrivateKeyInfo for DSA: the
+//! DER-encoded integer x.
+//!
+//! @param p
+//! @param q
+//! @param g
+//!   The parameters of the algorithm identifier.
+object(Crypto.DSA)|zero parse_pkcs8_private_key(string(8bit) key,
+                                                Gmp.mpz p, Gmp.mpz q,
+                                                Gmp.mpz g)
+{
+  Object x = Standards.ASN1.Decode.simple_der_decode(key);
+  if (!x || (x->type_name != "INTEGER")) return 0;
+
+  Crypto.DSA dsa = Crypto.DSA();
+  Gmp.mpz x_value = Gmp.mpz(x->value);
+  dsa->set_public_key(p, q, g, g->powm(x_value, p));
+  dsa->set_private_key(x_value);
   return dsa;
 }
 
@@ -97,13 +129,14 @@ Sequence build_public_key(Crypto.DSA dsa)
 }
 
 //! Creates a PrivateKeyInfo ASN.1 sequence for the given @[dsa]
-//! object. See @rfc{5208:5@}.
+//! object. See @rfc{5208:5@}. The private key is the integer x, as
+//! the parameters are in the algorithm identifier.
 Sequence build_private_key(Crypto.DSA dsa)
 {
   return Sequence(({
                     Integer(0), // Version
                     algorithm_identifier(dsa),
-                    OctetString( private_key(dsa) ),
+                    OctetString( Integer(dsa->get_x())->get_der() ),
                   }));
 }
 

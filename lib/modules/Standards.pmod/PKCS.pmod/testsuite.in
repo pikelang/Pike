@@ -93,6 +93,58 @@ cond_resolv(Crypto.ECC.Curve, [[
   }() ]], [[ ({ 1, Crypto.ECC.SECP_384R1, 1, 1 }) ]])
 ]])
 
+cond_resolv(Crypto.SHA224, [[
+  test_eq( Standards.PKCS.RSA.signature_algorithm_id(Crypto.SHA224)[0],
+           Standards.PKCS.Identifiers.rsa_sha224_id )
+]])
+
+// RSASSA-PSS parameters (RFC 4055 3.1), as made and the defaults.
+test_equal([[ Standards.PKCS.RSA.parse_pss_signature_algorithm_id(
+  Standards.PKCS.RSA.pss_signature_algorithm_id(Crypto.SHA256, 32)) ]],
+  [[ ({ Crypto.SHA256, 32 }) ]])
+test_equal([[ Standards.PKCS.RSA.parse_pss_signature_algorithm_id(
+  Standards.PKCS.RSA.pss_signature_algorithm_id(Crypto.SHA1)) ]],
+  [[ ({ Crypto.SHA1, 20 }) ]])
+test_false( Standards.PKCS.RSA.parse_pss_signature_algorithm_id(
+  Standards.PKCS.RSA.signature_algorithm_id(Crypto.SHA256)) )
+
+cond_resolv(Crypto.DSA, [[
+  // The DSA private key, in OpenSSL's format with the version and in
+  // the one of earlier versions of Pike; PKCS#8 with x alone, and the
+  // public key with the parameters of the algorithm identifier.
+  test_equal([[ lambda() {
+    Crypto.DSA key = Crypto.DSA()->generate_key(1024, 160);
+    object seq =
+      Standards.ASN1.Decode.simple_der_decode(Standards.PKCS.DSA.private_key(key));
+    object old = Standards.ASN1.Types.Sequence(seq->elements[1..]);
+    object pkcs8 = Standards.PKCS.DSA.build_private_key(key);
+    object spki = Standards.PKCS.DSA.build_public_key(key);
+    return ({ sizeof(seq), (int)seq->elements[0]->value,
+              Standards.X509.parse_private_key(seq)->get_x() == key->get_x(),
+              Standards.X509.parse_private_key(old)->get_x() == key->get_x(),
+              pkcs8->elements[2]->value == Standards.ASN1.Types.Integer(key->get_x())->get_der(),
+              Standards.X509.parse_private_key(pkcs8)->public_key_equal(key),
+              Standards.PKCS.parse_public_key(spki)->public_key_equal(key) });
+  }() ]], [[ ({ 6, 0, 1, 1, 1, 1, 1 }) ]])
+]])
+
+cond_resolv(Crypto.ECC.Curve25519, [[
+  // Ed25519 keys, RFC 8410 4 and 7, as OpenSSL makes them.
+  test_eq([[ Standards.PKCS.parse_private_key(String.hex2string(
+    "302e020100300506032b657004220420"
+    "1bf4a1c3f1778fcaed4e76bfa87797b6a248c5613976e0944b51a296779b6ac9"))->
+             get_public_key() ]],
+    [[ Standards.PKCS.parse_public_key(String.hex2string(
+         "302a300506032b6570032100"
+         "8597d5ba2e78a04c413c145039a887999875159a31a147d98a94353948cac605"))->
+         get_public_key() ]])
+  test_eq([[ String.string2hex(Standards.PKCS.parse_public_key(
+    String.hex2string("302a300506032b6570032100"
+      "8597d5ba2e78a04c413c145039a887999875159a31a147d98a94353948cac605"))->
+             get_public_key()) ]],
+    "8597d5ba2e78a04c413c145039a887999875159a31a147d98a94353948cac605")
+]])
+
 test_true( Standards.PKCS.Signature )
 
 test_false( Standards.PKCS.Signature.decode_signed("0\0z") )

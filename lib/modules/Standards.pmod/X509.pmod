@@ -127,6 +127,9 @@ protected {
 #endif
     .PKCS.Identifiers.rsa_md5_id : Crypto.MD5,
     .PKCS.Identifiers.rsa_sha1_id : Crypto.SHA1,
+#if constant(Crypto.SHA224)
+    .PKCS.Identifiers.rsa_sha224_id : Crypto.SHA224,
+#endif
     .PKCS.Identifiers.rsa_sha256_id : Crypto.SHA256,
 #if constant(Crypto.SHA384)
     .PKCS.Identifiers.rsa_sha384_id : Crypto.SHA384,
@@ -206,6 +209,25 @@ protected class RSAVerifier
   protected void create(string key) {
     pkc = .PKCS.RSA.parse_public_key(key);
   }
+
+  //! Also verifies RSASSA-PSS signatures (@rfc{4055:3.1@}), if their
+  //! hash is one of @[verifier_algorithms].
+  int(0..1) verify(Sequence algorithm, string(8bit) msg,
+                   string(8bit) signature,
+                   mapping(Identifier:Crypto.Hash) verifier_algorithms =
+                   algorithms)
+  {
+    if (!sizeof(algorithm) ||
+        (algorithm[0] != .PKCS.Identifiers.rsassa_pss_id))
+      return ::verify(algorithm, msg, signature, verifier_algorithms);
+    array(Crypto.Hash|int(0..))|zero params =
+      .PKCS.RSA.parse_pss_signature_algorithm_id(algorithm);
+    if (!params || !pkc) return 0;
+    [Crypto.Hash hash, int(0..) saltlen] = params;
+    if (!has_value(values(verifier_algorithms), hash)) return 0;
+    return ([object(Crypto.RSA.State)]pkc)->PSS->
+      pkcs_verify(msg, hash, signature, saltlen);
+  }
 }
 
 protected class DSAVerifier
@@ -263,6 +285,21 @@ protected class EdDSAVerifier
     if(!curve) return;
     DBG("ECC Edwards Curve: %O (%O)\n", curve, curve_id);
     pkc = curve->EdDSA()->set_public_key(key);
+  }
+
+  //! EdDSA signatures have no separate hash: the algorithm is the
+  //! curve's, without parameters (@rfc{8410:6@}).
+  int(0..1) verify(Sequence algorithm, string(8bit) msg,
+                   string(8bit) signature,
+                   mapping(Identifier:Crypto.Hash)|void verifier_algorithms)
+  {
+    // NB: Crypto.Sign.State requires a hash.
+    mixed eddsa = pkc;
+    if (!eddsa || (sizeof(algorithm) != 1) ||
+        (algorithm->get_der() !=
+         eddsa->pkcs_signature_algorithm_id()->get_der()))
+      return 0;
+    return eddsa->pkcs_verify(msg, UNDEFINED, signature);
   }
 }
 #endif
@@ -339,10 +376,10 @@ protected Verifier make_verifier(Object _keyinfo)
   return NULL("make_verifier: Unknown algorithm identifier: %O\n", seq[0]);
 }
 
-protected mapping(int:program(Object)) x509_types = ([
-    make_combined_tag(2, 1):IssuerId,
-    make_combined_tag(2, 2):SubjectId,
-  ]);
+// NB: The [1] and [2] tags of IssuerId and SubjectId aren't passed to
+//     the decoder as types, since they'd apply everywhere in the
+//     certificate, also to the [1] and [2] of RSASSA-PSS-params
+//     (RFC 4055:3.1). TBSCertificate converts them instead.
 
 protected UTC time_object(int t)
 {
@@ -378,7 +415,7 @@ class TBSCertificate
   void `der=(string asn1)
   {
     internal_der = UNDEFINED;
-    if (init(Standards.ASN1.Decode.secure_der_decode(asn1, x509_types))) {
+    if (init(Standards.ASN1.Decode.secure_der_decode(asn1))) {
       internal_der = asn1;
     }
   }
@@ -1477,7 +1514,7 @@ TBSCertificate|zero decode_certificate(string|.PKCS.Signature.Signed cert)
 {
   if (stringp (cert))
   {
-    cert = .PKCS.Signature.decode_signed(cert, x509_types);
+    cert = .PKCS.Signature.decode_signed(cert);
     if(!cert)
       return NULL("ASN.1 had trailing data.\n");
   }
@@ -1506,7 +1543,7 @@ object(TBSCertificate)|zero verify_certificate(string s,
 				  mapping(string:Verifier|array(Verifier)) authorities,
 				  mapping(Standards.ASN1.Types.Identifier:Crypto.Hash)|void options)
 {
-  .PKCS.Signature.Signed cert = .PKCS.Signature.decode_signed(s, x509_types);
+  .PKCS.Signature.Signed cert = .PKCS.Signature.decode_signed(s);
 
   TBSCertificate tbs = decode_certificate(cert);
   if (!tbs) return 0;
@@ -1939,7 +1976,7 @@ mapping verify_certificate_chain(array(string|.PKCS.Signature.Signed) cert_chain
   foreach(cert_chain; int idx; string|.PKCS.Signature.Signed c)
   {
      .PKCS.Signature.Signed cert;
-     cert = .PKCS.Signature.decode_signed(c, x509_types);
+     cert = .PKCS.Signature.decode_signed(c);
      TBSCertificate tbs = decode_certificate(cert);
      if(!tbs)
         FATAL(CERT_INVALID);
@@ -2090,6 +2127,11 @@ Crypto.Sign.State parse_private_key(Sequence seq)
 {
   switch(sizeof(seq)) {
   case 5:
+    // DSA in the format of earlier versions of Pike, or PKCS#8.
+    if (!sizeof(seq->elements->type_name - ({ "INTEGER" })))
+      return Standards.PKCS.DSA.parse_private_key(seq);
+    return Standards.PKCS.parse_private_key(seq);
+  case 6:
     return Standards.PKCS.DSA.parse_private_key(seq);
   case 9:
     return Standards.PKCS.RSA.parse_private_key(seq);

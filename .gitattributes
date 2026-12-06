@@ -355,7 +355,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Standards.pmod/ISO639_2.pmod mixed_indent
 /lib/modules/Standards.pmod/PKCS.pmod/CSR.pmod mixed_indent
 /lib/modules/Standards.pmod/PKCS.pmod/Certificate.pmod mixed_indent
-/lib/modules/Standards.pmod/PKCS.pmod/DSA.pmod mixed_indent
 /lib/modules/Standards.pmod/PKCS.pmod/ECDSA.pmod mixed_indent
 /lib/modules/Standards.pmod/PKCS.pmod/Identifiers.pmod mixed_indent
 /lib/modules/Standards.pmod/PKCS.pmod/PFX.pmod mixed_indent
