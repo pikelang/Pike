@@ -1056,7 +1056,22 @@ void pike_init_mpf_module(void)
 #endif /* USE_MPFR */
 }
 
+void pike_cleanup_mpf_thread(void)
+{
+#ifdef USE_MPFR
+#if MPFR_VERSION_MAJOR >= 4
+  mpfr_free_cache2(MPFR_FREE_LOCAL_CACHE);
+#else
+  /* Older MPFR has only thread-local caches when built with threads. */
+  mpfr_free_cache();
+#endif
+#endif
+}
+
 void pike_exit_mpf_module(void)
 {
   EXIT
+#ifdef USE_MPFR
+  mpfr_free_cache();
+#endif
 }

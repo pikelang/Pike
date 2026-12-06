@@ -109,6 +109,11 @@ struct imagealpha
 #define TIFF_ERROR_BUF_SIZE	4096
 static char last_tiff_error[TIFF_ERROR_BUF_SIZE];
 
+static void free_buffer( struct buffer * buffer )
+{
+  free(buffer->str);
+}
+
 static void increase_buffer_size( struct buffer * buffer )
 {
   char *new_d;
@@ -982,7 +987,7 @@ static void image_tiff_encode( INT32 args )
   b.real_len = 0;
   b.offset = 0;
   b.extendable = 1;
-  SET_ONERROR( onerr, free, b.str );
+  SET_ONERROR( onerr, free_buffer, &b );
   low_image_tiff_encode( &b, &a, &c );
   UNSET_ONERROR( onerr );
   push_string( make_shared_binary_string( b.str, b.real_len ) );

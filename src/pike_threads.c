@@ -1531,6 +1531,7 @@ PMOD_EXPORT void call_with_interpreter(void (*func)(void *ctx), void *ctx)
 #endif
 
     cleanup_interpret();        /* Must be done before EXIT_THREAD_STATE */
+    pike_cleanup_mpf_thread();
     STOP_IO_INTERRUPT_RESEND(Pike_interpreter.thread_state);
     Pike_interpreter.thread_state->status=THREAD_EXITED;
     co_signal(&Pike_interpreter.thread_state->status_change);
@@ -2146,6 +2147,7 @@ TH_RETURN_TYPE new_thread_func(void *data)
   }
 #endif
 
+  pike_cleanup_mpf_thread();
   low_cleanup_interpret(&thread_state->state);
 
   if (!thread_state->thread_obj)
