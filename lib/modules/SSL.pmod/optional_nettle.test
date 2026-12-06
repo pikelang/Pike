@@ -22,12 +22,13 @@ class Mask {
 int main(int argc, array(string) argv)
 {
   if (argc == 1) {
-    foreach (({ "normal", "no-ecc", "legacy-nettle" }), string mode) {
+    foreach (({ "normal", "no-ecc", "legacy-nettle", "no-ml-kem" }),
+             string mode) {
       object child = Process.spawn_pike(({ __FILE__, mode }),
                                        ([ "forkd": 0 ]));
       if (child->wait()) return 1;
     }
-    Tools.Testsuite.report_result(3, 0);
+    Tools.Testsuite.report_result(4, 0);
     return 0;
   }
 
@@ -39,6 +40,11 @@ int main(int argc, array(string) argv)
   else if (argv[1] == "legacy-nettle")
     add_constant("Nettle", Mask(Nettle,
                                (< "DH_Params", "dsa_generate_keypair" >)));
+  else if (argv[1] == "no-ml-kem") {
+    // As with Nettle before 4.0.
+    add_constant("Crypto", Mask(Crypto, (< "ML_KEM_768", "ML_KEM_1024" >)));
+    add_constant("Nettle", Mask(Nettle, (< "ML_KEM_768", "ML_KEM_1024" >)));
+  }
 
   object ssl = master()->resolv("SSL");
   object crypto = master()->resolv("Crypto");
@@ -78,6 +84,65 @@ int main(int argc, array(string) argv)
                                             Gmp.mpz(1), ""))
       error("Key agreement accepted an unavailable curve.\n");
   }
-  write("%s: TLS and HTTP loaded; suite selection passed.\n", argv[1]);
+  // The post-quantum groups need ML-KEM, and TLS 1.3.
+  int has_kem = !!sizeof(constants->KEM_GROUPS);
+  if (has_kem != (has_curves && (argv[1] != "no-ml-kem") &&
+                  !!master()->resolv("Nettle.ML_KEM_768")))
+    error("Incorrect post-quantum groups (%s).\n", argv[1]);
+  if (has_kem && ssl->Cipher->HybridKeyShareSecret == UNDEFINED)
+    error("Missing HybridKeyShareSecret (%s).\n", argv[1]);
+  if (!equal(ssl->Context()->kem_groups, indices(constants->KEM_GROUPS)))
+    error("Incorrect default kem_groups (%s).\n", argv[1]);
+
+  // A handshake with the default contexts, and data in both directions.
+  object key = Crypto.RSA()->generate_key(2048);
+  object server_ctx = ssl->Context();
+  server_ctx->add_cert(key, ({ Standards.X509.make_selfsigned_certificate(
+                                 key, 3600, ([ "commonName": "*" ])) }));
+  object server = ssl->ServerConnection(server_ctx);
+  object client = ssl->ClientConnection(ssl->Context(), "localhost");
+  string(8bit) drain(object conn) {
+    Stdio.Buffer out = Stdio.Buffer();
+    while (conn->to_write(out) > 0);
+    return out->read();
+  };
+  string received = "";
+  void pump() {
+    for (int i = 0; i < 10; i++) {
+      string(8bit) to_server = drain(client);
+      string(8bit) to_client = drain(server);
+      if (!sizeof(to_server) && !sizeof(to_client)) break;
+      if (sizeof(to_server)) {
+        string|int res = server->got_data(to_server);
+        if (stringp(res)) received += res;
+      }
+      if (sizeof(to_client)) {
+        string|int res = client->got_data(to_client);
+        if (stringp(res)) received += res;
+      }
+    }
+  };
+  pump();
+  if ((client->state | server->state) & constants->CONNECTION_handshaking)
+    error("Handshake failed (%s).\n", argv[1]);
+  client->send_streaming_data("ping");
+  pump();
+  server->send_streaming_data("pong");
+  pump();
+  if (received != "pingpong")
+    error("Data not received (%s): %O\n", argv[1], received);
+  int expected_group = has_kem ? constants->GROUP_X25519MLKEM768 :
+    has_curves ? constants->GROUP_x25519 : 0;
+  if ((client->version != (has_curves ? tls13 : constants->PROTOCOL_TLS_1_2)) ||
+      (client->key_share_group != expected_group) ||
+      (server->key_share_group != expected_group))
+    error("Unexpected handshake (%s): version 0x%x, group 0x%x.\n",
+          argv[1], client->version, client->key_share_group);
+
+  write("%s: TLS and HTTP loaded; suite selection passed; "
+        "%s handshake with %s.\n", argv[1],
+        constants->fmt_version(client->version),
+        expected_group ? constants->fmt_constant(expected_group, "GROUP") :
+        constants->fmt_cipher_suite(client->session->cipher_suite));
   return 0;
 }
