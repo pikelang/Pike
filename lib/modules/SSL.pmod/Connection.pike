@@ -62,6 +62,11 @@ constant CERT_received = 2;
 constant CERT_no_certificate = 3;
 int certificate_state;
 
+//! TLS 1.3: the @[NamedGroup] of the key exchange, eg
+//! @[GROUP_X25519MLKEM768] or @[GROUP_x25519], once the ServerHello has
+//! been sent or received. Zero otherwise.
+int key_share_group;
+
 int expect_change_cipher; /* Reset to 0 if a change_cipher message is
 			   * received */
 

@@ -679,7 +679,10 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
     group = hello_retry_group;
     peer_key = [string(8bit)]client_key_shares[hello_retry_group];
   } else {
-    foreach(context->ecc_curves, int g) {
+    // Post-quantum groups first. NB: A client that sent a share for
+    //     a classical group only isn't asked to retry with a
+    //     post-quantum one, to save the round trip.
+    foreach(context->kem_groups + context->ecc_curves, int g) {
       if (client_key_shares[g]) {
         group = g;
         peer_key = [string(8bit)]client_key_shares[g];
@@ -694,8 +697,8 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
     // its supported_groups, ask for it via a HelloRetryRequest --
     // but only once (a server MUST NOT send more than one).
     int retry_group = -1;
-    foreach(context->ecc_curves, int g) {
-      if (has_value(session->ecc_curves, g)) {
+    foreach(context->kem_groups + context->ecc_curves, int g) {
+      if (has_value(session->kem_groups + session->ecc_curves, g)) {
         retry_group = g;
         break;
       }
@@ -707,11 +710,11 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
     return send_hello_retry_request_1_3(session_id, suite, retry_group);
   }
 
-  array(Gmp.mpz|string(8bit)) our_share =
-    Cipher.generate_key_share(context, group);
-  string(8bit)|zero shared_secret =
-    Cipher.compute_key_share_secret(group, our_share[0], peer_key);
-  COND_FATAL(!shared_secret, ALERT_decode_error, "Bad key_share.\n");
+  array(string(8bit))|int our_share =
+    Cipher.respond_to_key_share(context, group, peer_key);
+  COND_FATAL(intp(our_share), [int(8bit)]our_share, "Bad key_share.\n");
+  string(8bit) shared_secret = [string(8bit)]our_share[1];
+  key_share_group = group;
 
   // RFC 8446 2.3/4.2.10: decide whether to accept 0-RTT, before
   // server_hello_packet_1_3() (below) starts appending to the
@@ -762,7 +765,7 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
   }
 
   send_packet_1_3(server_hello_packet_1_3(session_id, group,
-                                        [string(8bit)]our_share[1],
+                                        [string(8bit)]our_share[0],
                                         !!psk_session));
 
   if (!psk_session) {
@@ -1105,6 +1108,7 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
             array(int) named_groups =
               reverse(sort(extension_data->read_int_array(2, 2)));
             session->ecc_curves = filter(named_groups, ECC_CURVES);
+            session->kem_groups = filter(named_groups, KEM_GROUPS);
             SSL3_DEBUG_MSG("Elliptic and finite field groups: %O\n",
                            map(session->ecc_curves, fmt_constant, "GROUP"));
             session->ffdhe_groups = context->ffdhe_groups &

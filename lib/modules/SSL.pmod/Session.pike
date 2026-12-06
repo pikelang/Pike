@@ -153,6 +153,12 @@ array(int)|zero ffdhe_groups;
 //! Supported elliptical curve cipher curves in order of preference.
 array(int) ecc_curves = ({});
 
+//! TLS 1.3: the peer's supported post-quantum key exchange groups.
+//!
+//! @seealso
+//!   @[Context.kem_groups]
+array(int) kem_groups = ({});
+
 //! The selected elliptical curve point format.
 //!
 //! @note

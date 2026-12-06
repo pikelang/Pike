@@ -27,7 +27,7 @@ protected string(8bit) certificate_request_context_1_3 = "";
 //! @[client_hello()] and consumed once the server's key_share
 //! response arrives in ServerHello.
 protected int client_key_share_group;
-protected Gmp.mpz|string(8bit)|zero client_key_share_secret;
+protected Cipher.KeyShareSecret|zero client_key_share_secret;
 
 //! TLS 1.3 (@rfc{8446:4.1.4@}): set once we've processed one
 //! HelloRetryRequest, since a client MUST abort on a second one.
@@ -184,12 +184,15 @@ protected Packet client_hello(string(8bit)|void server_name,
   };
 
   ext (EXTENSION_elliptic_curves,
-       sizeof(context->ecc_curves)||sizeof(context->ffdhe_groups)) {
+       sizeof(context->ecc_curves)||sizeof(context->ffdhe_groups)||
+       (offering_tls13 && sizeof(context->kem_groups))) {
     // RFC 4492 5.1:
     // The extensions SHOULD be sent along with any ClientHello message
     // that proposes ECC cipher suites.
     Buffer curves = Buffer();
-    foreach(context->ecc_curves, int curve) {
+    // The post-quantum groups are TLS 1.3 only, and preferred.
+    foreach((offering_tls13 ? context->kem_groups : ({})) +
+            context->ecc_curves, int curve) {
       curves->add_int(curve, 2);
     }
     // FFDHE draft 4 3:
@@ -308,8 +311,9 @@ protected Packet client_hello(string(8bit)|void server_name,
     // RFC 8446 4.2.8: offer exactly one key share -- our first choice
     // of group, normally, or (see the @[retry_group] parameter above)
     // whichever single group a HelloRetryRequest asked for.
-    client_key_share_group = retry_group || context->ecc_curves[0];
-    array(Gmp.mpz|string(8bit)) share =
+    client_key_share_group = retry_group ||
+      (context->kem_groups + context->ecc_curves)[0];
+    array(Cipher.KeyShareSecret) share =
       Cipher.generate_key_share(context, client_key_share_group);
     client_key_share_secret = share[0];
     Buffer entry = Buffer();
@@ -925,6 +929,7 @@ protected int(-1..0) handle_hello_retry_request_1_3(int cipher_suite,
              "Unsupported cipher suite in HelloRetryRequest.\n");
 
   int retry_group = -1;
+  int selected_version = -1;
   if (sizeof(input)) {
     Stdio.Buffer extensions = input->read_hbuffer(2);
     while (sizeof(extensions)) {
@@ -937,14 +942,34 @@ protected int(-1..0) handle_hello_retry_request_1_3(int cipher_suite,
         // RFC 9846 4.3: extension structure must consume all its data.
         COND_FATAL(sizeof(extension_data), ALERT_decode_error,
                   "Extraneous data in extension.\n");
+      } else if (extension_type == EXTENSION_supported_versions) {
+        selected_version = extension_data->read_int(2);
+        COND_FATAL(sizeof(extension_data), ALERT_decode_error,
+                  "Extraneous data in extension.\n");
       }
-      // NB: supported_versions may also legitimately appear (echoing
-      // 1.3); nothing else is expected or acted on -- its own content
-      // isn't parsed here at all, so there's nothing to validate.
+      // NB: Nothing else is acted on.
     }
   }
 
-  COND_FATAL(retry_group == -1 || !has_value(context->ecc_curves, retry_group),
+  // RFC 8446 4.1.4: a HelloRetryRequest must select TLS 1.3 with
+  // supported_versions.
+  COND_FATAL(selected_version == -1, ALERT_missing_extension,
+             "HelloRetryRequest without supported_versions.\n");
+  COND_FATAL((selected_version != PROTOCOL_TLS_1_3) ||
+             !has_value(context->supported_versions, PROTOCOL_TLS_1_3),
+             ALERT_illegal_parameter,
+             "HelloRetryRequest selected an unsupported version.\n");
+  // Already, so that the ChangeCipherSpec that a server in middlebox
+  // compatibility mode sends after the HelloRetryRequest
+  // (RFC 8446 D.4) is ignored.
+  version = PROTOCOL_TLS_1_3;
+
+  // RFC 8446 4.1.4: the group must be one we listed, but not the
+  // one we already sent a key share for.
+  COND_FATAL(retry_group == -1 ||
+             !has_value(context->kem_groups + context->ecc_curves,
+                        retry_group) ||
+             (retry_group == client_key_share_group),
              ALERT_illegal_parameter,
              "HelloRetryRequest named a group we didn't offer.\n");
 
@@ -999,7 +1024,11 @@ protected int(-1..0) got_server_hello_1_3(int server_key_share_group,
     Cipher.compute_key_share_secret(client_key_share_group,
                                     client_key_share_secret,
                                     server_key_share_key);
-  COND_FATAL(!shared_secret, ALERT_decode_error, "Bad key_share.\n");
+  COND_FATAL(!shared_secret,
+             KEM_GROUPS[client_key_share_group] ? ALERT_illegal_parameter :
+             ALERT_decode_error,
+             "Bad key_share.\n");
+  key_share_group = client_key_share_group;
 
   // NB: Certificate/CertificateVerify simply won't arrive below when
   // resuming (RFC 8446 4.1.3 has the server omit them entirely), so

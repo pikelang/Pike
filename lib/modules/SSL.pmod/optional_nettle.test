@@ -53,12 +53,21 @@ int main(int argc, array(string) argv)
   if (has_value(context->supported_versions, tls13) != has_curves)
     error("Incorrect default TLS versions (%s).\n", argv[1]);
 
-  // Explicitly enabling 1.3 must not advertise suites without usable groups.
+  // Explicitly enabling 1.3 must not advertise suites without usable
+  // groups. The post-quantum groups (with Nettle 4.0) are enough.
   context->ecc_curves = ({});
   context->supported_versions = ({ constants->PROTOCOL_TLS_1_2, tls13 });
-  foreach (context->get_suites(), int suite)
-    if (constants->CIPHER_SUITES[suite][0] == constants->KE_tls13)
-      error("TLS 1.3 suite offered without key exchange groups.\n");
+  int offers_tls13() {
+    foreach (context->get_suites(), int suite)
+      if (constants->CIPHER_SUITES[suite][0] == constants->KE_tls13)
+        return 1;
+    return 0;
+  };
+  if (offers_tls13() != !!sizeof(context->kem_groups))
+    error("TLS 1.3 suites don't follow the post-quantum groups.\n");
+  context->kem_groups = ({});
+  if (offers_tls13())
+    error("TLS 1.3 suite offered without key exchange groups.\n");
 
   if (argv[1] == "no-ecc") {
     if (has_curves || !catch {

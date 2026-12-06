@@ -1451,6 +1451,8 @@ array(int) test_ecc_curves()
 
     if (group) {
       ctx->ecc_curves = ({ group });
+      // NB: Otherwise TLS 1.3 would use X25519MLKEM768.
+      ctx->kem_groups = ({});
     }
 
     ctx->random = random_string;
@@ -2132,6 +2134,132 @@ array test_client_certs_1_3()
 }
 #endif
 
+#if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
+// X25519MLKEM768 (draft-ietf-tls-ecdhe-mlkem): which group a TLS 1.3
+// handshake uses, depending on the kem_groups of the server and the
+// client, and that a TLS 1.2 handshake doesn't list it.
+array test_x25519mlkem768()
+{
+  object key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  string cert = Standards.X509.make_selfsigned_certificate(
+    key, 3600, ([ "commonName": "*" ]));
+  array run(function(SSL.Context:void) setup_server,
+            function(SSL.Context:void) setup_client) {
+    SSL.Context server_ctx = SSL.Context();
+    server_ctx->add_cert(key, ({ cert }));
+    SSL.Context client_ctx = SSL.Context();
+    setup_server(server_ctx);
+    setup_client(client_ctx);
+    [SSL.File server, SSL.File client] = ssl_pair(server_ctx, client_ctx);
+    if (!handshake(server, client)) return ({ "Handshake failed" });
+    object s = server->query_connection(), c = client->query_connection();
+    return ({ s->version, s->key_share_group, c->key_share_group,
+              s->session->master_secret == c->session->master_secret,
+              s->session->kem_groups });
+  };
+  void none(SSL.Context ctx) {};
+  void no_pq(SSL.Context ctx) { ctx->kem_groups = ({}); };
+  void tls_1_2(SSL.Context ctx) { ctx->max_version = PROTOCOL_TLS_1_2; };
+  return ({
+    run(none, none),
+    run(none, no_pq),
+    // The client's key share is for X25519MLKEM768, so the server asks
+    // for X25519 with a HelloRetryRequest.
+    run(no_pq, none),
+    run(none, tls_1_2),
+  });
+}
+
+#endif
+
+#if constant(Crypto.ECC.Curve25519)
+// RFC 8446 D.4: a server in middlebox compatibility mode (eg
+// OpenSSL) sends a dummy ChangeCipherSpec after a HelloRetryRequest,
+// which the client must ignore. The Pike server doesn't, so the
+// record is added to the server's first flight here.
+array test_hello_retry_request_ccs()
+{
+  object key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({ Standards.X509.make_selfsigned_certificate(
+                                 key, 3600, ([ "commonName": "*" ])) }));
+  server_ctx->kem_groups = ({});
+  server_ctx->ecc_curves = ({ GROUP_secp256r1 });
+  SSL.Context client_ctx = SSL.Context();
+  client_ctx->kem_groups = ({});
+  client_ctx->ecc_curves = ({ GROUP_x25519, GROUP_secp256r1 });
+
+  SSL.ServerConnection server = SSL.ServerConnection(server_ctx);
+  SSL.ClientConnection client = SSL.ClientConnection(client_ctx, "localhost");
+  string(8bit) drain(object conn) {
+    Stdio.Buffer out = Stdio.Buffer();
+    while (conn->to_write(out) > 0);
+    return out->read();
+  };
+  int server_flights;
+  for (int i = 0; i < 10; i++) {
+    string(8bit) to_server = drain(client);
+    if (sizeof(to_server) && !stringp(server->got_data(to_server)) &&
+        server->state & CONNECTION_local_fatal)
+      break;
+    string(8bit) to_client = drain(server);
+    if (sizeof(to_client) && !server_flights++)
+      to_client += "\x14\x03\x03\x00\x01\x01";
+    if (sizeof(to_client) && !stringp(client->got_data(to_client)) &&
+        client->state & CONNECTION_local_fatal)
+      break;
+    if (!sizeof(to_server) && !sizeof(to_client)) break;
+  }
+  return ({ client->version, client->key_share_group,
+            !(client->state & CONNECTION_handshaking),
+            !(server->state & CONNECTION_handshaking) });
+}
+#endif
+
+#if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
+// The key shares of X25519MLKEM768, and the checks of their sizes and
+// of the ML-KEM encapsulation key.
+array test_x25519mlkem768_key_shares()
+{
+  object ctx = SSL.Context();
+  int group = GROUP_X25519MLKEM768;
+  array res = ({});
+
+  [mixed secret, string client_share] =
+    SSL.Cipher.generate_key_share(ctx, group);
+  [string server_share, string server_secret] =
+    SSL.Cipher.respond_to_key_share(ctx, group, client_share);
+  res += ({ sizeof(client_share), sizeof(server_share),
+            sizeof(server_secret),
+            SSL.Cipher.compute_key_share_secret(group, secret,
+                                                server_share) ==
+            server_secret });
+
+  // A coefficient of the encapsulation key that isn't reduced
+  // modulo q.
+  string bad_key = "\xff\xff" + client_share[2..];
+  res += ({
+    SSL.Cipher.respond_to_key_share(ctx, group, bad_key),
+    SSL.Cipher.respond_to_key_share(ctx, group, client_share[1..]),
+    SSL.Cipher.respond_to_key_share(ctx, group, client_share + "\0"),
+    SSL.Cipher.compute_key_share_secret(group, secret, server_share[1..]),
+  });
+
+  // A modified ciphertext gives a different secret (implicit
+  // rejection), so the handshake fails at Finished.
+  string modified = server_share;
+  modified[0] ^= 1;
+  res += ({ SSL.Cipher.compute_key_share_secret(group, secret, modified) !=
+            server_secret });
+
+  // An all-zero X25519 secret is rejected.
+  res += ({ SSL.Cipher.compute_key_share_secret(group, secret,
+                                                server_share[..1087] +
+                                                "\0" * 32) });
+  return res;
+}
+#endif
+
 // Certificates signed with sha512WithRSAEncryption are recognized as
 // such, and a TLS 1.2 server gives each client the certificate signed
 // with the algorithm it lists, whatever order they were added in.
@@ -2250,6 +2378,27 @@ int main()
                 none, rsa,                        // No resumption
                 ({ PROTOCOL_TLS_1_2, 0, "rsa" }), // TLS 1.2, server name
              }));
+#endif
+#if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
+  test_equal("X25519MLKEM768 negotiation", test_x25519mlkem768,
+             ({ ({ PROTOCOL_TLS_1_3, GROUP_X25519MLKEM768,
+                   GROUP_X25519MLKEM768, 1, ({ GROUP_X25519MLKEM768 }) }),
+                ({ PROTOCOL_TLS_1_3, GROUP_x25519, GROUP_x25519, 1, ({}) }),
+                ({ PROTOCOL_TLS_1_3, GROUP_x25519, GROUP_x25519, 1,
+                   ({ GROUP_X25519MLKEM768 }) }),
+                ({ PROTOCOL_TLS_1_2, 0, 0, 1, ({}) }) }));
+#endif
+#if constant(Crypto.ECC.Curve25519)
+  test_equal("ChangeCipherSpec after HelloRetryRequest",
+             test_hello_retry_request_ccs,
+             ({ PROTOCOL_TLS_1_3, GROUP_secp256r1, 1, 1 }));
+#endif
+#if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
+  test_equal("X25519MLKEM768 key shares", test_x25519mlkem768_key_shares,
+             ({ 1216, 1120, 64, 1,
+                ALERT_illegal_parameter, ALERT_illegal_parameter,
+                ALERT_illegal_parameter, 0,
+                1, 0 }));
 #endif
   test_equal("sha512WithRSAEncryption certificates",
              test_sha512_certificates,

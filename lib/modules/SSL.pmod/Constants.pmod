@@ -1563,6 +1563,17 @@ enum NamedGroup {
   GROUP_ffdhe_private2			= 510,	//! @rfc{7919@}
   GROUP_ffdhe_private3			= 511,	//! @rfc{7919@}
 
+  // Post-quantum key exchange with ML-KEM (FIPS 203), alone
+  // (draft-ietf-tls-mlkem) or together with ECDHE
+  // (draft-ietf-tls-ecdhe-mlkem). TLS 1.3 only. Of these, only
+  // GROUP_X25519MLKEM768 is supported; see KEM_GROUPS.
+  GROUP_MLKEM512                        = 0x0200, //! draft-ietf-tls-mlkem
+  GROUP_MLKEM768                        = 0x0201, //! draft-ietf-tls-mlkem
+  GROUP_MLKEM1024                       = 0x0202, //! draft-ietf-tls-mlkem
+  GROUP_SecP256r1MLKEM768               = 0x11EB, //! draft-ietf-tls-ecdhe-mlkem
+  GROUP_X25519MLKEM768                  = 0x11EC, //! draft-ietf-tls-ecdhe-mlkem
+  GROUP_SecP384r1MLKEM1024              = 0x11ED, //! draft-ietf-tls-ecdhe-mlkem
+
   GROUP_arbitrary_explicit_prime_curves	= 0xFF01,	//! Deprecated @rfc{8422:5.1.1@}
   GROUP_arbitrary_explicit_char2_curves	= 0xFF02,	//! Deprecated @rfc{8422:5.1.1@}
 }
@@ -1727,6 +1738,18 @@ constant ECC_CURVES = ([
 #endif
 #if constant(Crypto.ECC.Curve448) && defined(SSL3_EXPERIMENTAL)
   GROUP_x448: Crypto.ECC.Curve448,
+#endif
+]);
+
+//! Lookup from @[NamedGroup] to the @[Crypto.ML_KEM_768] or
+//! @[Crypto.ML_KEM_1024] module, for the TLS 1.3 key exchange groups
+//! that use ML-KEM. Empty without Nettle 4.0 or later.
+//!
+//! @seealso
+//!   @[Context.kem_groups]
+constant KEM_GROUPS = ([
+#if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
+  GROUP_X25519MLKEM768: Crypto.ML_KEM_768,
 #endif
 ]);
 
