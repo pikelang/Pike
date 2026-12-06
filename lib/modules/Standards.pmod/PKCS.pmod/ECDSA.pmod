@@ -118,6 +118,26 @@ string(8bit) public_key(Crypto.ECC.SECP_521R1.ECDSA ecdsa)
   return ecdsa->pkcs_public_key()->get_der();
 }
 
+//! Creates a SubjectPublicKeyInfo ASN.1 sequence for the given
+//! @[ecdsa] object. See @rfc{5480:2@}.
+Sequence build_public_key(Crypto.ECC.SECP_521R1.ECDSA ecdsa)
+{
+  return ecdsa->pkcs_public_key();
+}
+
+//! Creates a PrivateKeyInfo ASN.1 sequence for the given @[ecdsa]
+//! object, with the ECPrivateKey of @[private_key()]. The curve is in
+//! both the algorithm identifier and the ECPrivateKey, as
+//! @rfc{5915:3@} requires. See @rfc{5208:5@} and @rfc{5915:2@}.
+Sequence build_private_key(Crypto.ECC.SECP_521R1.ECDSA ecdsa)
+{
+  return Sequence(({
+                    Integer(0), // Version
+                    ecdsa->pkcs_algorithm_identifier(),
+                    OctetString(private_key(ecdsa)),
+                  }));
+}
+
 //! Get an initialized ECDSA object from an ECC curve and an ec public key.
 //!
 //! See @rfc{5280:4.1.2.7@} and @rfc{5480:2.2@}.

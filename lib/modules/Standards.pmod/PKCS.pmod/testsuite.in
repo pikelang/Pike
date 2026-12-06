@@ -145,6 +145,48 @@ cond_resolv(Crypto.ECC.Curve25519, [[
     "8597d5ba2e78a04c413c145039a887999875159a31a147d98a94353948cac605")
 ]])
 
+cond_resolv(Crypto.ECC.Curve, [[
+  // PKCS#8 for ECDSA (RFC 5915 2): the curve in the algorithm
+  // identifier, and the ECPrivateKey.
+  test_equal([[ lambda() {
+    Crypto.ECC.Curve.ECDSA key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+    object seq = Standards.PKCS.ECDSA.build_private_key(key);
+    object parsed = Standards.PKCS.parse_private_key(seq->get_der());
+    return ({ (int)seq->elements[0]->value,
+              seq->elements[1]->get_der() ==
+              key->pkcs_algorithm_identifier()->get_der(),
+              seq->elements[2]->value == Standards.PKCS.ECDSA.private_key(key),
+              parsed->get_curve(),
+              parsed->get_private_key() == key->get_private_key() });
+  }() ]], [[ ({ 0, 1, 1, Crypto.ECC.SECP_256R1, 1 }) ]])
+]])
+
+cond_resolv(Crypto.ECC.Curve25519, [[
+  // PKCS#8 for Ed25519 (RFC 8410 7), the same bytes as OpenSSL writes.
+  test_eq([[ String.string2hex(Standards.PKCS.EdDSA.build_private_key(
+    Crypto.ECC.Curve25519.EdDSA()->set_private_key(String.hex2string(
+      "1bf4a1c3f1778fcaed4e76bfa87797b6a248c5613976e0944b51a296779b6ac9")))->
+             get_der()) ]],
+    "302e020100300506032b657004220420"
+    "1bf4a1c3f1778fcaed4e76bfa87797b6a248c5613976e0944b51a296779b6ac9")
+  test_eval_error( Standards.PKCS.EdDSA.build_private_key(
+                     Crypto.ECC.SECP_256R1.ECDSA()->generate_key()) )
+  test_eval_error( Standards.PKCS.EdDSA.private_key(
+                     Crypto.ECC.Curve25519.EdDSA()->set_public_key(
+                       Crypto.ECC.Curve25519.EdDSA()->generate_key()->
+                         get_public_key())) )
+]])
+cond_resolv(Crypto.ECC.Curve448, [[
+  test_equal([[ lambda() {
+    object key = Crypto.ECC.Curve448.EdDSA()->generate_key();
+    object parsed = Standards.PKCS.parse_private_key(
+      Standards.PKCS.EdDSA.build_private_key(key)->get_der());
+    return ({ parsed->get_private_key() == key->get_private_key(),
+              Standards.PKCS.EdDSA.build_public_key(key)->get_der() ==
+              key->pkcs_public_key()->get_der() });
+  }() ]], [[ ({ 1, 1 }) ]])
+]])
+
 test_true( Standards.PKCS.Signature )
 
 test_false( Standards.PKCS.Signature.decode_signed("0\0z") )
