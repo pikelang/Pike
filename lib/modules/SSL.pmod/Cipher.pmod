@@ -810,7 +810,10 @@ class KeyExchangeRSAPSK
     struct->add_int(client_version, 2);
     struct->add( context->random(46) );
     string premaster_secret = struct->read();
-    packet_data->add( session->peer_public_key->encrypt(premaster_secret) );
+    // RFC 4279 4: the EncryptedPreMasterSecret has a length, as in
+    // TLS 1.0 and later (RFC 5246 7.4.7.1).
+    packet_data->add_hstring(
+      session->peer_public_key->encrypt(premaster_secret), 2);
 
     string psk = context->get_psk(id);
     Stdio.Buffer master_secret = Stdio.Buffer();
@@ -826,8 +829,9 @@ class KeyExchangeRSAPSK
     if( !psk )
       return ALERT_unknown_psk_identity;
 
-    string premaster_secret = session->private_key->decrypt( data->read() ) ||
-      "xx";
+    // RFC 4279 4: the EncryptedPreMasterSecret has a length.
+    string premaster_secret =
+      session->private_key->decrypt( data->read_hstring(2) ) || "xx";
 
     if ( `+( (sizeof(premaster_secret) != 48),
              (premaster_secret[0] != 3),
@@ -1072,8 +1076,9 @@ class KeyExchangeDHEPSK
     string(8bit) s = DHE::client_key_exchange_packet(packet_data, version);
     if( !s ) return 0;
 
+    // RFC 4279 3: the lengths of both the DH secret and the PSK.
     string(8bit) psk = context->get_psk(id);
-    return s + sprintf("%2H", psk);
+    return sprintf("%2H%2H", s, psk);
   }
 
   string(8bit)|int(8bit) got_client_key_exchange(Stdio.Buffer data,
@@ -1086,7 +1091,8 @@ class KeyExchangeDHEPSK
     string(8bit)|int(8bit) s = DHE::got_client_key_exchange(data, version);
     if( intp(s) ) return s;
 
-    return [string(8bit)]s + sprintf("%2H", psk);
+    // RFC 4279 3: the lengths of both the DH secret and the PSK.
+    return sprintf("%2H%2H", [string(8bit)]s, psk);
   }
 
   int got_server_key_exchange(Stdio.Buffer input,
