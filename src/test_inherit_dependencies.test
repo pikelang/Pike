@@ -1,3 +1,4 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
 #charset utf-8
 // Regression tests for module compilation dependencies (#7703).
 
@@ -192,7 +193,6 @@ int main()
   alarm(0);
 #endif
   if (failure) throw(failure);
-  write("%d inheritance dependency tests passed, %d failed.\n", passed, failed);
   Tools.Testsuite.report_result(passed, failed);
   return !!failed;
 }
