@@ -5,7 +5,7 @@
 // Most tests mount a small filesystem served by a thread in this
 // process, and access it with ordinary file operations. They need
 // threads, /dev/fuse and a fusermount helper, and are skipped if the
-// mount isn't permitted (eg in a container).
+// mount isn't permitted (e.g. in a container).
 //
 // NB: A thread blocked on the mount can hold the interpreter lock
 //     (as mv() used to), which stops all Pike threads. Every mount
@@ -328,7 +328,7 @@ class FullFS
   }
   string|int getxattr(string path, string name)
   {
-    // NB: Not logged, since the kernel looks up eg security.capability
+    // NB: Not logged, since the kernel looks up e.g. security.capability
     //     on its own.
     return xattrs[name] || System.ENODATA;
   }
@@ -363,7 +363,7 @@ class FullFS
 }
 
 // Filesystem with a regular file "/f", and none of the callbacks that
-// MinimalFS adds but doesn't need (eg flush()).
+// MinimalFS adds but doesn't need (e.g. flush()).
 class BareFS
 {
   inherit Fuse.Operations;
@@ -420,6 +420,8 @@ string fusermount;
 string|zero cant_mount;  // Why mounting isn't possible, if it isn't.
 int mount_count;         // For unique mount points.
 int(0..1) has_mounted;   // Set when a mount has succeeded.
+int last_run_res;        // Result of Fuse.run() in the last mount().
+mixed stop_after_run_err;  // Result of Fuse.stop() after Fuse.run().
 
 // Aborts the FUSE connection of the mount at @[mnt], so that all
 // pending and future requests fail with ENOTCONN. Linux only.
@@ -489,6 +491,9 @@ mixed mount(object fs, function(string:mixed) action,
             run_res = Fuse.run(fs, ({ "pike_fuse_test", "-f" }) + options +
                                ({ mnt }));
         };
+      // NB: With -s, libfuse's context for this thread still refers
+      //     to the filesystem, which has now been freed.
+      stop_after_run_err = catch { Fuse.stop(); };
     });
 
   // Wait for the mount to appear.
@@ -520,13 +525,14 @@ mixed mount(object fs, function(string:mixed) action,
     Process.run(({ fusermount, "-u", mnt }));
     wait_for(t, 5);
   }
+  last_run_res = run_res;
   rm(mnt);
 
   string run_failure = run_err ? String.trim(describe_error(run_err)) :
     (run_res >= 0) ? sprintf("run() returned %d", run_res) : "timeout";
   if (!mounted && !err && has_mounted) {
     // NB: Not a reason to skip the remaining tests, since mounting
-    //     has worked (eg the options were rejected).
+    //     has worked (e.g. the options were rejected).
     err = sprintf("Mounting failed (%s).\n", run_failure);
   }
   if (!mounted && !err) {
@@ -777,7 +783,7 @@ void test_minimal()
           return (path == "/neg") ? -System.EPERM : 5000;
         }
       };
-      // NB: libfuse took eg a negated errno from read() as a byte
+      // NB: libfuse took e.g. a negated errno from read() as a byte
       //     count, and passed on that much uninitialized memory.
       return expect(mount(BadErrnoFS(), lambda(string mnt) {
                         string f = mnt + "/f";
@@ -888,7 +894,7 @@ void test_minimal()
               return ({ sizeof(first), first + rest });
             }, 0, ({ "-o", "direct_io" }));
         };
-      // NB: Some versions of libfuse 3 (eg 3.10) don't accept the
+      // NB: Some versions of libfuse 3 (e.g. 3.10) don't accept the
       //     direct_io option, and fail with "unknown option(s)".
       if (stringp(err) && has_prefix(err, "Mounting failed") &&
           (Fuse.FUSE_MAJOR_VERSION >= 3))
@@ -945,6 +951,97 @@ void touch(string mnt)
   System.utime(mnt + "/f", 1000, 2000);
   Process.run(({ "touch", "-m", "-d", "@3000", mnt + "/f" }));
   Process.run(({ "touch", mnt + "/f" }));
+}
+
+// Waits at most @[seconds] for the filesystem at @[mnt] to be
+// unmounted. Returns 1 if it was.
+int(0..1) wait_unmounted(string mnt, int|float seconds)
+{
+  // NB: The test filesystems have the file "f", the mount point
+  //     doesn't.
+  for (int i = 0; i < seconds * 20; i++) {
+    if (!file_stat(mnt + "/f")) return 1;
+    sleep(0.05);
+  }
+  return !file_stat(mnt + "/f");
+}
+
+// MinimalFS that calls Fuse.stop() when "/stop" is looked up.
+class StopFS
+{
+  inherit MinimalFS;
+  mixed thread_err;  // Result of Fuse.stop() in a thread.
+
+  Stdio.Stat|int getattr(string path, mixed|void h)
+  {
+    if (path == "/stop") {
+      Fuse.stop();
+    } else if (path == "/stop_thread") {
+      thread_err = Thread.Thread(lambda() {
+                                   return catch { Fuse.stop(); };
+                                 })->wait();
+    }
+    return ::getattr(path, h);
+  }
+}
+
+void test_stop()
+{
+  test("stop() outside a callback throws", lambda() {
+      return expect(!!catch { Fuse.stop(); }, 1);
+    });
+
+  foreach (({ ({}), ({ "-s" }) }), array(string) opts) {
+    test(sprintf("stop() from a callback, options %O", opts), lambda() {
+        StopFS fs = StopFS();
+        stop_after_run_err = 0;
+        int unmounted = mount(fs, lambda(string mnt) {
+            file_stat(mnt + "/stop");
+            return wait_unmounted(mnt, 10);
+          }, 0, opts);
+        return expect(({ unmounted, last_run_res, !!stop_after_run_err }),
+                      ({ 1, 0, 1 }));
+      });
+  }
+
+  test("stop() from a thread started by a callback throws", lambda() {
+      StopFS fs = StopFS();
+      int mounted = mount(fs, lambda(string mnt) {
+          file_stat(mnt + "/stop_thread");
+          return !!file_stat(mnt + "/f");
+        });
+      return expect(({ mounted, !!fs->thread_err }), ({ 1, 1 }));
+    });
+
+  test("unmount()", lambda() {
+      int unmounted = mount(MinimalFS(), lambda(string mnt) {
+          Fuse.unmount(mnt);
+          return wait_unmounted(mnt, 10);
+        });
+      return expect(({ unmounted, last_run_res }), ({ 1, 0 }));
+    });
+
+  test("unmount() of a busy filesystem", lambda() {
+      array res = mount(MinimalFS(), lambda(string mnt) {
+          Stdio.File f = Stdio.File(mnt + "/f", "r");
+          mixed busy_err = catch { Fuse.unmount(mnt); };
+          int still_mounted = !!file_stat(mnt + "/f");
+          Fuse.unmount(mnt, 1);
+          int detached = !file_stat(mnt + "/f");
+          f->close();
+          return ({ !!busy_err, still_mounted, detached });
+        });
+      return expect(({ res, last_run_res }), ({ ({ 1, 1, 1 }), 0 }));
+    });
+
+  test("unmount() of a directory that isn't mounted throws", lambda() {
+      if (!Process.search_path(fusermount)) throw(SKIP);
+      string dir = sprintf("pike_fuse_test_%d_plain", getpid());
+      mkdir(dir);
+      mixed err = catch { Fuse.unmount(dir); };
+      rm(dir);
+      return expect(!!err, 1);
+    });
 }
 
 void test_utime()
@@ -1426,6 +1523,7 @@ int main()
   if (cant_mount) write("Fuse: Mounting not possible (%s).\n", cant_mount);
 
   test_minimal();
+  test_stop();
   test_utime();
   test_full();
 
