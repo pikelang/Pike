@@ -1392,6 +1392,11 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
                          "Illegal payload size in supported versions.\n");
               versions = [array(int(16bit))]list->read_ints(list_size/2, 2);
               versions = context->supported_versions & versions;
+              // NB: Client certificates aren't implemented for TLS
+              //     1.3 (no CertificateRequest is sent), so it would
+              //     let clients without one through.
+              if (context->auth_level >= AUTHLEVEL_ask)
+                versions = filter(versions, `<, PROTOCOL_TLS_1_3);
               COND_FATAL(!sizeof(versions),
                    ALERT_handshake_failure, "No supported version!\n");
               version = versions[0];

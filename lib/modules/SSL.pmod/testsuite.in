@@ -583,7 +583,7 @@ test_do([[
   ]);
 
   foreach(CIPHER_SUITES; int suite; array(int) def) {
-    if (obsoleted_suites[suite]) continue;
+    if (obsoleted_suites[suite] || (def[0] == KE_tls13)) continue;
     if ((sizeof(def) < 4) || (def[3] == MODE_cbc)) {
       // CBC and RC4 suites obsoleted in TLS 1.3.
       obsoleted_suites[suite] = PROTOCOL_TLS_1_2;
@@ -598,6 +598,8 @@ test_do([[
   add_constant("obsoleted_suites", obsoleted_suites);
 ]])
 
+dnl low_test_ssl_connection(). Without exp_data, the connection must
+dnl fail: the client's data only comes back if the server accepted it.
 test_do([[
   import SSL.Constants;
   string f(SSL.Context server_ctx, SSL.Context client_ctx,
@@ -719,9 +721,9 @@ test_do([[
     }
 
     if (fail) {
-    } else if (!exp_data ||
-        ((state == 3) && (client_recv_buf == exp_data))) {
-      // if (exp_data) log_status("OK: %s\n", fmt_cipher_suite(exp_suite));
+    } else if (!exp_data) {
+      if (sizeof(client_recv_buf)) fail = "Unexpected success.\n";
+    } else if ((state == 3) && (client_recv_buf == exp_data)) {
     } else {
       if (state != 3) {
 	fail = sprintf("Unexpected exit state: %d.\n", state);
@@ -861,8 +863,9 @@ test_do([[
 
     string client_res;
     if (fail) {
-    } else if (!exp_data ||
-        ((client_res = client_recv_buf->read()) == exp_data)) {
+    } else if (!exp_data) {
+      if (sizeof(client_recv_buf)) fail = "Unexpected success.\n";
+    } else if ((client_res = client_recv_buf->read()) == exp_data) {
       // if (exp_data) log_status("OK: %s\n", fmt_cipher_suite(exp_suite));
     } else {
       fail =
@@ -1655,11 +1658,29 @@ test_tests([[
   array(int) a() {
     int successes;
     int tests;
+    // NB: Earlier tests leave server_ctx limited to old versions,
+    //     which would leave out the TLS 1.3 suites.
+    server_ctx->min_version = PROTOCOL_SSL_3_0;
+    server_ctx->max_version = PROTOCOL_TLS_MAX;
     array suites = server_ctx->get_suites(128, 2);
     server_ctx->preferred_suites = suites;
     array authlevels = ({
       AUTHLEVEL_none, AUTHLEVEL_verify, AUTHLEVEL_ask, AUTHLEVEL_require,
     });
+    // NB: test_ssl_connection() expects the first suite, so the TLS
+    //     1.3 suites go first, and are left out when TLS 1.3 isn't
+    //     negotiated. That includes AUTHLEVEL_ask, since client
+    //     certificates aren't implemented for TLS 1.3. With
+    //     AUTHLEVEL_require, the connection must fail with TLS 1.3 too.
+    array suites_1_2 = filter(suites, lambda(int s) {
+        return CIPHER_SUITES[s][0] != KE_tls13;
+      });
+    suites = (suites - suites_1_2) + suites_1_2;
+    server_ctx->preferred_suites = suites;
+    array s(int max_version) {
+      return ((server_ctx->auth_level == AUTHLEVEL_ask) ||
+              (max_version < PROTOCOL_TLS_1_3)) ? suites_1_2 : suites;
+    };
 
     // First without any client certs.
     foreach(authlevels, server_ctx->auth_level) {
@@ -1670,7 +1691,7 @@ test_tests([[
       if (server_ctx->auth_level == AUTHLEVEL_require) exp = UNDEFINED;
       int count = test_ssl_connection(PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
 				      PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
-				      exp, server_ctx, suites);
+                                      exp, server_ctx, s(PROTOCOL_TLS_MAX));
       successes += count;
       tests += count || 1;
     }
@@ -1687,7 +1708,8 @@ test_tests([[
       if (server_ctx->auth_level == AUTHLEVEL_require) exp = UNDEFINED;
       int count = test_ssl_connection(PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
 				      PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
-				      exp, server_ctx, suites, certs);
+                                      exp, server_ctx, s(PROTOCOL_TLS_MAX),
+                                      certs);
       successes += count;
       tests += count || 1;
     }
@@ -1708,7 +1730,7 @@ test_tests([[
 	for (int ver = PROTOCOL_TLS_1_2; ver <= PROTOCOL_TLS_MAX; ver++) {
 	  int count = test_ssl_connection(PROTOCOL_SSL_3_0, ver,
 					  PROTOCOL_SSL_3_0, PROTOCOL_TLS_MAX,
-					  exp, server_ctx, suites, certs);
+                                          exp, server_ctx, s(ver), certs);
 	  successes += count;
 	  tests += count || 1;
 	}
