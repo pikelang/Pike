@@ -275,6 +275,69 @@ array(int) ffdhe_groups = sort(indices(FFDHE_GROUPS));
 //!   @[ffdhe_groups] accordingly.
 mapping(int(508..511):Crypto.DH.Parameters) private_ffdhe_groups = ([]);
 
+//! The largest prime, in bits, of a finite field Diffie-Hellman group
+//! that a client accepts in a ServerKeyExchange (TLS 1.2 and
+//! earlier). A larger group fails the handshake with a
+//! handshake_failure alert, before any computation with it.
+//!
+//! Defaults to @expr{8192@}, the size of the largest group in
+//! @rfc{7919@}.
+//!
+//! @seealso
+//!   @[max_rsa_bits], @[max_dsa_bits]
+int(0..) max_dh_bits = 8192;
+
+//! The largest RSA modulus, in bits, accepted in a certificate from
+//! the peer. Certificates are checked when they are received, by
+//! clients, and by servers that ask for client certificates. With
+//! @[auth_level] @[SSL.Constants.AUTHLEVEL_none] only the peer's own
+//! certificate is checked, as the others aren't used. A larger key
+//! fails the handshake with an unsupported_certificate alert, before
+//! it is used.
+//!
+//! An RSA key with a modulus larger than 3072 bits must also have a
+//! public exponent of at most 64 bits.
+//!
+//! Defaults to @expr{16384@}.
+//!
+//! @seealso
+//!   @[max_dsa_bits], @[max_dh_bits]
+int(0..) max_rsa_bits = 16384;
+
+//! The largest DSA prime, in bits, accepted in a certificate from the
+//! peer. Checked as for @[max_rsa_bits].
+//!
+//! Defaults to @expr{8192@}.
+//!
+//! @seealso
+//!   @[max_rsa_bits], @[max_dh_bits]
+int(0..) max_dsa_bits = 8192;
+
+//! Check the size of a public key from a certificate sent by the
+//! peer against @[max_rsa_bits] and @[max_dsa_bits].
+//!
+//! @returns
+//!   Returns @expr{1@} if the key is acceptable, and @expr{0@} (zero)
+//!   if it is too large. Keys of other kinds, eg ECDSA and EdDSA
+//!   keys, have sizes fixed by their curves and are acceptable.
+int(0..1) peer_key_size_ok(Crypto.Sign.State key)
+{
+  int bits = key->key_size();
+  object k = key;
+  if (k->get_e) {
+    // RSA. The same limit on the exponent as eg OpenSSL.
+    if (bits > max_rsa_bits) return 0;
+    object(Gmp.mpz)|zero e = [object(Gmp.mpz)|zero]k->get_e();
+    if ((bits > 3072) && e && (e->size() > 64)) return 0;
+  } else if (k->get_q) {
+    // DSA.
+    object(Gmp.mpz)|zero q = [object(Gmp.mpz)|zero]k->get_q();
+    if ((bits > max_dsa_bits) || (q && (q->size() > max_dsa_bits)))
+      return 0;
+  }
+  return 1;
+}
+
 //! The set of <hash, signature> combinations to use by us.
 //!
 //! Only used with TLS 1.2 and later.

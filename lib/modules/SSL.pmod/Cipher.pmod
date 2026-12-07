@@ -1001,7 +1001,13 @@ class KeyExchangeDHE
     string g = input->read_hstring(2);
     string o = input->read_hstring(2);
 
-    Crypto.DH.Parameters params = Crypto.DH.Parameters(Gmp.mpz(p,256),
+    Gmp.mpz prime = Gmp.mpz(p, 256);
+    if (prime->size() > context->max_dh_bits) {
+      SSL3_DEBUG_MSG("DH group larger than %d bits.\n", context->max_dh_bits);
+      return 0;
+    }
+
+    Crypto.DH.Parameters params = Crypto.DH.Parameters(prime,
                                                        Gmp.mpz(g,256));
     if( !validate_dh(params, session, context) )
     {

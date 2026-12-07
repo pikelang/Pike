@@ -2189,6 +2189,105 @@ test_any_equal([[
        "9c": (< SSL.Constants.ALERT_bad_record_mac >) ]))
 ]])
 
+dnl Peer key size limits. Context()->peer_key_size_ok() checks RSA and
+dnl DSA keys against max_rsa_bits and max_dsa_bits, and an RSA modulus
+dnl over 3072 bits needs an exponent of at most 64 bits.
+test_any_equal([[
+  SSL.Context ctx = SSL.Context();
+  Gmp.mpz odd(int bits) {
+    return Gmp.mpz(random_string((bits + 7)/8), 256) %
+      (Gmp.mpz(1) << (bits - 1)) | (Gmp.mpz(1) << (bits - 1)) | 1;
+  };
+  int rsa(int bits, int ebits) {
+    Crypto.RSA.State k = Crypto.RSA.State();
+    k->set_public_key(odd(bits), odd(ebits));
+    return ctx->peer_key_size_ok(k);
+  };
+  int dsa(int bits, int qbits) {
+    Crypto.DSA.State k = Crypto.DSA.State();
+    k->set_public_key(odd(bits), odd(qbits), Gmp.mpz(2), Gmp.mpz(2));
+    return ctx->peer_key_size_ok(k);
+  };
+  array res = ({ ctx->max_rsa_bits, ctx->max_dsa_bits,
+                 rsa(16384, 17), rsa(16385, 17), rsa(3072, 3071),
+                 rsa(3073, 64), rsa(3073, 65),
+                 dsa(8192, 256), dsa(8193, 256), dsa(2048, 8193) });
+  ctx->max_rsa_bits = 2048;
+  ctx->max_dsa_bits = 2048;
+  res += ({ rsa(2048, 17), rsa(2049, 17), dsa(2048, 256), dsa(2049, 256) });
+  return res;
+]], ({ 16384, 8192, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0 }))
+
+dnl A TLS 1.2 client refuses a DH group larger than max_dh_bits in a
+dnl ServerKeyExchange, before validate_dh().
+test_any_equal([[
+  import SSL.Constants;
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->cipher_spec =
+    SSL.Cipher.lookup(TLS_dhe_rsa_with_aes_128_cbc_sha, PROTOCOL_TLS_1_2,
+                      ctx->signature_algorithms, 512);
+  session->ffdhe_groups = ctx->ffdhe_groups;
+  object conn = class { mixed ke; }();
+  int accepted(Gmp.mpz p) {
+    object ke = SSL.Cipher.KeyExchangeDHE(ctx, session, conn,
+                                          PROTOCOL_TLS_1_2);
+    Stdio.Buffer b = Stdio.Buffer();
+    b->add_hint(p, 2);
+    b->add_hint(Gmp.mpz(2), 2);
+    b->add_hint(Gmp.mpz(2), 2);
+    return !!ke->parse_server_key_exchange(b);
+  };
+  Gmp.mpz p2048 = FFDHE_GROUPS[GROUP_ffdhe2048]->p;
+  Gmp.mpz p8192 = FFDHE_GROUPS[GROUP_ffdhe8192]->p;
+  array res = ({ ctx->max_dh_bits, accepted(p2048), accepted(p8192),
+                 accepted((Gmp.mpz(1) << 8192) + 1) });
+  ctx->max_dh_bits = 2047;
+  res += ({ accepted(p2048) });
+  return res;
+]], ({ 8192, 1, 1, 0, 0 }))
+
+dnl Certificate keys over the limits fail the handshake with
+dnl unsupported_certificate: a server's key on the client, and a
+dnl client's key on a server that asks for client certificates.
+test_any_equal([[
+  import SSL.Constants;
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State ckey = Crypto.RSA()->generate_key(1024);
+  array hs(int client_max, int server_max) {
+    SSL.Context sctx = SSL.Context();
+    sctx->add_cert(skey, ({ Standards.X509.make_selfsigned_certificate(
+                              skey, 3600, ([ "commonName": "*" ])) }));
+    sctx->auth_level = AUTHLEVEL_ask;
+    sctx->max_rsa_bits = server_max;
+    string ccert = Standards.X509.make_selfsigned_certificate(
+      ckey, 3600, ([ "commonName": "client" ]));
+    sctx->set_authorities(({ ccert }));
+    SSL.Context cctx = SSL.Context();
+    cctx->add_cert(ckey, ({ ccert }));
+    cctx->max_rsa_bits = client_max;
+    SSL.ServerConnection s = SSL.ServerConnection(sctx);
+    SSL.ClientConnection c = SSL.ClientConnection(cctx);
+    array(int) alerts = ({});
+    for (int i = 0; i < 10; i++) {
+      foreach(({ ({ c, s }), ({ s, c }) }), [object from, object to]) {
+        Stdio.Buffer out = Stdio.Buffer();
+        while (from->to_write(out) > 0);
+        string data = out->read();
+        for (string r = data; sizeof(r) >= 7; r = r[5 + r[3]*256 + r[4]..])
+          if (r[0] == PACKET_alert) alerts += ({ r[6] });
+        if (sizeof(data)) catch { to->got_data(data); };
+      }
+    }
+    return ({ !(c->state & CONNECTION_handshaking) &&
+              !(s->state & CONNECTION_handshaking) &&
+              !!s->session->peer_public_key, alerts });
+  };
+  return ({ hs(1024, 1024), hs(1023, 1024), hs(1024, 1023) });
+]], ({ ({ 1, ({}) }),
+       ({ 0, ({ SSL.Constants.ALERT_unsupported_certificate }) }),
+       ({ 0, ({ SSL.Constants.ALERT_unsupported_certificate }) }) }))
+
 dnl A record that doesn't decrypt after the handshake gets a fatal
 dnl alert, which is sent to the peer.
 test_any([[

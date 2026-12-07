@@ -1941,6 +1941,8 @@ o SSL
   - A TLS 1.2 AEAD record too short for the explicit nonce and the
     tag now gives a bad_record_mac alert.
 
+  - Peers' keys now have size limits, checked before the keys are used.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
