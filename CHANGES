@@ -108,6 +108,10 @@ o SSL
     the server's key is of another type, and TLS 1.0 and 1.1 servers
     check it against that key type.
 
+  - Clients now refuse Diffie-Hellman groups smaller than
+    SSL.Context()->min_dh_bits, 2048 by default, or larger than
+    max_dh_bits, 8192 by default.
+
 o Standards.X509
 
   Certificates with a repeated extension (RFC 5280 4.2), or an extension

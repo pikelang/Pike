@@ -858,6 +858,15 @@ class KeyExchangeDHE
     SSL3_DEBUG_MSG("KE_DHE\n");
     Gmp.mpz p = input->get_bignum();
     Gmp.mpz g = input->get_bignum();
+    // The group's size is checked before any computation with it.
+    if (p->size() < context->min_dh_bits) {
+      SSL3_DEBUG_MSG("DH group smaller than %d bits.\n", context->min_dh_bits);
+      return 0;
+    }
+    if (p->size() > context->max_dh_bits) {
+      SSL3_DEBUG_MSG("DH group larger than %d bits.\n", context->max_dh_bits);
+      return 0;
+    }
     Crypto.DH.Parameters params = Crypto.DH.Parameters(p, g);
     if( !validate_dh(params, session) )
     {

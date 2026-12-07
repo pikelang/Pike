@@ -2190,6 +2190,46 @@ test_any_equal([[
 ]], ({ ({ "client refuses", 1, "errno" }),
        ({ "server refuses", 1, "errno" }) }))
 
+dnl A client refuses a DH group smaller than min_dh_bits or larger
+dnl than max_dh_bits in a ServerKeyExchange, before validate_dh().
+test_any_equal([[
+  import SSL.Constants;
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->cipher_spec =
+    SSL.Cipher.lookup(TLS_dhe_rsa_with_aes_128_cbc_sha, PROTOCOL_TLS_1_2,
+                      ctx->signature_algorithms, 512);
+  object conn = class { mixed ke; }();
+  int accepted(Gmp.mpz p) {
+    object ke = SSL.Cipher.KeyExchangeDHE(ctx, session, conn,
+                                          PROTOCOL_TLS_1_2);
+    ADT.struct b = ADT.struct();
+    b->put_bignum(p);
+    b->put_bignum(Gmp.mpz(2));
+    b->put_bignum(Gmp.mpz(2));
+    return !!ke->parse_server_key_exchange(b);
+  };
+  // The 1024-bit MODP group of RFC 2409 6.2, and a 23 for p.
+  Gmp.mpz p1024 = Gmp.mpz("FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
+                          "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
+                          "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245"
+                          "E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+                          "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381"
+                          "FFFFFFFFFFFFFFFF", 16);
+  Gmp.mpz p2048 = Crypto.DH.FFDHE2048->p;
+  Gmp.mpz p8192 = Crypto.DH.FFDHE8192->p;
+  array res = ({ ctx->min_dh_bits, ctx->max_dh_bits,
+                 accepted(Gmp.mpz(23)), accepted(p1024),
+                 accepted(p2048), accepted(p8192),
+                 // A number just over the limit; refused by its size.
+                 accepted(p8192 * 2 + 1) });
+  ctx->min_dh_bits = 1024;
+  res += ({ accepted(p1024), accepted(Gmp.mpz(23)) });
+  ctx->max_dh_bits = 2048;
+  res += ({ accepted(p8192) });
+  return res;
+]], ({ 2048, 8192, 0, 0, 1, 1, 0, 1, 0, 0 }))
+
 test_do( add_constant("S") )
 
 END_MARKER

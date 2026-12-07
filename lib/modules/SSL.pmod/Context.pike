@@ -180,6 +180,36 @@ array(Crypto.DH.Parameters) dh_groups = ({
   Crypto.DH.FFDHE2048,
 });
 
+//! The smallest prime, in bits, of a finite field Diffie-Hellman group
+//! that a client accepts in a ServerKeyExchange. A smaller group fails
+//! the handshake with a handshake_failure alert, before any
+//! computation with it.
+//!
+//! Defaults to @expr{2048@}, the size of the smallest group in
+//! @rfc{7919@}. Old servers may use smaller groups, eg of 1024 bits;
+//! to connect to such a server, lower it in the client's context:
+//! @code
+//!   ctx->min_dh_bits = 1024;
+//! @endcode
+//! Groups that small are weak; prefer ECDHE suites with such servers
+//! if they support them.
+//!
+//! @seealso
+//!   @[max_dh_bits]
+int(0..) min_dh_bits = 2048;
+
+//! The largest prime, in bits, of a finite field Diffie-Hellman group
+//! that a client accepts in a ServerKeyExchange. A larger group fails
+//! the handshake with a handshake_failure alert, before any
+//! computation with it.
+//!
+//! Defaults to @expr{8192@}, the size of the largest group in
+//! @rfc{7919@}.
+//!
+//! @seealso
+//!   @[min_dh_bits]
+int(0..) max_dh_bits = 8192;
+
 
 //! The set of <hash, signature> combinations to use by us.
 //!
