@@ -1391,12 +1391,12 @@ constant AUTHLEVEL_none		= 0;
 //!
 //! The certificate chain is checked (signatures, validity periods
 //! and CA constraints), and as a client the certificate must be for
-//! the server name, if one was given. The chain need not lead to a
-//! trusted issuer, though: a chain that ends in a self-signed
-//! certificate is accepted whether or not that certificate is one of
-//! the trusted issuers (@[Context.set_trusted_issuers()]). As anyone
-//! can make such a chain, this level does not authenticate the peer.
-//! Use @[AUTHLEVEL_require] for that.
+//! the server name, if one was given. A client with trusted issuers
+//! (@[Context.set_trusted_issuers()]) also requires the chain to
+//! lead to one of them. Otherwise, and in a server, a chain that
+//! ends in any self-signed certificate is accepted. As anyone can
+//! make such a chain, this level then does not authenticate the
+//! peer. Use @[AUTHLEVEL_require] for that.
 constant AUTHLEVEL_verify       = 1;
 
 //! As a server, request a certificate, but don't require a response.

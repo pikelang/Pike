@@ -505,6 +505,15 @@ protected array(int)|zero certificate_verify_algorithm(CertificatePair cp)
   return ({ alg, spec->signature_hash });
 }
 
+//! A client also requires a trusted chain whenever trusted issuers
+//! are set, so that @[AUTHLEVEL_verify] authenticates the server then
+//! too.
+protected int(0..1) require_trust()
+{
+  return ::require_trust() ||
+    (sizeof(context->trusted_issuers_cache) > 0);
+}
+
 protected int(-1..0) got_certificate_request(Buffer input)
 {
   SSL3_DEBUG_MSG("SSL.ClientConnection: CERTIFICATE_REQUEST\n");

@@ -323,6 +323,14 @@ Packet heartbleed_packet()
   return heartbeat_packet(hb_msg);
 }
 
+//! Whether the peer's certificate chain must lead to one of the
+//! trusted issuers (@[Context.set_trusted_issuers()]). This is the
+//! case with @[AUTHLEVEL_require].
+protected int(0..1) require_trust()
+{
+  return context->auth_level >= AUTHLEVEL_require;
+}
+
 // Verify that a certificate chain is acceptable
 private array(Standards.X509.TBSCertificate)|zero
   verify_certificate_chain(array(string) certs)
@@ -373,7 +381,7 @@ private array(Standards.X509.TBSCertificate)|zero
     result = [mapping]
       Standards.X509.verify_certificate_chain(certs,
                                      context->trusted_issuers_cache,
-                                     context->auth_level >= AUTHLEVEL_require,
+                                     require_trust(),
                                      ([ "verifier_algorithms"
                                         : context->verifier_algorithms ]));
   };

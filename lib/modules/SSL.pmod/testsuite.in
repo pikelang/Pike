@@ -2846,6 +2846,38 @@ test_equal([[
        sprintf("%c%c", SSL.Constants.ALERT_warning,
                SSL.Constants.ALERT_no_renegotiation) }))
 
+dnl With trusted issuers set, AUTHLEVEL_verify requires the server's
+dnl chain to lead to one of them. Without them it still accepts a
+dnl self-signed certificate.
+test_any_equal([[
+  import SSL.Constants;
+  int suite = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string issued = Standards.X509.make_site_certificate(
+    Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+    ([ "commonName": "localhost" ]));
+  string self = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]));
+  array res = ({});
+  foreach(({ ({ self, 0 }), ({ self, 1 }), ({ issued, 1 }), ({ issued, 0 }) }),
+          [string cert, int trusted]) {
+    object sctx = tls_ctx();
+    sctx->preferred_suites = ({ suite });
+    sctx->add_cert(key, ({ cert }));
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    cctx->auth_level = AUTHLEVEL_verify;
+    if (trusted) cctx->set_trusted_issuers(({ ({ ca }) }));
+    [object c, object s, int answered] = tls_handshake(cctx, sctx);
+    res += ({ (c->state & CONNECTION_handshaking) ? cctx->alert : "done" });
+  }
+  return res;
+]], ({ "done", SSL.Constants.ALERT_bad_certificate,
+      "done", SSL.Constants.ALERT_bad_certificate }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )
