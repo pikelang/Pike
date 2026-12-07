@@ -461,7 +461,7 @@ int protocol_supported;
 //! Errno from the most recent call to @[connect_socket()].
 int connect_errno;
 
-//! Connect a socket to @[LOOPBACK] port @[portno].
+//! Connect a socket to port @[portno] on the loopback address.
 //!
 //! Returns the connected @[Stdio.File] on success and @expr{0@} on
 //! failure, in which case the errno is available in @[connect_errno].
@@ -474,7 +474,7 @@ int connect_errno;
 //! which shows up as intermittent EADDRINUSE from connect(2) on
 //! eg Solaris.
 //!
-//! Note also that no @[Socket] is created until the connect has
+//! Note also that no @tt{Socket@} is created until the connect has
 //! succeeded; registering callbacks for a socket that failed to
 //! connect leaves the backend waiting for callbacks that never
 //! arrive (or, on some systems, delivers bogus ones).

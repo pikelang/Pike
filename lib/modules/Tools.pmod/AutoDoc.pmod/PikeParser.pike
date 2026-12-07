@@ -1135,6 +1135,7 @@ PikeObject|array(PikeObject)|Annotation parseDecl(mapping|void args) {
     i->attributes = attributes;
     readToken();
     i->name = i->classname = parseProgramName();
+    i->bindings = parseOptionalBindings();
     if ((s == "inherit") && (peekToken() == ":")) {
       readToken();
       i->name = eatIdentifier();
@@ -1151,7 +1152,6 @@ PikeObject|array(PikeObject)|Annotation parseDecl(mapping|void args) {
         }
       }
     }
-    i->bindings = parseOptionalBindings();
     return i;
   }
   else if (s == "__generic__") {
