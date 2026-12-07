@@ -2467,6 +2467,44 @@ test_eq(Nettle.rsa_unpad(H("01fffeffffffffffff0064"),1),0)
 test_eq(Nettle.rsa_unpad(H("02fffeffffffffffff0064"),1),0)
 test_eq(Nettle.rsa_unpad(H("02fffeffffffffffff0064"),2),10)
 test_eq(Nettle.rsa_unpad(H("01ffffffffffffff000064"),1),0)
+test_do([[
+  object r = Crypto.RSA()->generate_key(1024);
+  add_constant("RSA_KEY", ({ r->get_n(), r->get_e(), r->get_d(),
+                             r->get_p(), r->get_q() }));
+  add_constant("RSA_ENC", r->encrypt);
+]])
+test_eval_error(Nettle.RSA_Key(@RSA_KEY[..3], RSA_KEY[4] + 2))
+test_eval_error(Nettle.RSA_Key(RSA_KEY[0] + 2, @RSA_KEY[1..]))
+test_eval_error(Nettle.RSA_Key(@RSA_KEY[..2], 2, RSA_KEY[0] / 2))
+test_do(add_constant("RSA_N", Nettle.RSA_Key(@RSA_KEY)))
+test_eq(RSA_N->decrypt(RSA_ENC("hello"), random_string), "hello")
+test_eq(RSA_N->decrypt(RSA_ENC(""), random_string), "")
+test_eq(RSA_N->decrypt(RSA_ENC("hello")[1..], random_string), 0)
+test_eq(RSA_N->decrypt("", random_string), 0)
+test_eq(RSA_N->decrypt(RSA_KEY[0]->digits(256), random_string), 0)
+test_do(add_constant("RSA_X", lambda(int n) { return "x" * n; }))
+test_eq(RSA_N->sec_decrypt(RSA_ENC("hello"), 5, RSA_X), "hello")
+test_eq(RSA_N->sec_decrypt(RSA_ENC("hello"), 4, RSA_X), "xxxx")
+test_eq(RSA_N->sec_decrypt(RSA_ENC("hello")[1..], 5, RSA_X), "xxxxx")
+test_eq(RSA_N->sec_decrypt("", 5, RSA_X), "xxxxx")
+test_eq(RSA_N->sec_decrypt(RSA_KEY[0]->digits(256), 5, RSA_X), "xxxxx")
+test_eq(RSA_N->sec_decrypt(RSA_ENC("hello"), 118, RSA_X), "x"*118)
+test_eq(RSA_N->sec_decrypt(RSA_ENC("hello"), 0, RSA_X), "")
+test_eq(RSA_N->sec_decrypt(RSA_ENC("hello"), 5, random_string), "hello")
+test_any([[
+  string a = RSA_N->sec_decrypt(RSA_ENC("hello"), 4, random_string);
+  string b = RSA_N->sec_decrypt(RSA_ENC("hello"), 4, random_string);
+  return sizeof(a) == 4 && a != b;
+]], 1)
+test_eval_error(RSA_N->sec_decrypt(RSA_ENC("hello"), -1, RSA_X))
+test_eval_error(RSA_N->sec_decrypt(RSA_ENC("hello"), 5,
+                                   lambda(int n) { return "x"; }))
+test_eval_error(RSA_N->decrypt(RSA_ENC("hello"),
+                               lambda(int n) { return ""; }))
+test_do(add_constant("RSA_X"))
+test_do(add_constant("RSA_N"))
+test_do(add_constant("RSA_ENC"))
+test_do(add_constant("RSA_KEY"))
 cond_resolv(Nettle.ECC_Curve, [[
   test_eval_error(Nettle.ECC_Curve(7))
 ]])

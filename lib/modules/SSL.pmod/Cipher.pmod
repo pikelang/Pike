@@ -699,56 +699,16 @@ class KeyExchangeRSA
     else
       data = input->read();
 
-    // Decrypt, even when we know data is incorrect, for time invariance.
-    premaster_secret = rsa->decrypt(data);
+    // RFC 5246 7.4.7.1: If the decryption fails, go on with a random
+    // premaster secret instead, and always use the version from the
+    // ClientHello. Nothing here may show whether the message was
+    // good, or whether its version matched, so both a bad message and
+    // a version rollback are only noticed at the Finished message.
+    premaster_secret =
+      sprintf("%2c", client_version) +
+      rsa->sec_decrypt(data, 48, context->random)[2..];
 
-    SSL3_DEBUG_MSG("premaster_secret: %O\n", premaster_secret);
-
-    // We want both branches to execute in equal time (ignoring
-    // SSL3_DEBUG in the hope it is never on in production).
-    // Workaround documented in RFC 2246.
-    string invalid_premaster_secret = "xx" + context->random(46);
-    string tmp;
-    if (premaster_secret) {
-      tmp = premaster_secret;
-    } else {
-      tmp = invalid_premaster_secret;
-    }
-    string tmp2;
-    if (sizeof(tmp) < 2) {
-      tmp2 = invalid_premaster_secret;
-    } else {
-      tmp2 = tmp;
-    }
-    if ( `+( (sizeof(tmp2) != 48),
-             (tmp2[0] != 3),
-             (tmp2[1] != (client_version & 0xff)) ))
-    {
-      /* To avoid the chosen ciphertext attack discovered by Daniel
-       * Bleichenbacher, it is essential not to send any error
-       * messages back to the client until after the client's
-       * Finished-message (or some other invalid message) has been
-       * received.
-       */
-      /* Also checks for version roll-back attacks.
-       */
-#ifdef SSL3_DEBUG
-      werror("SSL.ServerConnection: Invalid premaster_secret! "
-	     "A chosen ciphertext attack?\n");
-      if (premaster_secret && sizeof(premaster_secret) > 2) {
-	werror("SSL.ServerConnection: Strange version (%d.%d) detected in "
-	       "key exchange message (expected %d.%d).\n",
-	       premaster_secret[0], premaster_secret[1],
-	       client_version>>8, client_version & 0xff);
-      }
-#endif
-
-      premaster_secret = invalid_premaster_secret;
-      message_was_bad = 1;
-    } else {
-      tmp = invalid_premaster_secret;
-      message_was_bad = 0;
-    }
+    message_was_bad = 0;
     connection->ke = this;
 
     return premaster_secret;
@@ -829,22 +789,15 @@ class KeyExchangeRSAPSK
     if( !psk )
       return ALERT_unknown_psk_identity;
 
-    // RFC 4279 4: the EncryptedPreMasterSecret has a length.
+    // RFC 4279 4: the EncryptedPreMasterSecret has a length. The
+    // rest is as in KeyExchangeRSA.
     string premaster_secret =
-      session->private_key->decrypt( data->read_hstring(2) ) || "xx";
+      sprintf("%2c", client_version) +
+      session->private_key->sec_decrypt(data->read_hstring(2), 48,
+                                        context->random)[2..];
 
-    if ( `+( (sizeof(premaster_secret) != 48),
-             (premaster_secret[0] != 3),
-             (premaster_secret[1] != (client_version & 0xff)) ))
-    {
-      premaster_secret = context->random(48);
-      message_was_bad = 1;
-      connection->ke = UNDEFINED;
-    } else {
-      string timing_attack_mitigation = context->random(48);
-      message_was_bad = 0;
-      connection->ke = this;
-    }
+    message_was_bad = 0;
+    connection->ke = this;
 
     Stdio.Buffer master_secret = Stdio.Buffer();
     master_secret->add_hstring(premaster_secret, 2);

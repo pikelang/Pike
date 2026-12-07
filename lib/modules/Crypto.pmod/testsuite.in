@@ -691,6 +691,62 @@ test_true( RSA->raw_verify("fl\0rpzprutt",RSA->raw_sign("fl\0rpzprutt")) )
 test_false( RSA->raw_verify("fl\0rpzputt",RSA->raw_sign("fl\0rpzprutt")) )
 test_eq( RSA->decrypt(RSA->encrypt("fl\0rpzprutt")), "fl\0rpzprutt" )
 test_eval_error( RSA->decrypt("\0" + RSA->encrypt("fl\0rpzprutt")) )
+test_eq( RSA->decrypt("\xff"*64), 0 )
+test_do( add_constant("RSA_X", lambda(int n) { return "x" * n; }) )
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 11, RSA_X),
+         "fl\0rpzprutt" )
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 11),
+         "fl\0rpzprutt" )
+dnl A message of another length, a bad message, and ciphertexts
+dnl that are zero or too large give random bytes.
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 10, RSA_X), "x"*10 )
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt")[1..], 11, RSA_X),
+         "x"*11 )
+test_eq( RSA->sec_decrypt("\0"*64, 11, RSA_X), "x"*11 )
+test_eq( RSA->sec_decrypt("\xff"*64, 11, RSA_X), "x"*11 )
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 60, RSA_X), "x"*60 )
+test_any([[
+  string a = RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 10);
+  string b = RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 10);
+  return sizeof(a) == 10 && a != b;
+]], 1)
+test_eval_error( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), -1) )
+dnl Without the primes, or with primes that don't match the modulus,
+dnl decryption throws an error.
+test_do([[
+  add_constant("RSA_NO_PRIMES",
+               Crypto.RSA()->set_public_key(RSA->get_n(), RSA->get_e())
+               ->set_private_key(RSA->get_d()));
+  add_constant("RSA_BAD_PRIMES",
+               Crypto.RSA()->set_private_key(RSA->get_d(),
+                                             ({ RSA->get_p(),
+                                                RSA->get_q() + 2 }))
+               ->set_public_key(RSA->get_n(), RSA->get_e()));
+]])
+test_eval_error( RSA_NO_PRIMES->decrypt(RSA->encrypt("fl\0rpzprutt")) )
+test_eval_error( RSA_NO_PRIMES->sec_decrypt(RSA->encrypt("fl\0rpzprutt"),
+                                            11, RSA_X) )
+test_eval_error( RSA_BAD_PRIMES->decrypt(RSA->encrypt("fl\0rpzprutt")) )
+test_eval_error( RSA_BAD_PRIMES->sec_decrypt(RSA->encrypt("fl\0rpzprutt"),
+                                             11, RSA_X) )
+test_do( add_constant("RSA_NO_PRIMES") )
+test_do( add_constant("RSA_BAD_PRIMES") )
+test_do( add_constant("RSA_X") )
+dnl A new key replaces the one used for decryption.
+test_any([[
+  object r = Crypto.RSA()->generate_key(512);
+  string c = r->encrypt("fl\0rpzprutt");
+  if (r->decrypt(c) != "fl\0rpzprutt") return "first key";
+  r->generate_key(512);
+  if (r->decrypt(r->encrypt("fl\0rpzprutt")) != "fl\0rpzprutt")
+    return "generate_key";
+  object o = Crypto.RSA()->generate_key(512);
+  r->set_public_key(o->get_n(), o->get_e());
+  r->set_private_key(o->get_d(), ({ o->get_p(), o->get_q() }));
+  if (r->decrypt(o->encrypt("fl\0rpzprutt")) != "fl\0rpzprutt")
+    return "set_private_key";
+  return "ok";
+]], "ok")
 test_eq( RSA->key_size(), 512 )
 test_true( RSA->public_key_equal(RSA) )
 test_false( RSA->public_key_equal(Crypto.RSA()->generate_key(512)) )
