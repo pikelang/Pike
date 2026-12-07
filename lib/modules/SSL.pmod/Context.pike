@@ -854,6 +854,13 @@ optional string(8bit) get_psk(string(8bit) id);
 //! @[SSL.Constants.AUTHLEVEL_verify], @[SSL.Constants.AUTHLEVEL_ask]
 //! and @[SSL.Constants.AUTHLEVEL_require].
 //!
+//! In a client this is the policy for the server's certificate.
+//! Only @[SSL.Constants.AUTHLEVEL_require] checks that the
+//! certificate chain leads to one of the trusted issuers
+//! (@[set_trusted_issuers()]). @[SSL.Constants.AUTHLEVEL_verify]
+//! also accepts any chain that ends in a self-signed certificate,
+//! so it does not authenticate the server.
+//!
 //! Defaults to SSL.Constants.AUTHLEVEL_none.
 int auth_level = AUTHLEVEL_none;
 
