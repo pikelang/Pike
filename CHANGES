@@ -52,6 +52,12 @@ Bug fixes
 
 o Compiler
 
+  - Negating a propagated -2147483648 no longer wraps on 32-bit x86,
+    SPARC and PowerPC. Signed-minimum negated immediates use the generic
+    opcode for bignum promotion; 64-bit SPARC widens before negating.
+    AMD64 local additions of this immediate also avoid an overflowing
+    sign reversal when restoring a local before arithmetic replay.
+
   - Integer addition and += preserve UNDEFINED when all operands are
     undefined, including optimized integer regions and C opcode fast paths.
 
