@@ -271,7 +271,11 @@ int verify_certificate_chain(array(string) certs)
   // This data isn't actually used internally.
   session->cert_data = result;
 
+  // NB: On a server (with a certificate requested), server_name is
+  //     the name the client asked for, which a client certificate
+  //     doesn't need to match.
   if(result->verified && session->server_name &&
+     (certificate_state != CERT_requested) &&
      sizeof([array](result->certificates || ({})))) {
     array(Standards.X509.TBSCertificate) certs =
       [array(Standards.X509.TBSCertificate)](result->certificates);
