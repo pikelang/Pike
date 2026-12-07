@@ -958,7 +958,9 @@ PIKECLASS mpf
         if( arg->u.object->prog == mpzmod_program ||
             arg->u.object->prog == bignum_program )
         {
-          ai = mpz_get_ui(OBTOMPZ(arg->u.object));
+          if (!mpz_fits_slong_p(OBTOMPZ(arg->u.object)))
+            Pike_error("Exponent is out of range without the mpfr library.\n");
+          ai = mpz_get_si(OBTOMPZ(arg->u.object));
         }
         else
         {
@@ -982,7 +984,7 @@ PIKECLASS mpf
 
     if( ai < 0 )
     {
-      mpf_pow_ui( a, THISMPF, -ai );
+      mpf_pow_ui( a, THISMPF, 0UL - (unsigned long)ai );
       mpf_ui_div( a, 1, a );
     }
     else
