@@ -1684,6 +1684,9 @@ o Crypto & Nettle
     RFC 8017 3.1: the modulo must be positive and odd, and the
     exponent odd and between 1 and the modulo.
 
+  - Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
+    validates its parameters, to avoid killing the process with SIGFPE.
+
 o Debug.size_object()
 
   Fixed a leaked node reference when traversing a nonempty multiset.

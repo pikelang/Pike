@@ -2122,6 +2122,26 @@ test_true( Crypto.DH.FFDHE3072 )
 test_true( Crypto.DH.FFDHE4096 )
 test_true( Crypto.DH.FFDHE8192 )
 
+dnl Key generation refuses parameters that aren't a group: q < 3 (with
+dnl q = 2 Nettle divided by zero), q not dividing p - 1, an even p, and
+dnl g outside 1 < g < p - 1.
+cond_resolv(Nettle.DH_Params, [[
+test_any_equal([[
+  array res = ({});
+  foreach(({ ({ 23, 5, 11 }), ({ 23, 5, 2 }), ({ 23, 5, 1 }),
+             ({ 23, 5, 0 }), ({ 23, 5, -5 }), ({ 23, 5, 7 }),
+             ({ 22, 5, 7 }), ({ 23, 1, 11 }), ({ 23, 22, 11 }),
+             ({ 23, 0, 11 }) }), array(int) c) {
+    object params = Crypto.DH.Parameters(23, 5, 11);
+    params->p = c[0];
+    params->g = c[1];
+    params->q = c[2];
+    res += ({ !catch { params->generate_keypair(random_string); } });
+  }
+  return res;
+]], ({ 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 }))
+]])
+
 dnl q values from draft-ietf-tls-negotiated-ff-dhe-06
 test_eq( Crypto.DH.FFDHE2048.q, Gmp.mpz(#"
     7FFFFFFF FFFFFFFF D6FC2A2C 515DA54D 57EE2B10 139E9E78

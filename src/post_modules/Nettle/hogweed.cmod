@@ -526,6 +526,11 @@ program_flags PROGRAM_CLEAR_STORAGE;
    *!     @elem Gmp.mpz 1
    *!       The corresponding private key.
    *!   @endarray
+   *!
+   *! @throws
+   *!   Throws an error if the parameters don't describe a group: p
+   *!   must be odd, q at least 3 and a divisor of p - 1, and g
+   *!   between 1 and p - 1.
    */
   PIKEFUN array(Gmp_mpz) generate_keypair(function(int(0..):string(8bit)) rnd)
   {
@@ -538,6 +543,29 @@ program_flags PROGRAM_CLEAR_STORAGE;
     }
     if (psgn < 0) {
       Pike_error("The prime must be positive.\n");
+    }
+
+    /* dsa_generate_keypair() chooses the key in 1..q-1 with a modulo
+     * q - 2 operation, which divides by zero for q = 2. Only take
+     * parameters that describe a group: p odd, q at least 3 and a
+     * divisor of p - 1, and 1 < g < p - 1. q isn't required to be
+     * odd, as the default q of Crypto.DH.Parameters, (p - 1)/2, is
+     * even for some primes. */
+    {
+      struct dsa_params *params = &THIS->params;
+      mpz_t p_minus_1;
+      int ok;
+      mpz_init(p_minus_1);
+      mpz_sub_ui(p_minus_1, params->p, 1);
+      ok = mpz_odd_p(params->p) &&
+        (mpz_cmp_ui(params->q, 3) >= 0) &&
+        mpz_divisible_p(p_minus_1, params->q) &&
+        (mpz_cmp_ui(params->g, 1) > 0) &&
+        (mpz_cmp(params->g, p_minus_1) < 0);
+      mpz_clear(p_minus_1);
+      if (!ok) {
+        Pike_error("Invalid Diffie-Hellman parameters.\n");
+      }
     }
 
     mpz_init(pub);
