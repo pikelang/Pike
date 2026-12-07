@@ -43,7 +43,8 @@ enum CertFailure
   CERT_BAD_SIGNATURE = 1<<5,
 
   //! A CA certificate is not allowed by basic constraints to sign
-  //! another certificate.
+  //! another certificate, or a certificate has a name outside the
+  //! name constraints of a CA certificate above it.
   CERT_UNAUTHORIZED_CA = 1<<6,
 
   //! The certificate is not allowed by its key usage to sign data.
@@ -1842,6 +1843,351 @@ array get_letsencrypt_cert(string host)
 }
 
 
+//
+// --- Name constraints (RFC 5280 4.2.1.10, 6.1.3 (b), (c) and 6.1.4 (g))
+//
+
+// The GeneralName forms that name constraints are checked for.
+protected constant GN_rfc822Name = 1;
+protected constant GN_dNSName = 2;
+protected constant GN_directoryName = 4;
+protected constant GN_uniformResourceIdentifier = 6;
+protected constant GN_iPAddress = 7;
+
+protected multiset(string) directory_string_types =
+  (< "PrintableString", "TeletexString", "IA5STRING", "VisibleString",
+     "UTF8String", "UniversalString", "BMPString" >);
+
+// A dNSName or host name as an array of lower case labels, the top
+// level domain first.
+protected array(string) dns_labels(string name)
+{
+  if (has_suffix(name, "."))
+    name = name[..<1];
+  return reverse(lower_case(name) / ".");
+}
+
+// A distinguished name in a form where equal names (RFC 5280 7.1)
+// are equal: an array with one sorted array of strings per RDN.
+protected array(array(string)) dn_key(Sequence dn)
+{
+  array(array(string)) res = ({});
+  foreach(dn->elements, Object rdn) {
+    array(string) avas = ({});
+    foreach(rdn->type_name == "SET" ? rdn->elements : ({ rdn }), object ava) {
+      if ((ava->type_name == "SEQUENCE") && (sizeof(ava) == 2) &&
+          directory_string_types[ava[1]->type_name] &&
+          stringp(ava[1]->value)) {
+        // Compared as in RFC 4518: without regard to case, and with
+        // leading, trailing and repeated white space ignored.
+        string v = replace(lower_case(ava[1]->value),
+                           ({ "\t", "\n", "\v", "\f", "\r" }),
+                           ({ " ", " ", " ", " ", " " }));
+        avas += ({ ava[0]->get_der() + "s" +
+                   string_to_utf8((v / " " - ({ "" })) * " ") });
+      } else {
+        avas += ({ "d" + ava->get_der() });
+      }
+    }
+    res += ({ sort(avas) });
+  }
+  return res;
+}
+
+protected class NameConstraints
+{
+  mapping(int:array) permitted = ([]);
+  mapping(int:array) excluded = ([]);
+
+  // Set if there are subtrees of a form that isn't implemented.
+  int(0..1) unsupported;
+
+  // Decodes a GeneralName of a subtree. The extension is decoded
+  // without context specific types, so the name forms are Primitive
+  // objects and the directoryName an explicit tag.
+  protected array|zero decode_base(Object o)
+  {
+    if (o->get_cls() != 2) return 0;
+    int tag = o->get_tag();
+    switch(tag) {
+    case GN_rfc822Name:
+      if (o->constructed) return 0;
+      return ({ tag, o->raw });
+    case GN_uniformResourceIdentifier:
+      if (o->constructed) return 0;
+      return ({ tag, lower_case(o->raw) });
+    case GN_dNSName:
+      if (o->constructed) return 0;
+      if (has_prefix(o->raw, ".")) {
+        // Not in RFC 5280, but common: the subdomains only.
+        return ({ tag, dns_labels(o->raw[1..]) + ({ 0 }) });
+      }
+      return ({ tag, (o->raw == "") ? ({}) : dns_labels(o->raw) });
+    case GN_iPAddress:
+      if (o->constructed) return 0;
+      string(8bit) ip = o->raw;
+      if ((sizeof(ip) != 8) && (sizeof(ip) != 32)) return 0;
+      // The mask must be contiguous.
+      int host_bits = (1 << (sizeof(ip)*4)) - 1 -
+        (int)Gmp.mpz(ip[sizeof(ip)/2..], 256);
+      if (host_bits & (host_bits + 1)) return 0;
+      return ({ tag, ip });
+    case GN_directoryName:
+      if (!o->constructed || (sizeof(o->elements) != 1) ||
+          (o->elements[0]->type_name != "SEQUENCE"))
+        return 0;
+      return ({ tag, dn_key(o->elements[0]) });
+    case 0: case 3: case 5: case 8:
+      // otherName, x400Address, ediPartyName and registeredID.
+      return ({ -1 });
+    }
+    return 0;
+  }
+
+  //! Decodes the extension value. Returns 0 if it is not a
+  //! valid NameConstraints.
+  int(0..1) decode(Object o)
+  {
+    // RFC 5280 4.2.1.10: the sequence must not be empty.
+    if (!o || (o->type_name != "SEQUENCE") || !sizeof(o->elements))
+      return 0;
+    int last = -1;
+    foreach(o->elements, Object subtrees) {
+      if ((subtrees->get_cls() != 2) || !subtrees->constructed ||
+          (subtrees->get_tag() <= last) || (subtrees->get_tag() > 1))
+        return 0;
+      last = subtrees->get_tag();
+      mapping(int:array) m = last ? excluded : permitted;
+      // GeneralSubtrees has at least one GeneralSubtree.
+      if (!sizeof(subtrees->elements)) return 0;
+      foreach(subtrees->elements, object subtree) {
+        if ((subtree->type_name != "SEQUENCE") || !sizeof(subtree) ||
+            (sizeof(subtree) > 2))
+          return 0;
+        // minimum must be 0, and maximum must be absent.
+        if ((sizeof(subtree) == 2) &&
+            ((subtree[1]->get_combined_tag() != make_combined_tag(2, 0)) ||
+             subtree[1]->constructed || (subtree[1]->raw != "\0")))
+          return 0;
+        array base = decode_base(subtree[0]);
+        if (!base) return 0;
+        if (base[0] < 0) {
+          unsupported = 1;
+          continue;
+        }
+        m[base[0]] = (m[base[0]] || ({})) + ({ base[1] });
+      }
+    }
+    return 1;
+  }
+
+  // Whether the dNSName or host name @[name] is in the subtree
+  // @[base]: @[base] with zero or more labels added on the left.
+  // @[name] may have the wildcards "*" and "?" that the host name
+  // check in SSL accepts. In a permitted subtree all names they match
+  // must be in it, in an excluded subtree any.
+  protected int(0..1) dns_in(array(string) name, array base,
+                             int(0..1) excluded)
+  {
+    if (sizeof(name) < sizeof(base)) return 0;
+    foreach(base; int i; string|zero label) {
+      if (!label) break;
+      if (excluded ? !glob(name[i], label) : (name[i] != label)) return 0;
+    }
+    return 1;
+  }
+
+  // The local part of a mailbox is compared with regard to case in
+  // permitted subtrees, and without in excluded subtrees.
+  protected int(0..1) email_in(string name, string base,
+                               int(0..1) excluded)
+  {
+    array(string) a = name / "@";
+    string host = lower_case(a[-1]);
+    if (has_value(base, "@")) {
+      // A mailbox.
+      array(string) b = base / "@";
+      string name_local = a[..<1] * "@";
+      string base_local = b[..<1] * "@";
+      if (excluded) {
+        name_local = lower_case(name_local);
+        base_local = lower_case(base_local);
+      }
+      return (name_local == base_local) && (host == lower_case(b[-1]));
+    }
+    // A domain if it starts with a period, otherwise a host.
+    base = lower_case(base);
+    if (has_prefix(base, "."))
+      return has_suffix(host, base);
+    return host == base;
+  }
+
+  protected int(0..1) uri_in(string host, string base)
+  {
+    if (has_prefix(base, "."))
+      return has_suffix(host, base);
+    return host == base;
+  }
+
+  protected int(0..1) ip_in(string(8bit) ip, string(8bit) base)
+  {
+    int len = sizeof(ip);
+    if (sizeof(base) != 2*len) return 0;
+    for (int i; i < len; i++)
+      if ((ip[i] ^ base[i]) & base[len+i]) return 0;
+    return 1;
+  }
+
+  protected int(0..1) dn_in(array(array(string)) dn,
+                            array(array(string)) base)
+  {
+    return (sizeof(dn) >= sizeof(base)) && equal(dn[..sizeof(base)-1], base);
+  }
+
+  protected int(0..1) name_in(int form, mixed name, mixed base,
+                              int(0..1) excluded)
+  {
+    switch(form) {
+    case GN_dNSName: return dns_in(name, base, excluded);
+    case GN_rfc822Name: return email_in(name, base, excluded);
+    case GN_uniformResourceIdentifier: return uri_in(name, base);
+    case GN_iPAddress: return ip_in(name, base);
+    case GN_directoryName: return dn_in(name, base);
+    }
+    return 0;
+  }
+
+  //! Checks the names of a certificate below this one. @[names] maps a
+  //! name form to its names, in the form the subtrees are kept in.
+  //! Names that are malformed for their form are 0. Returns 1 if the
+  //! names are allowed.
+  int(0..1) allows(mapping(int:array) names)
+  {
+    // Every name is compared with every subtree of its form. Keep the
+    // work bounded: refuse more than 2^16 comparisons.
+    int comparisons;
+    foreach(names; int form; array names_of_form)
+      comparisons += sizeof(names_of_form) *
+        (sizeof(permitted[form] || ({})) + sizeof(excluded[form] || ({})));
+    if (comparisons > 1<<16) return 0;
+
+    foreach(names; int form; array names_of_form) {
+      array p = permitted[form];
+      array x = excluded[form];
+      if (!p && !x) continue;
+      foreach(names_of_form, mixed name) {
+        if (!name) return 0;
+        if (p) {
+          int found;
+          foreach(p, mixed base)
+            if (found = name_in(form, name, base, 0)) break;
+          if (!found) return 0;
+        }
+        foreach(x || ({}), mixed base)
+          if (name_in(form, name, base, 1)) return 0;
+      }
+    }
+    return 1;
+  }
+}
+
+// The host of a URI as RFC 5280 4.2.1.10 constrains it, in lower
+// case. 0 if the URI has no authority with a host name.
+protected string|zero uri_host(string uri)
+{
+  string scheme, authority;
+  if ((sscanf(uri, "%[A-Za-z0-9+.-]://%s", scheme, authority) != 2) ||
+      !sizeof(scheme))
+    return 0;
+  sscanf(authority, "%[^/?#]", authority);
+  // Leave out the userinfo and the port.
+  authority = (authority / "@")[-1];
+  if (has_prefix(authority, "[")) return 0;   // An IP address.
+  sscanf(authority, "%[^:]", authority);
+  // An empty host, or an IPv4 address.
+  if (sscanf(authority, "%*[0-9.]%s", string rest) && (rest == ""))
+    return 0;
+  return lower_case(authority);
+}
+
+// Whether a commonName is checked as a dNSName. The host name check
+// in SSL uses commonName too, with the wildcards "*" and "?".
+// Names of more than one label, in the characters of host names and
+// those wildcards, are checked.
+protected int(0..1) cn_is_dns_name(string cn)
+{
+  return has_value(cn, ".") &&
+    sscanf(cn, "%*[-A-Za-z0-9_.*?]%s", string rest) && (rest == "");
+}
+
+// The names of @[tbs] that name constraints are checked for, for
+// NameConstraints->allows(). commonName is included for the
+// @[leaf] set.
+protected mapping(int:array) constrained_names(TBSCertificate tbs,
+                                               int(0..1) leaf)
+{
+  mapping(int:array) names = ([]);
+  void add(int form, mixed name) {
+    names[form] = (names[form] || ({})) + ({ name });
+  };
+
+  Identifier san_id = .PKCS.Identifiers.ce_ids.subjectAltName;
+  if (has_index(tbs->extensions, san_id)) {
+    Object san = tbs->extensions[san_id];
+    if (!san || (san->type_name != "SEQUENCE")) {
+      // A subjectAltName that couldn't be decoded.
+      foreach(({ GN_rfc822Name, GN_dNSName, GN_directoryName,
+                 GN_uniformResourceIdentifier, GN_iPAddress }), int form)
+        add(form, 0);
+      return names;
+    }
+    foreach(san->elements, Object o) {
+      if (o->get_cls() != 2) continue;
+      switch(o->get_tag()) {
+      case GN_rfc822Name:
+        add(GN_rfc822Name, has_value(o->value, "@") && o->value);
+        break;
+      case GN_dNSName:
+        add(GN_dNSName, dns_labels(o->value));
+        break;
+      case GN_directoryName:
+        if (o->constructed && (sizeof(o->elements) == 1) &&
+            (o->elements[0]->type_name == "SEQUENCE"))
+          add(GN_directoryName, dn_key(o->elements[0]));
+        else
+          add(GN_directoryName, 0);
+        break;
+      case GN_uniformResourceIdentifier:
+        add(GN_uniformResourceIdentifier, uri_host(o->value));
+        break;
+      case GN_iPAddress:
+        add(GN_iPAddress, (< 4, 16 >)[sizeof(o->value)] && o->value);
+        break;
+      }
+    }
+  }
+
+  // The subject, unless it is empty (RFC 5280 6.1.3 (b)).
+  if (sizeof(tbs->subject))
+    add(GN_directoryName, dn_key(tbs->subject));
+  Identifier email_id = .PKCS.Identifiers.at_ids->emailAddress;
+  Identifier cn_id = .PKCS.Identifiers.at_ids->commonName;
+  foreach(tbs->subject->elements, Object rdn) {
+    foreach(rdn->type_name == "SET" ? rdn->elements : ({}), object ava) {
+      if ((ava->type_name != "SEQUENCE") || (sizeof(ava) != 2)) continue;
+      if (ava[0] == email_id) {
+        // RFC 5280 4.2.1.10: emailAddress is checked as rfc822Name.
+        string v = ava[1]->value;
+        add(GN_rfc822Name, stringp(v) && has_value(v, "@") && v);
+      } else if (leaf && (ava[0] == cn_id) && stringp(ava[1]->value) &&
+                 cn_is_dns_name(ava[1]->value)) {
+        add(GN_dNSName, dns_labels(ava[1]->value));
+      }
+    }
+  }
+  return names;
+}
+
 //! Decodes a certificate chain, ordered from leaf to root, and
 //! checks the signatures. Verifies that the chain can be decoded
 //! correctly, is unbroken, and that all certificates are in effect
@@ -1849,6 +2195,15 @@ array get_letsencrypt_cert(string host)
 //!
 //! No verifications are done on the leaf certificate to determine
 //! what it can and can not be used for.
+//!
+//! The names of each certificate must be within the name constraints
+//! of the CA certificates above it (@rfc{5280:4.2.1.10@}). The name
+//! forms rfc822Name, dNSName, directoryName, uniformResourceIdentifier
+//! and iPAddress are checked, in the subjectAltName and the subject.
+//! The commonName of the leaf is also checked as a dNSName if it looks
+//! like a host name of two or more labels, as it is used as one when
+//! the host name is matched. Critical name constraints with other
+//! name forms make the chain invalid.
 //!
 //! Returns a mapping with the following contents, depending
 //! on the verification of the certificate chain:
@@ -1976,6 +2331,10 @@ mapping verify_certificate_chain(array(string|.PKCS.Signature.Signed) cert_chain
 
   // Chain is now reversed so root is first and leaf is last.
 
+  // The name constraints of the CA certificates checked so far.
+  array(NameConstraints) name_constraints = ({});
+  Identifier nc_id = .PKCS.Identifiers.ce_ids.nameConstraints;
+
   int my_time = time();
   foreach(chain_obj; int idx; TBSCertificate tbs)
   {
@@ -2013,6 +2372,35 @@ mapping verify_certificate_chain(array(string|.PKCS.Signature.Signed) cert_chain
 
       if( !(tbs->ext_keyUsage & KU_keyCertSign) )
         ERROR(CERT_UNAUTHORIZED_CA);
+    }
+
+    // The names must be within the name constraints of the CA
+    // certificates above. The names of self-issued CA certificates
+    // are not checked (RFC 5280 6.1.3 (b) and (c)). Once the chain
+    // has failed, nothing is gained by checking them.
+    if (sizeof(name_constraints) && !m->error_code &&
+        ((idx == len-1) ||
+         (tbs->issuer->get_der() != tbs->subject->get_der())))
+    {
+      mapping(int:array) names = constrained_names(tbs, idx == len-1);
+      foreach(name_constraints, NameConstraints nc)
+        if (!nc->allows(names)) {
+          ERROR(CERT_UNAUTHORIZED_CA);
+          break;
+        }
+    }
+
+    if ((idx != len-1) && has_index(tbs->extensions, nc_id))
+    {
+      // A critical extension with subtrees of a form that isn't
+      // implemented here can't be processed, so the chain is
+      // invalid (RFC 5280 4.2.1.10).
+      NameConstraints nc = NameConstraints();
+      if (!nc->decode(tbs->extensions[nc_id]) ||
+          (nc->unsupported && tbs->critical[nc_id]))
+        ERROR(CERT_INVALID);
+      else
+        name_constraints += ({ nc });
     }
 
     if(idx == 0) // The root cert
