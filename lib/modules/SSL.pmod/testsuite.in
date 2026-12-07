@@ -2236,6 +2236,163 @@ test_any_equal([[
 ]], ({ "alert", "server done", "read 0" }))
 cond_end // thread_create
 
+dnl Helpers for the TLS 1.2 handshake tests below. tls_ctx() records
+dnl the first fatal alert that its connections send. tls_handshake()
+dnl runs a client and a server in memory, made by cprog and sprog if
+dnl given. change(), if given, gets the records of the server's first
+dnl flight and returns those to send. It returns the connections, and
+dnl whether the client answered the server's first flight (sent a
+dnl ClientKeyExchange).
+test_do([[
+  class Ctx {
+    inherit SSL.Context;
+    int alert;
+    protected void create()
+    {
+      ::create();
+      max_version = SSL.Constants.PROTOCOL_TLS_1_2;
+    }
+    SSL.Alert alert_factory(object con, int(1..2) level, int(8bit) desc,
+                            SSL.Constants.ProtocolVersion version,
+                            string|void message)
+    {
+      if ((level == SSL.Constants.ALERT_fatal) && !alert) alert = desc;
+      return ::alert_factory(con, level, desc, version, message);
+    }
+  };
+  add_constant("tls_ctx", Ctx);
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]));
+  add_constant("tls_server_ctx", lambda(int suite) {
+      object ctx = Ctx();
+      ctx->add_cert(key, ({ cert }));
+      ctx->preferred_suites = ({ suite });
+      return ctx;
+    });
+  array(string) records(string d) {
+    array(string) res = ({});
+    while (sizeof(d) >= 5) {
+      int l = (d[3] << 8) | d[4];
+      res += ({ d[..4 + l] });
+      d = d[5 + l..];
+    }
+    return res;
+  };
+  add_constant("tls_handshake",
+    lambda(object cctx, object sctx, function|void change,
+           function|void cprog, function|void sprog) {
+      object c = (cprog || SSL.ClientConnection)(cctx, "localhost");
+      object s = (sprog || SSL.ServerConnection)(sctx);
+      string drain(object con) {
+        Stdio.Buffer b = Stdio.Buffer();
+        while (con->to_write(b) > 0);
+        return b->read();
+      };
+      int flight, ccs, handshakes;
+      for (int i = 0; i < 10; i++) {
+        string d = drain(c);
+        foreach(records(d), string r) {
+          if (r[0] == SSL.Constants.PACKET_change_cipher_spec) ccs = 1;
+          else if ((r[0] == SSL.Constants.PACKET_handshake) && !ccs)
+            handshakes++;
+        }
+        if (sizeof(d)) s->got_data(d);
+        d = drain(s);
+        if (!sizeof(d)) break;
+        if (change && !flight++) d = change(records(d)) * "";
+        c->got_data(d);
+      }
+      return ({ c, s, handshakes > 1 });
+    });
+]])
+
+dnl The TLS 1.2 client takes the server's Certificate,
+dnl ServerKeyExchange, CertificateRequest and ServerHelloDone only in
+dnl this order, each at most once, and only the ones that the suite
+dnl uses (RFC 5246 7.3). Any other message gets unexpected_message,
+dnl before the client answers the flight.
+test_any_equal([[
+  import SSL.Constants;
+  int DHE = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  int RSA = TLS_rsa_with_aes_128_cbc_sha;
+  // The server's first flight is ServerHello, Certificate,
+  // [ServerKeyExchange,] ServerHelloDone, one record each.
+  string hs(int type, string body) {
+    return sprintf("%c%2c%2H", PACKET_handshake, PROTOCOL_TLS_1_2,
+                   sprintf("%c%3H", type, body));
+  };
+  string cr = hs(HANDSHAKE_certificate_request, "\1\1\0\2\4\1\0\0");
+  mapping(string:function) cases = ([
+    "dhe": 0,
+    "rsa": 0,
+    "dhe-dup-cert": lambda(array r) { return r[..1] + r[1..]; },
+    "dhe-cert-after-ske": lambda(array r) {
+                            return r[..2] + r[1..1] + r[3..];
+                          },
+    "dhe-dup-ske": lambda(array r) { return r[..2] + r[2..]; },
+    "dhe-no-ske": lambda(array r) { return r[..1] + r[3..]; },
+    "dhe-no-cert": lambda(array r) { return r[..0] + r[2..]; },
+    "dhe-ske-before-cert": lambda(array r) {
+                             return r[..0] + r[2..2] + r[1..1] + r[3..];
+                           },
+    "dhe-cr-before-cert": lambda(array r) {
+                            return r[..0] + ({ cr }) + r[1..];
+                          },
+    "dhe-cr-after-done": lambda(array r) { return r + ({ cr }); },
+    "rsa-ske": lambda(array r) {
+                 return r[..1] +
+                   ({ hs(HANDSHAKE_server_key_exchange, "\0\1\1\0\1\1") }) +
+                   r[2..];
+               },
+    "rsa-no-cert": lambda(array r) { return r[..0] + r[2..]; },
+  ]);
+  mapping res = ([]);
+  foreach(cases; string name; function change) {
+    int suite = has_prefix(name, "rsa") ? RSA : DHE;
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    res[name] = "threw";
+    catch {
+      [object c, object s, int answered] =
+        tls_handshake(cctx, tls_server_ctx(suite), change);
+      res[name] = (c->state & CONNECTION_handshaking) ?
+        ({ cctx->alert, answered }) : "done";
+    };
+  }
+  return res;
+]], ([ "dhe": "done", "rsa": "done",
+       "dhe-dup-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-cert-after-ske": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-dup-ske": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-no-ske": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-no-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-ske-before-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-cr-before-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-cr-after-done": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "rsa-ske": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "rsa-no-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }) ]))
+
+dnl A HelloRequest after the handshake gets unexpected_message; the
+dnl client doesn't renegotiate at the server's request.
+test_any_equal([[
+  int suite = SSL.Constants.TLS_dhe_rsa_with_aes_128_cbc_sha;
+  object cctx = tls_ctx();
+  cctx->preferred_suites = ({ suite });
+  [object c, object s, int answered] =
+    tls_handshake(cctx, tls_server_ctx(suite));
+  if (c->state & SSL.Constants.CONNECTION_handshaking) return "handshake";
+  s->send_renegotiate();
+  Stdio.Buffer b = Stdio.Buffer();
+  while (s->to_write(b) > 0);
+  c->got_data(b->read());
+  return cctx->alert;
+]], SSL.Constants.ALERT_unexpected_message)
+
+test_do( add_constant("tls_ctx") )
+test_do( add_constant("tls_server_ctx") )
+test_do( add_constant("tls_handshake") )
+
 test_do( add_constant("S") )
 
 END_MARKER

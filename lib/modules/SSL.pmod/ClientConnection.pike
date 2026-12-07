@@ -530,6 +530,61 @@ protected int(-1..1) got_new_session_ticket(Buffer input)
   return 0;
 }
 
+// The key exchange methods where the server must send a
+// ServerKeyExchange, and those where it may (RFC 5246 7.4.3,
+// RFC 4492 2, RFC 4279 2-4).
+protected constant KE_server_key_exchange_required = (<
+  KE_dhe_dss, KE_dhe_rsa, KE_dh_anon,
+  KE_ecdhe_rsa, KE_ecdhe_ecdsa, KE_ecdh_anon,
+  KE_dhe_psk, KE_ecdhe_psk,
+>);
+protected constant KE_server_key_exchange_allowed = (<
+  KE_dhe_dss, KE_dhe_rsa, KE_dh_anon,
+  KE_ecdhe_rsa, KE_ecdhe_ecdsa, KE_ecdh_anon,
+  KE_dhe_psk, KE_ecdhe_psk,
+  // The PSK identity hint is optional, and so is the temporary key
+  // of the export suites.
+  KE_psk, KE_rsa_psk, KE_rsa_export, KE_null,
+>);
+
+//! Check the order of the server's Certificate, ServerKeyExchange,
+//! CertificateRequest and ServerHelloDone messages.
+//!
+//! RFC 5246 7.3: They follow the ServerHello in this order, each at
+//! most once, and the ones that the cipher suite needs must be
+//! there.
+//!
+//! @returns
+//!   Returns @expr{0@} if @[type] may come next, and sends an
+//!   @[ALERT_unexpected_message] and returns @expr{-1@} otherwise.
+protected int(-1..0) check_server_message_order(int type)
+{
+  // The HANDSHAKE_* values of these messages increase in the order
+  // that they are sent.
+  COND_FATAL(type <= previous_handshake, ALERT_unexpected_message,
+             "Invalid handshake packet order.\n");
+  previous_handshake = type;
+
+  int ke_method = [int]CIPHER_SUITES[session->cipher_suite][0];
+
+  // RFC 5246 7.4.2: The server sends a Certificate in the key
+  // exchanges that use certificates, and only in those.
+  COND_FATAL((type == HANDSHAKE_certificate) && KE_Anonymous[ke_method],
+             ALERT_unexpected_message, "Unexpected server certificate.\n");
+  COND_FATAL((type > HANDSHAKE_certificate) && !KE_Anonymous[ke_method] &&
+             (certificate_state != CERT_received),
+             ALERT_unexpected_message, "Missing server certificate.\n");
+
+  COND_FATAL((type == HANDSHAKE_server_key_exchange) &&
+             !KE_server_key_exchange_allowed[ke_method],
+             ALERT_unexpected_message,
+             "Unexpected server key exchange.\n");
+  COND_FATAL((type > HANDSHAKE_server_key_exchange) && !ke &&
+             KE_server_key_exchange_required[ke_method],
+             ALERT_unexpected_message, "Missing server key exchange.\n");
+  return 0;
+}
+
 //! Do handshake processing.
 //!
 //! @param type
@@ -843,6 +898,11 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
       }
 
       session->identity = session_id;
+      // The rest of the server's flight is checked by
+      // check_server_message_order().
+      previous_handshake = HANDSHAKE_server_hello;
+      certificate_state = CERT_none;
+      ke = UNDEFINED;
       handshake_state = STATE_wait_for_peer;
       break;
     }
@@ -850,6 +910,11 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
 
   case STATE_wait_for_peer:
     add_handshake_message(raw);
+    if ((< HANDSHAKE_certificate, HANDSHAKE_server_key_exchange,
+           HANDSHAKE_certificate_request,
+           HANDSHAKE_server_hello_done >)[type] &&
+        (check_server_message_order(type) < 0))
+      return -1;
     switch(type)
     {
     default:
@@ -861,10 +926,6 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
     case HANDSHAKE_certificate:
       {
 	SSL3_DEBUG_MSG("SSL.ClientConnection: Certificate received\n");
-
-        // we're anonymous, so no certificate is requred.
-        if(ke && ke->anonymous)
-          break;
 
         if( !handle_certificates(input) )
           return -1;
@@ -1004,6 +1065,13 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
 
       return 1;			// We're done shaking hands
     }
+
+  case STATE_handshake_finished:
+    // Eg a HelloRequest (RFC 5246 7.4.1.1). This client doesn't
+    // renegotiate at the server's request.
+    COND_FATAL(1, ALERT_unexpected_message,
+               sprintf("Unexpected server message: %s.\n",
+                       fmt_constant(type, "HANDSHAKE")));
   }
 
   return 0;

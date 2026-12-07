@@ -1926,6 +1926,12 @@ o SSL
     bad_record_mac, are now sent to the peer. They were queued but
     not sent.
 
+  - TLS 1.2 clients now take the server's Certificate,
+    ServerKeyExchange, CertificateRequest and ServerHelloDone only in
+    the order of RFC 5246 7.3, each at most once and only when the
+    cipher suite uses them, and answer any other message with an
+    unexpected_message alert.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
