@@ -212,6 +212,16 @@ Packet certificate_verify_packet(string(8bit)|void signature_context)
   return handshake_packet(HANDSHAKE_certificate_verify, struct);
 }
 
+//! The alert for a signature or Finished message that doesn't
+//! verify: @[ALERT_decrypt_error] (@rfc{5246:7.2.2@},
+//! @rfc{8446:6.2@}), or @[ALERT_handshake_failure] in SSL 3.0, which
+//! lacks it.
+int(8bit) decrypt_error_alert()
+{
+  return (version == PROTOCOL_SSL_3_0) ?
+    ALERT_handshake_failure : ALERT_decrypt_error;
+}
+
 //! The signature algorithm of the key in the peer's certificate,
 //! for its TLS 1.0-1.2 CertificateVerify, or @expr{0@} if unknown.
 protected int(8bit) peer_key_signature_alg()
@@ -264,7 +274,7 @@ int(-1..0) validate_certificate_verify(Buffer input,
   }
 #endif
   err = UNDEFINED;	// Get rid of warning.
-  COND_FATAL(!verification_ok, ALERT_unexpected_message,
+  COND_FATAL(!verification_ok, decrypt_error_alert(),
              "Validation of CertificateVerify failed.\n");
   return 0;
 }

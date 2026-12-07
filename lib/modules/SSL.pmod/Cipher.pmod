@@ -479,12 +479,13 @@ class KeyExchange(object context, object session, object connection,
   //!     @value 0
   //!       Returns zero on success.
   //!     @value -1
-  //!       Returns negative on verification failure, which is
+  //!       Returns negative if the parameters can't be used, which is
   //!       answered with @[ALERT_handshake_failure].
   //!     @value 1..
-  //!       Returns an alert (@[ALERT_illegal_parameter] etc) to answer
-  //!       with, eg if the signature uses a signature algorithm that
-  //!       the client didn't offer (TLS 1.2).
+  //!       Returns an alert to answer with: @[ALERT_decrypt_error] if
+  //!       the signature doesn't verify, @[ALERT_illegal_parameter] if
+  //!       it uses a signature algorithm that the client didn't offer
+  //!       (TLS 1.2), etc.
   //!   @endint
   int got_server_key_exchange(Stdio.Buffer input,
 			      string client_random,
@@ -522,7 +523,9 @@ class KeyExchange(object context, object session, object connection,
     if (!verification_ok)
     {
       connection->ke = UNDEFINED;
-      return -1;
+      // RFC 5246 7.2.2: A signature that doesn't verify gets
+      // decrypt_error.
+      return struct ? connection->decrypt_error_alert() : -1;
     }
     return 0;
   }

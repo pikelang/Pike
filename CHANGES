@@ -1948,6 +1948,10 @@ o SSL
     5246 7.4.8 requires, also when the server's key is of another
     type.
 
+  - A ServerKeyExchange or CertificateVerify signature or a Finished
+    message that doesn't verify now gets a decrypt_error alert, as
+    RFC 5246 7.2.2 says.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing

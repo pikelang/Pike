@@ -1086,7 +1086,7 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
       }
 
       COND_FATAL(my_digest != server_verify_data,
-                 ALERT_unexpected_message, "Digests differ.\n");
+                 decrypt_error_alert(), "Digests differ.\n");
 
       if (reuse || (version >= PROTOCOL_TLS_1_3)) {
 	add_handshake_message(raw);
