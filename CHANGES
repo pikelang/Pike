@@ -1938,6 +1938,9 @@ o SSL
     bad_record_mac, are now sent to the peer. They were queued but
     not sent.
 
+  - A TLS 1.2 AEAD record too short for the explicit nonce and the
+    tag now gives a bad_record_mac alert.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing

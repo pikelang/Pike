@@ -2151,6 +2151,44 @@ test_any_equal([[
        "2f/303": (< SSL.Constants.ALERT_bad_record_mac >),
        "3c/303": (< SSL.Constants.ALERT_bad_record_mac >) ]))
 
+dnl An AEAD record too short for the explicit nonce and the tag gives
+dnl bad_record_mac (RFC 5246 6.2.3.3). With AES-CCM a record of 1 or
+dnl 2 bytes gave a nonce shorter than 7 bytes, and set_iv() threw.
+cond_resolv(Crypto.AES.CCM, [[
+test_any_equal([[
+  class FakeCon(SSL.Session session) {
+    mixed alert(int level, int desc, string|void msg) { return desc; }
+  };
+  int version = SSL.Constants.PROTOCOL_TLS_1_2;
+  mapping(string:multiset) res = ([]);
+  foreach(({ SSL.Constants.TLS_rsa_with_aes_128_ccm,
+             SSL.Constants.TLS_rsa_with_aes_128_ccm_8,
+             SSL.Constants.TLS_rsa_with_aes_128_gcm_sha256 }), int suite) {
+    SSL.Session session = SSL.Session();
+    session->cipher_spec = SSL.Cipher.lookup(suite, version, 0, 0);
+    session->master_secret = random_string(48);
+    object con = [object(SSL.Connection)](mixed)FakeCon(session);
+    object state =
+      session->new_server_states(con, random_string(32),
+                                 random_string(32), version)[0];
+    int short = session->cipher_spec->explicit_iv_size +
+      state->crypt->digest_size();
+    multiset alerts = (<>);
+    for (int len = 1; len < short; len++) {
+      SSL.Packet p = SSL.Packet(version);
+      p->content_type = SSL.Constants.PACKET_application_data;
+      p->fragment = random_string(len);
+      mixed err = catch { alerts[state->decrypt_packet(p)] = 1; };
+      if (err) alerts[describe_error(err)] = 1;
+    }
+    res[sprintf("%x", suite)] = alerts;
+  }
+  return res;
+]], ([ "c09c": (< SSL.Constants.ALERT_bad_record_mac >),
+       "c0a0": (< SSL.Constants.ALERT_bad_record_mac >),
+       "9c": (< SSL.Constants.ALERT_bad_record_mac >) ]))
+]])
+
 dnl A record that doesn't decrypt after the handshake gets a fatal
 dnl alert, which is sent to the peer.
 test_any([[
