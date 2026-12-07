@@ -453,10 +453,11 @@ SSL.Session connect(string|void dest_addr, SSL.Session|void session)
     stream->set_read_callback(ssl_read_callback);
     stream->set_close_callback(ssl_close_callback);
 
-    // Wait for the handshake to finish in blocking mode.
+    // Wait for the handshake to finish in blocking mode. It has
+    // failed if either side sent a fatal alert.
     if (!nonblocking_mode) {
-      if (!direct_write()) {
-	local_errno = errno();
+      if (!direct_write() || !conn || (conn->state & CONNECTION_failing)) {
+        local_errno = errno() || System.ECONNABORTED;
 	if (stream) {
 	  stream->set_callbacks(0, 0, 0, 0, 0);
 	}
@@ -510,10 +511,11 @@ int(1bit) accept(string|void pending_data)
     stream->set_read_callback(ssl_read_callback);
     stream->set_close_callback(ssl_close_callback);
 
-    // Wait for the handshake to finish in blocking mode.
+    // Wait for the handshake to finish in blocking mode. It has
+    // failed if either side sent a fatal alert.
     if (!nonblocking_mode) {
-      if (!direct_write()) {
-	local_errno = errno();
+      if (!direct_write() || !conn || (conn->state & CONNECTION_failing)) {
+        local_errno = errno() || System.ECONNABORTED;
 	if (stream) {
 	  stream->set_callbacks(0, 0, 0, 0, 0);
 	}
