@@ -297,6 +297,27 @@ class Connection {
 
     protected CLOSE_STATUS close_reason;
 
+    //! The @[SSL.Context] for @expr{wss://@} connections made by
+    //! @[connect()].
+    //!
+    //! If none is set when @[connect()] is called, a context is created
+    //! that verifies the server: its certificate must be issued,
+    //! directly or through intermediate certificates, by a certificate
+    //! authority in the system's trust store (see
+    //! @[Standards.X509.load_authorities()]), and be for the host name
+    //! in the URL. A connection to a server that fails these checks
+    //! fails.
+    //!
+    //! A context set by the caller is used as it is. To connect to a
+    //! server with a certificate from another authority, set
+    //! @[SSL.Context()->trusted_issuers_cache] (eg with
+    //! @[SSL.Context()->set_trusted_issuers()]) in such a context, and
+    //! set its @[SSL.Context()->verify_certificates] and
+    //! @[SSL.Context()->require_trust]. A plain @expr{SSL.Context()@},
+    //! where @[SSL.Context()->verify_certificates] is 0, does not check
+    //! the server at all.
+    SSL.Context context;
+
     //! Set the @expr{id@}. It will be passed as last argument to all
     //! callbacks.
     void set_id(mixed id) {
@@ -441,6 +462,9 @@ class Connection {
     //! protocols to the server and once a HTTP 101 response is
     //! returned, switch the connection to WebSockets and call the
     //! @[onopen] callback.
+    //!
+    //! For @expr{wss://@} URLs the server's certificate is verified,
+    //! see @[context].
     int connect(Standards.URI endpoint, void|mapping(string:string) extra_headers) {
 	    this_program::endpoint = endpoint;
 		extra_headers = extra_headers || ([]);
@@ -459,8 +483,17 @@ class Connection {
 		if (endpoint->scheme == "wss") {
           // If we are connecting a TLS endpoint, so let's turn our
           // connection into a TLS one.
-		  SSL.Context ctx = SSL.Context();
-		  stream = SSL.File(f, ctx);
+                  if (!context) {
+                    context = SSL.Context();
+                    // Verify the server's certificate chain against the
+                    // system's trusted certificate authorities, and its
+                    // host name.
+                    context->trusted_issuers_cache =
+                      Standards.X509.load_authorities();
+                    context->verify_certificates = 1;
+                    context->require_trust = 1;
+                  }
+                  stream = SSL.File(f, context);
 		  object ssl_session = stream->connect(endpoint->host,0);
 		  if (!ssl_session) {
 #ifdef WEBSOCKET_DEBUG

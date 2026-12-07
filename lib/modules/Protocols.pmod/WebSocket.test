@@ -242,6 +242,38 @@ void run_tests()
       Standards.URI(sprintf("ws://%s:%d/path", loopback, port_no));
     if(port->ctx) {
       ws_uri->scheme = "wss";
+
+      // The port's certificate is self-signed, so a client with the
+      // default context refuses it: the TLS handshake fails with a
+      // fatal alert from the client, and onopen isn't called.
+      Tools.Testsuite.log_status("Connecting to %O with the default "
+                                 "context...\n", ws_uri);
+      Protocols.WebSocket.Connection verifying =
+        Protocols.WebSocket.Connection();
+      int opened;
+      verifying->onopen = lambda(mixed ... ignored) { opened = 1; };
+      int connected = verifying->connect(ws_uri);
+      int refused() {
+        object conn = connected && verifying->stream->query_connection();
+        return !conn || (conn->state & SSL.Constants.CONNECTION_local_fatal);
+      };
+      for (int i = 0; (i < 100) && !opened && !refused(); i++) sleep(0.1);
+      if (!opened && refused()) {
+        successes++;
+      } else {
+        fails++;
+        Tools.Testsuite.log_msg("Self-signed certificate not refused "
+                                "(opened: %d).\n", opened);
+      }
+
+      // The other tests use a context that doesn't check the
+      // certificate.
+      mixed ctx_err = catch { client->context = SSL.Context(); };
+      if (ctx_err) {
+        fails++;
+        Tools.Testsuite.log_msg("Failed to set the context: %s",
+                                describe_error(ctx_err));
+      }
     }
 
     if (!port->is_broken) {

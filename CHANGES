@@ -41,6 +41,13 @@ o Protocols.HTTP
   thread_request() now sends the server name for HTTPS, and requests
   through a proxy send the server's name instead of the proxy's.
 
+o Protocols.WebSocket
+
+  Connection()->connect() to a wss:// URL now verifies the server: it
+  fails unless the server's certificate is issued by a certificate
+  authority in the system's trust store and is for the host name in
+  the URL.
+
 o Nettle
 
   The unpad() method of cipher Buffer states now returns 0 for a
