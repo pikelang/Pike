@@ -556,6 +556,14 @@ o Fuse
 
 o Some GL constants have been renamed to match the documentation.
 
+o Protocols.HTTP verifies HTTPS servers by default.
+
+  HTTPS requests made with Protocols.HTTP.Query, and so with the
+  Protocols.HTTP functions and Protocols.HTTP.Session, now fail unless
+  the server's certificate is issued by a certificate authority in the
+  system's trust store and is for the requested host name. A plain
+  SSL.Context(), with AUTHLEVEL_none, accepts any certificate as before.
+
 o Regexp.PCRE
 
   Regexp.PCRE and the convenience functions in Regexp now use PCRE2
@@ -1838,6 +1846,10 @@ o Process.Process
 o Protocols.HTTP.Query
 
   Fixed timeout calculation for asynchronous requests.
+
+  The server name sent for HTTPS no longer includes the port from the
+  Host header, and is now sent by thread_request() too. HTTPS requests
+  through a proxy now send the server's name instead of the proxy's.
 
 o Protocols.HTTP.Server
 
