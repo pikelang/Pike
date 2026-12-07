@@ -56,6 +56,10 @@ o Protocols.WebSocket
   authority in the system's trust store and is for the host name in
   the URL.
 
+  When the TLS handshake of a wss:// connection fails, eg because the
+  server's certificate can't be verified, Connection()->onclose is now
+  called.
+
 o Nettle
 
   The unpad() method of cipher Buffer states now returns 0 for a
