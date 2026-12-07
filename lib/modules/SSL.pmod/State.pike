@@ -135,6 +135,19 @@ Alert|Packet decrypt_packet(Packet packet)
         return alert(ALERT_fatal, ALERT_unexpected_message,
                      "SSL.State: Too short message.\n");
 
+      // RFC 5246 6.2.3.2 (and RFC 7366 for encrypt-then-MAC): In TLS
+      // 1.1 and later the record starts with the IV, which is not part
+      // of the block-ciphered data, so the padding covers only the
+      // data after it. The IV is the CBC IV for the rest of the record.
+      // A record with no data after the IV has no padding length byte.
+      if (tls_iv) {
+        if (sizeof(msg) <= tls_iv)
+          return alert(ALERT_fatal, ALERT_bad_record_mac,
+                       "SSL.State: Invalid padding.\n");
+        crypt->set_iv(msg[..tls_iv-1]);
+        msg = data = msg[tls_iv..];
+      }
+
       // crypt->unpad() performs decrypt. It returns 0 for any
       // invalid padding, including a padding length larger than the
       // record.
@@ -200,15 +213,6 @@ Alert|Packet decrypt_packet(Packet packet)
 #ifdef SSL3_DEBUG_CRYPT
   werror("SSL.State: Decrypted_packet %O\n", data);
 #endif
-
-  if (tls_iv) {
-    // TLS 1.1 IV. RFC 4346 6.2.3.2:
-    // The decryption operation for all three alternatives is the same.
-    // The receiver decrypts the entire GenericBlockCipher structure and
-    // then discards the first cipher block, corresponding to the IV
-    // component.
-    data = data[tls_iv..];
-  }
 
   if (hmac_size)
   {
