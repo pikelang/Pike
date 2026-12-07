@@ -2348,6 +2348,130 @@ array test_rsa_key_exchange()
   return res;
 }
 
+// Bad CBC padding gives bad_record_mac, like a bad MAC, whatever the
+// padding length byte decrypts to (RFC 5246 6.2.3.2). Random records
+// decrypted with random keys hit all of the cases.
+mapping(string:multiset) test_cbc_padding_alerts()
+{
+  class FakeCon(SSL.Session session) {
+    mixed alert(int level, int desc, string|void msg) { return desc; }
+  };
+  mapping(string:multiset) res = ([]);
+  foreach(({ TLS_rsa_with_aes_128_cbc_sha,
+             TLS_rsa_with_aes_128_cbc_sha256 }), int suite) {
+    foreach(({ PROTOCOL_TLS_1_0, PROTOCOL_TLS_1_1, PROTOCOL_TLS_1_2 }),
+            int version) {
+      if ((suite == TLS_rsa_with_aes_128_cbc_sha256) &&
+          (version < PROTOCOL_TLS_1_2)) continue;
+      multiset alerts = (<>);
+      for (int i = 0; i < 200; i++) {
+        SSL.Session session = SSL.Session();
+        session->cipher_spec = SSL.Cipher.lookup(suite, version, 0, 0);
+        session->master_secret = random_string(48);
+        object con = [object(SSL.Connection)](mixed)FakeCon(session);
+        object state =
+          session->new_server_states(con, random_string(32),
+                                     random_string(32), version)[0];
+        SSL.Packet p = SSL.Packet(version);
+        p->content_type = PACKET_handshake;
+        p->fragment = random_string(64);
+        alerts[state->decrypt_packet(p)] = 1;
+      }
+      res[sprintf("%x/%x", suite, version)] = alerts;
+    }
+  }
+  return res;
+}
+
+// Makes an SSL.Context with a new self-signed RSA certificate.
+SSL.Context make_alert_server_ctx()
+{
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({
+    Standards.X509.make_selfsigned_certificate(key, 3600,
+                                               ([ "commonName": "*" ])) }));
+  return server_ctx;
+}
+
+// A record that doesn't decrypt after the handshake gets a fatal
+// alert, which is sent to the peer. TLS 1.3 already sent it, so the
+// client is limited to TLS 1.2.
+string test_alert_after_handshake()
+{
+  SSL.Context server_ctx = make_alert_server_ctx();
+  SSL.Context client_ctx = SSL.Context();
+  client_ctx->max_version = PROTOCOL_TLS_1_2;
+  object a = Stdio.File();
+  object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+  SSL.File server = SSL.File(a, server_ctx);
+  SSL.File client = SSL.File(b, client_ctx);
+  server->set_nonblocking(0, 0, 0);
+  client->set_nonblocking(0, 0, 0);
+  server->accept();
+  client->connect();
+  function handshaking = lambda(SSL.File f) {
+    object c = f->query_connection();
+    return !c || (c->state & CONNECTION_handshaking);
+  };
+  for (int i = 0; (handshaking(client) || handshaking(server)) && (i < 100);
+       i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  if (handshaking(client) || handshaking(server)) return "handshake";
+  object c = client->query_connection();
+  int version = c->version;
+  b->write(sprintf("%c%2c%2H", PACKET_application_data,
+                   version, random_string(64)));
+  for (int i = 0; !(c->state & CONNECTION_peer_fatal) && (i < 50); i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  return (c->state & CONNECTION_peer_fatal) ? "alert" : "no alert";
+}
+
+#if constant(thread_create)
+// The same with a blocking server, whose read() must return after
+// sending the alert, not wait for the peer.
+array test_alert_after_handshake_blocking()
+{
+  SSL.Context server_ctx = make_alert_server_ctx();
+  SSL.Context client_ctx = SSL.Context();
+  client_ctx->max_version = PROTOCOL_TLS_1_2;
+  object a = Stdio.File();
+  object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+  a->set_blocking();
+  Thread.Thread t = Thread.Thread(lambda() {
+      SSL.File server = SSL.File(a, server_ctx);
+      server->set_blocking();
+      if (!server->accept()) return "accept failed";
+      return sprintf("read %O", server->read(4096, 1));
+    });
+  SSL.File client = SSL.File(b, client_ctx);
+  client->set_nonblocking(0, 0, 0);
+  client->connect();
+  object c = client->query_connection();
+  for (int i = 0; (c->state & CONNECTION_handshaking) && (i < 100); i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  if (c->state & CONNECTION_handshaking) return ({ "handshake" });
+  b->write(sprintf("%c%2c%2H", PACKET_application_data,
+                   c->version, random_string(64)));
+  for (int i = 0; ((t->status() == Thread.THREAD_RUNNING) ||
+                   !(c->state & CONNECTION_peer_fatal)) &&
+         (i < 50); i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  array res = ({ (c->state & CONNECTION_peer_fatal) ? "alert" : "no alert",
+                 (t->status() == Thread.THREAD_RUNNING) ?
+                 "server hangs" : "server done" });
+  // Let a hanging server go on.
+  client->close();
+  b->close();
+  res += ({ t->wait() });
+  return res;
+}
+#endif
+
 int main()
 {
   test_aead_limits();
@@ -2455,6 +2579,19 @@ int main()
              ({ ({ SIGNATURE_rsa_pkcs1_sha512 }), 256, 256, 512, 512 }));
   test_equal("RSA key exchange as in RFC 5246 7.4.7.1",
              test_rsa_key_exchange, ({ 1 }) * 16);
+  test_equal("Bad CBC padding gives bad_record_mac",
+             test_cbc_padding_alerts,
+             ([ "2f/301": (< ALERT_bad_record_mac >),
+                "2f/302": (< ALERT_bad_record_mac >),
+                "2f/303": (< ALERT_bad_record_mac >),
+                "3c/303": (< ALERT_bad_record_mac >) ]));
+  test("Fatal alert after the handshake", test_alert_after_handshake,
+       "alert");
+#if constant(thread_create)
+  test_equal("Fatal alert after the handshake, blocking server",
+             test_alert_after_handshake_blocking,
+             ({ "alert", "server done", "read 0" }));
+#endif
 
   report_result(successes, failures, skipped);
   return 0;

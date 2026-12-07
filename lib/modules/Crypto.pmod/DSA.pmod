@@ -267,7 +267,7 @@ class State {
     /* x in { 2, 3, ... q - 1 } */
     if(!p || !q || !g) error("Public parameters not set..\n");
     x = [object(Gmp.mpz)](random_number( [object(Gmp.mpz)](q-2) ) + 2);
-    y = g->powm(x, p);
+    y = Gmp.mpz(Gmp.smpz(g)->powm(x, p));
 
     return this;
   }
@@ -392,8 +392,15 @@ class State {
   //! objects.
   array(2: Gmp.mpz) raw_sign(Gmp.mpz h, Gmp.mpz k = random_exponent())
   {
-    Gmp.mpz r = [object(Gmp.mpz)](g->powm(k, p) % q);
-    Gmp.mpz s = [object(Gmp.mpz)]((k->invert(q) * (h + [object(Gmp.mpz)](x*r))) % q);
+    // Gmp.smpz's powm() needs an odd modulus and a positive exponent.
+    if (!(p & 1) || !(q & 1) || (q < 3) || (k <= 0))
+      error("Invalid DSA key or nonce.\n");
+
+    // Use Gmp.smpz for the computations with the nonce k. As q is
+    // prime, k^-1 = k^(q-2) mod q.
+    Gmp.mpz r = Gmp.mpz(Gmp.smpz(g)->powm(k, p) % q);
+    Gmp.mpz k_inv = Gmp.smpz(k)->powm(q - 2, q);
+    Gmp.mpz s = Gmp.mpz((k_inv * (h + [object(Gmp.mpz)](x*r))) % q);
 
     return [array(2:)]({ r, s });
   }
