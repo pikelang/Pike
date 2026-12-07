@@ -624,6 +624,32 @@ class KeyExchangePSK
   }
 }
 
+// RFC 5246 7.4.7.1: Substitute a random premaster secret if decryption
+// fails. Callers use the version from the ClientHello in either case.
+protected string(8bit) decrypt_rsa_premaster_secret(
+    Crypto.RSA.State rsa, string(8bit) ciphertext,
+    function(int(0..):string(8bit)) random)
+{
+#if constant(Nettle.RSA_Key)
+  return rsa->sec_decrypt(ciphertext, 48, random);
+#else
+  // Older Nettle lacks implicit rejection. Ordinary RSA decryption
+  // can reveal a padding failure through timing.
+  string(8bit) replacement = random(48);
+  if (sizeof(replacement) != 48 || String.width(replacement) > 8) {
+    error("Random function did not return correct number of bytes.\n");
+  }
+
+  // TLS ciphertext can include leading zero bytes. RSA.decrypt()
+  // expects the minimal encoding of the ciphertext integer.
+  int offset = 0;
+  while (offset < sizeof(ciphertext) && !ciphertext[offset]) offset++;
+  string(8bit)|zero secret = rsa->decrypt(ciphertext[offset..]);
+  if (secret && sizeof(secret) == 48) return [string(8bit)]secret;
+  return replacement;
+#endif
+}
+
 //! Key exchange for @[KE_rsa].
 //!
 //! @[KeyExchange] that uses the Rivest Shamir Adelman algorithm.
@@ -699,14 +725,9 @@ class KeyExchangeRSA
     else
       data = input->read();
 
-    // RFC 5246 7.4.7.1: If the decryption fails, go on with a random
-    // premaster secret instead, and always use the version from the
-    // ClientHello. Nothing here may show whether the message was
-    // good, or whether its version matched, so both a bad message and
-    // a version rollback are only noticed at the Finished message.
     premaster_secret =
       sprintf("%2c", client_version) +
-      rsa->sec_decrypt(data, 48, context->random)[2..];
+      decrypt_rsa_premaster_secret(rsa, data, context->random)[2..];
 
     message_was_bad = 0;
     connection->ke = this;
@@ -793,8 +814,10 @@ class KeyExchangeRSAPSK
     // rest is as in KeyExchangeRSA.
     string premaster_secret =
       sprintf("%2c", client_version) +
-      session->private_key->sec_decrypt(data->read_hstring(2), 48,
-                                        context->random)[2..];
+      decrypt_rsa_premaster_secret([object(Crypto.RSA.State)]
+                                  session->private_key,
+                                  data->read_hstring(2),
+                                  context->random)[2..];
 
     message_was_bad = 0;
     connection->ke = this;

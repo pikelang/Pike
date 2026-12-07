@@ -99,7 +99,7 @@ Identifier rsa_sha224_id = pkcs_1_id->append(14);
 Identifier rsa_sha512_224_id = pkcs_1_id->append(15);
 Identifier rsa_sha512_256_id = pkcs_1_id->append(16);
 
-// RFC 4055 2.2:
+//! Mask generation function MGF1 (@rfc{4055:2.2@}).
 Identifier mgf1_id = pkcs_1_id->append(8);
 
 //! @decl Identifier mfg1_id

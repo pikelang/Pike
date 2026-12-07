@@ -1,0 +1,19 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+int main()
+{
+  object parser = Tools.AutoDoc.PikeParser(
+    "inherit .Heap(<ValueType>) : Heap;\n", __FILE__, 1);
+  object declaration = parser->parseDecl();
+
+  if (declaration->objtype != "inherit" ||
+      declaration->classname != ".Heap" || declaration->name != "Heap" ||
+      !equal(declaration->bindings->classname, ({ "ValueType" })) ||
+      parser->peekToken() != ";") {
+    werror("Incorrect parse of a named generic inherit.\n");
+    return 1;
+  }
+
+  Tools.Testsuite.report_result(1, 0);
+  return 0;
+}

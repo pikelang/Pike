@@ -86,6 +86,12 @@ o SSL
   TLS 1.2 servers with RSA certificates now also work with clients that
   only list RSASSA-PSS signature algorithms.
 
+o Crypto.RSA and Nettle
+
+  Older Nettle versions remain supported. Secure RSA decryption is
+  available when Nettle provides rsa_sec_decrypt(). TLS RSA and
+  RSA-PSK key exchanges can use ordinary RSA decryption otherwise.
+
 o Gmp.mpf
 
   Preserve the sign of negative Gmp.mpz exponents in pow() without MPFR.

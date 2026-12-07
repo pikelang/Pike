@@ -30,6 +30,7 @@ string(8bit)|Gmp.mpz new_scalar(function(int(0..):string(8bit)) rnd);
 
 //! Base class for a point on an elliptic curve.
 class Point {
+  //! @decl Crypto.ECC.Curve get_curve()
   //! Get the @[Crypto.ECC.Curve] that this @[Point] belongs to.
   global::this_program get_curve()
   {
