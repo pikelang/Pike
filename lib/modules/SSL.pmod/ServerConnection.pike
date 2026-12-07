@@ -891,8 +891,8 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
 	   SSL3_DEBUG_MSG("message_was_bad\n");
 	 if(my_digest != digest)
 	   SSL3_DEBUG_MSG("digests differ\n");
-	 send_packet(alert(ALERT_fatal, ALERT_unexpected_message,
-			   "Key exchange failure.\n"));
+         send_packet(alert(ALERT_fatal, decrypt_error_alert(),
+                           "Key exchange failure.\n"));
 	 return -1;
        }
        handshake_messages += raw; /* Second hash includes this message,
@@ -1084,8 +1084,8 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
       err = UNDEFINED;	// Get rid of warning.
       if (!verification_ok)
       {
-	send_packet(alert(ALERT_fatal, ALERT_unexpected_message,
-			  "Verification of CertificateVerify failed.\n"));
+        send_packet(alert(ALERT_fatal, decrypt_error_alert(),
+                          "Verification of CertificateVerify failed.\n"));
 	return -1;
       }
 

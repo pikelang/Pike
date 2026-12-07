@@ -661,11 +661,15 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
       {
 	if (ke) error("KE!\n");
 	ke = session->cipher_spec->ke_factory(context, session, this, client_version);
-	if (ke->server_key_exchange(input, client_random, server_random) < 0) {
-	  send_packet(alert(ALERT_fatal, ALERT_handshake_failure,
-			    "Verification of ServerKeyExchange failed.\n"));
-	  return -1;
-	}
+        int res = ke->server_key_exchange(input, client_random,
+                                          server_random);
+        if (res) {
+          send_packet(alert(ALERT_fatal,
+                            (res > 0) ? [int(8bit)]res :
+                            ALERT_handshake_failure,
+                            "Verification of ServerKeyExchange failed.\n"));
+          return -1;
+        }
 	break;
       }
 
@@ -859,7 +863,7 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
       }
 
       if (my_digest != server_verify_data) {
-        send_packet(alert(ALERT_fatal, ALERT_unexpected_message,
+        send_packet(alert(ALERT_fatal, decrypt_error_alert(),
                           "Digests differ.\n"));
         return -1;
       }

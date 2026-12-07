@@ -91,6 +91,10 @@ o SSL
   - A certificate from the peer that can't be decoded now gives a
     fatal bad_certificate alert.
 
+  - A ServerKeyExchange or CertificateVerify signature or a Finished
+    message that doesn't verify now gets a decrypt_error alert, as
+    RFC 5246 7.2.2 says (handshake_failure in SSL 3.0).
+
 o Standards.X509
 
   Certificates with a repeated extension (RFC 5280 4.2), or an extension

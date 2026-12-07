@@ -399,7 +399,11 @@ class KeyExchange(object context, object session, object connection,
   //!     @value 0
   //!       Returns zero on success.
   //!     @value -1
-  //!       Returns negative on verification failure.
+  //!       Returns negative if the parameters can't be used, which is
+  //!       answered with @[ALERT_handshake_failure].
+  //!     @value 1..
+  //!       Returns an alert to answer with, @[ALERT_decrypt_error] if
+  //!       the signature doesn't verify.
   //!   @endint
   int server_key_exchange(ADT.struct input,
 			  string client_random,
@@ -426,7 +430,9 @@ class KeyExchange(object context, object session, object connection,
     if (!verification_ok)
     {
       connection->ke = UNDEFINED;
-      return -1;
+      // RFC 5246 7.2.2: A signature that doesn't verify gets
+      // decrypt_error.
+      return temp_struct ? connection->decrypt_error_alert() : -1;
     }
     return 0;
   }

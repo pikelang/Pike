@@ -215,6 +215,15 @@ Packet heartbleed_packet()
   return heartbeat_packet(hb_msg->pop_data());
 }
 
+//! The alert for a signature or Finished message that doesn't
+//! verify: @[ALERT_decrypt_error] (@rfc{5246:7.2.2@}), or
+//! @[ALERT_handshake_failure] in SSL 3.0, which lacks it.
+int(8bit) decrypt_error_alert()
+{
+  return (version == PROTOCOL_SSL_3_0) ?
+    ALERT_handshake_failure : ALERT_decrypt_error;
+}
+
 // Decode a certificate from the peer. A certificate that can't be
 // decoded makes decode_certificate() return 0 or throw.
 protected Standards.X509.TBSCertificate
