@@ -1995,8 +1995,12 @@ static void mpzmod_rrsh(INT32 args)
  *!
  *! Return @expr{( this->pow(@[exp]) ) % @[mod]@}.
  *!
+ *! @throws
+ *!   Throws an error if @[mod] is zero, or if @[exp] is negative and
+ *!   this value has no inverse modulo @[mod].
+ *!
  *! @seealso
- *!   @[pow]
+ *!   @[pow], @[invert]
  */
 static void mpzmod_powm(INT32 args)
 {
@@ -2011,6 +2015,16 @@ static void mpzmod_powm(INT32 args)
 
   if (!mpz_sgn(n))
     SIMPLE_DIVISION_BY_ZERO_ERROR ("powm");
+  if (mpz_sgn(e) < 0) {
+    /* mpz_powm() raises SIGFPE if there is no inverse. */
+    mpz_t inv;
+    int invertible;
+    mpz_init(inv);
+    invertible = mpz_invert(inv, THIS, n);
+    mpz_clear(inv);
+    if (!invertible)
+      Pike_error("Not invertible.\n");
+  }
   res = fast_clone_object(THIS_PROGRAM);
   mpz_powm(OBTOMPZ(res), THIS, e, n);
   pop_n_elems(args);

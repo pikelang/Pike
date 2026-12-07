@@ -4,6 +4,12 @@ Changes since Pike 8.0.1956 (release 16)
 Bug Fixes
 ---------
 
+o Gmp
+
+  Gmp.mpz()->powm() now throws an error for a negative exponent when
+  the value has no inverse modulo the modulo. GMP raised SIGFPE for
+  these arguments, which killed the process.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in
