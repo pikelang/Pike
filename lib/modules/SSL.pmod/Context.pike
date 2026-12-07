@@ -275,6 +275,24 @@ array(int) ffdhe_groups = sort(indices(FFDHE_GROUPS));
 //!   @[ffdhe_groups] accordingly.
 mapping(int(508..511):Crypto.DH.Parameters) private_ffdhe_groups = ([]);
 
+//! The smallest prime, in bits, of a finite field Diffie-Hellman group
+//! that a client accepts in a ServerKeyExchange (TLS 1.2 and
+//! earlier). A smaller group fails the handshake with a
+//! handshake_failure alert, before any computation with it.
+//!
+//! Defaults to @expr{2048@}, the size of the smallest group in
+//! @rfc{7919@}. Old servers may use smaller groups, eg of 1024 bits;
+//! to connect to such a server, lower it in the client's context:
+//! @code
+//!   ctx->min_dh_bits = 1024;
+//! @endcode
+//! Groups that small are weak; prefer ECDHE suites with such servers
+//! if they support them.
+//!
+//! @seealso
+//!   @[max_dh_bits]
+int(0..) min_dh_bits = 2048;
+
 //! The largest prime, in bits, of a finite field Diffie-Hellman group
 //! that a client accepts in a ServerKeyExchange (TLS 1.2 and
 //! earlier). A larger group fails the handshake with a
@@ -284,7 +302,7 @@ mapping(int(508..511):Crypto.DH.Parameters) private_ffdhe_groups = ([]);
 //! @rfc{7919@}.
 //!
 //! @seealso
-//!   @[max_rsa_bits], @[max_dsa_bits]
+//!   @[min_dh_bits], @[max_rsa_bits], @[max_dsa_bits]
 int(0..) max_dh_bits = 8192;
 
 //! The largest RSA modulus, in bits, accepted in a certificate from

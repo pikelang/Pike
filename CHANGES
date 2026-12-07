@@ -1962,6 +1962,9 @@ o SSL
 
   - Peers' keys now have size limits, checked before the keys are used.
 
+  - TLS 1.2 clients now refuse Diffie-Hellman groups smaller than
+    SSL.Context()->min_dh_bits, 2048 by default.
+
   - Callbacks set with SSL.File()->set_nonblocking() while a handshake
     is in progress are now installed when it fails too, so the close
     callback is called.
