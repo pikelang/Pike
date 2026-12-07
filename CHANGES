@@ -1952,6 +1952,10 @@ o Standards.PEM, Standards.PKCS and Standards.X509
   and curves, and invalid RSA keys. Fixed PKCS.PFX decoding and X.509
   certificate date encoding for 2050 and later.
 
+  Standards.X509.verify_certificate_chain() now rejects certificates
+  whose signatureAlgorithm differs from the signature field of the
+  TBSCertificate.
+
 o Standards.URI
 
   URIs containing CR, LF or NUL are now rejected.

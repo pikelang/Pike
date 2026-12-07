@@ -1012,6 +1012,34 @@ test_any([[
   return 1;
 ]], 1)
 
+dnl The outer signatureAlgorithm must match the one in the TBSCertificate.
+test_any([[
+  Crypto.RSA key = Crypto.RSA()->generate_key(1024);
+  string root = Standards.X509.make_root_certificate(key, 3600,
+    ([ "commonName" : "Root" ]));
+  object rtbs = Standards.X509.decode_certificate(root);
+  mapping auth = ([ rtbs->subject->get_der() : rtbs->public_key ]);
+  string cert(Crypto.Hash inner) {
+    object tbs = Standards.X509.make_tbs(rtbs->subject,
+      key->pkcs_signature_algorithm_id(inner),
+      Standards.PKCS.Certificate.build_distinguished_name(
+        ([ "commonName" : "leaf" ])),
+      key->pkcs_public_key(), Standards.ASN1.Types.Integer(2), 3600);
+    // The outer signatureAlgorithm is SHA-256, as is the signature.
+    return Standards.X509.sign_tbs(tbs, key, Crypto.SHA256)->get_der();
+  };
+  mapping m = Standards.X509.verify_certificate_chain(
+    ({ cert(Crypto.SHA256) }), auth, 1);
+  if (!m->verified) return m + ([ "line" : __LINE__ ]);
+  m = Standards.X509.verify_certificate_chain(
+    ({ cert(Crypto.SHA512) }), auth, 1);
+  if (m->verified || (m->error_code != Standards.X509.CERT_INVALID))
+    return m + ([ "line" : __LINE__ ]);
+  if (Standards.X509.verify_certificate(cert(Crypto.SHA512), auth))
+    return __LINE__;
+  return 1;
+]], 1)
+
 test_true(mappingp(Standards.X509.load_authorities()))
 
 define(test_cert, ([[

@@ -1952,6 +1952,11 @@ mapping verify_certificate_chain(array(string|.PKCS.Signature.Signed) cert_chain
      }
      DBG("Adding %q to chain\n", tbs->subject_str());
 
+     // The signatureAlgorithm must be the same as the signature field
+     // in the TBSCertificate (RFC 5280 4.1.1.2).
+     if (tbs->algorithm->get_der() != cert->algorithm->get_der())
+        FATAL(CERT_INVALID);
+
      // This is the leaf or is needed to validate the previous certificate.
      last_issuer = tbs->issuer->get_der();
      chain_cert = ({ cert }) + chain_cert;
