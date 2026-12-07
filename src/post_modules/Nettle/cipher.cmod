@@ -918,6 +918,9 @@ PIKECLASS BufferedCipher
        *! will be verified to be correct, if possible. If not, zero is
        *! returned.
        *!
+       *! Empty data, with nothing buffered by @[crypt()], is invalid
+       *! padding in every mode.
+       *!
        *! @param method
        *! The type of padding that was applied to the original buffer.
        *! @int
@@ -940,6 +943,15 @@ PIKECLASS BufferedCipher
 	len = str->len + THIS->backlog_len;
 	if( len % THIS->block_size)
 	  Pike_error("Total data size must be integral numbers of blocks.\n");
+
+        /* Empty data holds no padding length or padding bytes, which
+         * is invalid padding in every mode.
+         */
+        if (!len) {
+          pop_n_elems(args);
+          push_int(0);
+          return;
+        }
 
 	if( method!=NULL )
 	{

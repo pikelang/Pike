@@ -31,6 +31,9 @@ o Nettle
   instead of throwing an error. PAD_ZERO no longer throws an error
   when the last byte is larger than the data.
 
+  unpad() of empty data, with nothing buffered by crypt(), now
+  returns 0 in every padding mode.
+
 o SSL
 
   - Invalid padding in CBC records now always gives a bad_record_mac
