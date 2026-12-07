@@ -1952,6 +1952,10 @@ o SSL
     message that doesn't verify now gets a decrypt_error alert, as
     RFC 5246 7.2.2 says.
 
+  - In TLS 1.2 ECDHE, clients and servers now refuse an X25519 or X448
+    public value of the wrong size with illegal_parameter
+    (RFC 8422 5.11, RFC 7748 6.1).
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing

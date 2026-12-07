@@ -299,8 +299,9 @@ protected object(Packet)|zero client_key_exchange_packet()
     ke->client_key_exchange_packet(packet_data, version);
 
   if (!premaster_secret) {
-    send_packet(alert(ALERT_fatal, ALERT_handshake_failure,
-		      "Invalid KEX.\n"));
+    send_packet(alert(ALERT_fatal,
+                      ke->failure_alert || ALERT_handshake_failure,
+                      "Invalid KEX.\n"));
     return 0;
   }
 
@@ -430,9 +431,9 @@ protected int send_certs()
 
   object(Packet)|zero key_exchange = client_key_exchange_packet();
 
-  if (key_exchange) {
-    send_packet(key_exchange);
-  }
+  // client_key_exchange_packet() has sent an alert if it failed.
+  if (!key_exchange) return -1;
+  send_packet(key_exchange);
 
   if(cert) {
     // We sent a certificate, so we should send the verification.

@@ -2581,7 +2581,7 @@ test_any_equal([[
        "dhe-psk-truncated": ({ SSL.Constants.ALERT_decode_error, 0 }),
 #if constant(Crypto.ECC.Curve)
        "ecdhe-psk": "done",
-       "ecdhe-psk-bad-point": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+       "ecdhe-psk-bad-point": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
        "ecdhe-psk-other-curve": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
        "ecdhe-rsa-other-curve": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
 #endif
@@ -2727,6 +2727,110 @@ test_any_equal([[
        ({ 0, SSL.Constants.ALERT_decrypt_error }),
        ({ SSL.Constants.ALERT_decrypt_error, 0 }),
        ({ 0, SSL.Constants.ALERT_decrypt_error }) }))
+
+dnl X25519 and X448 public values must have exactly the curve's size,
+dnl and an all-zero shared secret is refused (RFC 8422 5.11, RFC 7748
+dnl 6.1), with illegal_parameter, in the client (ServerKeyExchange
+dnl changed in transit, in an ECDHE-PSK suite where it isn't signed).
+test_any_equal([[
+  import SSL.Constants;
+  mapping res = ([]);
+#if constant(Crypto.ECC.Curve25519)
+  class Ctx {
+    inherit tls_ctx;
+    string(8bit) get_psk_hint() { return "hint"; }
+    string(8bit) get_psk_id(string(8bit)|void hint) { return "key id"; }
+    string(8bit)|zero get_psk(string(8bit) id)
+    {
+      return (id == "key id") ? "k" * 32 : 0;
+    }
+  };
+  int suite = TLS_ecdhe_psk_with_aes_128_cbc_sha;
+  function point(string p) {
+    return lambda(array(string) recs) {
+      return map(recs, lambda(string r) {
+          if (r[5] != HANDSHAKE_server_key_exchange) return r;
+          Stdio.Buffer b = Stdio.Buffer(r[9..]);
+          string body = sprintf("%2H%s%1H", b->read_hstring(2),
+                                b->read(3), p);
+          return sprintf("%c%2c%2H", PACKET_handshake, PROTOCOL_TLS_1_2,
+                         sprintf("%c%3H", HANDSHAKE_server_key_exchange,
+                                 body));
+        });
+    };
+  };
+  foreach(({ ({ GROUP_x25519, 32 }), ({ GROUP_x448, 56 }) }),
+          [int group, int size]) {
+    if (!ECC_CURVES[group]) continue;
+    foreach(([ "ok": 0,
+               "short": point("\x09" * (size - 1)),
+               "long": point("\x09" * (size + 1)),
+               "zero": point("\0" * size),
+               "one": point("\1" + "\0" * (size - 1)) ]);
+            string name; function change) {
+      object cctx = Ctx(), sctx = Ctx();
+      cctx->preferred_suites = sctx->preferred_suites = ({ suite });
+      cctx->ecc_curves = sctx->ecc_curves = ({ group });
+      string key = sprintf("%d-%s", group, name);
+      res[key] = "threw";
+      catch {
+        [object c, object s, int answered] =
+          tls_handshake(cctx, sctx, change);
+        res[key] = (c->state & CONNECTION_handshaking) ?
+          ({ cctx->alert, answered }) : "done";
+      };
+    }
+  }
+#endif
+  return res;
+]], ([
+#if constant(Crypto.ECC.Curve25519)
+     "29-ok": "done",
+     "29-short": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "29-long": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "29-zero": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "29-one": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+#endif
+   ]) + (SSL.Constants.ECC_CURVES[SSL.Constants.GROUP_x448] ? ([
+     "30-ok": "done",
+     "30-short": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "30-long": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "30-zero": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "30-one": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+   ]) : ([])))
+
+dnl The same in the server, for the ClientKeyExchange.
+test_any_equal([[
+  import SSL.Constants;
+  array res = ({});
+#if constant(Crypto.ECC.Curve25519)
+  foreach(({ ({ GROUP_x25519, 32 }), ({ GROUP_x448, 56 }) }),
+          [int group, int size]) {
+    if (!ECC_CURVES[group]) continue;
+    foreach(({ 0, "\x09" * (size - 1), "\x09" * (size + 1), "\0" * size,
+               "\1" + "\0" * (size - 1) }), string p) {
+      SSL.Session session = SSL.Session();
+      session->cipher_spec =
+        SSL.Cipher.lookup(TLS_ecdhe_rsa_with_aes_128_cbc_sha,
+                          PROTOCOL_TLS_1_2, 0, 512);
+      session->ecc_curves = ({ group });
+      object conn = class { mixed ke; }();
+      object ke = SSL.Cipher.KeyExchangeECDHE(SSL.Context(), session, conn,
+                                              PROTOCOL_TLS_1_2);
+      ke->server_key_params();
+      if (!p) p = (ECC_CURVES[group] * ECC_CURVES[group]->new_scalar(
+                     random_string))->encode();
+      mixed r = ke->got_client_key_exchange(Stdio.Buffer(sprintf("%1H", p)),
+                                            PROTOCOL_TLS_1_2);
+      res += ({ stringp(r) ? sizeof(r) : r });
+    }
+  }
+#endif
+  return res;
+]], (SSL.Constants.ECC_CURVES[SSL.Constants.GROUP_x25519] ?
+     ({ 32 }) + ({ SSL.Constants.ALERT_illegal_parameter }) * 4 : ({})) +
+    (SSL.Constants.ECC_CURVES[SSL.Constants.GROUP_x448] ?
+     ({ 56 }) + ({ SSL.Constants.ALERT_illegal_parameter }) * 4 : ({})))
 
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )

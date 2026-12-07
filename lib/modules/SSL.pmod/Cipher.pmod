@@ -373,6 +373,11 @@ class KeyExchange(object context, object session, object connection,
   //! Indicates whether the key exchange has failed due to bad MACs.
   int message_was_bad;
 
+  //! The alert to send when @[got_server_key_exchange()] or
+  //! @[client_key_exchange_packet()] fails, if not the default
+  //! @[ALERT_handshake_failure].
+  int(8bit)|zero failure_alert;
+
   //! @returns
   //!   Returns an @[Stdio.Buffer] with the
   //!   @[HANDSHAKE_server_key_exchange] payload.
@@ -525,7 +530,8 @@ class KeyExchange(object context, object session, object connection,
       connection->ke = UNDEFINED;
       // RFC 5246 7.2.2: A signature that doesn't verify gets
       // decrypt_error.
-      return struct ? connection->decrypt_error_alert() : -1;
+      if (struct) return connection->decrypt_error_alert();
+      return failure_alert || -1;
     }
     return 0;
   }
@@ -1296,6 +1302,13 @@ class KeyExchangeECDHE
     string premaster_secret = (point*secret)->get_x_str();
     secret = "";
 
+    // RFC 8422 5.11, RFC 7748 6.1: An all-zero X25519 or X448 shared
+    // secret comes from a public value of small order.
+    if (premaster_secret == "\0" * sizeof(premaster_secret)) {
+      failure_alert = ALERT_illegal_parameter;
+      return 0;
+    }
+
     packet_data->add_hstring(p->encode(), 1);
     return premaster_secret;
   }
@@ -1323,12 +1336,15 @@ class KeyExchangeECDHE
 
     string premaster_secret;
 
+    // The public value must be exactly the size the curve uses
+    // (RFC 8422 5.10, RFC 7748 5).
+    string(8bit) raw = data->read_hstring(1);
     Crypto.ECC.Curve.Point point;
     catch {
-      point = session->curve->Point(data->read_hbuffer(1));
+      point = session->curve->Point(raw);
     };
     if (!point)
-      return ALERT_decode_error;
+      return ALERT_illegal_parameter;
 
     // RFC 4492 5.10:
     // Note that this octet string (Z in IEEE 1363 terminology) as
@@ -1337,6 +1353,11 @@ class KeyExchangeECDHE
     // field; leading zeros found in this octet string MUST NOT be
     // truncated.
     premaster_secret = (point*secret)->get_x_str();
+
+    // RFC 8422 5.11, RFC 7748 6.1: An all-zero X25519 or X448 shared
+    // secret comes from a public value of small order.
+    if (premaster_secret == "\0" * sizeof(premaster_secret))
+      return ALERT_illegal_parameter;
 
     return premaster_secret;
   }
@@ -1370,15 +1391,18 @@ class KeyExchangeECDHE
       return 0;
     }
 
-    // Then the point.
+    // Then the point, which must be exactly the size the curve uses
+    // (RFC 8422 5.4, RFC 7748 5).
+    string(8bit) raw = input->read_hstring(1);
+    SSL3_DEBUG_MSG("Raw point: %O\n", raw);
     catch {
-      Stdio.Buffer sub = input->read_hbuffer(1);
-      SSL3_DEBUG_MSG("Raw point: %O\n", sub);
-      point = session->curve->Point(sub);
+      point = session->curve->Point(raw);
       SSL3_DEBUG_MSG("Point: %O\n", point);
     };
-    if (!point)
+    if (!point) {
+      failure_alert = ALERT_illegal_parameter;
       return 0;
+    }
 
     SSL3_DEBUG_MSG("input: %O\n", input);
     len = len - sizeof(input);
@@ -1449,7 +1473,7 @@ class KeyExchangeECDHEPSK
   {
     hint = input->read_hstring(2);
     if (!ECDHE::parse_server_key_exchange(input))
-      return ALERT_handshake_failure;
+      return failure_alert || ALERT_handshake_failure;
     return 0;
   }
 }
