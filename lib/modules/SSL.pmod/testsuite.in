@@ -2147,6 +2147,49 @@ test_any_equal([[
 #endif
 ]], ({ ({ "done", 1, 1 }) }) * 8)
 
+dnl Callbacks set with set_nonblocking() during a handshake that then
+dnl fails are installed, and the close callback is called: the client
+dnl refuses the server's certificate, or the server has no certificate
+dnl for the client's server name.
+test_any_equal([[
+  object key = Crypto.RSA();
+  key->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "other.example" ]));
+  array res = ({});
+  foreach(({ "client refuses", "server refuses" }), string mode) {
+    SSL.Context sctx = SSL.Context();
+    if (mode == "server refuses")
+      sctx->add_cert(key, ({ cert }));
+    else
+      sctx->add_cert(key, ({ cert }), ({ "*" }));
+    SSL.Context cctx = SSL.Context();
+    if (mode == "client refuses") {
+      cctx->verify_certificates = 1;
+      cctx->require_trust = 1;
+    }
+    object a = Stdio.File();
+    object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+    SSL.File server = SSL.File(a, sctx);
+    SSL.File client = SSL.File(b, cctx);
+    server->set_nonblocking(0, 0, 0);
+    server->accept();
+    client->set_nonblocking(0, 0, 0);
+    client->connect("localhost");
+    int closed, errno;
+    client->set_nonblocking(0, 0, lambda() {
+        closed++;
+        errno = client->errno();
+      });
+    for (int i = 0; !closed && (i < 50); i++) Pike.DefaultBackend(0.1);
+    res += ({ ({ mode, closed, errno ? "errno" : "no errno" }) });
+    catch { client->close(); };
+    catch { server->close(); };
+  }
+  return res;
+]], ({ ({ "client refuses", 1, "errno" }),
+       ({ "server refuses", 1, "errno" }) }))
+
 test_do( add_constant("S") )
 
 END_MARKER

@@ -91,6 +91,10 @@ o SSL
   - A certificate from the peer that can't be decoded now gives a
     fatal bad_certificate alert.
 
+  - Callbacks set with SSL.File()->set_nonblocking() while a handshake
+    is in progress are now installed when it fails too, so the close
+    callback is called.
+
   - A ServerKeyExchange or CertificateVerify signature or a Finished
     message that doesn't verify now gets a decrypt_error alert, as
     RFC 5246 7.2.2 says (handshake_failure in SSL 3.0).

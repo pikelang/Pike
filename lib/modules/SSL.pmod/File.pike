@@ -1256,6 +1256,18 @@ protected void internal_poll()
   if (!conn) return;
   SSL3_DEBUG_MSG("poll: %s\n", conn->describe_state());
 
+  // Callbacks set during the handshake are installed when it is done
+  // (see set_nonblocking()). Install them when it has failed too, so
+  // that the failure reaches the close and write callbacks.
+  if ((d_read_callback || d_write_callback || d_close_callback) &&
+      (!SSL_HANDSHAKING || (conn->state & CONNECTION_failing))) {
+    SSL3_DEBUG_MSG("poll: Handshake over, installing deferred callbacks.\n");
+    if (d_read_callback) read_callback = d_read_callback;
+    if (d_write_callback) write_callback = d_write_callback;
+    if (d_close_callback) close_callback = d_close_callback;
+    d_read_callback = d_write_callback = d_close_callback = 0;
+  }
+
   if (conn->state & CONNECTION_failing) {
     // Fatal alert received from or sent to the peer.
     if (conn->state & CONNECTION_local_fatal) {
