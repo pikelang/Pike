@@ -2499,6 +2499,12 @@ test_eval_error(RSA_N->sec_decrypt(RSA_ENC("hello"), 5,
                                    lambda(int n) { return "x"; }))
 test_eval_error(RSA_N->decrypt(RSA_ENC("hello"),
                                lambda(int n) { return ""; }))
+dnl Fail during the blinding request, after supplying the replacement.
+test_eval_error(RSA_N->sec_decrypt(RSA_ENC("hello"), 5,
+                                  lambda(int n) {
+                                    if (n == 5) return "xxxxx";
+                                    error("Blinding callback failed.\n");
+                                  }))
 test_do(add_constant("RSA_X"))
 test_do(add_constant("RSA_N"))
 test_do(add_constant("RSA_ENC"))
