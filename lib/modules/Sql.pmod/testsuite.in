@@ -275,6 +275,74 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
 ]])
 ]])
 
+dnl Closing a connection that the server ends at the same time should
+dnl not fail: four threads each open 100 connections and close each
+dnl after 0-2 ms, while another connection ends it with
+dnl pg_terminate_backend(). In a child process with a watchdog, up to
+dnl five times: without the fix close() fails in about half of the
+dnl runs, so this catches it about 97 times in 100. Needs
+dnl PIKE_TEST_PGSQL_URL.
+cond([[!all_constants()->OMIT_SLOW_TESTS]], [[
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any([[
+    string child = #{
+      string url = getenv("PIKE_TEST_PGSQL_URL");
+      Thread.Thread(lambda() {
+          sleep(60);
+          werror("hung\n");
+          _exit(3);
+        });
+      map(enumerate(4), lambda(int id) {
+          return Thread.Thread(lambda() {
+              Random.Deterministic rnd = Random.Deterministic(id + 1);
+              object killer = Sql.Sql(url);
+              for (int i = 0; i < 100; i++) {
+                object db;
+                Thread.Thread k;
+                // Errors before the close are expected: the server may
+                // end the connection at any time.
+                catch {
+                  db = Sql.Sql(url);
+                  int pid =
+                    (int)db->query("SELECT pg_backend_pid() AS p")[0]->p;
+                  k = Thread.Thread(lambda() {
+                      catch {
+                        killer->query("SELECT pg_terminate_backend(" +
+                                      pid + ")");
+                      };
+                    });
+                  sleep(rnd->random(2000) / 1000000.0);
+                };
+                if (db) {
+                  mixed err = catch { db->close(); };
+                  if (err) werror("error: %s", describe_error(err));
+                }
+                if (k) k->wait();
+              }
+            });
+        })->wait();
+      _exit(0);
+    #};
+    string res;
+    for (int run = 0; run < 5 && !res; run++) {
+      mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", child }));
+      // Only errors from close(), the backtraces of errors in close()
+      // from a destructor, and hangs count: the connections print the
+      // server's message when they end, and debug builds may print
+      // diagnostics too.
+      array(string) bad = filter(r->stderr / "\n", lambda(string l) {
+          return has_prefix(l, "error: ") || has_suffix(l, "->close()") ||
+            l == "hung";
+        });
+      if (r->exitcode || sizeof(bad))
+        res = sprintf("run %d: exit %d: %s", run + 1, r->exitcode,
+                      bad * "\n");
+    }
+    return res;
+  ]], 0)
+]])
+]])
+
 dnl Sql.pgsql connections opened from four threads at once should each
 dnl answer their first query right, without errors or hangs: 200
 dnl connections in a child process with a watchdog, up to five times.

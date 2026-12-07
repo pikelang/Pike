@@ -2943,17 +2943,30 @@ class proxy {
     throwdelayederror(this);
     {
       Thread.MutexKey lock;
-      if (unnamedstatement && !termlock)
-        termlock = unnamedstatement->lock(1);
-      foreach (c->runningportals; Result result; )
-        if (result->_state < CLOSED)
-          catch(result->status_command_complete());
-      if (c)				// Prevent trivial backtraces
-        c->close();
-      if (unnamedstatement)
-        lock = unnamedstatement->lock(1);
-      if (c)
-        c->purge();
+      // The processing thread may clear unnamedstatement, and purge and
+      // destruct c, at any time.
+      MUTEX us = unnamedstatement;
+      mixed err;
+      if (us && !termlock)
+        termlock = us->lock(1);
+      err = catch {
+        foreach (c->runningportals; Result result; )
+          if (result->_state < CLOSED)
+            catch(result->status_command_complete());
+        if (c)				// Prevent trivial backtraces
+          c->close();
+      };
+      if (err && c)
+        throw(err);
+      us = unnamedstatement;
+      if (us)
+        lock = us->lock(1);
+      err = catch {
+        if (c)
+          c->purge();
+      };
+      if (err && c)
+        throw(err);
     }
     destruct(waitforauthready);
   }
