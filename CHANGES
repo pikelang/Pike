@@ -56,6 +56,11 @@ o SSL
     from the ClientHello. A message of 0 or 1 bytes, or a ciphertext
     starting with a zero byte, threw an error.
 
+o Standards.X509
+
+  Certificates with a repeated extension (RFC 5280 4.2), or an extension
+  entry that is not a valid Extension, can no longer be decoded.
+
 o Runtime
 
   - Fixed issue where the return value for a function could get lost
