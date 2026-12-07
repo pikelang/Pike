@@ -24,6 +24,23 @@ o Concurrent.Future
   delay() now preserves an explicitly assigned backend throughout its
   internal callback chain, avoiding a dependency on the default backend.
 
+o Protocols.HTTP
+
+  HTTPS requests made with Protocols.HTTP.Query, and so with the
+  Protocols.HTTP functions, Protocols.HTTP.Session and Web.Crawler, now
+  verify the server by default: they fail unless the server's
+  certificate is issued by a certificate authority in the system's trust
+  store (Standards.X509.load_authorities()) and is for the requested
+  host name.
+
+  This can break requests to servers with self-signed certificates
+  or certificates from an internal authority. To get the old
+  behaviour, set Query()->context to a plain SSL.Context(), which
+  doesn't verify the server.
+
+  thread_request() now sends the server name for HTTPS, and requests
+  through a proxy send the server's name instead of the proxy's.
+
 o Nettle
 
   The unpad() method of cipher Buffer states now returns 0 for a
