@@ -2298,42 +2298,62 @@ array test_hello_retry_request_ccs()
 #endif
 
 #if constant(Crypto.ECC.Curve25519)
-// A client connection that remembers the first fatal alert it sends.
+// A client connection that remembers the first fatal alert it sends,
+// and the first alert it receives.
 class AlertClient
 {
   inherit SSL.ClientConnection;
   int sent_alert = -1;
+  int got_alert = -1;
   SSL.Alert alert(int(1..2) level, int(8bit) description,
                   string|void message)
   {
     if ((level == ALERT_fatal) && (sent_alert < 0)) sent_alert = description;
     return ::alert(level, description, message);
   }
+  int(-1..1) handle_alert(int level, int description)
+  {
+    if (got_alert < 0) got_alert = description;
+    return ::handle_alert(level, description);
+  }
 }
 
-// A server connection that remembers the first fatal alert it sends.
+// A server connection that remembers the first fatal alert it sends,
+// and the first alert it receives.
 class AlertServer
 {
   inherit SSL.ServerConnection;
   int sent_alert = -1;
+  int got_alert = -1;
   SSL.Alert alert(int(1..2) level, int(8bit) description,
                   string|void message)
   {
     if ((level == ALERT_fatal) && (sent_alert < 0)) sent_alert = description;
     return ::alert(level, description, message);
+  }
+  int(-1..1) handle_alert(int level, int description)
+  {
+    if (got_alert < 0) got_alert = description;
+    return ::handle_alert(level, description);
   }
 }
 
 // A TLS 1.3 server that leaves the handshake messages of the types in
 // @[omit] out of its flight and its transcript, so its Finished is
-// valid for what it sends.
+// valid for what it sends, and changes the last byte of those of the
+// types in @[corrupt].
 class OmittingServer
 {
-  inherit SSL.ServerConnection;
+  inherit AlertServer;
   multiset(int) omit = (<>);
+  multiset(int) corrupt = (<>);
   protected multiset(object) omitted = (<>);
   SSL.Packet handshake_packet(int(8bit) type, mixed data)
   {
+    if (corrupt[type]) {
+      data = (string(8bit))data;
+      data[-1] ^= 1;
+    }
     if (!omit[type]) return ::handshake_packet(type, data);
     SSL.Packet p = SSL.Packet(version, PACKET_handshake,
                               sprintf("%1c%3H", type, (string(8bit))data));
@@ -2522,6 +2542,80 @@ array test_downgrade_sentinel()
   client->got_data(drain(server));
   exchange(client, SSL.ServerConnection(tls12_ctx));
   return res + ({ outcome(client) });
+}
+#endif
+
+#if constant(Crypto.ECC.Curve25519)
+// RFC 8446 5 and 6: once the ServerHello is sent, a TLS 1.3 client
+// and server protect their alerts with the keys that the peer reads
+// with, so that it gets them.
+array test_alerts_after_server_hello_1_3()
+{
+  object ca_key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  string ca = Standards.X509.make_root_certificate(
+    ca_key, 3600, ([ "commonName": "CA" ]));
+  object key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  string cert = Standards.X509.make_site_certificate(
+    Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+    ([ "commonName": "localhost" ]));
+  object other_key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  string other = Standards.X509.make_selfsigned_certificate(
+    other_key, 3600, ([ "commonName": "localhost" ]));
+  // "received" if the alert that @[from] sent reached @[to].
+  string received(object from, object to) {
+    to->got_data(drain(from));
+    if ((from->sent_alert >= 0) && (to->got_alert == from->sent_alert))
+      return "received";
+    return sprintf("sent %d, received %d", from->sent_alert, to->got_alert);
+  };
+  array res = ({});
+
+  // Alerts from the client: an untrusted certificate, no
+  // CertificateVerify, a bad CertificateVerify, a bad Finished.
+  SSL.Context client_ctx = SSL.Context();
+  client_ctx->auth_level = AUTHLEVEL_require;
+  client_ctx->set_trusted_issuers(({ ({ ca }) }));
+  foreach(({ ({ 1, (<>), (<>) }),
+             ({ 0, (< HANDSHAKE_certificate_verify >), (<>) }),
+             ({ 0, (<>), (< HANDSHAKE_certificate_verify >) }),
+             ({ 0, (<>), (< HANDSHAKE_finished >) }) }),
+          [int untrusted, multiset(int) omit, multiset(int) corrupt]) {
+    SSL.Context server_ctx = SSL.Context();
+    if (untrusted) server_ctx->add_cert(other_key, ({ other }));
+    else server_ctx->add_cert(key, ({ cert, ca }));
+    AlertClient client = AlertClient(client_ctx, "localhost");
+    OmittingServer server = OmittingServer(server_ctx);
+    server->omit = omit;
+    server->corrupt = corrupt;
+    exchange(client, server);
+    res += ({ received(client, server) });
+  }
+
+  // A bad Finished while the server reads early data.
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({ cert, ca }));
+  server_ctx->accept_early_data = 1;
+  server_ctx->max_early_data_size = 1024;
+  client_ctx = SSL.Context();
+  AlertClient client = AlertClient(client_ctx, "localhost");
+  OmittingServer server = OmittingServer(server_ctx);
+  exchange(client, server);
+  client->got_data(drain(server));
+  client = AlertClient(client_ctx, "localhost", client->session, "early");
+  server = OmittingServer(server_ctx);
+  server->corrupt = (< HANDSHAKE_finished >);
+  exchange(client, server);
+  res += ({ client->early_data_accepted_1_3, received(client, server) });
+
+  // An alert from the server, after its Finished: no client
+  // certificate.
+  server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({ cert, ca }));
+  server_ctx->auth_level = AUTHLEVEL_require;
+  client = AlertClient(SSL.Context(), "localhost");
+  server = OmittingServer(server_ctx);
+  exchange(client, server);
+  return res + ({ received(server, client) });
 }
 #endif
 
@@ -2932,6 +3026,12 @@ int main()
                 ALERT_illegal_parameter, "done",
                 ALERT_illegal_parameter, "done",
                 ALERT_illegal_parameter }));
+#endif
+#if constant(Crypto.ECC.Curve25519)
+  test_equal("TLS 1.3 alerts after the ServerHello",
+             test_alerts_after_server_hello_1_3,
+             ({ "received", "received", "received", "received",
+                1, "received", "received" }));
 #endif
 #if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
   test_equal("X25519MLKEM768 key shares", test_x25519mlkem768_key_shares,

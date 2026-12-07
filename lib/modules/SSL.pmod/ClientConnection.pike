@@ -65,6 +65,10 @@ int(0..1) early_data_sent_1_3;
 //! incrementing) read-state counter for this key.
 protected object(State)|zero early_data_write_state_1_3;
 
+//! TLS 1.3: the @[State] for what we send under the client handshake
+//! traffic secret, set up when the ServerHello arrives.
+protected object(State)|zero handshake_write_state_1_3;
+
 protected string _sprintf(int t)
 {
   if (t == 'O') return sprintf("SSL.ClientConnection(%s)", describe_state());
@@ -1088,6 +1092,17 @@ protected int(-1..0) got_server_hello_1_3(int server_key_share_group,
   // Finished.
   current_read_state =
     new_traffic_state([string(8bit)]key_schedule->server_handshake_traffic_secret, 0);
+  // Our Certificate, CertificateVerify and Finished are sent under the
+  // handshake traffic secret. An alert sent before them is protected
+  // too (RFC 8446 5 and 6), with the key the server reads with: the
+  // handshake traffic secret, or the early data key while the server
+  // may have accepted early data (until our EndOfEarlyData, RFC 8446
+  // 4.5).
+  handshake_write_state_1_3 =
+    new_traffic_state([string(8bit)]key_schedule->client_handshake_traffic_secret, 1);
+  current_write_state =
+    (early_data_sent_1_3 && selected_psk && !got_hello_retry_request) ?
+    early_data_write_state_1_3 : handshake_write_state_1_3;
 
   handshake_state = STATE_wait_for_peer;
   return 0;
@@ -1237,6 +1252,8 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
         // Other EncryptedExtensions contents (ALPN-ack etc.) unhandled,
         // as before.
       }
+      if (!early_data_accepted_1_3)
+        current_write_state = handshake_write_state_1_3;
       add_handshake_message(raw);
       next_server_message_1_3 =
         reuse ? HANDSHAKE_finished : HANDSHAKE_certificate;
@@ -1295,11 +1312,11 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
         // transcript, via handshake_packet()'s usual side effect)
         // *before* the client's own Finished -- and, unlike Finished,
         // it's still encrypted under client_early_traffic_secret, not
-        // client_handshake_traffic_secret (that switch happens right
-        // after this, below) -- hence send_packet() with an
-        // explicitly-bound write state here, not send_packet_1_3()
-        // (which would bind to whatever current_write_state is right
-        // now, the wrong key). Reuses the *same* State object the
+        // client_handshake_traffic_secret (which current_write_state
+        // is switched to right after this) -- hence send_packet()
+        // with an explicitly-bound write state here, not
+        // send_packet_1_3() (which would bind to current_write_state,
+        // the wrong key). Reuses the *same* State object the
         // early-data records themselves were sent under (see
         // early_data_write_state_1_3's doc comment) rather than
         // building a fresh one from the same secret, so its AEAD
@@ -1307,12 +1324,8 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
         Packet eoed = handshake_packet(HANDSHAKE_end_of_early_data, "");
         eoed->bound_write_state = early_data_write_state_1_3;
         send_packet(eoed, PRI_urgent);
+        current_write_state = handshake_write_state_1_3;
       }
-
-      // Our Certificate, CertificateVerify and Finished are sent
-      // under the handshake traffic secret.
-      current_write_state =
-        new_traffic_state([string(8bit)]key_schedule->client_handshake_traffic_secret, 1);
 
       if (certificate_request_schemes_1_3)
         send_client_certificate_1_3();
