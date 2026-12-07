@@ -47,6 +47,12 @@ o SSL
     Without verify_certificates it completed the handshake without a
     client certificate, and with it it sent bad_certificate.
 
+  - TLS servers now handle the RSA ClientKeyExchange as RFC 5246
+    7.4.7.1 describes: a message that doesn't decrypt to 48 bytes
+    gives a random premaster secret, and the version always comes
+    from the ClientHello. A message of 0 or 1 bytes, or a ciphertext
+    starting with a zero byte, threw an error.
+
 o Runtime
 
   - Fixed issue where the return value for a function could get lost

@@ -580,19 +580,28 @@ class KeyExchangeRSA
     string rest = "";
     if(version >= PROTOCOL_TLS_1_0)
       sscanf(data, "%2H%s", data, rest);
+
+    // RFC 5246 7.4.7.1: If the decryption fails, or the message is not
+    // 48 bytes long, go on with a random premaster secret instead, and
+    // always use the version from the ClientHello. Any of these errors
+    // then shows at the Finished message.
+    string invalid_premaster_secret = context->random(48);
+
+    // The ciphertext may start with zero bytes, which decrypt() wants
+    // left out.
+    int zeros;
+    while ((zeros < sizeof(data)) && !data[zeros]) zeros++;
+
     // Decrypt, even when we know data is incorrect, for time invariance.
-    premaster_secret = (temp_key || session->private_key)->decrypt(data) ||
-      "xx";
+    premaster_secret = "";
+    catch {
+      premaster_secret =
+        (temp_key || session->private_key)->decrypt(data[zeros..]) || "";
+    };
 
     SSL3_DEBUG_MSG("premaster_secret: %O\n", premaster_secret);
 
-    // We want both branches to execute in equal time (ignoring
-    // SSL3_DEBUG in the hope it is never on in production).
-    // Workaround documented in RFC 2246.
-    if ( `+( sizeof(rest),
-             (sizeof(premaster_secret) != 48),
-             (premaster_secret[0] != 3),
-             (premaster_secret[1] != (client_version & 0xff)) ))
+    if ( `+( sizeof(rest), (sizeof(premaster_secret) != 48) ))
     {
       /* To avoid the chosen ciphertext attack discovered by Daniel
        * Bleichenbacher, it is essential not to send any error
@@ -600,28 +609,21 @@ class KeyExchangeRSA
        * Finished-message (or some other invalid message) has been
        * received.
        */
-      /* Also checks for version roll-back attacks.
-       */
 #ifdef SSL3_DEBUG
       werror("SSL.ServerConnection: Invalid premaster_secret! "
 	     "A chosen ciphertext attack?\n");
-      if (premaster_secret && sizeof(premaster_secret) > 2) {
-	werror("SSL.ServerConnection: Strange version (%d.%d) detected in "
-	       "key exchange message (expected %d.%d).\n",
-	       premaster_secret[0], premaster_secret[1],
-	       client_version>>8, client_version & 0xff);
-      }
 #endif
 
-      premaster_secret = context->random(48);
+      premaster_secret = invalid_premaster_secret;
       message_was_bad = 1;
       connection->ke = UNDEFINED;
 
     } else {
-      string timing_attack_mitigation = context->random(48);
       message_was_bad = 0;
       connection->ke = this;
     }
+
+    premaster_secret = sprintf("%2c", client_version) + premaster_secret[2..];
 
     return derive_master_secret(premaster_secret, client_random, server_random,
 				version);

@@ -1639,6 +1639,55 @@ test_any_equal([[
 ]], ({ "done", "done", SSL.Constants.ALERT_handshake_failure,
        SSL.Constants.ALERT_handshake_failure }))
 
+dnl The server side of the RSA key exchange follows RFC 5246 7.4.7.1:
+dnl a message that doesn't decrypt to 48 bytes gives a random
+dnl premaster secret, and the version always comes from the
+dnl ClientHello.
+test_any_equal([[
+  object rsa = Crypto.RSA();
+  rsa->generate_key(1024);
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->private_key = rsa;
+  object conn = class { mixed ke; }();
+  class KE {
+    inherit SSL.Cipher.KeyExchangeRSA;
+    string premaster_secret;
+    string derive_master_secret(string secret, string client_random,
+                                string server_random, int version)
+    {
+      premaster_secret = secret;
+      return "master secret";
+    }
+  };
+  string kex(string ciphertext) {
+    object ke = KE(ctx, session, conn, 0x0303);
+    if (catch {
+        ke->server_derive_master_secret(sprintf("%2H", ciphertext),
+                                        "", "", 0x0303);
+      }) return "error";
+    return ke->premaster_secret;
+  };
+  int k = (rsa->get_n()->size(2) + 7) / 8;
+  string r = random_string(46);
+  string good = kex(rsa->encrypt("\3\3" + r));
+  // A ciphertext that starts with a zero byte, as TLS sends it.
+  string c = "";
+  for (int i = 0; (sizeof(c) != k - 1) && (i < 10000); i++)
+    c = rsa->encrypt("\3\3" + r);
+  string zero = kex("\0" + c);
+  array res = ({ good == "\3\3" + r, zero == "\3\3" + r,
+                 kex(rsa->encrypt("\3\1" + r)) == "\3\3" + r });
+  foreach(({ kex(rsa->encrypt("\3\3" + r[1..])),
+             kex(rsa->encrypt("\3\3" + r + "x")),
+             kex(rsa->encrypt("")), kex(rsa->encrypt("x")),
+             kex(rsa->encrypt("\3\3" + r)[1..]) }), string bad) {
+    res += ({ sizeof(bad) == 48, has_prefix(bad, "\3\3"),
+              bad != "\3\3" + r });
+  }
+  return res;
+]], ({ 1 }) * 18)
+
 test_do( add_constant("S") )
 
 END_MARKER
