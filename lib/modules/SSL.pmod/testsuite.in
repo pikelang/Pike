@@ -2378,4 +2378,32 @@ test_any_equal([[
 
 test_do( add_constant("ssl_cert_swap") )
 
+dnl A TLS 1.2 client refuses DH parameters in a ServerKeyExchange with
+dnl an even p, or with g outside 1 < g < p - 1.
+test_any_equal([[
+  import SSL.Constants;
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->cipher_spec =
+    SSL.Cipher.lookup(TLS_dhe_rsa_with_aes_128_cbc_sha, PROTOCOL_TLS_1_2,
+                      ctx->signature_algorithms, 512);
+  session->ffdhe_groups = ctx->ffdhe_groups;
+  object conn = class { mixed ke; }();
+  int accepted(Gmp.mpz p, Gmp.mpz g) {
+    object ke = SSL.Cipher.KeyExchangeDHE(ctx, session, conn,
+                                          PROTOCOL_TLS_1_2);
+    Stdio.Buffer b = Stdio.Buffer();
+    b->add_hint(p, 2);
+    b->add_hint(g, 2);
+    b->add_hint(Gmp.mpz(4), 2);
+    return !!ke->parse_server_key_exchange(b);
+  };
+  Gmp.mpz p = FFDHE_GROUPS[GROUP_ffdhe2048]->p;
+  Gmp.mpz p2 = Crypto.DH.MODPGroup14->p;
+  return ({ accepted(p, Gmp.mpz(2)), accepted(p2, Gmp.mpz(2)),
+            accepted(p + 1, Gmp.mpz(2)), accepted(p2 + 1, Gmp.mpz(2)),
+            accepted(p, Gmp.mpz(0)), accepted(p, Gmp.mpz(1)),
+            accepted(p, p - 1), accepted(p, p) });
+]], ({ 1, 1, 0, 0, 0, 0, 0, 0 }))
+
 END_MARKER
