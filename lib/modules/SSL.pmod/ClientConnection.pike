@@ -33,6 +33,9 @@ protected Cipher.KeyShareSecret|zero client_key_share_secret;
 //! HelloRetryRequest, since a client MUST abort on a second one.
 protected int(0..1) got_hello_retry_request;
 
+//! Set when our latest @[client_hello()] offered TLS 1.3.
+protected int(0..1) offered_tls13;
+
 //! TLS 1.3 (@rfc{8446:4.2.11@}): the hash of the PSK offered in our
 //! latest @[client_hello()], or zero if it offered none.
 protected Crypto.Hash|zero offered_psk_hash_1_3;
@@ -170,6 +173,7 @@ protected Packet client_hello(string(8bit)|void server_name,
                     array(int) info = [array(int)]CIPHER_SUITES[s];
                     return info && (info[0] == KE_tls13);
                   }));
+  offered_tls13 = !!offering_tls13;
 
   Buffer extensions = Buffer();
 
@@ -1673,6 +1677,23 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
       // client MUST abort the handshake.
       COND_FATAL(missing_secure_renegotiation, ALERT_handshake_failure,
                  "Missing secure renegotiation extension.\n");
+
+      if (version < PROTOCOL_TLS_1_3) {
+        // RFC 8446 4.1.4: the version selected by a HelloRetryRequest
+        // must not change.
+        COND_FATAL(got_hello_retry_request, ALERT_illegal_parameter,
+                   "Version changed after HelloRetryRequest.\n");
+        // RFC 8446 4.1.3: a server that supports TLS 1.3 but
+        // negotiated an earlier version ends its random with "DOWNGRD"
+        // and 1 or 0, which a client that offered TLS 1.3 refuses. Not
+        // checked in a renegotiation, which keeps the version (RFC
+        // 8446 4.1.2).
+        string(8bit) tail = ([string(8bit)]server_random)[24..];
+        COND_FATAL(offered_tls13 && !sizeof(client_verify_data) &&
+                   ((tail == "DOWNGRD\1") || (tail == "DOWNGRD\0")),
+                   ALERT_illegal_parameter,
+                   "Downgrade signal in the server random.\n");
+      }
 
       if (version >= PROTOCOL_TLS_1_3) {
         // See SSL.ServerConnection->reply_new_session_1_3(): TLS 1.3's
