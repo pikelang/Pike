@@ -19,6 +19,11 @@ o Crypto.RSA
   a peer could make signature verification kill the process with
   SIGFPE.
 
+o Crypto.DH
+
+  Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
+  validates its parameters, to avoid killing the process with SIGFPE.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in
