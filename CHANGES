@@ -10,6 +10,15 @@ o Gmp
   the value has no inverse modulo the modulo. GMP raised SIGFPE for
   these arguments, which killed the process.
 
+o Crypto.RSA
+
+  Crypto.RSA.State()->set_public_key() now throws an error for a
+  negative exponent, which isn't an RSA exponent (RFC 8017 3.1), and
+  Standards.PKCS.RSA.parse_public_key() returns 0 for it, so
+  certificates with such keys don't decode. A negative exponent from
+  a peer could make signature verification kill the process with
+  SIGFPE.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in

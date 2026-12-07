@@ -533,6 +533,33 @@ test_false( RSA->raw_verify("fl\0rpzputt",RSA->raw_sign("fl\0rpzprutt")) )
 test_eq( RSA->decrypt(RSA->encrypt("fl\0rpzprutt")), "fl\0rpzprutt" )
 test_eq( RSA->key_size(), 512 )
 test_true( RSA->public_key_equal(RSA) )
+
+dnl set_public_key() refuses a negative exponent, which isn't an RSA
+dnl exponent (RFC 8017 3.1), and keeps the old key.
+test_any_equal([[
+  object r = Crypto.RSA()->set_public_key(RSA->get_n(), RSA->get_e());
+  return ({ !catch { Crypto.RSA()->set_public_key(RSA->get_n(), 65537); },
+            !catch { Crypto.RSA()->set_public_key(RSA->get_n(), -65537); },
+            !catch { r->set_public_key(RSA->get_n() + 2, -3); },
+            r->public_key_equal(RSA) });
+]], ({ 1, 0, 0, 1 }))
+
+dnl A key with a negative exponent that bypasses set_public_key()
+dnl doesn't verify signatures, and refuses to encrypt. The modulo is a
+dnl multiple of 3 and the signature 3, which has no inverse.
+test_any_equal([[
+  class Bad {
+    inherit Crypto.RSA.State;
+    this_program set(Gmp.mpz nn, Gmp.mpz ee) {
+      n = nn; e = ee; size = n->size(256); return this;
+    }
+  };
+  object b = Bad()->set(3 * RSA->get_n(), Gmp.mpz(-65537));
+  string sig = sprintf("%*c", b->get_n()->size(256), 3);
+  return ({ b->pkcs_verify("m", Crypto.SHA256, sig),
+            b->raw_verify("m", Gmp.mpz(3)),
+            !!catch { b->encrypt("m"); } });
+]], ({ 0, 0, 1 }))
 test_false( RSA->public_key_equal(Crypto.RSA()->generate_key(512)) )
 
 test_do( RSA->set_random(random_string); )
