@@ -1007,6 +1007,17 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
 	   while(sizeof(certs_struct))
 	     certs += ({ certs_struct->get_var_string(3) });
 
+           // RFC 5246 7.4.6: Without client certificates the server
+           // either goes on without client authentication or sends a
+           // fatal handshake_failure alert. AUTHLEVEL_require means
+           // the latter, whether verify_certificates is set or not.
+           if (!sizeof(certs) &&
+               (context->auth_level >= AUTHLEVEL_require)) {
+             send_packet(alert(ALERT_fatal, ALERT_handshake_failure,
+                               "Certificate required.\n"));
+             return -1;
+           }
+
 	   if( !verify_certificate_chain(certs) )
 	   {
 	     send_packet(alert(ALERT_fatal, ALERT_bad_certificate,

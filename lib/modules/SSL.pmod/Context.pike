@@ -637,6 +637,10 @@ void configure_suite_b(int(128..)|void min_keylength,
 //! Policy for client authentication. One of
 //! @[SSL.Constants.AUTHLEVEL_none], @[SSL.Constants.AUTHLEVEL_ask]
 //! and @[SSL.Constants.AUTHLEVEL_require].
+//!
+//! With @[SSL.Constants.AUTHLEVEL_require] a server rejects clients
+//! that send no certificate. Whether the certificates that are sent
+//! are checked is controlled by @[verify_certificates].
 int auth_level;
 
 //! Array of authorities that are accepted for client certificates.

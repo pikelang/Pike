@@ -41,6 +41,12 @@ o SSL
     bad_record_mac, are now sent to the peer. They were queued but
     not sent.
 
+  - A server with auth_level AUTHLEVEL_require now answers a client
+    that sends no certificate with a handshake_failure alert, as RFC
+    5246 7.4.6 allows, also when verify_certificates is not set.
+    Without verify_certificates it completed the handshake without a
+    client certificate, and with it it sent bad_certificate.
+
 o Runtime
 
   - Fixed issue where the return value for a function could get lost
