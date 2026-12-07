@@ -82,6 +82,12 @@ enum CLOSE_STATUS {
 
     //!
     CLOSE_UNEXPECTED,
+
+    //! The TLS handshake of a @expr{wss://@} connection failed, eg
+    //! because the server's certificate couldn't be verified
+    //! (@rfc{6455:7.4.1@}). Only given to @[Connection.onclose], never
+    //! sent in a close frame.
+    CLOSE_TLS = 1015,
 };
 
 //! WebSocket RSV extension bits.
@@ -609,7 +615,9 @@ class Connection {
     //!
     function(Frame, mixed:void) onmessage;
 
-    //! This callback will be called once the WebSocket has been closed.
+    //! This callback will be called once the WebSocket has been closed,
+    //! or when @[connect()] fails. The reason is @[CLOSE_TLS] if the TLS
+    //! handshake of a @expr{wss://@} connection failed.
     //! No more frames can be sent or will be received after the close
     //! event has been triggered.
     //! This happens either when receiving a frame initiating the close
@@ -851,9 +859,16 @@ class Connection {
     }
 
     protected void websocket_closed() {
+        CLOSE_STATUS reason = 0;
+        // A wss:// connection closed before its TLS handshake was done.
+        if ((state == CONNECTING) && stream && stream->query_connection) {
+            object conn = stream->query_connection();
+            if (!conn || (conn->state & SSL.Constants.CONNECTION_handshaking))
+                reason = CLOSE_TLS;
+        }
         if (stream) destruct(stream);
         // if this is the end of a proper close handshake, this wont do anything
-        close_event(0);
+        close_event(reason);
         WS_WERR(2, "closed\n");
     }
 

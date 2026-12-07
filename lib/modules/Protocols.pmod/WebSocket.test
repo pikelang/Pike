@@ -260,26 +260,30 @@ void run_tests()
       ws_uri->scheme = "wss";
 
       // The port's certificate is self-signed, so a client with the
-      // default context refuses it: the TLS handshake fails with a
-      // fatal alert from the client, and onopen isn't called.
+      // default context refuses it: the TLS handshake fails, onopen
+      // isn't called, and onclose is, with CLOSE_TLS.
       Tools.Testsuite.log_status("Connecting to %O with the default "
                                  "context...\n", ws_uri);
       Protocols.WebSocket.Connection verifying =
         Protocols.WebSocket.Connection();
-      int opened;
+      int opened, closed;
+      mixed reason;
       verifying->onopen = lambda(mixed ... ignored) { opened = 1; };
+      verifying->onclose = lambda(mixed r, mixed ... ignored) {
+                             closed = 1;
+                             reason = r;
+                           };
       verifying->connect(ws_uri);
-      int refused() {
-        object conn = verifying->stream->query_connection();
-        return !conn || (conn->state & SSL.Constants.CONNECTION_local_fatal);
-      };
-      for (int i = 0; (i < 100) && !opened && !refused(); i++) sleep(0.1);
-      if (!opened && refused()) {
+      for (int i = 0; (i < 100) && !opened && !closed; i++) sleep(0.1);
+      if (!opened && closed && (reason == Protocols.WebSocket.CLOSE_TLS) &&
+          (verifying->state == Protocols.WebSocket.Connection.CLOSED)) {
         successes++;
       } else {
         fails++;
         Tools.Testsuite.log_msg("Self-signed certificate not refused "
-                                "(opened: %d).\n", opened);
+                                "as expected (opened: %d, closed: %d, "
+                                "reason: %O, state: %O).\n",
+                                opened, closed, reason, verifying->state);
       }
 
       // The other tests use a context that doesn't check the
