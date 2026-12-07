@@ -108,7 +108,8 @@ array(string) features()
     };
   }
 
-  foreach (({"Regexp.PCRE1.Widestring", "Java.NATIVE_METHODS"}), string symbol)
+  foreach (({"Regexp.PCRE1.Widestring", "Java.NATIVE_METHODS",
+             "Nettle.RSA_Key"}), string symbol)
     catch {
       if (has_index(all_constants(), symbol) ||
 	  !undefinedp(master()->resolv(symbol)))

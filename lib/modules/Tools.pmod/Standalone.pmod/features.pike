@@ -152,6 +152,9 @@ int main(int num, array(string) args) {
   F(Crypto.GOST94);
   F(Crypto.IDEA);
   F(Crypto.RIPEMD160);
+  program|zero rsa_state = master()->resolv("Crypto.RSA.State");
+  item("Crypto.RSA.State.sec_decrypt",
+       !!(rsa_state && rsa_state()->sec_decrypt));
   F(Crypto.SALSA20);
   F(Crypto.SALSA20R12);
   F(Crypto.Serpent);
@@ -297,6 +300,7 @@ int main(int num, array(string) args) {
   write("\nNettle\n");
   M(Nettle.Yarrow);
   F(Nettle.bcrypt_hash);
+  F(Nettle.RSA_Key);
   // F(Nettle.IDEA_Info); // Expose as Crypto.IDEA
 
   write("\nOdbc\n");
