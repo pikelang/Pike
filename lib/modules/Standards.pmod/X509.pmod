@@ -702,6 +702,7 @@ class TBSCertificate
     internal_der = UNDEFINED;
     internal_extensions = ([]);
     internal_critical = (<>);
+    invalid_extensions = 0;
     mapping(Identifier:Object) extensions = ([]);
     multiset critical = (<>);
 
@@ -718,6 +719,7 @@ class TBSCertificate
 	  sizeof(_ext)<2 || sizeof(_ext)>3 )
       {
 	DBG("TBSCertificate: Bad extensions ASN1.\n");
+        invalid_extensions = 1;
         return;
       }
 
@@ -726,15 +728,19 @@ class TBSCertificate
 	  ext[-1]->type_name != "OCTET STRING" )
       {
 	DBG("TBSCertificate: Bad extensions structure.\n");
+        invalid_extensions = 1;
         return;
       }
 
       DBG("TBSCertificate: Extension: %O\n", ext[0]);
       Identifier id = ext[0];
 
-      if( extensions[id] )
+      // RFC 5280 4.2: At most one instance of each extension. The
+      // value is 0 if it couldn't be decoded.
+      if( has_index(extensions, id) )
       {
 	DBG("TBSCertificate: Extension %O sent twice.\n", id);
+        invalid_extensions = 1;
         return;
       }
 
@@ -746,6 +752,7 @@ class TBSCertificate
 	if( ext[1]->type_name != "BOOLEAN" )
         {
           DBG("Illegal extension critical ASN.1\n");
+          invalid_extensions = 1;
           return;
         }
 	if( ext[1]->value ) critical[id]=1;
@@ -768,6 +775,8 @@ class TBSCertificate
     if (extensions_pos) return elements[extensions_pos][0];
     return UNDEFINED;
   }
+
+  protected int(0..1) invalid_extensions;
 
   //! @note
   //! optional
@@ -975,6 +984,8 @@ class TBSCertificate
 	  sizeof(a[i])==1 &&
 	  a[i][0]->type_name == "SEQUENCE") {
 	raw_extensions = a[i][0];
+        if (invalid_extensions)
+          return NULL("init: Invalid or repeated extensions.\n");
 	i++;
 
 #define EXT(X) do { \

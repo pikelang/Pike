@@ -1966,6 +1966,9 @@ o Standards.PEM, Standards.PKCS and Standards.X509
   certificates with critical extensions other than those allowed by
   RFC 5280 6.1.4 (o).
 
+  Certificates with a repeated extension (RFC 5280 4.2), or an extension
+  entry that is not a valid Extension, can no longer be decoded.
+
 o Standards.URI
 
   URIs containing CR, LF or NUL are now rejected.
