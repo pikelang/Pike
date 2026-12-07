@@ -41,6 +41,14 @@ o Protocols.HTTP
   thread_request() now sends the server name for HTTPS, and requests
   through a proxy send the server's name instead of the proxy's.
 
+o Protocols.LDAP
+
+  Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
+  verifies the server for ldaps:// connections and start_tls(): they
+  fail unless the server's certificate is issued by a certificate
+  authority in the system's trust store and is for the host name in
+  the URL, which is now also sent as the server name.
+
 o Protocols.WebSocket
 
   Connection()->connect() to a wss:// URL now verifies the server: it
