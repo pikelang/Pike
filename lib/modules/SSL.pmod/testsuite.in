@@ -2832,6 +2832,20 @@ test_any_equal([[
     (SSL.Constants.ECC_CURVES[SSL.Constants.GROUP_x448] ?
      ({ 56 }) + ({ SSL.Constants.ALERT_illegal_parameter }) * 4 : ({})))
 
+dnl In SSL 3.0, which lacks it, no_renegotiation is sent as a fatal
+dnl handshake_failure (RFC 5746 4.5).
+test_equal([[
+  ({ SSL.Alert(SSL.Constants.ALERT_warning,
+               SSL.Constants.ALERT_no_renegotiation,
+               SSL.Constants.PROTOCOL_SSL_3_0)->fragment,
+     SSL.Alert(SSL.Constants.ALERT_warning,
+               SSL.Constants.ALERT_no_renegotiation,
+               SSL.Constants.PROTOCOL_TLS_1_2)->fragment })
+]], ({ sprintf("%c%c", SSL.Constants.ALERT_fatal,
+               SSL.Constants.ALERT_handshake_failure),
+       sprintf("%c%c", SSL.Constants.ALERT_warning,
+               SSL.Constants.ALERT_no_renegotiation) }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

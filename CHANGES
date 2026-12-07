@@ -1956,6 +1956,9 @@ o SSL
     public value of the wrong size with illegal_parameter
     (RFC 8422 5.11, RFC 7748 6.1).
 
+  - In SSL 3.0, which has no no_renegotiation alert, a fatal
+    handshake_failure is now sent instead, as RFC 5746 4.5 says.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
