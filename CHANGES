@@ -1938,6 +1938,11 @@ o SSL
     of those in their CertificateRequest (RFC 5246 7.4.1.4.1,
     7.4.8). Others get an illegal_parameter alert.
 
+  - TLS clients now end the handshake with handshake_failure when the
+    DHE or ECDHE parameters of a DHE-PSK or ECDHE-PSK
+    ServerKeyExchange can't be used, and when an ECDHE
+    ServerKeyExchange names a curve that they didn't offer.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing

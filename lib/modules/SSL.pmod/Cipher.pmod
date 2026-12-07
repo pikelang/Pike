@@ -479,10 +479,12 @@ class KeyExchange(object context, object session, object connection,
   //!     @value 0
   //!       Returns zero on success.
   //!     @value -1
-  //!       Returns negative on verification failure.
-  //!     @value -2
-  //!       Returns @expr{-2@} if the signature uses a signature
-  //!       algorithm that the client didn't offer (TLS 1.2).
+  //!       Returns negative on verification failure, which is
+  //!       answered with @[ALERT_handshake_failure].
+  //!     @value 1..
+  //!       Returns an alert (@[ALERT_illegal_parameter] etc) to answer
+  //!       with, eg if the signature uses a signature algorithm that
+  //!       the client didn't offer (TLS 1.2).
   //!   @endint
   int got_server_key_exchange(Stdio.Buffer input,
 			      string client_random,
@@ -501,7 +503,7 @@ class KeyExchange(object context, object session, object connection,
         !has_value(connection->offered_signature_algorithms(),
                    (input[0] << 8) | input[1])) {
       connection->ke = UNDEFINED;
-      return -2;
+      return ALERT_illegal_parameter;
     }
 
     if(struct)
@@ -602,7 +604,7 @@ class KeyExchangePSK
 
     string psk = context->get_psk( data->read_hstring(2) );
     if( sizeof(data) )
-      return ALERT_unexpected_message;
+      return ALERT_decode_error;
     if( !psk )
       return ALERT_unknown_psk_identity;
 
@@ -1351,21 +1353,18 @@ class KeyExchangeECDHE
     switch(input->read_int(1)) {
     case CURVETYPE_named_curve:
       int c = input->read_int(2);
-      if (has_value(context->ecc_curves, c)) {
-	// Only look up curves that we are configured to support.
-	session->curve = ECC_CURVES[c];
+      // Only curves that we offered (RFC 8422 5.1).
+      if (!has_value(context->ecc_curves, c) || !ECC_CURVES[c]) {
+        SSL3_DEBUG_MSG("Unsupported curve: %s.\n", fmt_constant(c, "GROUP"));
+        return 0;
       }
-      if (!session->curve) {
-	connection->ke = UNDEFINED;
-	error("Unsupported curve: %s.\n", fmt_constant(c, "GROUP"));
-      }
+      session->curve = ECC_CURVES[c];
       SSL3_DEBUG_MSG("Curve: %O (%O: %s)\n",
 		     session->curve, c, fmt_constant(c, "GROUP"));
       break;
     default:
-      connection->ke = UNDEFINED;
-      error("Invalid curve encoding.\n");
-      break;
+      SSL3_DEBUG_MSG("Invalid curve encoding.\n");
+      return 0;
     }
 
     // Then the point.

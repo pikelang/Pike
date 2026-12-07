@@ -2498,6 +2498,109 @@ test_any_equal([[
       SSL.Constants.ALERT_illegal_parameter,
       "done", "done", "done" }))
 
+dnl A ServerKeyExchange with DHE or ECDHE parameters that the client
+dnl can't use gets handshake_failure, also in the PSK suites, and a
+dnl truncated one decode_error (RFC 5246 7.2.2). The client doesn't
+dnl answer the flight.
+test_any_equal([[
+  import SSL.Constants;
+  class Ctx {
+    inherit tls_ctx;
+    string(8bit) get_psk_hint() { return "hint"; }
+    string(8bit) get_psk_id(string(8bit)|void hint) { return "key id"; }
+    string(8bit)|zero get_psk(string(8bit) id)
+    {
+      return (id == "key id") ? "k" * 32 : 0;
+    }
+  };
+  // Rewrites the body of the ServerKeyExchange with f().
+  function ske(function(Stdio.Buffer:string) f) {
+    return lambda(array(string) recs) {
+      return map(recs, lambda(string r) {
+          if (r[5] != HANDSHAKE_server_key_exchange) return r;
+          string body = f(Stdio.Buffer(r[9..]));
+          return sprintf("%c%2c%2H", PACKET_handshake, PROTOCOL_TLS_1_2,
+                         sprintf("%c%3H", HANDSHAKE_server_key_exchange,
+                                 body));
+        });
+    };
+  };
+  int DHE_PSK = TLS_dhe_psk_with_aes_128_cbc_sha;
+  array cases = ({
+    ({ "dhe-psk", DHE_PSK, 0 }),
+    ({ "dhe-psk-bad-ys", DHE_PSK, ske(lambda(Stdio.Buffer b) {
+          return sprintf("%2H%2H%2H%2H", b->read_hstring(2),
+                         b->read_hstring(2), b->read_hstring(2), "\1");
+        }) }),
+    ({ "dhe-psk-truncated", DHE_PSK, ske(lambda(Stdio.Buffer b) {
+          return sprintf("%2H", b->read_hstring(2)) + "\0\5ab";
+        }) }),
+  });
+#if constant(Crypto.ECC.Curve)
+  int ECDHE_PSK = TLS_ecdhe_psk_with_aes_128_cbc_sha;
+  int ECDHE_RSA = TLS_ecdhe_rsa_with_aes_128_cbc_sha;
+  function point(string p) {
+    return ske(lambda(Stdio.Buffer b) {
+        return sprintf("%2H%s%1H", b->read_hstring(2), b->read(3), p);
+      });
+  };
+  // The client offers only secp256r1, the server answers with
+  // secp384r1.
+  function curve(int psk) {
+    return ske(lambda(Stdio.Buffer b) {
+        string hint = psk ? sprintf("%2H", b->read_hstring(2)) : "";
+        b->read(3);
+        return hint + sprintf("%c%2c", CURVETYPE_named_curve,
+                              GROUP_secp384r1) + b->read();
+      });
+  };
+  cases += ({
+    ({ "ecdhe-psk", ECDHE_PSK, 0 }),
+    ({ "ecdhe-psk-bad-point", ECDHE_PSK, point("\4" + "\0" * 64) }),
+    ({ "ecdhe-psk-other-curve", ECDHE_PSK, curve(1) }),
+    ({ "ecdhe-rsa-other-curve", ECDHE_RSA, curve(0) }),
+  });
+#endif
+  mapping res = ([]);
+  foreach(cases, [string name, int suite, function change]) {
+    object cctx = Ctx(), sctx = Ctx();
+    if (suite == TLS_ecdhe_rsa_with_aes_128_cbc_sha)
+      sctx = tls_server_ctx(suite);
+    cctx->preferred_suites = sctx->preferred_suites = ({ suite });
+    cctx->ecc_curves = ({ GROUP_secp256r1 });
+    res[name] = "threw";
+    catch {
+      [object c, object s, int answered] = tls_handshake(cctx, sctx, change);
+      res[name] = (c->state & CONNECTION_handshaking) ?
+        ({ cctx->alert, answered }) : "done";
+    };
+  }
+  return res;
+]], ([ "dhe-psk": "done",
+       "dhe-psk-bad-ys": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+       "dhe-psk-truncated": ({ SSL.Constants.ALERT_decode_error, 0 }),
+#if constant(Crypto.ECC.Curve)
+       "ecdhe-psk": "done",
+       "ecdhe-psk-bad-point": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+       "ecdhe-psk-other-curve": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+       "ecdhe-rsa-other-curve": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+#endif
+    ]))
+
+dnl A PSK ClientKeyExchange with data after the identity gets
+dnl decode_error (RFC 5246 7.2.2).
+test_any([[
+  object ctx = class {
+      inherit SSL.Context;
+      string(8bit)|zero get_psk(string(8bit) id) { return "k" * 32; }
+    }();
+  object conn = class { mixed ke; }();
+  object ke = SSL.Cipher.KeyExchangePSK(ctx, SSL.Session(), conn,
+                                        SSL.Constants.PROTOCOL_TLS_1_2);
+  return ke->got_client_key_exchange(Stdio.Buffer("\0\6key idx"),
+                                     SSL.Constants.PROTOCOL_TLS_1_2);
+]], SSL.Constants.ALERT_decode_error)
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

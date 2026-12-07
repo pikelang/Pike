@@ -962,8 +962,8 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
         int res = ke->init_server() ?
           ke->got_server_key_exchange(input, client_random, server_random) :
           -1;
-        COND_FATAL(res == -2, ALERT_illegal_parameter,
-                   "ServerKeyExchange signature algorithm not offered.\n");
+        COND_FATAL(res > 0, [int(8bit)]res,
+                   "Bad ServerKeyExchange.\n");
         COND_FATAL(res < 0, ALERT_handshake_failure,
                    "Verification of ServerKeyExchange failed.\n");
 	break;
