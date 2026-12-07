@@ -95,6 +95,11 @@ o SSL
     message that doesn't verify now gets a decrypt_error alert, as
     RFC 5246 7.2.2 says (handshake_failure in SSL 3.0).
 
+  - The client's CertificateVerify is now signed with the type of the
+    client certificate's key, as RFC 5246 7.4.8 requires, also when
+    the server's key is of another type, and TLS 1.0 and 1.1 servers
+    check it against that key type.
+
 o Standards.X509
 
   Certificates with a repeated extension (RFC 5280 4.2), or an extension

@@ -21,6 +21,9 @@ inherit Connection;
 
 //! A few storage variables for client certificate handling on the client side.
 array(int) client_cert_types;
+
+// The signature algorithm and hash for our CertificateVerify.
+protected array(int) certificate_verify_alg;
 array(string(8bit)) client_cert_distinguished_names;
 
 protected string _sprintf(int t)
@@ -229,6 +232,37 @@ Packet client_key_exchange_packet()
   return handshake_packet(HANDSHAKE_client_key_exchange, data);
 }
 
+//! The signature algorithm and hash for our CertificateVerify with
+//! the key of @[cp], or @expr{0@} if there are none.
+//!
+//! RFC 5246 7.4.8: The CertificateVerify is signed with the key of
+//! the certificate, whatever the type of the server's key, and in
+//! TLS 1.2 with one of the signature algorithms in the
+//! CertificateRequest, of those that we use
+//! (@[Context()->signature_algorithms]).
+protected array(int) certificate_verify_algorithm(CertificatePair cp)
+{
+  int alg = ([ AUTH_rsa_sign: SIGNATURE_rsa,
+               AUTH_dss_sign: SIGNATURE_dsa,
+               AUTH_ecdsa_sign: SIGNATURE_ecdsa ])[cp->cert_type];
+  if (!alg) return 0;
+  // The hash follows from the key type before TLS 1.2.
+  if (version < PROTOCOL_TLS_1_2) return ({ alg, HASH_sha });
+  int hash = -1;
+  foreach(session->signature_algorithms || ({}), array(int) pair) {
+    if ((pair[1] != alg) || !HASH_lookup[pair[0]] || (pair[0] <= hash))
+      continue;
+    foreach(context->signature_algorithms, array(int) ours) {
+      if ((ours[0] == pair[0]) && (ours[1] == alg)) {
+        hash = pair[0];
+        break;
+      }
+    }
+  }
+  if (hash < 0) return 0;
+  return ({ alg, hash });
+}
+
 Packet certificate_verify_packet()
 {
   SSL3_DEBUG_MSG("SSL.ClientConnection: CERTIFICATE_VERIFY\n"
@@ -236,7 +270,14 @@ Packet certificate_verify_packet()
 		 sizeof(handshake_messages));
   ADT.struct struct = ADT.struct();
 
-  session->cipher_spec->sign(session, handshake_messages, struct);
+  // Sign with the type of our key, not the server's.
+  Cipher.CipherSpec spec = session->cipher_spec;
+  if (certificate_verify_alg) {
+    spec = Cipher.CipherSpec();
+    spec->signature_alg = [int(2bit)]certificate_verify_alg[0];
+    spec->signature_hash = [int(3bit)]certificate_verify_alg[1];
+  }
+  spec->sign(session, handshake_messages, struct);
 
   return handshake_packet (HANDSHAKE_certificate_verify,
 			  struct->pop_data());
@@ -763,13 +804,15 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
 	certs = [array(CertificatePair)]
           filter(certs,
 		 lambda(CertificatePair cp, array(int)) {
-                   // FIXME: Needs to look at session->signature_algorithms.
-		   return has_value(client_cert_types, cp->cert_type);
+                   return has_value(client_cert_types, cp->cert_type) &&
+                     // Can we sign the CertificateVerify with its key?
+                     certificate_verify_algorithm(cp);
 		 }, client_cert_types);
 
 	if (sizeof(certs)) {
 	  SSL3_DEBUG_MSG("Found %d matching client certs.\n", sizeof(certs));
 	  cert = certs[0];
+          certificate_verify_alg = certificate_verify_algorithm(cert);
 	  session->private_key = cert->key;
           session->certificate_chain = cert->certs;
 	  send_packet(certificate_packet(session->certificate_chain));

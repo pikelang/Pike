@@ -2043,6 +2043,110 @@ test_any_equal([[
        ({ SSL.Constants.ALERT_decrypt_error, 0 }),
        ({ 0, SSL.Constants.ALERT_decrypt_error }) }))
 
+dnl The client signs its CertificateVerify with the key type of its
+dnl certificate, and in TLS 1.0 and 1.1 the server checks it against
+dnl that key type, also when the server's key, which the suite names,
+dnl is of another type (RFC 5246 7.4.8, RFC 4346 7.4.8). Result:
+dnl ({ "done" or "failed", whether the server got the client's
+dnl certificate, whether the signature has the format of the client's
+dnl key type }).
+test_any_equal([[
+  import SSL.Constants;
+#if constant(Crypto.ECC.Curve)
+  object rsa = Crypto.RSA();
+  rsa->generate_key(1024);
+  object ecdsa = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  mapping(object:string) certs = ([]);
+  foreach(({ rsa, ecdsa }), object key)
+    certs[key] = Standards.X509.make_selfsigned_certificate(key, 3600,
+      ([ "commonName": "*" ]));
+  string drain(object conn) {
+    string res = "";
+    while (1) {
+      string|int s = conn->to_write();
+      if (!stringp(s) || !sizeof(s)) break;
+      res += s;
+    }
+    return res;
+  };
+  // Keeps the CertificateVerify and what it signs.
+  class CVServer {
+    inherit SSL.ServerConnection;
+    string cv, signed;
+    int(-1..1) handle_handshake(int type, string(8bit) data,
+                                string(8bit) raw)
+    {
+      if (type == HANDSHAKE_certificate_verify) {
+        cv = data;
+        signed = handshake_messages;
+      }
+      return ::handle_handshake(type, data, raw);
+    }
+  };
+  // The format of RFC 4346 7.4.3 and RFC 5246 4.7 for the key.
+  int cv_ok(object s, object key, int version) {
+    if (!s->cv) return 0;
+    ADT.struct in = ADT.struct(s->cv);
+    if (version >= PROTOCOL_TLS_1_2) {
+      int hash = in->get_uint(1), alg = in->get_uint(1);
+      string sig = in->get_var_string(2);
+      return (alg == ((key == rsa) ? SIGNATURE_rsa : SIGNATURE_ecdsa)) &&
+        HASH_lookup[hash] && key->pkcs_verify(s->signed, HASH_lookup[hash],
+                                               sig);
+    }
+    string sig = in->get_var_string(2);
+    if (key == rsa)
+      return key->raw_verify(Crypto.MD5->hash(s->signed) +
+                             Crypto.SHA1->hash(s->signed),
+                             Gmp.mpz(sig, 256));
+    return key->pkcs_verify(s->signed, Crypto.SHA1, sig);
+  };
+  int RSA_SUITE = TLS_ecdhe_rsa_with_aes_128_cbc_sha;
+  int ECDSA_SUITE = TLS_ecdhe_ecdsa_with_aes_128_cbc_sha;
+  array res = ({});
+  foreach(({ ({ PROTOCOL_TLS_1_2, RSA_SUITE, rsa, ecdsa }),
+             ({ PROTOCOL_TLS_1_2, ECDSA_SUITE, ecdsa, rsa }),
+             ({ PROTOCOL_TLS_1_1, RSA_SUITE, rsa, ecdsa }),
+             ({ PROTOCOL_TLS_1_1, ECDSA_SUITE, ecdsa, rsa }),
+             ({ PROTOCOL_TLS_1_0, RSA_SUITE, rsa, ecdsa }),
+             ({ PROTOCOL_TLS_1_0, ECDSA_SUITE, ecdsa, rsa }),
+             // The same key types on both sides.
+             ({ PROTOCOL_TLS_1_2, RSA_SUITE, rsa, rsa }),
+             ({ PROTOCOL_TLS_1_1, ECDSA_SUITE, ecdsa, ecdsa }) }),
+          array c) {
+    [int version, int suite, object skey, object ckey] = c;
+    SSL.Context sctx = SSL.Context(), cctx = SSL.Context();
+    sctx->add_cert(skey, ({ certs[skey] }));
+    sctx->auth_level = AUTHLEVEL_ask;
+    sctx->preferred_auth_methods = ({ AUTH_rsa_sign, AUTH_ecdsa_sign });
+    sctx->set_authorities(({ certs[ckey] }));
+    cctx->add_cert(ckey, ({ certs[ckey] }));
+    sctx->preferred_suites = cctx->preferred_suites = ({ suite });
+    sctx->min_version = cctx->min_version = version;
+    sctx->max_version = cctx->max_version = version;
+    object server = CVServer(sctx);
+    object client = SSL.ClientConnection(cctx);
+    array r = ({ "threw", 0, 0 });
+    catch {
+      for (int i = 0; i < 20; i++) {
+        string data = drain(client);
+        if (sizeof(data)) server->got_data(data);
+        data = drain(server);
+        if (!sizeof(data)) break;
+        client->got_data(data);
+      }
+      r = ({ (server->state & CONNECTION_handshaking) ? "failed" : "done",
+             sizeof(server->session->peer_certificate_chain || ({})),
+             cv_ok(server, ckey, version) });
+    };
+    res += ({ r });
+  }
+  return res;
+#else
+  return ({ ({ "done", 1, 1 }) }) * 8;
+#endif
+]], ({ ({ "done", 1, 1 }) }) * 8)
+
 test_do( add_constant("S") )
 
 END_MARKER
