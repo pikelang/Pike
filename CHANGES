@@ -564,6 +564,12 @@ o Protocols.HTTP verifies HTTPS servers by default.
   system's trust store and is for the requested host name. A plain
   SSL.Context(), with AUTHLEVEL_none, accepts any certificate as before.
 
+o Protocols.WebSocket verifies wss:// servers.
+
+  Protocols.WebSocket.Connection()->connect() to a wss:// URL now fails
+  unless the server's certificate is issued by a certificate authority
+  in the system's trust store and is for the host name in the URL.
+
 o Regexp.PCRE
 
   Regexp.PCRE and the convenience functions in Regexp now use PCRE2
