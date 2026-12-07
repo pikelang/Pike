@@ -383,8 +383,13 @@ protected int send_certs()
                if( !has_value(client_cert_types, cp->cert_type) )
                  return 0;
 
-               // Are the individual hash and sign algorithms in the
-               // certificate chain supported?
+               // Can we sign the CertificateVerify with its key?
+               if (!certificate_verify_algorithm(cp))
+                 return 0;
+
+               // TLS 1.2: Are the individual hash and sign algorithms
+               // in the certificate chain supported?
+               if (version >= PROTOCOL_TLS_1_2)
                foreach([array] cp->sign_algs, int cert_scheme)
                {
                  int match;
@@ -408,6 +413,11 @@ protected int send_certs()
       cert = certs[0];
       session->private_key = cert->key;
       session->certificate_chain = cert->certs;
+      // The suite's signature algorithm is that of the server's key,
+      // and is not needed any more.
+      array(int) cv = [array(int)]certificate_verify_algorithm(cert);
+      session->cipher_spec->signature_alg = [int(8bit)]cv[0];
+      session->cipher_spec->signature_hash = [int(8bit)]cv[1];
       send_packet(certificate_packet(session->certificate_chain));
     } else {
       SSL3_DEBUG_MSG("No suitable client certificate found.\n");
@@ -471,6 +481,29 @@ array(int) offered_signature_algorithms()
   return ::offered_signature_algorithms();
 }
 
+//! The signature algorithm and hash for our CertificateVerify with
+//! the key of @[cp], or @expr{0@} if there are none.
+//!
+//! RFC 5246 7.4.8: The CertificateVerify is signed with the key of
+//! the certificate, whatever the type of the server's key, and in
+//! TLS 1.2 with one of the signature algorithms in the
+//! CertificateRequest.
+protected array(int)|zero certificate_verify_algorithm(CertificatePair cp)
+{
+  int alg = cp->key_alg;
+  if (version < PROTOCOL_TLS_1_2) {
+    // The hash follows from the key type.
+    if ((< SIGNATURE_rsa, SIGNATURE_dsa, SIGNATURE_ecdsa >)[alg])
+      return ({ alg, HASH_sha1 });
+    return 0;
+  }
+  Cipher.CipherSpec spec = Cipher.CipherSpec();
+  spec->signature_alg = [int(8bit)]alg;
+  if (catch { spec->set_hash(512, session->signature_algorithms); })
+    return 0;
+  return ({ alg, spec->signature_hash });
+}
+
 protected int(-1..0) got_certificate_request(Buffer input)
 {
   SSL3_DEBUG_MSG("SSL.ClientConnection: CERTIFICATE_REQUEST\n");
@@ -499,12 +532,6 @@ protected int(-1..0) got_certificate_request(Buffer input)
       [array(int)]column(map(bytes/2, array_sscanf, "%2c"), 0);
     SSL3_DEBUG_MSG("New signature_algorithms:\n"+
 		   fmt_signature_pairs(session->signature_algorithms));
-
-    // RFC 5246 7.4.8: Our CertificateVerify uses one of these. If
-    // none of them fits, the hash chosen for the suite is kept.
-    catch {
-      session->cipher_spec->set_hash(512, session->signature_algorithms);
-    };
   }
 
   Stdio.Buffer s = input->read_hbuffer(2);

@@ -1943,6 +1943,11 @@ o SSL
     ServerKeyExchange can't be used, and when an ECDHE
     ServerKeyExchange names a curve that they didn't offer.
 
+  - The client's CertificateVerify is now signed, and checked by the
+    server, with the type of the client certificate's key, as RFC
+    5246 7.4.8 requires, also when the server's key is of another
+    type.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing

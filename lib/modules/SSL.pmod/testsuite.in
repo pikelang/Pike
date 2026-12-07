@@ -2601,6 +2601,62 @@ test_any([[
                                      SSL.Constants.PROTOCOL_TLS_1_2);
 ]], SSL.Constants.ALERT_decode_error)
 
+dnl The client signs its CertificateVerify with the key type of its
+dnl certificate, and the server checks it against that key type, also
+dnl when the server's key, which the suite names, is of another type
+dnl (RFC 5246 7.4.8). Result: ({ server's alert or "done", whether the
+dnl server got the client's certificate }).
+test_any_equal([[
+  import SSL.Constants;
+#if constant(Crypto.ECC.Curve)
+  object rsa = Crypto.RSA()->generate_key(1024);
+  object ecdsa = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  mapping(object:string) certs = ([]);
+  foreach(({ rsa, ecdsa }), object key)
+    certs[key] = Standards.X509.make_selfsigned_certificate(key, 3600,
+      ([ "commonName": "localhost" ]));
+  // A client that labels its signature with the suite's algorithm.
+  class SuiteLabelClient {
+    inherit SSL.ClientConnection;
+    SSL.Packet certificate_verify_packet(string(8bit)|void c)
+    {
+      session->cipher_spec->signature_alg = SIGNATURE_rsa;
+      return ::certificate_verify_packet(c);
+    }
+  };
+  int RSA_SUITE = TLS_ecdhe_rsa_with_aes_128_cbc_sha;
+  int ECDSA_SUITE = TLS_ecdhe_ecdsa_with_aes_128_cbc_sha;
+  array res = ({});
+  foreach(({ ({ PROTOCOL_TLS_1_2, RSA_SUITE, rsa, ecdsa, 0 }),
+             ({ PROTOCOL_TLS_1_2, ECDSA_SUITE, ecdsa, rsa, 0 }),
+             ({ PROTOCOL_TLS_1_1, RSA_SUITE, rsa, ecdsa, 0 }),
+             ({ PROTOCOL_TLS_1_1, ECDSA_SUITE, ecdsa, rsa, 0 }),
+             ({ PROTOCOL_TLS_1_2, RSA_SUITE, rsa, ecdsa, SuiteLabelClient }),
+          }), [int version, int suite, object skey, object ckey, program cp]) {
+    object sctx = tls_ctx(), cctx = tls_ctx();
+    sctx->add_cert(skey, ({ certs[skey] }));
+    sctx->auth_level = AUTHLEVEL_ask;
+    sctx->set_authorities(({ certs[ckey] }));
+    cctx->add_cert(ckey, ({ certs[ckey] }));
+    sctx->preferred_suites = cctx->preferred_suites = ({ suite });
+    sctx->min_version = cctx->min_version = version;
+    sctx->max_version = cctx->max_version = version;
+    array r = ({ "threw", 0 });
+    catch {
+      [object c, object s, int answered] = tls_handshake(cctx, sctx, 0, cp);
+      r = ({ (s->state & CONNECTION_handshaking) ? sctx->alert : "done",
+             !!s->session->peer_certificate_chain });
+    };
+    res += ({ r });
+  }
+  return res;
+#else
+  return ({ ({ "done", 1 }) }) * 4 +
+    ({ ({ SSL.Constants.ALERT_unexpected_message, 1 }) });
+#endif
+]], ({ ({ "done", 1 }), ({ "done", 1 }), ({ "done", 1 }), ({ "done", 1 }),
+       ({ SSL.Constants.ALERT_unexpected_message, 1 }) }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

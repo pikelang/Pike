@@ -212,6 +212,20 @@ Packet certificate_verify_packet(string(8bit)|void signature_context)
   return handshake_packet(HANDSHAKE_certificate_verify, struct);
 }
 
+//! The signature algorithm of the key in the peer's certificate,
+//! for its TLS 1.0-1.2 CertificateVerify, or @expr{0@} if unknown.
+protected int(8bit) peer_key_signature_alg()
+{
+  object(Crypto.Sign.State)|zero key = session->peer_public_key;
+  if (!key) return 0;
+  string name = key->name();
+  if (name == "RSA") return SIGNATURE_rsa;
+  if (name == "DSA") return SIGNATURE_dsa;
+  // CipherSpec.verify() takes the EdDSA schemes for an ECDSA key type.
+  if (has_prefix(name, "ECDSA") || (name == "EdDSA")) return SIGNATURE_ecdsa;
+  return 0;
+}
+
 int(-1..0) validate_certificate_verify(Buffer input,
 				       string(8bit) signature_context)
 {
@@ -228,9 +242,21 @@ int(-1..0) validate_certificate_verify(Buffer input,
   if (version >= PROTOCOL_TLS_1_3)
     signed = signature_context + session->cipher_spec->hash->hash(signed);
 
+  // RFC 5246 7.4.8: In TLS 1.2 and earlier the signature is made
+  // with the key of the peer's certificate, whatever the type of the
+  // server's key that the suite names.
+  object(.Cipher.CipherSpec)|zero spec = session->cipher_spec;
+  if (version < PROTOCOL_TLS_1_3) {
+    int(8bit) alg = peer_key_signature_alg();
+    spec = 0;
+    if (alg) {
+      spec = .Cipher.CipherSpec();
+      spec->signature_alg = alg;
+    }
+  }
+
   mixed err = catch {
-      verification_ok = session->cipher_spec->verify(
-        session, signed, input);
+      if (spec) verification_ok = spec->verify(session, signed, input);
     };
 #ifdef SSL3_DEBUG
   if (err) {
