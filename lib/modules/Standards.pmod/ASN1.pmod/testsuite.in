@@ -275,6 +275,58 @@ test_eq(Types.GeneralizedTime()->set_posix(1<<33)->get_der(), "\30\17""224203161
 test_do(Standards.ASN1.Decode.simple_der_decode(Standards.ASN1.Types.Identifier(@allocate(587,1))->get_der()))
 test_eval_error(Standards.ASN1.Decode.simple_der_decode(Standards.ASN1.Types.Identifier(@allocate(588,1))->get_der()))
 
+dnl Nesting depth limit. nest(wrap, n) gives the DER of n levels: a
+dnl NULL inside n-1 objects made with wrap. The three wrappers reach
+dnl the three recursive calls in der_decode(): a known constructed
+dnl type, an unknown one and a primitive encoding of SEQUENCE.
+test_do( add_constant("nest", lambda(function wrap, int levels) {
+  object o = Types.Null();
+  for (int i = 1; i < levels; i++) o = wrap(o);
+  return o->get_der();
+}); )
+test_do( add_constant("wrap_seq", lambda(object o) {
+  return Types.Sequence(({ o }));
+}); )
+test_do( add_constant("wrap_tagged", lambda(object o) {
+  return Types.TaggedType0(o);
+}); )
+test_do( add_constant("wrap_prim_seq", lambda(object o) {
+  return Standards.ASN1.Decode.Primitive(0, 16, o->get_der());
+}); )
+
+test_eq(Standards.ASN1.Decode.max_depth, 64)
+
+define(test_nesting,[[
+  test_true(Standards.ASN1.Decode.simple_der_decode(nest($1, 64)))
+  test_true(Standards.ASN1.Decode.secure_der_decode(nest($1, 64)))
+  test_eval_error(Standards.ASN1.Decode.simple_der_decode(nest($1, 65)))
+  test_eq(Standards.ASN1.Decode.secure_der_decode(nest($1, 65)), 0)
+]])
+test_nesting(wrap_seq)
+test_nesting(wrap_tagged)
+test_nesting(wrap_prim_seq)
+
+test_eq(Standards.ASN1.Decode.simple_der_decode(nest(wrap_seq, 64))->get_der(),
+        nest(wrap_seq, 64))
+test_true(has_value(catch {
+    Standards.ASN1.Decode.simple_der_decode(nest(wrap_seq, 65));
+  }[0], "nested deeper than 64 levels"))
+
+dnl max_depth can be raised.
+test_any([[
+  object dec = Standards.ASN1.Decode;
+  int old = dec->max_depth;
+  dec->max_depth = 65;
+  object res = dec->secure_der_decode(nest(wrap_seq, 65));
+  dec->max_depth = old;
+  return res && res->get_der() == nest(wrap_seq, 65);
+]], 1)
+
+test_do( add_constant("nest"); )
+test_do( add_constant("wrap_seq"); )
+test_do( add_constant("wrap_tagged"); )
+test_do( add_constant("wrap_prim_seq"); )
+
 test_do( add_constant("P"); )
 test_do( add_constant("Types"); )
 
