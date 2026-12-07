@@ -1962,6 +1962,10 @@ o Standards.PEM, Standards.PKCS and Standards.X509
   constraints, and critical ones with other name forms, give
   CERT_INVALID.
 
+  verify_certificate_chain() now gives CERT_INVALID for
+  certificates with critical extensions other than those allowed by
+  RFC 5280 6.1.4 (o).
+
 o Standards.URI
 
   URIs containing CR, LF or NUL are now rejected.

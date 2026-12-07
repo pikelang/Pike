@@ -1271,6 +1271,42 @@ test_any_equal([[
   return res;
 ]], ({ -1, Standards.X509.CERT_UNAUTHORIZED_CA }))
 
+dnl Critical extensions must be processed.
+test_any_equal([[
+  object ext(object id, object val, int critical) {
+    return Standards.X509.make_extension(id, val, critical);
+  };
+  mapping ce = Standards.PKCS.Identifiers.ce_ids;
+  object unknown = Standards.ASN1.Types.Identifier(1, 3, 6, 1, 4, 1, 99999, 1);
+  object empty = Standards.ASN1.Types.Sequence(({}));
+  array res = ({});
+  foreach(({ 0, 1 }), int critical) {
+    string leaf = x509_test_cert(([ "commonName" : "leaf" ]), 0,
+                                 ({ ext(unknown, empty, critical) }));
+    res += ({ x509_test_verify(({ leaf })) });
+    foreach(({ unknown, ce->policyConstraints }), object id) {
+      string ca = x509_test_cert(([ "commonName" : "CA" ]), 0,
+                                 ({ ext(id, empty, critical) }), 1);
+      leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({}));
+      res += ({ x509_test_verify(({ leaf, ca })) });
+    }
+  }
+  // The extensions that are processed may be critical.
+  object key_id = Standards.ASN1.Types.OctetString("x");
+  string ca = x509_test_cert(([ "commonName" : "CA" ]), 0, ({
+    x509_test_nc(({ ({ 2, "good.example" }) }), ({}), 1),
+    ext(ce->subjectKeyIdentifier, key_id, 1) }), 1);
+  string leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({
+    ext(ce->subjectAltName, Standards.ASN1.Types.Sequence(({
+          Standards.ASN1.Decode.Primitive(2, 2, "a.good.example") })), 1),
+    ext(ce->extKeyUsage, Standards.ASN1.Types.Sequence(({
+          Standards.PKCS.Identifiers.kp_ids->serverAuth })), 1),
+    ext(ce->authorityKeyIdentifier, Standards.ASN1.Types.Sequence(({
+          Standards.ASN1.Decode.Primitive(2, 0, "x") })), 1) }));
+  res += ({ x509_test_verify(({ leaf, ca })) });
+  return res;
+]], ({ -1, -1, -1 }) + ({ Standards.X509.CERT_INVALID }) * 3 + ({ -1 }))
+
 test_do(add_constant("x509_test_cert"))
 test_do(add_constant("x509_test_verify"))
 test_do(add_constant("x509_test_nc"))

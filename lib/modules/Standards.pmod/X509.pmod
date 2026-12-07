@@ -2188,6 +2188,20 @@ protected mapping(int:array) constrained_names(TBSCertificate tbs,
   return names;
 }
 
+// The extensions that verify_certificate_chain() processes, or that
+// are parsed into TBSCertificate for its callers to check. Other
+// extensions must not be critical (RFC 5280 6.1.4 (o) and 6.1.5 (e)).
+// The key identifiers only help to find the issuer.
+protected multiset(Identifier) chain_extensions = (<
+  .PKCS.Identifiers.ce_ids.basicConstraints,
+  .PKCS.Identifiers.ce_ids.keyUsage,
+  .PKCS.Identifiers.ce_ids.extKeyUsage,
+  .PKCS.Identifiers.ce_ids.subjectAltName,
+  .PKCS.Identifiers.ce_ids.nameConstraints,
+  .PKCS.Identifiers.ce_ids.authorityKeyIdentifier,
+  .PKCS.Identifiers.ce_ids.subjectKeyIdentifier,
+>);
+
 //! Decodes a certificate chain, ordered from leaf to root, and
 //! checks the signatures. Verifies that the chain can be decoded
 //! correctly, is unbroken, and that all certificates are in effect
@@ -2204,6 +2218,12 @@ protected mapping(int:array) constrained_names(TBSCertificate tbs,
 //! like a host name of two or more labels, as it is used as one when
 //! the host name is matched. Critical name constraints with other
 //! name forms make the chain invalid.
+//!
+//! A certificate with a critical extension other than
+//! basicConstraints, keyUsage, extKeyUsage, subjectAltName,
+//! nameConstraints, authorityKeyIdentifier and subjectKeyIdentifier
+//! is invalid (@rfc{5280:6.1.4@}). keyUsage of the leaf and
+//! extKeyUsage are left to the caller to check.
 //!
 //! Returns a mapping with the following contents, depending
 //! on the verification of the certificate chain:
@@ -2347,6 +2367,10 @@ mapping verify_certificate_chain(array(string|.PKCS.Signature.Signed) cert_chain
     // Check not_after. We want the current time to be earlier.
     if(my_time > tbs->not_after)
       ERROR(CERT_TOO_OLD);
+
+    // Critical extensions must be processed.
+    if (sizeof(tbs->critical - chain_extensions))
+      ERROR(CERT_INVALID);
 
     if(idx != len-1) // Not the leaf
     {
