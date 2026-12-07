@@ -33,6 +33,14 @@ protected Cipher.KeyShareSecret|zero client_key_share_secret;
 //! HelloRetryRequest, since a client MUST abort on a second one.
 protected int(0..1) got_hello_retry_request;
 
+//! TLS 1.3 (@rfc{8446:4.2.11@}): the hash of the PSK offered in our
+//! latest @[client_hello()], or zero if it offered none.
+protected Crypto.Hash|zero offered_psk_hash_1_3;
+
+//! TLS 1.3 (@rfc{8446:2@} and @rfc{8446:4@}): the type of the
+//! server's next handshake message after its ServerHello.
+protected int next_server_message_1_3;
+
 //! TLS 1.3 (@rfc{8446:2.3@}/@rfc{8446:4.2.10@}): true once
 //! @[client_hello()] has queued 0-RTT early-data records for this
 //! connection (independent of whether the server ends up accepting
@@ -354,6 +362,7 @@ protected Packet client_hello(string(8bit)|void server_name,
     if (!psk_hash || !has_value(cipher_suites, session->cipher_suite))
       offering_psk = 0;
   }
+  offered_psk_hash_1_3 = offering_psk ? psk_hash : 0;
 
   // RFC 8446 2.3/4.2.10: only offer 0-RTT alongside a PSK that
   // supports it (no PSK, no early_secret to derive
@@ -1042,12 +1051,17 @@ protected int(-1..0) got_server_hello_1_3(int server_key_share_group,
              "Bad key_share.\n");
   key_share_group = client_key_share_group;
 
-  // NB: Certificate/CertificateVerify simply won't arrive below when
-  // resuming (RFC 8446 4.1.3 has the server omit them entirely), so
-  // no special-casing is needed in handle_handshake_1_3() for that --
-  // this just mirrors the TLS <= 1.2 meaning of reuse (abbreviated
-  // handshake, no fresh certificate exchange).
+  // RFC 8446 4.2.11: the selected suite must have the PSK's hash.
+  COND_FATAL(selected_psk &&
+             (session->cipher_spec->hash != offered_psk_hash_1_3),
+             ALERT_illegal_parameter,
+             "Selected suite doesn't match the PSK.\n");
+
+  // When resuming with a PSK the server sends no Certificate and
+  // CertificateVerify (RFC 8446 2.2), as in the TLS <= 1.2 meaning
+  // of reuse (abbreviated handshake, no fresh certificate exchange).
   reuse = selected_psk;
+  next_server_message_1_3 = HANDSHAKE_encrypted_extensions;
 
   Crypto.Hash hash = [object(Crypto.Hash)]session->cipher_spec->hash;
   key_schedule = KeySchedule(hash);
@@ -1173,6 +1187,20 @@ protected void send_client_certificate_1_3()
 
 int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
 {
+  // RFC 8446 2 and 4: after the ServerHello the server sends
+  // EncryptedExtensions, then, unless it resumes with a PSK, an
+  // optional CertificateRequest, a Certificate and a
+  // CertificateVerify, and last Finished. Anything else is
+  // unexpected_message (RFC 8446 6.2), so the server's Finished is
+  // only accepted after it has authenticated (RFC 8446 4.4).
+  COND_FATAL((type != next_server_message_1_3) &&
+             !((type == HANDSHAKE_certificate_request) && !reuse &&
+               (next_server_message_1_3 == HANDSHAKE_certificate) &&
+               !certificate_request_schemes_1_3),
+             ALERT_unexpected_message,
+             sprintf("Unexpected server message: %s.\n",
+                     fmt_constant(type, "HANDSHAKE")));
+
   switch (type) {
   default:
     COND_FATAL(1, ALERT_unexpected_message,
@@ -1206,6 +1234,8 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
         // as before.
       }
       add_handshake_message(raw);
+      next_server_message_1_3 =
+        reuse ? HANDSHAKE_finished : HANDSHAKE_certificate;
     }
     break;
 
@@ -1220,6 +1250,7 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
       return -1;
     certificate_state = CERT_received;
     add_handshake_message(raw);
+    next_server_message_1_3 = HANDSHAKE_certificate_verify;
     break;
 
   case HANDSHAKE_certificate_verify:
@@ -1228,6 +1259,7 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
     if (validate_certificate_verify(input, SIGN_server_certificate_verify) < 0)
       return -1;
     add_handshake_message(raw);
+    next_server_message_1_3 = HANDSHAKE_finished;
     break;
 
   case HANDSHAKE_finished:
@@ -1583,10 +1615,13 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
           case EXTENSION_pre_shared_key:
             {
               // RFC 8446 4.2.11: ServerHello's extension_data is just
-              // the 2-byte selected_identity index -- we only ever
-              // offer identity 0, so any non-error response selects
-              // that one.
-              extension_data->read_int(2);
+              // the 2-byte selected_identity index. Only an answer to
+              // the PSK we offered (RFC 8446 4.2), and we only offer
+              // identity 0.
+              COND_FATAL(!offered_psk_hash_1_3, ALERT_unsupported_extension,
+                         "Unrequested pre_shared_key.\n");
+              COND_FATAL(extension_data->read_int(2), ALERT_illegal_parameter,
+                         "Selected PSK identity not offered.\n");
               selected_psk = 1;
             }
             break;

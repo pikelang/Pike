@@ -2297,6 +2297,129 @@ array test_hello_retry_request_ccs()
 }
 #endif
 
+#if constant(Crypto.ECC.Curve25519)
+// A client connection that remembers the first fatal alert it sends.
+class AlertClient
+{
+  inherit SSL.ClientConnection;
+  int sent_alert = -1;
+  SSL.Alert alert(int(1..2) level, int(8bit) description,
+                  string|void message)
+  {
+    if ((level == ALERT_fatal) && (sent_alert < 0)) sent_alert = description;
+    return ::alert(level, description, message);
+  }
+}
+
+// A TLS 1.3 server that leaves the handshake messages of the types in
+// @[omit] out of its flight and its transcript, so its Finished is
+// valid for what it sends.
+class OmittingServer
+{
+  inherit SSL.ServerConnection;
+  multiset(int) omit = (<>);
+  protected multiset(object) omitted = (<>);
+  SSL.Packet handshake_packet(int(8bit) type, mixed data)
+  {
+    if (!omit[type]) return ::handshake_packet(type, data);
+    SSL.Packet p = SSL.Packet(version, PACKET_handshake,
+                              sprintf("%1c%3H", type, (string(8bit))data));
+    omitted[p] = 1;
+    return p;
+  }
+  void send_packet_1_3(SSL.Packet packet, int|void priority)
+  {
+    if (!omitted[packet]) ::send_packet_1_3(packet, priority);
+  }
+}
+
+// Returns the data that @[conn] has to send.
+string(8bit) drain(SSL.Connection conn)
+{
+  Stdio.Buffer out = Stdio.Buffer();
+  while (conn->to_write(out) > 0);
+  return out->read();
+}
+
+// Exchanges the data of @[client] and @[server] in memory until
+// neither has more to send or one has failed. @[to_client] and
+// @[to_server] can change the data on the way.
+void exchange(SSL.ClientConnection client, SSL.ServerConnection server,
+              function(string(8bit):string(8bit))|void to_client,
+              function(string(8bit):string(8bit))|void to_server)
+{
+  for (int i = 0; i < 10; i++) {
+    string(8bit) data = drain(client);
+    if (sizeof(data) && to_server) data = to_server(data);
+    int(0..1) sent = sizeof(data) > 0;
+    if (sent && !stringp(server->got_data(data))) break;
+    data = drain(server);
+    if (sizeof(data) && to_client) data = to_client(data);
+    if (sizeof(data) && !stringp(client->got_data(data))) break;
+    if (!sent && !sizeof(data)) break;
+  }
+}
+
+// The first fatal alert that @[conn] (an AlertClient) sent, otherwise
+// "done" if its handshake completed.
+int|string outcome(object conn)
+{
+  if (conn->sent_alert >= 0) return conn->sent_alert;
+  return (conn->state & CONNECTION_handshaking) ? "handshaking" : "done";
+}
+
+// RFC 8446 4.4: in a TLS 1.3 handshake without a PSK the client only
+// accepts the server's Finished after a Certificate and a valid
+// CertificateVerify, in the order of RFC 8446 4, and a
+// pre_shared_key in the ServerHello only in answer to its own.
+array test_server_auth_1_3()
+{
+  object ca_key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  string ca = Standards.X509.make_root_certificate(
+    ca_key, 3600, ([ "commonName": "CA" ]));
+  object key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  string cert = Standards.X509.make_site_certificate(
+    Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+    ([ "commonName": "localhost" ]));
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({ cert, ca }));
+  array res = ({});
+  foreach(({ AUTHLEVEL_none, AUTHLEVEL_require }), int auth_level) {
+    SSL.Context client_ctx = SSL.Context();
+    client_ctx->auth_level = auth_level;
+    client_ctx->set_trusted_issuers(({ ({ ca }) }));
+    foreach(({ (<>), (< HANDSHAKE_certificate_verify >),
+               (< HANDSHAKE_certificate, HANDSHAKE_certificate_verify >) }),
+            multiset(int) omit) {
+      AlertClient client = AlertClient(client_ctx, "localhost");
+      OmittingServer server = OmittingServer(server_ctx);
+      server->omit = omit;
+      exchange(client, server);
+      res += ({ outcome(client) });
+    }
+  }
+
+  // A pre_shared_key extension added to the ServerHello, which is the
+  // first record of the server's flight.
+  string(8bit) add_psk(string(8bit) data) {
+    Stdio.Buffer in = Stdio.Buffer(data);
+    string(8bit) header = in->read(3);
+    Stdio.Buffer sh = in->read_hbuffer(2);
+    sh->read(1);
+    sh = sh->read_hbuffer(3);
+    string(8bit) body = sh->read(2 + 32) +
+      sprintf("%1H", sh->read_hstring(1)) + sh->read(2 + 1);
+    body += sprintf("%2H", sh->read_hstring(2) +
+                    sprintf("%2c%2H", EXTENSION_pre_shared_key, "\0\0"));
+    return header + sprintf("%2H", sprintf("%1c%3H", HANDSHAKE_server_hello,
+                                           body)) + in->read();
+  };
+  AlertClient client = AlertClient(SSL.Context(), "localhost");
+  exchange(client, SSL.ServerConnection(server_ctx), add_psk);
+  return res + ({ outcome(client) });
+}
+#endif
+
 #if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
 // The key shares of X25519MLKEM768, and the checks of their sizes and
 // of the ML-KEM encapsulation key.
@@ -2685,6 +2808,12 @@ int main()
   test_equal("ChangeCipherSpec after HelloRetryRequest",
              test_hello_retry_request_ccs,
              ({ PROTOCOL_TLS_1_3, GROUP_secp256r1, 1, 1 }));
+#endif
+#if constant(Crypto.ECC.Curve25519)
+  test_equal("TLS 1.3 server authentication", test_server_auth_1_3,
+             ({ "done", ALERT_unexpected_message, ALERT_unexpected_message,
+                "done", ALERT_unexpected_message, ALERT_unexpected_message,
+                ALERT_unsupported_extension }));
 #endif
 #if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
   test_equal("X25519MLKEM768 key shares", test_x25519mlkem768_key_shares,
