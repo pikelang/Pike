@@ -7991,6 +7991,44 @@ dnl be left half done.
     return t->wait();
   ]], 0)
 
+dnl A thread interrupted while it loads a module should get the
+dnl interrupt after the load, and the module should load all the same.
+  test_any_equal([[
+    Stdio.recursive_rm("testsuite_test_dir.pmod");
+    mkdir("testsuite_test_dir.pmod");
+    Stdio.write_file("testsuite_test_dir.pmod/module.pmod",
+                     "protected void create() { __testsuite_load_gate(); }\n"
+                     "constant ready = 1;\n");
+    Thread.Queue started = Thread.Queue(), go = Thread.Queue();
+    int calls;
+    add_constant("__testsuite_load_gate", lambda() {
+      if (calls++) return;
+      started->write(1);
+      go->read();
+      // The pending interrupt would be thrown in here.
+      for (int i = 0; i < 100; i++) sleep(0.001);
+      return 1;
+    });
+    object orig_master = master();
+    replace_master(object_program(orig_master)());
+    object node = master()->handle_import("testsuite_test_dir.pmod");
+    Thread.Thread t = Thread.Thread(lambda() {
+      mixed err = catch {
+        mixed ready = node->ready;
+        for (int i = 0; i < 1000; i++) sleep(0.001);
+      };
+      return err && describe_error(err);
+    });
+    for (int i = 0; i < 10000 && !started->size(); i++) sleep(0.001);
+    t->interrupt();
+    go->write(1);
+    array res = ({ t->wait(), node->ready });
+    replace_master(orig_master);
+    add_constant("__testsuite_load_gate");
+    Stdio.recursive_rm("testsuite_test_dir.pmod");
+    return res;
+  ]], ({ "Interrupted.\n", 1 }))
+
 cond_end // thread_create
 
 cond([[0]],
