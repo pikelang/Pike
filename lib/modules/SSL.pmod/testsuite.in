@@ -2389,6 +2389,115 @@ test_any_equal([[
   return cctx->alert;
 ]], SSL.Constants.ALERT_unexpected_message)
 
+dnl A TLS 1.2 client takes a ServerKeyExchange only when it is signed
+dnl with one of the signature algorithms that it offered (RFC 5246
+dnl 7.4.1.4.1), SHA-1 without the signature_algorithms extension, and
+dnl answers others with illegal_parameter.
+test_any_equal([[
+  import SSL.Constants;
+  int suite = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  class Server {
+    inherit SSL.ServerConnection;
+    int hash;
+    protected object(SSL.Packet)|zero server_key_exchange_packet()
+    {
+      if (hash) session->cipher_spec->signature_hash = hash;
+      return ::server_key_exchange_packet();
+    }
+  };
+  // Without the extension a TLS 1.2 server needs a certificate
+  // signed with SHA-1.
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]), ([]), Crypto.SHA1);
+  array res = ({});
+  // ({ hash, client signature algorithms (0: default, 1: none), version })
+  foreach(({ ({ HASH_md5, 0, 0 }),
+             ({ HASH_sha1, ({ SIGNATURE_rsa_pkcs1_sha256 }), 0 }),
+             ({ HASH_sha1, 0, 0 }),
+             ({ HASH_sha256, ({ SIGNATURE_rsa_pkcs1_sha256 }), 0 }),
+             ({ 0, 0, 0 }),
+             ({ HASH_sha256, 1, 0 }),
+             ({ 0, 1, 0 }),
+             ({ 0, 0, PROTOCOL_TLS_1_1 }) }),
+          [int h, int|array(int) algs, int version]) {
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    if (arrayp(algs)) cctx->signature_algorithms = algs;
+    else if (algs) cctx->extensions[EXTENSION_signature_algorithms] = 0;
+    if (version) cctx->max_version = version;
+    object sctx = tls_server_ctx(suite);
+    if (algs == 1) {
+      sctx = tls_ctx();
+      sctx->preferred_suites = ({ suite });
+      sctx->add_cert(key, ({ cert }));
+      sctx->min_version = PROTOCOL_TLS_1_2;
+    }
+    [object c, object s, int answered] =
+      tls_handshake(cctx, sctx, 0, 0,
+                    lambda(object ctx) {
+                      object s = Server(ctx);
+                      s->hash = h;
+                      return s;
+                    });
+    res += ({ (c->state & CONNECTION_handshaking) ? cctx->alert : "done" });
+  }
+  return res;
+]], ({ SSL.Constants.ALERT_illegal_parameter,
+      SSL.Constants.ALERT_illegal_parameter,
+      "done", "done", "done",
+      SSL.Constants.ALERT_illegal_parameter,
+      "done", "done" }))
+
+dnl A TLS 1.2 server takes a CertificateVerify only when it is signed
+dnl with one of the signature algorithms in its CertificateRequest
+dnl (RFC 5246 7.4.8), and answers others with illegal_parameter. The
+dnl client signs with one of them.
+test_any_equal([[
+  import SSL.Constants;
+  int suite = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]));
+  class Client {
+    inherit SSL.ClientConnection;
+    int hash;
+    SSL.Packet certificate_verify_packet(string(8bit)|void context)
+    {
+      if (hash) session->cipher_spec->signature_hash = hash;
+      return ::certificate_verify_packet(context);
+    }
+  };
+  array res = ({});
+  // ({ hash, server signature algorithms, version })
+  foreach(({ ({ HASH_md5, 0, 0 }),
+             ({ HASH_sha1, ({ SIGNATURE_rsa_pkcs1_sha256 }), 0 }),
+             ({ 0, ({ SIGNATURE_rsa_pkcs1_sha256 }), 0 }),
+             ({ 0, 0, 0 }),
+             ({ 0, 0, PROTOCOL_TLS_1_1 }) }),
+          [int h, array(int) algs, int version]) {
+    object sctx = tls_server_ctx(suite);
+    sctx->auth_level = AUTHLEVEL_ask;
+    sctx->set_authorities(({ cert }));
+    if (algs) sctx->signature_algorithms = algs;
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    cctx->add_cert(key, ({ cert }));
+    if (version) cctx->max_version = version;
+    [object c, object s, int answered] =
+      tls_handshake(cctx, sctx, 0,
+                    lambda(object ctx, string name) {
+                      object c = Client(ctx, name);
+                      c->hash = h;
+                      return c;
+                    });
+    res += ({ (s->state & CONNECTION_handshaking) ? sctx->alert : "done" });
+  }
+  return res;
+]], ({ SSL.Constants.ALERT_illegal_parameter,
+      SSL.Constants.ALERT_illegal_parameter,
+      "done", "done", "done" }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

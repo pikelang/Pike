@@ -480,6 +480,9 @@ class KeyExchange(object context, object session, object connection,
   //!       Returns zero on success.
   //!     @value -1
   //!       Returns negative on verification failure.
+  //!     @value -2
+  //!       Returns @expr{-2@} if the signature uses a signature
+  //!       algorithm that the client didn't offer (TLS 1.2).
   //!   @endint
   int got_server_key_exchange(Stdio.Buffer input,
 			      string client_random,
@@ -489,6 +492,17 @@ class KeyExchange(object context, object session, object connection,
 
     Stdio.Buffer struct = parse_server_key_exchange(input);
     int verification_ok;
+
+    // RFC 5246 7.4.1.4.1: The server signs with one of the signature
+    // algorithms that the client offered.
+    if (struct && (session->version >= PROTOCOL_TLS_1_2) &&
+        (session->cipher_spec->signature_alg != SIGNATURE_anonymous) &&
+        (sizeof(input) >= 2) &&
+        !has_value(connection->offered_signature_algorithms(),
+                   (input[0] << 8) | input[1])) {
+      connection->ke = UNDEFINED;
+      return -2;
+    }
 
     if(struct)
     {

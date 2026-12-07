@@ -461,6 +461,16 @@ void new_cipher_states()
 }
 
 
+//! RFC 5246 7.4.1.4.1: Without our signature_algorithms extension
+//! the server signs with SHA-1.
+array(int) offered_signature_algorithms()
+{
+  if (!context->extensions[EXTENSION_signature_algorithms])
+    return ({ SIGNATURE_rsa_pkcs1_sha1, HASH_sha1 | SIGNATURE_dsa,
+              HASH_sha1 | SIGNATURE_ecdsa });
+  return ::offered_signature_algorithms();
+}
+
 protected int(-1..0) got_certificate_request(Buffer input)
 {
   SSL3_DEBUG_MSG("SSL.ClientConnection: CERTIFICATE_REQUEST\n");
@@ -489,6 +499,12 @@ protected int(-1..0) got_certificate_request(Buffer input)
       [array(int)]column(map(bytes/2, array_sscanf, "%2c"), 0);
     SSL3_DEBUG_MSG("New signature_algorithms:\n"+
 		   fmt_signature_pairs(session->signature_algorithms));
+
+    // RFC 5246 7.4.8: Our CertificateVerify uses one of these. If
+    // none of them fits, the hash chosen for the suite is kept.
+    catch {
+      session->cipher_spec->set_hash(512, session->signature_algorithms);
+    };
   }
 
   Stdio.Buffer s = input->read_hbuffer(2);
@@ -943,10 +959,12 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
 	if (ke) error("KE!\n");
 	ke = session->cipher_spec->ke_factory(context, session, this,
 					      client_version);
-	COND_FATAL(!ke->init_server() ||
-                   (ke->got_server_key_exchange(input, client_random,
-                                                server_random) < 0),
-                   ALERT_handshake_failure,
+        int res = ke->init_server() ?
+          ke->got_server_key_exchange(input, client_random, server_random) :
+          -1;
+        COND_FATAL(res == -2, ALERT_illegal_parameter,
+                   "ServerKeyExchange signature algorithm not offered.\n");
+        COND_FATAL(res < 0, ALERT_handshake_failure,
                    "Verification of ServerKeyExchange failed.\n");
 	break;
       }

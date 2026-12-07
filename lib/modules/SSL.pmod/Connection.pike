@@ -113,6 +113,15 @@ Buffer get_signature_algorithms()
   return sign_algs;
 }
 
+//! The signature algorithms that the peer may use for its TLS 1.2
+//! signatures: the ones listed in our signature_algorithms extension
+//! (client, @rfc{5246:7.4.1.4.1@}) or CertificateRequest (server,
+//! @rfc{5246:7.4.8@}).
+array(int) offered_signature_algorithms()
+{
+  return context->get_signature_algorithms();
+}
+
 #ifdef SSL3_PROFILING
 System.Timer timer = System.Timer();
 float last_time = 0.0;
@@ -206,6 +215,14 @@ Packet certificate_verify_packet(string(8bit)|void signature_context)
 int(-1..0) validate_certificate_verify(Buffer input,
 				       string(8bit) signature_context)
 {
+  // RFC 5246 7.4.8, RFC 8446 4.4.3: The signature algorithm is one
+  // of those that we offered.
+  COND_FATAL((version >= PROTOCOL_TLS_1_2) && (sizeof(input) >= 2) &&
+             !has_value(offered_signature_algorithms(),
+                        (input[0] << 8) | input[1]),
+             ALERT_illegal_parameter,
+             "CertificateVerify signature algorithm not offered.\n");
+
   int(0..1) verification_ok;
   string(8bit) signed = (string(8bit))handshake_messages;
   if (version >= PROTOCOL_TLS_1_3)
