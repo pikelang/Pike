@@ -1926,6 +1926,9 @@ o SSL
     bad_record_mac, are now sent to the peer. They were queued but
     not sent.
 
+  - A certificate from the peer that can't be decoded now gives a
+    fatal bad_certificate alert at every auth level.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
