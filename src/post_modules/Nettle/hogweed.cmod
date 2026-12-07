@@ -191,6 +191,8 @@ PIKEFUN array(object(Gmp.mpz))
   stack_pop_n_elems_keep_top(args); /* Remove bits, e and rnd. */
 }
 
+#if defined(HAVE_NETTLE_RSA_SEC_DECRYPT) && defined(mpz_powm_sec)
+
 /*! @class RSA_Key
  *!
  *! An RSA private key, for PKCS#1 v1.5 decryption with RSA blinding
@@ -389,6 +391,8 @@ program_flags PROGRAM_CLEAR_STORAGE;
 
 /*! @endclass
  */
+
+#endif /* HAVE_NETTLE_RSA_SEC_DECRYPT && mpz_powm_sec */
 
 #ifdef dsa_params_init
 

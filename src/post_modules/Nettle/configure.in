@@ -187,16 +187,6 @@ else
                    nettle_rsa_sec_decrypt \
 		   )
 
-    # RSA decryption uses rsa_sec_decrypt, requires Nettle 3.4.1.
-    if test "x$ac_cv_func_nettle_rsa_sec_decrypt" != "xyes"; then
-      AC_ERROR([Cannot compile --with-nettle with this Nettle library.
-Pike needs Nettle 3.4.1 or later, including its public key library
-libhogweed. If you know that you do not need cryptographic functions,
-you can re-run configure with the option --without-nettle instead.
-Nettle is available at http://www.lysator.liu.se/~nisse/nettle/.
-      ])
-    fi
-
     # Nettle 4.0 always writes the full digest and omits the length
     # argument. Probe the declaration rather than the version number.
     AC_CACHE_CHECK([whether Nettle digest functions omit the length],
@@ -270,7 +260,7 @@ Nettle is available at http://www.lysator.liu.se/~nisse/nettle/.
 
   else
     AC_ERROR([Cannot compile --with-nettle without the Nettle library.
-It is highly recommended that you install a working Nettle, 3.4.1 or
+It is highly recommended that you install a working Nettle, 1.13 or
 later, library on your system as that will add features to Pike
 required by many applications. These features include ciphers, hash
 algorithms and random generators. If you know that you do not need

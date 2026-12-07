@@ -538,10 +538,11 @@ o Errorcodes on NT are now unified.
   System.WSAExxx the runtime will now always return the former.
   This applies to eg System.ECONNRESET/System.WSAECONNRESET.
 
-o Crypto.RSA decryption needs the primes of the private key.
+o Crypto.RSA decryption with Nettle needs the private key primes.
 
-  decrypt() and sec_decrypt() now throw an error for a private key set
-  without its primes, or with primes that don't match the modulus.
+  When Nettle provides rsa_sec_decrypt(), decrypt() and sec_decrypt()
+  throw an error for a private key set without its primes or with
+  primes that don't match the modulus.
   Keys parsed with Standards.PKCS.RSA always have them.
 
 o Gz.crc32 and Nettle.crc32c now only return positive results.
@@ -959,9 +960,11 @@ o Crypto & Nettle
 
   - Added Curve25519 with EdDSA.
 
-  - Added Nettle.RSA_Key and Crypto.RSA.State()->sec_decrypt(), for
-    decrypting a message of known length without showing whether the
-    decryption failed.
+  - When Nettle provides rsa_sec_decrypt(), Pike exposes Nettle.RSA_Key
+    and Crypto.RSA.State()->sec_decrypt() for decrypting messages of
+    known length without revealing decryption failures through timing.
+    TLS RSA key exchange falls back to ordinary RSA decryption with
+    older Nettle versions.
 
   - Added support for CMAC.
 
@@ -1639,8 +1642,8 @@ o Crypto & Nettle
 
   - AES128_CTR_DRBG now checks that it has been seeded before use.
 
-  - Crypto.RSA decryption now uses Nettle's RSA decryption, with CRT
-    and RSA blinding. This makes it about 1.7 times faster.
+  - With Nettle.RSA_Key, Crypto.RSA decryption uses CRT and RSA
+    blinding. This makes it about 1.7 times faster.
 
   - The unpad() method of cipher Buffer states now returns 0 for a
     padding length larger than the data, as for other invalid
@@ -2159,12 +2162,6 @@ o Require GMP 4.1 or later.
 
   Support for compiling Pike without bignums or with older GMP versions
   has been removed.
-
-o Require Nettle 3.4.1 or later.
-
-  The Nettle module now needs Nettle 3.4.1 or later, including its
-  public key library libhogweed. Use --without-nettle to build Pike
-  without cryptographic functions.
 
 o Nettle 3.5 and 4.0 are now supported.
 
