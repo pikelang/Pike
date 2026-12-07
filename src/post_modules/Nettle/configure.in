@@ -105,8 +105,6 @@ else
   AC_SUBST(IDEA_OBJ)
 
   if test "x$ac_cv_lib_nettle_nettle_ctr_crypt" = "xyes"; then
-    PIKE_FEATURE_OK(Nettle)
-
     # Header file availability in various Nettle releases:
     #
     # Nettle 2.1 and later:
@@ -164,6 +162,26 @@ else
                      nettle/balloon.h nettle/ocb.h nettle/sm4.h \
                      nettle/drbg-ctr.h \
 		    )
+    nettle_header_version=
+    if test "x$ac_cv_header_nettle_version_h" = "xyes"; then
+      AC_MSG_CHECKING([for Nettle header version])
+      cat > conftest.$ac_ext <<EOF
+#include <nettle/version.h>
+#define PIKE_NETTLE_STRINGIFY_(v) #v
+#define PIKE_NETTLE_STRINGIFY(v) PIKE_NETTLE_STRINGIFY_(v)
+PIKE_NETTLE_VERSION PIKE_NETTLE_STRINGIFY(NETTLE_VERSION_MAJOR.NETTLE_VERSION_MINOR)
+EOF
+      nettle_header_version=`eval "$ac_cpp conftest.$ac_ext" 2>&5 |
+        sed -n 's/^PIKE_NETTLE_VERSION  *"\([[0-9]][[0-9]]*\.[[0-9]][[0-9]]*\)" *$/\1/p'`
+      rm -f conftest.$ac_ext
+      AC_MSG_RESULT([${nettle_header_version:-unknown}])
+    fi
+    if test -n "$nettle_header_version"; then
+      PIKE_FEATURE_OK(Nettle, [yes ($nettle_header_version)])
+    else
+      PIKE_FEATURE_OK(Nettle)
+    fi
+
     # Check that the libraries match.
     #
     # Note that there can be false positives in the test above
