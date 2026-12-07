@@ -1680,6 +1680,10 @@ o Crypto & Nettle
     the nonce, and key generation for the public key. Signatures are
     unchanged, but signing takes about 15% longer.
 
+  - Crypto.RSA now only takes RSA public keys as defined in
+    RFC 8017 3.1: the modulo must be positive and odd, and the
+    exponent odd and between 1 and the modulo.
+
 o Debug.size_object()
 
   Fixed a leaked node reference when traversing a nonempty multiset.

@@ -163,7 +163,11 @@ Crypto.Sign.State|Crypto.MAC.State decode_jwk(mapping(string(7bit):string(7bit))
 {
   switch(jwk->kty) {
   case "RSA":
-    return Crypto.RSA(jwk);
+    {
+      Crypto.RSA.State rsa;
+      if (catch { rsa = Crypto.RSA(jwk); }) break;
+      return rsa;
+    }
 #if constant(Crypto.ECC.Curve)
   case "EC":
     // RFC 7518:6.2

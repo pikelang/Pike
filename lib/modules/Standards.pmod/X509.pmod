@@ -296,7 +296,9 @@ protected Verifier make_verifier(Object _keyinfo)
          (sizeof(seq)==2 && seq[1]->get_der() != Null()->get_der()) )
       return NULL("Illegal RSA ASN.1\n");
 
-    return RSAVerifier(str->value);
+    Verifier ver = RSAVerifier(str->value);
+    if(ver->pkc) return ver;
+    return NULL("make_verifier: Invalid RSA public key.\n");
   }
 
   if(seq[0]->get_der() == .PKCS.Identifiers.dsa_id->get_der())
@@ -2323,8 +2325,13 @@ mapping verify_certificate_chain(array(string|.PKCS.Signature.Signed) cert_chain
   foreach(cert_chain; int idx; string|.PKCS.Signature.Signed c)
   {
      .PKCS.Signature.Signed cert;
-     cert = .PKCS.Signature.decode_signed(c, x509_types);
-     TBSCertificate tbs = decode_certificate(cert);
+     TBSCertificate tbs;
+     // These throw for some invalid certificates, eg with a public
+     // key that isn't valid.
+     catch {
+       cert = .PKCS.Signature.decode_signed(c, x509_types);
+       tbs = decode_certificate(cert);
+     };
      if(!tbs)
         FATAL(CERT_INVALID);
 
