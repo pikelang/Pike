@@ -2311,6 +2311,19 @@ class AlertClient
   }
 }
 
+// A server connection that remembers the first fatal alert it sends.
+class AlertServer
+{
+  inherit SSL.ServerConnection;
+  int sent_alert = -1;
+  SSL.Alert alert(int(1..2) level, int(8bit) description,
+                  string|void message)
+  {
+    if ((level == ALERT_fatal) && (sent_alert < 0)) sent_alert = description;
+    return ::alert(level, description, message);
+  }
+}
+
 // A TLS 1.3 server that leaves the handshake messages of the types in
 // @[omit] out of its flight and its transcript, so its Finished is
 // valid for what it sends.
@@ -2360,8 +2373,8 @@ void exchange(SSL.ClientConnection client, SSL.ServerConnection server,
   }
 }
 
-// The first fatal alert that @[conn] (an AlertClient) sent, otherwise
-// "done" if its handshake completed.
+// The first fatal alert that @[conn] (an AlertClient or AlertServer)
+// sent, otherwise "done" if its handshake completed.
 int|string outcome(object conn)
 {
   if (conn->sent_alert >= 0) return conn->sent_alert;
@@ -2417,6 +2430,41 @@ array test_server_auth_1_3()
   AlertClient client = AlertClient(SSL.Context(), "localhost");
   exchange(client, SSL.ServerConnection(server_ctx), add_psk);
   return res + ({ outcome(client) });
+}
+#endif
+
+#if constant(Crypto.ECC.Curve25519)
+// RFC 8446 5: in TLS 1.3 a ChangeCipherSpec record is only allowed
+// during the handshake, with the single byte 0x01, and RFC 8446 D.4
+// has each side send at most one.
+array test_change_cipher_spec_1_3()
+{
+  object key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({ Standards.X509.make_selfsigned_certificate(
+                                 key, 3600, ([ "commonName": "*" ])) }));
+  string(8bit) ccs(string(8bit) body) {
+    return sprintf("%1c%2c%2H", PACKET_change_cipher_spec,
+                   PROTOCOL_TLS_1_2, body);
+  };
+  array res = ({});
+  foreach(({ ccs("\1"), ccs("\1") + ccs("\1"), ccs("\2"), ccs("\1\1") }),
+          string(8bit) records) {
+    AlertServer server = AlertServer(server_ctx);
+    int(0..1) added;
+    exchange(SSL.ClientConnection(SSL.Context()), server, 0,
+             lambda(string(8bit) data) {
+               if (added++) return data;
+               // After the ClientHello.
+               return data + records;
+             });
+    res += ({ outcome(server) });
+  }
+  // After the handshake.
+  AlertServer server = AlertServer(server_ctx);
+  exchange(SSL.ClientConnection(SSL.Context()), server);
+  server->got_data(ccs("\1"));
+  return res + ({ outcome(server) });
 }
 #endif
 
@@ -2814,6 +2862,12 @@ int main()
              ({ "done", ALERT_unexpected_message, ALERT_unexpected_message,
                 "done", ALERT_unexpected_message, ALERT_unexpected_message,
                 ALERT_unsupported_extension }));
+#endif
+#if constant(Crypto.ECC.Curve25519)
+  test_equal("TLS 1.3 ChangeCipherSpec records",
+             test_change_cipher_spec_1_3,
+             ({ "done", ALERT_unexpected_message, ALERT_unexpected_message,
+                ALERT_unexpected_message, ALERT_unexpected_message }));
 #endif
 #if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
   test_equal("X25519MLKEM768 key shares", test_x25519mlkem768_key_shares,
