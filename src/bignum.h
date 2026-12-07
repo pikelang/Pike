@@ -347,6 +347,7 @@ _GEN_BINOP(MUL, unsigned INT32, UINT32, size_t, SIZE_T)
 PMOD_EXPORT void *pike_mp_alloc(size_t alloc_size);
 PMOD_EXPORT void *pike_mp_realloc(void *ptr, size_t old_size, size_t new_size);
 PMOD_EXPORT void pike_mp_free(void *ptr, size_t size);
+void pike_cleanup_mpf_thread(void);
 
 PMOD_EXPORT extern struct program *bignum_program;
 PMOD_EXPORT void convert_stack_top_to_bignum(void);

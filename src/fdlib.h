@@ -98,14 +98,28 @@ PMOD_EXPORT int pike_threads_support_io_interrupts(void);
 typedef int FD;
 
 #if _INTEGRAL_MAX_BITS >= 64
-typedef struct _stati64 PIKE_STAT_T;
 typedef __int64 PIKE_OFF_T;
 #define PRINTPIKEOFFT PRINTINT64
 #else
-typedef struct stat PIKE_STAT_T;
 typedef off_t PIKE_OFF_T;
 #define PRINTPIKEOFFT PRINTOFFT
 #endif /* _INTEGRAL_MAX_BITS >= 64 */
+
+/* The CRT stat structure has a 16-bit inode field. Windows file IDs can
+ * use all 64 bits of st_ino, and volume serial numbers can be 64 bits. */
+typedef struct pike_nt_stat {
+  INT64 st_dev;
+  INT64 st_ino;
+  _dev_t st_rdev;
+  int st_mode;
+  int st_nlink;
+  int st_uid;
+  int st_gid;
+  PIKE_OFF_T st_size;
+  time_t st_atime;
+  time_t st_mtime;
+  time_t st_ctime;
+} PIKE_STAT_T;
 
 /*
  * Some macros, structures and typedefs that are needed for ConPTY.

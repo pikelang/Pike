@@ -425,6 +425,15 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_false(Gmp.mpf(0))
   test_true(Gmp.mpf(1))
 
+  test_eq(Gmp.mpf(2)->pow(Gmp.mpz(-3)), Gmp.mpf(0.125))
+  cond([[ all_constants()->thread_create ]], [[
+    test_eq([[
+      Thread.Thread(lambda() {
+        return Gmp.mpf(2)->pow(Gmp.mpz(-3));
+      })->wait()
+    ]], Gmp.mpf(0.125))
+  ]])
+
 cond_end // Gmp.mpf
 
   define([[mpx_test_cmp]],[[

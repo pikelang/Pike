@@ -191,6 +191,28 @@ protected Packet certificate_request_packet(Context context)
     return handshake_packet(HANDSHAKE_certificate_request, struct);
 }
 
+//! Build a TLS 1.3 @[HANDSHAKE_certificate_request] @[Packet]
+//! (@rfc{8446:4.3.2@}). The certificate_request_context is empty,
+//! since we only request a certificate during the handshake.
+protected Packet certificate_request_packet_1_3()
+{
+  Buffer extensions = Buffer();
+  extensions->add_int(EXTENSION_signature_algorithms, 2);
+  extensions->add_hstring(Buffer()->add_hstring(get_signature_algorithms(), 2),
+                          2);
+  if (sizeof(context->authorities_cache)) {
+    Buffer authorities = Buffer();
+    foreach(context->authorities_cache, string(8bit) dn)
+      authorities->add_hstring(dn, 2);
+    extensions->add_int(EXTENSION_certificate_authorities, 2);
+    extensions->add_hstring(Buffer()->add_hstring(authorities, 2), 2);
+  }
+  Buffer struct = Buffer();
+  struct->add_hstring("", 1);
+  struct->add_hstring(extensions, 2);
+  return handshake_packet(HANDSHAKE_certificate_request, struct);
+}
+
 //! Build a TLS 1.0-1.2 NewSessionTicket message.
 protected Packet new_session_ticket_packet(int lifetime_hint,
 					   string(8bit) ticket)
@@ -372,25 +394,6 @@ protected Packet encrypted_extensions_packet_1_3(int(0..1)|void
                           Buffer()->add_hstring(extensions, 2));
 }
 
-//! Build a TLS 1.3 @[HANDSHAKE_certificate] @[Packet]
-//! (@rfc{8446:4.4.2@} -- a different wire format from the TLS 1.2
-//! and earlier @[certificate_packet()]: a certificate_request_context
-//! prefix, and per-certificate extensions).
-protected Packet certificate_packet_1_3(array(string(8bit)) certificates)
-{
-  Buffer struct = Buffer();
-  // We never request post-handshake client auth, so our
-  // certificate_request_context is always empty.
-  struct->add_hstring("", 1);
-  Buffer cert_list = Buffer();
-  foreach(certificates, string(8bit) cert) {
-    cert_list->add_hstring(cert, 3);
-    cert_list->add_hstring("", 2); // No per-certificate extensions.
-  }
-  struct->add_hstring(cert_list, 3);
-  return handshake_packet(HANDSHAKE_certificate, struct);
-}
-
 //! Build and send a TLS 1.3 (@rfc{8446:4.6.1@})
 //! @[HANDSHAKE_new_session_ticket], carrying a resumption PSK derived
 //! from @[key_schedule]'s @expr{resumption_master_secret@} -- a
@@ -518,10 +521,14 @@ protected object(Session)|zero try_resume_psk_1_3(string(8bit) psk_identity,
       !candidate->ticket_expiry_time ||
       (candidate->ticket_expiry_time <= time(1)) ||
       !has_value(cipher_suites, candidate->cipher_suite) ||
-      !has_value(context->preferred_suites, candidate->cipher_suite)) {
-    // No usable ticket, expired, or (RFC 8446 4.2.11: the PSK's hash
+      !has_value(context->preferred_suites, candidate->cipher_suite) ||
+      ((context->auth_level >= AUTHLEVEL_require) &&
+       !candidate->peer_public_key)) {
+    // No usable ticket, expired, (RFC 8446 4.2.11: the PSK's hash
     // must match the selected cipher suite's) a suite we can't use
-    // for resumption any more -- fall back to a full handshake.
+    // for resumption any more, or a session where the client didn't
+    // authenticate when we now require it to (no CertificateRequest
+    // can be sent when resuming) -- fall back to a full handshake.
     return 0;
   }
 
@@ -556,77 +563,17 @@ protected object(Session)|zero try_resume_psk_1_3(string(8bit) psk_identity,
   return candidate;
 }
 
-//! RFC 8446 4.2.3: pick a signature scheme for @[cp] that @[peer_schemes]
-//! (the peer's offered @[EXTENSION_signature_algorithms]) also accepts,
-//! restricted to the schemes TLS 1.3 actually allows for a live
-//! CertificateVerify (RSASSA-PSS, ECDSA or EdDSA, see
-//! @[Cipher.sign_1_3()]).
-//!
-//! @returns
-//!   The chosen @[SignatureScheme], or @expr{-1@} if none fit.
-protected int select_signature_scheme_1_3(CertificatePair cp,
-                                         array(int) peer_schemes)
-{
-  // An EdDSA key can only sign with the scheme of its curve.
-  if ((< SIGNATURE_ed25519, SIGNATURE_ed448 >)[cp->key_alg]) {
-    int scheme = HASH_intrinsic | cp->key_alg;
-    return has_value(peer_schemes, scheme) ? scheme : -1;
-  }
-
-  if (cp->key_alg == SIGNATURE_rsa) {
-    // cp->sign_algs reflects whatever algorithm the certificate
-    // itself happens to be signed with (typically plain
-    // RSASSA-PKCS1-v1_5, eg from a default self-signed test cert) --
-    // relevant for validating the *chain*, but RFC 8446 4.2.3
-    // forbids PKCS1-v1_5 for the live CertificateVerify signature.
-    // Any RSA key can sign with RSASSA-PSS instead, regardless of
-    // how its certificate was itself signed, so build that candidate
-    // list directly here rather than trusting cp->sign_algs.
-    //
-    // RFC 8017 9.1.1: emLen >= hLen + sLen + 2; Cipher.sign_1_3()
-    // uses sLen == hLen, so emLen >= 2*hLen + 2. Skip any hash that
-    // wouldn't fit the key's modulus (eg SHA-512 doesn't fit a
-    // 1024-bit RSA key).
-    int key_bits = [int]cp->key->key_size();
-    int em_len = (key_bits - 1 + 7) / 8;
-    foreach(({ SIGNATURE_rsa_pss_sha512, SIGNATURE_rsa_pss_sha384,
-               SIGNATURE_rsa_pss_sha256 }), int scheme) {
-      if (!has_value(peer_schemes, scheme)) continue;
-      int hash_bytes =
-        [int]PSS_SIG_HASH[scheme & SIGNATURE_MASK]->digest_size();
-      if (em_len >= 2*hash_bytes + 2) return scheme;
-    }
-    return -1;
-  }
-
-  // ECDSA: RFC 8446 4.2.3 ties each ECDSA SignatureScheme to a
-  // specific curve (secp256r1/384r1/521r1) -- the live CertificateVerify
-  // signature must use the curve of the certificate's own key
-  // (cp->key), not cp->sign_algs, which names the *issuer's* signing
-  // algorithm and can legitimately use a different curve (eg Let's
-  // Encrypt's ECDSA intermediates are secp384r1 while commonly
-  // issuing secp256r1 leaf certificates).
-  if (cp->key_alg != SIGNATURE_ecdsa) return -1;
-  object curve = [object]cp->key->get_curve();
-  if (!curve) return -1;
-  int scheme;
-  if (curve == ECC_CURVES[GROUP_secp256r1])
-    scheme = SIGNATURE_ecdsa_secp256r1_sha256;
-  else if (curve == ECC_CURVES[GROUP_secp384r1])
-    scheme = SIGNATURE_ecdsa_secp384r1_sha384;
-  else if (curve == ECC_CURVES[GROUP_secp521r1])
-    scheme = SIGNATURE_ecdsa_secp521r1_sha512;
-  else return -1; // Unsupported curve for a live TLS 1.3 signature.
-  return has_value(peer_schemes, scheme) ? scheme : -1;
-}
-
 //! TLS 1.3 (RFC 8446 4) full 1-RTT server handshake flow, replacing
 //! @[reply_new_session()]/the legacy ServerKeyExchange/ClientKeyExchange
 //! dance for @expr{version >= PROTOCOL_TLS_1_3@}.
 //!
 //! @note
-//!   Client certificate authentication is not implemented yet -- see
-//!   @tt{TLS13_PLAN.md@}. A group mismatch triggers a
+//!   With @[Context.auth_level] @[AUTHLEVEL_ask] or higher, a
+//!   CertificateRequest is sent in a full handshake, and the client's
+//!   Certificate and CertificateVerify are handled in
+//!   @expr{STATE_wait_for_peer@} and @expr{STATE_wait_for_verify@}.
+//!   A resumed session keeps the client certificate of the session
+//!   that issued its ticket. A group mismatch triggers a
 //!   HelloRetryRequest (@rfc{8446:4.1.4@}, see
 //!   @[send_hello_retry_request_1_3()]) rather than failing outright.
 //!   A valid PSK offer (@[try_resume_psk_1_3()]) resumes instead of
@@ -666,6 +613,11 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
     COND_FATAL(!scs_ok, ALERT_handshake_failure,
                "Unsupported cipher suite.\n");
     session->compression_algorithm = COMPRESSION_null;
+    // RFC 8446 4.3.2: no CertificateRequest when resuming, so the
+    // client is the one that authenticated the original session.
+    session->peer_certificate_chain = psk_session->peer_certificate_chain;
+    session->peer_public_key = psk_session->peer_public_key;
+    session->cert_data = psk_session->cert_data;
     reuse = 1;
   } else {
     array(int) suite13 =
@@ -727,7 +679,10 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
     group = hello_retry_group;
     peer_key = [string(8bit)]client_key_shares[hello_retry_group];
   } else {
-    foreach(context->ecc_curves, int g) {
+    // Post-quantum groups first. NB: A client that sent a share for
+    //     a classical group only isn't asked to retry with a
+    //     post-quantum one, to save the round trip.
+    foreach(context->kem_groups + context->ecc_curves, int g) {
       if (client_key_shares[g]) {
         group = g;
         peer_key = [string(8bit)]client_key_shares[g];
@@ -742,8 +697,8 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
     // its supported_groups, ask for it via a HelloRetryRequest --
     // but only once (a server MUST NOT send more than one).
     int retry_group = -1;
-    foreach(context->ecc_curves, int g) {
-      if (has_value(session->ecc_curves, g)) {
+    foreach(context->kem_groups + context->ecc_curves, int g) {
+      if (has_value(session->kem_groups + session->ecc_curves, g)) {
         retry_group = g;
         break;
       }
@@ -755,11 +710,11 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
     return send_hello_retry_request_1_3(session_id, suite, retry_group);
   }
 
-  array(Gmp.mpz|string(8bit)) our_share =
-    Cipher.generate_key_share(context, group);
-  string(8bit)|zero shared_secret =
-    Cipher.compute_key_share_secret(group, our_share[0], peer_key);
-  COND_FATAL(!shared_secret, ALERT_decode_error, "Bad key_share.\n");
+  array(string(8bit))|int our_share =
+    Cipher.respond_to_key_share(context, group, peer_key);
+  COND_FATAL(intp(our_share), [int(8bit)]our_share, "Bad key_share.\n");
+  string(8bit) shared_secret = [string(8bit)]our_share[1];
+  key_share_group = group;
 
   // RFC 8446 2.3/4.2.10: decide whether to accept 0-RTT, before
   // server_hello_packet_1_3() (below) starts appending to the
@@ -810,7 +765,7 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
   }
 
   send_packet_1_3(server_hello_packet_1_3(session_id, group,
-                                        [string(8bit)]our_share[1],
+                                        [string(8bit)]our_share[0],
                                         !!psk_session));
 
   if (!psk_session) {
@@ -835,8 +790,12 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
 
   send_packet_1_3(encrypted_extensions_packet_1_3(accept_0rtt));
   if (!psk_session) {
-    // RFC 8446 4.1.3: Certificate/CertificateVerify MUST be omitted
-    // entirely when resuming via PSK.
+    // RFC 8446 4.1.3: CertificateRequest/Certificate/CertificateVerify
+    // MUST be omitted entirely when resuming via PSK.
+    if (context->auth_level >= AUTHLEVEL_ask) {
+      send_packet_1_3(certificate_request_packet_1_3());
+      certificate_state = CERT_requested;
+    }
     send_packet_1_3(certificate_packet_1_3(session->certificate_chain));
     send_packet_1_3(certificate_verify_packet(SIGN_server_certificate_verify,
                                              certificate_signature_scheme_1_3));
@@ -876,7 +835,26 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
   current_write_state =
     new_traffic_state([string(8bit)]key_schedule->server_application_traffic_secret, 1);
 
-  handshake_state = STATE_wait_for_finish;
+  handshake_state = (certificate_state == CERT_requested) ?
+    STATE_wait_for_peer : STATE_wait_for_finish;
+  return 0;
+}
+
+//! TLS 1.3 (@rfc{8446:4.4.2@}): the client's Certificate, in answer
+//! to our CertificateRequest.
+protected int(-1..0) got_client_certificate_1_3(Buffer input,
+                                                Stdio.Buffer raw)
+{
+  if (!handle_certificates_1_3(input))
+    return -1;
+  add_handshake_message(raw);
+  if (session->peer_public_key) {
+    certificate_state = CERT_received;
+    handshake_state = STATE_wait_for_verify;
+  } else {
+    certificate_state = CERT_no_certificate;
+    handshake_state = STATE_wait_for_finish;
+  }
   return 0;
 }
 
@@ -1130,6 +1108,7 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
             array(int) named_groups =
               reverse(sort(extension_data->read_int_array(2, 2)));
             session->ecc_curves = filter(named_groups, ECC_CURVES);
+            session->kem_groups = filter(named_groups, KEM_GROUPS);
             SSL3_DEBUG_MSG("Elliptic and finite field groups: %O\n",
                            map(session->ecc_curves, fmt_constant, "GROUP"));
             session->ffdhe_groups = context->ffdhe_groups &
@@ -1822,6 +1801,11 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
     }
     break;
   case STATE_wait_for_peer:
+    if (version >= PROTOCOL_TLS_1_3) {
+      COND_FATAL(type != HANDSHAKE_certificate, ALERT_unexpected_message,
+                 "Expected client certificate.\n");
+      return got_client_certificate_1_3(input, raw);
+    }
     // NB: ALERT_no_certificate can be valid in this state, and
     //     is handled directly by connection:handle_alert().
     switch(type)
@@ -1887,6 +1871,14 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
 
       SSL3_DEBUG_MSG("SERVER: handshake_messages: %d bytes.\n",
 		     sizeof(handshake_messages));
+      if (version >= PROTOCOL_TLS_1_3) {
+        if (validate_certificate_verify(input,
+                                        SIGN_client_certificate_verify) < 0)
+          return -1;
+        add_handshake_message(raw);
+        handshake_state = STATE_wait_for_finish;
+        break;
+      }
       if (validate_certificate_verify(input) < 0) {
 	return -1;
       }

@@ -63,8 +63,8 @@
  * stack) to the result for libfuse: 0 for success, or a negated errno.
  * Anything that isn't a (positive) errno gives EIO.
  *
- * NB: libfuse takes a positive result from eg read() and getxattr() as
- *     a byte count, so eg a negated errno must not be passed on.
+ * NB: libfuse takes a positive result from e.g. read() and getxattr() as
+ *     a byte count, so e.g. a negated errno must not be passed on.
  */
 static inline int errno_result(void)
 {
@@ -300,9 +300,23 @@ static void low_dispatch(void*);
 
 #ifdef _REENTRANT
 /* Serializes fuse_mount(), which is called without the interpreter
- * lock, but isn't thread-safe (eg with -o auto_unmount).
+ * lock, but isn't thread-safe (e.g. with -o auto_unmount).
  */
 static PIKE_MUTEX_T fuse_mount_mutex;
+#endif
+
+/* The filesystem whose callback the current thread is running, if
+ * any, for stop(). NB: Not fuse_get_context()->fuse, since with -s
+ * that still points to the freed filesystem after run() has returned.
+ */
+#ifdef _REENTRANT
+static TH_KEY_T current_fuse_key;
+#define get_current_fuse() ((struct fuse *)th_getspecific(current_fuse_key))
+#define set_current_fuse(F) th_setspecific(current_fuse_key, (F))
+#else
+static struct fuse *current_fuse;
+#define get_current_fuse() current_fuse
+#define set_current_fuse(F) (current_fuse = (F))
 #endif
 
 /* Returns 1 if @[o] has an implementation of the callback @[name],
@@ -741,7 +755,7 @@ static int low_pf_rename(struct object *op_obj,
 {
     if (flags) {
         /* NB: A rename() without a flags argument would silently ignore
-         *     them (eg overwrite despite RENAME_NOREPLACE), so fail with
+         *     them (e.g. overwrite despite RENAME_NOREPLACE), so fail with
          *     EINVAL, as for unsupported flags, unless it takes three
          *     arguments (or varargs).
          */
@@ -1578,7 +1592,7 @@ static void dispatch(struct dispatch_struct *dinfo) {
 
     /* If the Pike code throws an error, this will stand.
      *
-     * NB: Not ENOSYS, since for some operations (eg access, flush and
+     * NB: Not ENOSYS, since for some operations (e.g. access, flush and
      *     the xattr operations) the kernel takes that to mean that the
      *     operation isn't implemented, and stops calling it for the
      *     rest of the mount.
@@ -1785,12 +1799,25 @@ static void low_dispatch(void *vinfo)
      *     isn't reset by call_with_interpreter(), so pop them here.
      */
     struct svalue *save_sp = Pike_sp;
+    struct fuse *save_fuse = get_current_fuse();
+    set_current_fuse(fuse_get_context()->fuse);
     dispatch(vinfo);
+    set_current_fuse(save_fuse);
     pop_n_elems(Pike_sp - save_sp);
+}
+
+/* Stops the run() whose callback calls this, see module.pmod.in. */
+static void f_fuse_stop(INT32 args)
+{
+    struct fuse *f = get_current_fuse();
+    if (args) wrong_number_of_args_error("stop", args, 0);
+    if (!f) Pike_error("Not called from a filesystem callback.\n");
+    fuse_exit(f);
+    push_undefined();
 }
 static struct fuse_operations pike_fuse_oper = {
 /* NB: FUSE_OP is not defined via FUSE_OP_AS, since that would
- *     macro expand FIELD (eg open to open64 on some platforms)
+ *     macro expand FIELD (e.g. open to open64 on some platforms)
  *     before stringification and token pasting.
  */
 #define FUSE_OP(FIELD)           .FIELD = pf_##FIELD,
@@ -2102,9 +2129,13 @@ PIKE_MODULE_EXIT
 PIKE_MODULE_INIT
 {
     mt_init(&fuse_mount_mutex);
+#ifdef _REENTRANT
+    th_key_create(&current_fuse_key, NULL);
+#endif
 
     ADD_FUNCTION( "run", f_fuse_run,
                   tFunc(tObj tArr(tStr) tOr(tInt,tVoid), tIntPos ), 0 );
+    ADD_FUNCTION( "stop", f_fuse_stop, tFunc(tNone, tVoid), 0 );
 
     start_new_program( );
     {

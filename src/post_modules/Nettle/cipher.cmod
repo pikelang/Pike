@@ -962,7 +962,7 @@ PIKECLASS BufferedCipher
        */
       PIKEFUN string(0..255)|zero unpad(string(0..255) str, void|int method) {
 	ptrdiff_t len, bytes;
-	int m = 0, i, invalid = 0, padding=0;
+        int m = 0, i, invalid = 0, padding=0, too_long = 0;
 
 	len = str->len + THIS->backlog_len;
 	if( len % THIS->block_size)
@@ -986,10 +986,14 @@ PIKECLASS BufferedCipher
 	bytes = STR0(str)[len - 1];
 	if( m==PAD_SSL || m==PAD_TLS ) bytes++;
 
-	/* FIXME: Shouldn't this be supported? */
-	if (bytes > str->len)
-          Pike_error("Invalid padding (%ld > %ld)\n",
-                     (long)bytes, (long)str->len);
+        /* A padding length larger than the data is invalid padding like
+         * any other (RFC 5246 6.2.3.2). Go on with no padding instead.
+         * PAD_ZERO doesn't use the length byte.
+         */
+        if (m != PAD_ZERO) {
+          too_long = bytes > len;
+          bytes &= (ptrdiff_t)too_long - 1;
+        }
 
 	switch( m )
 	{
@@ -1039,7 +1043,7 @@ PIKECLASS BufferedCipher
 	pop_stack();
 	push_string(make_shared_binary_string(str->str, len));
 	free_string(str);
-	if( invalid )
+        if( invalid | too_long )
 	{
 	  pop_stack();
 	  push_int(0);

@@ -223,6 +223,12 @@ o Compiler
     Profiles also report rejected candidates and planner stop reasons. Use
     --boundaries to rank them by region and rejected-candidate entry counts.
 
+o Stdio.Stat on Windows
+
+  File status now reports the file identifier and volume serial number
+  as ino and dev when the Windows filesystem supplies a file ID that
+  fits in 64 bits. Files without a usable ID still report ino as zero.
+
 o SSL
 
   TLS 1.3 now supports Ed25519 and Ed448 certificates, on both the

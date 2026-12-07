@@ -21,6 +21,33 @@ private object DSA;
 private object ECDSA;
 #endif /* Nettle.ECC_Curve */
 
+// The DSA parameters p, q and g of an algorithm identifier.
+private array(Gmp.mpz)|zero dsa_parameters(Sequence alg)
+{
+  if ((sizeof(alg->elements) != 2) ||
+      (alg->elements[1]->type_name != "SEQUENCE") ||
+      (sizeof(alg->elements[1]->elements) != 3) ||
+      sizeof(alg->elements[1]->elements->type_name - ({ "INTEGER" })))
+    return 0;
+  return map(alg->elements[1]->elements->value, Gmp.mpz);
+}
+
+#if constant(Nettle.Curve25519)
+// The EdDSA curve (a Crypto.ECC.Curve) of an algorithm identifier
+// (RFC 8410:3), which has no parameters.
+//
+// NB: Crypto is resolved at runtime, since it uses this module.
+private object|zero eddsa_curve(Sequence alg)
+{
+  if (sizeof(alg->elements) != 1) return 0;
+  foreach(({ "Crypto.ECC.Curve25519", "Crypto.ECC.Curve448" }), string name) {
+    object|zero c = master()->resolv(name);
+    if (c && (c->pkcs_eddsa_id() == alg->elements[0])) return c;
+  }
+  return 0;
+}
+#endif
+
 //! Parse a PKCS#10 SubjectPublicKeyInfo (cf @rfc{5280:4.1@} and @rfc{7468:13@}).
 //!
 //! @seealso
@@ -30,7 +57,8 @@ Crypto.Sign.State parse_public_key(Sequence seq)
   if ((sizeof(seq->elements) != 2) ||
       (seq->elements[0]->type_name != "SEQUENCE") ||
       (seq->elements[1]->type_name != "BIT STRING") ||
-      (sizeof(seq->elements[0]->elements) != 2) ||
+      !sizeof(seq->elements[0]->elements) ||
+      (sizeof(seq->elements[0]->elements) > 2) ||
       (seq->elements[0]->elements[0]->type_name != "OBJECT IDENTIFIER"))
     return UNDEFINED;
 
@@ -44,8 +72,20 @@ Crypto.Sign.State parse_public_key(Sequence seq)
   if (alg_id == .Identifiers.dsa_id) {
     if(!DSA)
       DSA = master()->resolv("Standards.PKCS.DSA");
-    return DSA->parse_public_key(seq->elements[1]->value);
+    array(Gmp.mpz)|zero params = dsa_parameters(seq->elements[0]);
+    if (!params) return UNDEFINED;
+    return DSA->parse_public_key(seq->elements[1]->value, @params);
   }
+#if constant(Nettle.Curve25519)
+  // RFC 8410:4.
+  object|zero curve = eddsa_curve(seq->elements[0]);
+  if (curve) {
+    if (catch {
+        return curve->EdDSA()->set_public_key(seq->elements[1]->value);
+      })
+      return UNDEFINED;
+  }
+#endif
 #if constant(Nettle.ECC_Curve)
   // RFC 5915:1a.
   if ((alg_id == .Identifiers.ec_id) ||
@@ -72,24 +112,30 @@ variant Crypto.Sign.State parse_public_key(string key)
   return parse_public_key([object(Sequence)]a);
 }
 
-//! Parse a PKCS#8 PrivateKeyInfo (cf @rfc{5208:5@}).
+//! Parse a PKCS#8 PrivateKeyInfo (cf @rfc{5208:5@}), or a
+//! OneAsymmetricKey (cf @rfc{5958:2@}), whose public key is ignored.
 //!
 //! @seealso
 //!   @[parse_public_key()], @[RSA.parse_private_key()], @[DSA.parse_private_key()]
 Crypto.Sign.State parse_private_key(Sequence seq)
 {
-  // FIXME: Implement updates from RFC 5958.
   if ((sizeof(seq->elements) < 3) ||
-      (sizeof(seq->elements) > 4) ||
+      (sizeof(seq->elements) > 5) ||
       (seq->elements[1]->type_name != "SEQUENCE") ||
       (seq->elements[2]->type_name != "OCTET STRING") ||
       (seq->elements[0]->type_name != "INTEGER") ||
-      (seq->elements[0]->value) ||	// Version 0.
-      (sizeof(seq->elements[1]->elements) != 2) ||
+      // Version 0, or 1 with a public key (RFC 5958:2).
+      (seq->elements[0]->value < 0) || (seq->elements[0]->value > 1) ||
+      !sizeof(seq->elements[1]->elements) ||
+      (sizeof(seq->elements[1]->elements) > 2) ||
       (seq->elements[1]->elements[0]->type_name != "OBJECT IDENTIFIER"))
     return UNDEFINED;
+  // The optional attributes [0] and public key [1].
+  foreach(seq->elements[3..], Object o) {
+    if (o->get_cls() != 2) return UNDEFINED;
+  }
 
-  // FIXME: Care about the attribute set (element 4)?
+  // FIXME: Care about the attributes?
   Identifier alg_id = seq->elements[1]->elements[0];
   if (alg_id == .Identifiers.rsa_id) {
     if(!RSA)
@@ -99,8 +145,22 @@ Crypto.Sign.State parse_private_key(Sequence seq)
   if (alg_id == .Identifiers.dsa_id) {
     if(!DSA)
       DSA = master()->resolv("Standards.PKCS.DSA");
-    return DSA->parse_private_key(seq->elements[2]->value);
+    array(Gmp.mpz)|zero params = dsa_parameters(seq->elements[1]);
+    if (!params) return UNDEFINED;
+    return DSA->parse_pkcs8_private_key(seq->elements[2]->value, @params);
   }
+#if constant(Nettle.Curve25519)
+  // RFC 8410:7: The private key is an OCTET STRING in the OCTET STRING.
+  object|zero curve = eddsa_curve(seq->elements[1]);
+  if (curve) {
+    Object key =
+      Standards.ASN1.Decode.simple_der_decode(seq->elements[2]->value);
+    if (!key || (key->type_name != "OCTET STRING")) return UNDEFINED;
+    object eddsa = curve->EdDSA();
+    if (catch { eddsa->set_private_key(key->value); }) return UNDEFINED;
+    return eddsa;
+  }
+#endif
 #if constant(Nettle.ECC_Curve)
   // RFC 5915:1a.
   if ((alg_id == .Identifiers.ec_id) ||

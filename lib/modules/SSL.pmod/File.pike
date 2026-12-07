@@ -316,6 +316,12 @@ protected int(0..0)|float backend_once(int|void nonwaiting_mode)
 	SSL3_DEBUG_MSG ("Backend ended efter peer fatal.\n");		\
 	break;								\
       }									\
+      /* Nothing more to do once our own fatal alert is sent. */        \
+      if ((conn->state & CONNECTION_local_fatal) &&                     \
+          !sizeof(write_buffer)) {                                      \
+        SSL3_DEBUG_MSG ("Backend ended after local fatal.\n");          \
+        break;                                                          \
+      }                                                                 \
 									\
       action = backend_once(nwmode);					\
 									\
@@ -2119,8 +2125,12 @@ protected int ssl_read_callback (int ignored, string input)
 
       else {
 	int write_res;
-	if (stringp(data) || (data > 0) ||
-	    ((data < 0) && (conn->state & CONNECTION_handshaking))) {
+        // A fatal alert of our own, eg bad_record_mac for a record
+        // that doesn't decrypt, must be sent after the handshake too.
+        if (stringp(data) || (data > 0) ||
+            ((data < 0) && (conn->state & (CONNECTION_handshaking |
+                                           CONNECTION_local_failing |
+                                           CONNECTION_local_fatal)))) {
 #ifdef SSLFILE_DEBUG
 	  if (!stream)
 	    error ("Got zapped stream in callback.\n");

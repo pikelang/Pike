@@ -3,7 +3,7 @@
 //! Type for the individual elements in the queue.
 __generic__ ValueType;
 
-inherit .Heap(<ValueType>);
+inherit .Heap(<ValueType>) : Heap;
 
 //! This class implements a priority queue. Each element in the priority
 //! queue is assigned a priority value, and the priority queue always
@@ -13,7 +13,7 @@ inherit .Heap(<ValueType>);
 
 //! Priority queue element.
 class Element (<ValueType = ValueType>) {
-  inherit ::this_program(<ValueType>);
+  inherit Heap::Element(<ValueType>);
 
   //! Priority.
   //!
@@ -46,6 +46,10 @@ class Element (<ValueType = ValueType>) {
   protected int `<(object o) { return pri<o->pri; }
   protected int `>(object o) { return pri>o->pri; }
 };
+
+//! @deprecated Element
+constant __deprecated__(typeof(Element)) elem =
+  [__deprecated__(typeof(Element))]Element;
 
 //! Push an element @[val] into the priority queue and assign a priority value
 //! @[pri] to it. The priority queue will automatically sort itself so that

@@ -230,6 +230,14 @@ test_any(object o=Stdio.File(); return o->open(testfile,"r") && o->read(4711) &&
 
 dnl - file->stat
 test_equal([[Stdio.File(testfile,"r")->stat()[..1]]],[[file_stat(testfile)[..1]]])
+test_any([[
+  Stdio.Stat by_fd = Stdio.File(testfile, "r")->stat();
+  if (!by_fd->ino) return 1; // File identity is optional on some filesystems.
+  Stdio.Stat by_path = file_stat(testfile);
+  Stdio.Stat by_lstat = file_stat(testfile, 1);
+  return by_fd->ino == by_path->ino && by_fd->dev == by_path->dev &&
+         by_fd->ino == by_lstat->ino && by_fd->dev == by_lstat->dev;
+]], 1)
 
 dnl - file->errno
 test_do(Stdio.File("stdin")->errno())
@@ -1358,9 +1366,13 @@ test_any([[
 test_any([[
   // The signal of an interrupt can arrive after the thread has released
   // the interpreter lock but before it blocks in read(). The interrupt
-  // must still end the read. A thread whose interrupt was lost is let go
-  // with a byte instead of hanging the test. Without the fix 1 to 16 in
-  // 100 interrupts were lost on Linux, depending on timing.
+  // must still end the read. Write a byte on timeout to let the worker
+  // finish instead of hanging the test. Slow builders need more slack.
+#if constant(OMIT_SLOW_TESTS)
+  int timeout = 10;
+#else
+  int timeout = 2;
+#endif
   for (int i = 0; i < 1000; i++) {
     Stdio.File reader = Stdio.File();
     Stdio.File writer = reader->pipe(Stdio.PROP_INTERRUPTIBLE);
@@ -1375,14 +1387,16 @@ test_any([[
     });
     ready->read();
     worker->interrupt();
-    int deadline = gethrtime() + 2000000;
+    int deadline = gethrtime() + timeout * 1000000;
     while (!handled && gethrtime() < deadline) sleep(0.001);
-    int lost = !handled;
-    if (lost) writer->write("x");
+    int timed_out = !handled;
+    if (timed_out) writer->write("x");
     worker->wait();
     reader->close();
     writer->close();
-    if (lost) return "Interrupt lost in round " + i + ".\n";
+    if (timed_out)
+      return sprintf("Interrupt did not finish within %d seconds in round %d.\n",
+                     timeout, i);
   }
   return 0;
 ]], 0)

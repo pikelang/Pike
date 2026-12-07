@@ -699,56 +699,16 @@ class KeyExchangeRSA
     else
       data = input->read();
 
-    // Decrypt, even when we know data is incorrect, for time invariance.
-    premaster_secret = rsa->decrypt(data);
+    // RFC 5246 7.4.7.1: If the decryption fails, go on with a random
+    // premaster secret instead, and always use the version from the
+    // ClientHello. Nothing here may show whether the message was
+    // good, or whether its version matched, so both a bad message and
+    // a version rollback are only noticed at the Finished message.
+    premaster_secret =
+      sprintf("%2c", client_version) +
+      rsa->sec_decrypt(data, 48, context->random)[2..];
 
-    SSL3_DEBUG_MSG("premaster_secret: %O\n", premaster_secret);
-
-    // We want both branches to execute in equal time (ignoring
-    // SSL3_DEBUG in the hope it is never on in production).
-    // Workaround documented in RFC 2246.
-    string invalid_premaster_secret = "xx" + context->random(46);
-    string tmp;
-    if (premaster_secret) {
-      tmp = premaster_secret;
-    } else {
-      tmp = invalid_premaster_secret;
-    }
-    string tmp2;
-    if (sizeof(tmp) < 2) {
-      tmp2 = invalid_premaster_secret;
-    } else {
-      tmp2 = tmp;
-    }
-    if ( `+( (sizeof(tmp2) != 48),
-             (tmp2[0] != 3),
-             (tmp2[1] != (client_version & 0xff)) ))
-    {
-      /* To avoid the chosen ciphertext attack discovered by Daniel
-       * Bleichenbacher, it is essential not to send any error
-       * messages back to the client until after the client's
-       * Finished-message (or some other invalid message) has been
-       * received.
-       */
-      /* Also checks for version roll-back attacks.
-       */
-#ifdef SSL3_DEBUG
-      werror("SSL.ServerConnection: Invalid premaster_secret! "
-	     "A chosen ciphertext attack?\n");
-      if (premaster_secret && sizeof(premaster_secret) > 2) {
-	werror("SSL.ServerConnection: Strange version (%d.%d) detected in "
-	       "key exchange message (expected %d.%d).\n",
-	       premaster_secret[0], premaster_secret[1],
-	       client_version>>8, client_version & 0xff);
-      }
-#endif
-
-      premaster_secret = invalid_premaster_secret;
-      message_was_bad = 1;
-    } else {
-      tmp = invalid_premaster_secret;
-      message_was_bad = 0;
-    }
+    message_was_bad = 0;
     connection->ke = this;
 
     return premaster_secret;
@@ -810,7 +770,10 @@ class KeyExchangeRSAPSK
     struct->add_int(client_version, 2);
     struct->add( context->random(46) );
     string premaster_secret = struct->read();
-    packet_data->add( session->peer_public_key->encrypt(premaster_secret) );
+    // RFC 4279 4: the EncryptedPreMasterSecret has a length, as in
+    // TLS 1.0 and later (RFC 5246 7.4.7.1).
+    packet_data->add_hstring(
+      session->peer_public_key->encrypt(premaster_secret), 2);
 
     string psk = context->get_psk(id);
     Stdio.Buffer master_secret = Stdio.Buffer();
@@ -826,21 +789,15 @@ class KeyExchangeRSAPSK
     if( !psk )
       return ALERT_unknown_psk_identity;
 
-    string premaster_secret = session->private_key->decrypt( data->read() ) ||
-      "xx";
+    // RFC 4279 4: the EncryptedPreMasterSecret has a length. The
+    // rest is as in KeyExchangeRSA.
+    string premaster_secret =
+      sprintf("%2c", client_version) +
+      session->private_key->sec_decrypt(data->read_hstring(2), 48,
+                                        context->random)[2..];
 
-    if ( `+( (sizeof(premaster_secret) != 48),
-             (premaster_secret[0] != 3),
-             (premaster_secret[1] != (client_version & 0xff)) ))
-    {
-      premaster_secret = context->random(48);
-      message_was_bad = 1;
-      connection->ke = UNDEFINED;
-    } else {
-      string timing_attack_mitigation = context->random(48);
-      message_was_bad = 0;
-      connection->ke = this;
-    }
+    message_was_bad = 0;
+    connection->ke = this;
 
     Stdio.Buffer master_secret = Stdio.Buffer();
     master_secret->add_hstring(premaster_secret, 2);
@@ -1072,8 +1029,9 @@ class KeyExchangeDHEPSK
     string(8bit) s = DHE::client_key_exchange_packet(packet_data, version);
     if( !s ) return 0;
 
+    // RFC 4279 3: the lengths of both the DH secret and the PSK.
     string(8bit) psk = context->get_psk(id);
-    return s + sprintf("%2H", psk);
+    return sprintf("%2H%2H", s, psk);
   }
 
   string(8bit)|int(8bit) got_client_key_exchange(Stdio.Buffer data,
@@ -1086,7 +1044,8 @@ class KeyExchangeDHEPSK
     string(8bit)|int(8bit) s = DHE::got_client_key_exchange(data, version);
     if( intp(s) ) return s;
 
-    return [string(8bit)]s + sprintf("%2H", psk);
+    // RFC 4279 3: the lengths of both the DH secret and the PSK.
+    return sprintf("%2H%2H", [string(8bit)]s, psk);
   }
 
   int got_server_key_exchange(Stdio.Buffer input,
@@ -1899,26 +1858,70 @@ class RC2
 }
 #endif /* Crypto.Arctwo */
 
-//! RFC 8446 4.2.8: Generate an ephemeral key share for the given
-//! named @[Constants.NamedGroup].
+#if constant(Crypto.ML_KEM_768) && constant(Crypto.ECC.Curve25519)
+#define HAVE_X25519MLKEM768
+
+//! TLS 1.3: The ephemeral secret of a client's key share for a hybrid
+//! of ML-KEM and ECDHE, such as @[GROUP_X25519MLKEM768].
+//!
+//! @seealso
+//!   @[KeyShareSecret], @[generate_key_share()]
+class HybridKeyShareSecret(
+  //! The ML-KEM key pair, for decapsulating the server's ciphertext.
+  Nettle.ML_KEM_768 kem,
+
+  //! The ECDHE scalar.
+  Gmp.mpz|string(8bit) ecdhe)
+{
+}
+
+//! TLS 1.3: The ephemeral secret of a client's key share, as returned
+//! by @[generate_key_share()]: an elliptic curve scalar, or a
+//! @[HybridKeyShareSecret].
+typedef Gmp.mpz|string(8bit)|HybridKeyShareSecret KeyShareSecret;
+#else
+//! TLS 1.3: The ephemeral secret of a client's key share, as returned
+//! by @[generate_key_share()]: an elliptic curve scalar, or a
+//! @[HybridKeyShareSecret].
+typedef Gmp.mpz|string(8bit) KeyShareSecret;
+#endif
+
+//! RFC 8446 4.2.8: Generate a client's ephemeral key share for the
+//! given named @[Constants.NamedGroup], an elliptic curve from
+//! @[ECC_CURVES] or a post-quantum hybrid from @[KEM_GROUPS].
 //!
 //! Unlike the TLS 1.2 and earlier @[KeyExchangeECDHE] (which drives
 //! key agreement through a ServerKeyExchange/ClientKeyExchange
 //! message pair), TLS 1.3 key shares travel in ClientHello/ServerHello
-//! extensions, so this is a plain function pair rather than a
-//! @[KeyExchange] subclass.
+//! extensions, so this is a plain function rather than a
+//! @[KeyExchange] subclass. The server answers with
+//! @[respond_to_key_share()], and the client then gets the shared
+//! secret with @[compute_key_share_secret()].
 //!
 //! @returns
 //!   @array
-//!     @elem Gmp.mpz|string(8bit) 0
-//!       The ephemeral secret (scalar), to keep and pass to
+//!     @elem KeyShareSecret 0
+//!       The ephemeral secret, to keep and pass to
 //!       @[compute_key_share_secret()] once the peer's share arrives.
 //!     @elem string(8bit) 1
 //!       The encoded public key, suitable for the @expr{key_exchange@}
 //!       field of a @expr{KeyShareEntry@}.
 //!   @endarray
-array(Gmp.mpz|string(8bit)) generate_key_share(object context, int group)
+array(KeyShareSecret) generate_key_share(object context, int group)
 {
+#ifdef HAVE_X25519MLKEM768
+  if (group == GROUP_X25519MLKEM768) {
+    // draft-ietf-tls-ecdhe-mlkem: the ML-KEM-768 encapsulation key,
+    // followed by the X25519 share.
+    array(KeyShareSecret) x25519 = generate_key_share(context, GROUP_x25519);
+    Nettle.ML_KEM_768 kem =
+      Crypto.ML_KEM_768()->generate_key(context->random(64));
+    return ({
+      HybridKeyShareSecret(kem, [string(8bit)|Gmp.mpz]x25519[0]),
+      kem->get_public_key() + [string(8bit)]x25519[1],
+    });
+  }
+#endif
 #if constant(Crypto.ECC.Curve)
   Crypto.ECC.Curve curve = ECC_CURVES[group];
   if (!curve) error("Unsupported group: %s.\n", fmt_constant(group, "GROUP"));
@@ -1930,18 +1933,35 @@ array(Gmp.mpz|string(8bit)) generate_key_share(object context, int group)
 #endif
 }
 
-//! RFC 8446 4.2.8: Compute the ECDHE shared secret from our ephemeral
+//! RFC 8446 4.2.8: Compute the shared secret from our ephemeral
 //! @[secret] (as returned by @[generate_key_share()]) and the peer's
 //! encoded key share.
 //!
 //! @returns
-//!   The raw shared secret (the X-coordinate of the shared point),
-//!   or @expr{0@} (zero) if @[peer_key] doesn't decode to a valid
-//!   point on @[group]'s curve.
-string(8bit)|zero compute_key_share_secret(int group,
-                                           Gmp.mpz|string(8bit) secret,
+//!   The raw shared secret, or @expr{0@} (zero) if @[peer_key] isn't
+//!   valid for @[group]. For an elliptic curve, the secret is the
+//!   X-coordinate of the shared point. For @[GROUP_X25519MLKEM768] it's
+//!   the ML-KEM shared secret followed by the X25519 one.
+string(8bit)|zero compute_key_share_secret(int group, KeyShareSecret secret,
                                            string(8bit) peer_key)
 {
+#ifdef HAVE_X25519MLKEM768
+  if (group == GROUP_X25519MLKEM768) {
+    // draft-ietf-tls-ecdhe-mlkem: the server's share is the ML-KEM-768
+    // ciphertext, followed by its X25519 share.
+    if (!objectp(secret) ||
+        (object_program(secret) != HybridKeyShareSecret))
+      return 0;
+    HybridKeyShareSecret hybrid = [object(HybridKeyShareSecret)]secret;
+    int ciphertext_size = hybrid->kem->ciphertext_size;
+    if (sizeof(peer_key) != ciphertext_size + 32) return 0;
+    string(8bit)|zero x25519 =
+      compute_key_share_secret(GROUP_x25519, hybrid->ecdhe,
+                               peer_key[ciphertext_size..]);
+    return x25519 &&
+      hybrid->kem->decapsulate(peer_key[..ciphertext_size - 1]) + x25519;
+  }
+#endif
 #if constant(Crypto.ECC.Curve)
   Crypto.ECC.Curve curve = ECC_CURVES[group];
   if (!curve) return 0;
@@ -1950,10 +1970,60 @@ string(8bit)|zero compute_key_share_secret(int group,
     point = curve->Point(peer_key);
   };
   if (!point) return 0;
-  return (point*secret)->get_x_str();
+  string(8bit) shared = (point*secret)->get_x_str();
+  // RFC 8446 7.4.2: an all-zero X25519 or X448 secret (from a point
+  // of small order) must be rejected.
+  if (shared == "\0" * sizeof(shared)) return 0;
+  return shared;
 #else
   return 0;
 #endif
+}
+
+//! RFC 8446 4.2.8: The server's reply to a client's key share
+//! @[peer_key] for @[group]: our key share and the shared secret.
+//!
+//! For an elliptic curve this is a new ephemeral key share, and the
+//! secret from @[compute_key_share_secret()]. For
+//! @[GROUP_X25519MLKEM768] the ML-KEM part of our share is a ciphertext
+//! made with the client's encapsulation key.
+//!
+//! @returns
+//!   @array
+//!     @elem string(8bit) 0
+//!       Our encoded key share, for the ServerHello.
+//!     @elem string(8bit) 1
+//!       The shared secret.
+//!   @endarray
+//!   Or, if @[peer_key] isn't valid, the description of the alert to
+//!   send.
+array(string(8bit))|int respond_to_key_share(object context, int group,
+                                             string(8bit) peer_key)
+{
+#ifdef HAVE_X25519MLKEM768
+  if (group == GROUP_X25519MLKEM768) {
+    Nettle.ML_KEM_768 kem = Crypto.ML_KEM_768();
+    int public_key_size = kem->public_key_size;
+    // draft-ietf-tls-ecdhe-mlkem: a share of the wrong size, or an
+    // encapsulation key that fails the check of FIPS 203 7.2, is an
+    // illegal_parameter.
+    if ((sizeof(peer_key) != public_key_size + 32) ||
+        catch { kem->set_public_key(peer_key[..public_key_size - 1]); })
+      return ALERT_illegal_parameter;
+    array(string(8bit))|int x25519 =
+      respond_to_key_share(context, GROUP_x25519,
+                           peer_key[public_key_size..]);
+    if (intp(x25519)) return ALERT_illegal_parameter;
+    [string(8bit) kem_secret, string(8bit) ciphertext] =
+      kem->encapsulate(context->random);
+    return ({ ciphertext + x25519[0], kem_secret + x25519[1] });
+  }
+#endif
+  array(KeyShareSecret) share = generate_key_share(context, group);
+  string(8bit)|zero secret =
+    compute_key_share_secret(group, share[0], peer_key);
+  if (!secret) return ALERT_decode_error;
+  return ({ [string(8bit)]share[1], secret });
 }
 
 // RFC 8446 4.2.3, which also applies to TLS 1.2: the length of the

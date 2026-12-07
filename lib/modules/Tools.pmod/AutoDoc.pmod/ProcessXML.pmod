@@ -1887,12 +1887,14 @@ class NScope
       }
 
       if (inherits) {
-	foreach(inherits; string inh; scope) {
-	  if (objectp(scope)) {
-            string res = scope->lookup(path, 1, seen);
-	    if (res) return res;
-	  }
-	}
+        // Use a stable tie-break when several inherits define the same name.
+        foreach(sort(indices(inherits)), string inh) {
+          string|NScope inherited = inherits[inh];
+          if (objectp(inherited)) {
+            string res = inherited->lookup(path, 1, seen);
+            if (res) return res;
+          }
+        }
       }
       if (imports && !no_imports) {
 	foreach(imports; scope; ) {
@@ -1932,8 +1934,9 @@ class NScope
       NScope found = scope->inherits[inh];
       if (objectp(found)) return found;
       if (found) return UNDEFINED;	// Not resolved yet.
-      foreach(scope->inherits; string inh; string|NScope subscope) {
+      foreach(sort(indices(scope->inherits)), string inh) {
         if (has_prefix(inh, "\0")) continue;	// Skip implicit inherits.
+        string|NScope subscope = scope->inherits[inh];
         if (objectp(subscope)) {
           inherited_scopes->put(subscope);
         }
@@ -2005,7 +2008,8 @@ class NScope
       }
 
       if (inherits) {
-        foreach(inherits; string inh; string|NScope scope) {
+        foreach(sort(indices(inherits)), string inh) {
+          string|NScope scope = inherits[inh];
           if (stringp(scope)) {
             continue;	// Skip for now.
           }
@@ -2099,7 +2103,8 @@ class NScope
     array(string|int)|zero res;
     mapping(string: string|NScope) inhs = inherits;
     inherits = UNDEFINED;	// Avoid infinite loop.
-    foreach(inhs; string i; string|NScope s) {
+    foreach(sort(indices(inhs)), string i) {
+      string|NScope s = inhs[i];
       if (stringp(s)) continue;
       if (!s->low_resolve_inherit) {
         werror("Unexpected inherited scope: %O\n", s);
@@ -2277,7 +2282,8 @@ class NScopeStack
 	}
 	while(pos) {
 	  if (current->inherits) {
-	    foreach(current->inherits; ; string|NScope scope) {
+            foreach(sort(indices(current->inherits)), string inh) {
+              string|NScope scope = current->inherits[inh];
 	      if (stringp(scope)) scope = lookup(scope);
 	      if (objectp(scope)) {
 		string res = scope->lookup(ref[1..]);

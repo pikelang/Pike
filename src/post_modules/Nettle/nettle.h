@@ -113,3 +113,7 @@ void mac_exit(void);
 void aead_init(void);
 
 void aead_exit(void);
+
+void kem_init(void);
+
+void kem_exit(void);

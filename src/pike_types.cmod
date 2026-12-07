@@ -10862,7 +10862,7 @@ static int low_count_arguments(struct pike_type *q)
  * return -1-n if the function can take number of arguments
  * >= n  (varargs)
  */
-int count_arguments(struct pike_type *s)
+PMOD_EXPORT int count_arguments(struct pike_type *s)
 {
   return low_count_arguments(s);
 }

@@ -2833,6 +2833,36 @@ test_compile_error([[
 
 test_eq((["answer":42])->?answer, 42)
 
+test_any_equal([[
+  array(int) comparisons(mapping m, mixed key)
+  {
+    return ({ search(indices(m), key) < 0,
+              search(indices(m), key) == -1,
+              search(indices(m), key) >= 0,
+              search(indices(m), key) > -1,
+              search(indices(m), key) >= -1 });
+  }
+  mapping m = (["present": UNDEFINED]);
+  return ({ comparisons(m, "present"), comparisons(m, "missing") });
+]], ({ ({ 0, 0, 1, 1, 1 }), ({ 1, 1, 0, 0, 1 }) }))
+
+test_any_equal([[
+  int when_true(mixed value)
+  {
+    if (destructedp(value)) return 1;
+    return 0;
+  }
+  int when_false(mixed value)
+  {
+    if (!destructedp(value)) return 1;
+    return 0;
+  }
+  object value = class {}();
+  destruct(value);
+  return ({ when_true(value), when_true(UNDEFINED),
+            when_false(value), when_false(UNDEFINED) });
+]], ({ 1, 0, 0, 1 }))
+
 test_do([[
   add_constant("FOO",
                ([ "a": ([ "x" : ([ "i": ([]), "j": 0 ]), "y": 0 ]), "b": 0,
@@ -10352,6 +10382,26 @@ dnl Without the fix the main thread's interrupt was lost in every run.
          !has_value(r->stdout, "skipped")))
       return sprintf("exit %d: %s%s", r->exitcode, r->stdout, r->stderr);
     return 0;
+  ]], 0)
+
+dnl An interrupt is thrown from an evaluator callback, which runs in a
+dnl signal context. A thread that caught it went on in that context: it
+dnl could no longer compile or lock a mutex ("Operation not supported in
+dnl a signal context"), and a compile it was in when interrupted could
+dnl be left half done.
+  test_any([[
+    int waiting;
+    Thread.Thread t = Thread.Thread(lambda() {
+      catch { waiting = 1; while (1) sleep(0.001); };
+      mixed err = catch {
+        compile_string("int x;");
+        object key = Thread.Mutex()->lock();
+      };
+      return err ? describe_error(err) : 0;
+    });
+    while (!waiting) sleep(0.001);
+    t->interrupt();
+    return t->wait();
   ]], 0)
 
 cond_end // thread_create

@@ -23,7 +23,7 @@
 //! You do not need to implement all functions, but at least getattr,
 //! readdir and read are needed to make a usable filesystem.
 //!
-//! The constants in @[Operations] (eg @[Operations.F_RDLCK] and
+//! The constants in @[Operations] (e.g. @[Operations.F_RDLCK] and
 //! @[Operations.O_RDONLY]) are also available directly in this
 //! module.
 //!
@@ -38,31 +38,31 @@ inherit @module@;
 //! @decl constant FUSE_MINOR_VERSION
 //!
 //!   The version of the FUSE headers this module was compiled with,
-//!   eg @expr{3@} and @expr{10@} for FUSE 3.10. Some behaviour, eg
+//!   e.g. @expr{3@} and @expr{10@} for FUSE 3.10. Some behaviour, e.g.
 //!   the @tt{open_handle@} arguments and the @[Operations.rename()]
 //!   flags, is only available with FUSE 3.
 
 class Operations
 //! This is the interface you have to implement to write a FUSE filesystem.
 //!
-//! If something goes wrong in a callback, return the errno (eg
+//! If something goes wrong in a callback, return the errno (e.g.
 //! @[System.ENOENT]) as a positive integer. The only exception is
 //! @[write()], which returns a negated errno, since its positive
 //! results are byte counts. Unless the function returns a specific
 //! value (Stat, string or similar), return @expr{0@} (zero) if all
 //! is well.
 //!
-//! A result of the wrong type (including @expr{0@} where eg a
+//! A result of the wrong type (including @expr{0@} where e.g. a
 //! @[Stdio.Stat] or a string is expected, and wide strings) makes the
 //! operation fail with @[System.ENOENT], except for @[read()] and
 //! @[readlink()] where it is @[System.EIO]. An integer that isn't an
-//! errno (eg a negated errno from a callback other than @[write()])
+//! errno (e.g. a negated errno from a callback other than @[write()])
 //! makes the operation fail with @[System.EIO].
 //!
 //! You do not have to implement all functions. Unimplemented
 //! functions are not registered with FUSE, which then uses its default
 //! behaviour for them. For most operations this is to fail with
-//! @[System.ENOSYS], but eg @[open()], @[release()], @[opendir()]
+//! @[System.ENOSYS], but e.g. @[open()], @[release()], @[opendir()]
 //! and @[releasedir()] succeed, @[statfs()] reports default values,
 //! @[creat()] falls back to @[mknod()] followed by @[open()], and
 //! without @[lock()] the kernel handles POSIX locks locally.
@@ -75,11 +75,11 @@ class Operations
 //! are passed as 8-bit strings containing the bytes as stored, and
 //! must be returned as 8-bit strings. File names are usually, but not
 //! necessarily, UTF-8 encoded; no encoding or decoding is done by
-//! this module (use eg @[utf8_to_string()] and @[string_to_utf8()]).
+//! this module (use e.g. @[utf8_to_string()] and @[string_to_utf8()]).
 //!
 //! The @tt{path@} argument of the callbacks that take an open file
-//! (eg @[read()] and @[release()]) is @expr{0@} if the file no longer
-//! has a name (eg if it has been removed while open and the
+//! (e.g. @[read()] and @[release()]) is @expr{0@} if the file no longer
+//! has a name (e.g. if it has been removed while open and the
 //! @tt{hard_remove@} mount option is used).
 {
     // NB: The values of these constants differ between OSes, and are
@@ -160,7 +160,7 @@ class Operations
     //!
     //! @param open_handle
     //!   The value returned by @[open()] or @[creat()] if the kernel
-    //!   makes the call for an open regular file (on Linux eg for
+    //!   makes the call for an open regular file (on Linux e.g. for
     //!   @tt{lseek(2)@} to the end, but not for @tt{fstat(2)@}), and
     //!   otherwise @expr{0@}. It is only passed with FUSE 3, so the
     //!   result should not depend on it when @[path] is given.
@@ -284,7 +284,7 @@ class Operations
     //!
     //! @param mode
     //!   The file type and permission bits of the new node (after the
-    //!   umask has been applied), eg @expr{0100644@} for a regular
+    //!   umask has been applied), e.g. @expr{0100644@} for a regular
     //!   file, @expr{010644@} for a named pipe or @expr{0140755@} for
     //!   a socket. Check the type with @expr{mode & 0170000@}.
     //!
@@ -351,7 +351,7 @@ class Operations
     //! Rename @[source] to @[destination].
     //!
     //! @param flags
-    //!   The flags to @tt{renameat2(2)@}, eg @[RENAME_NOREPLACE]
+    //!   The flags to @tt{renameat2(2)@}, e.g. @[RENAME_NOREPLACE]
     //!   (fail with @[System.EEXIST] if @[destination] exists) or
     //!   @[RENAME_EXCHANGE] (swap @[source] and @[destination]).
     //!   Return @[System.EINVAL] for flags that aren't supported.
@@ -485,7 +485,9 @@ class Operations
     //!   takes a short read anywhere as the end of the file, so the
     //!   reader doesn't get the rest of it (unless the
     //!   @tt{direct_io@} mount option is used, in which case the short
-    //!   count is passed on to @tt{read(2)@}).
+    //!   count is passed on to @tt{read(2)@}; some versions of libfuse
+    //!   3 reject that option, and @[run()] then returns @expr{3@}
+    //!   without mounting).
     //!
     //!   Returning more than @[len] bytes, or a wide string, is an
     //!   error (@[System.EIO]).
@@ -496,7 +498,7 @@ class Operations
     //!
     //! @returns
     //!   The number of bytes written, or a negated errno
-    //!   (eg @expr{-System.ENOSPC@}) on failure. Returning a value
+    //!   (e.g. @expr{-System.ENOSPC@}) on failure. Returning a value
     //!   larger than @expr{sizeof(@[data])@} is an error (@[System.EIO]).
     //!
     //! @note
@@ -613,14 +615,14 @@ class Operations
     //! Remove the extended attribute @[name] from @[path].
     //!
     //! @returns
-    //!   errno or @expr{0@} (eg @expr{System.ENODATA@} if there is no
+    //!   errno or @expr{0@} (e.g. @expr{System.ENODATA@} if there is no
     //!   such attribute).
     optional int removexattr(string(8bit) path, string(8bit) name);
 
     //! Get the extended attribute @[name] on @[path].
     //!
     //! @returns
-    //!   The value as an 8-bit string, or an errno (eg
+    //!   The value as an 8-bit string, or an errno (e.g.
     //!   @expr{System.ENODATA@} if there is no such attribute).
     //!
     //! @note
@@ -652,12 +654,12 @@ class Operations
     //! Create and open the file @[path], which does not exist.
     //!
     //! @param mode
-    //!   The file type and permission bits of the new file, eg
+    //!   The file type and permission bits of the new file, e.g.
     //!   @expr{0100644@} for a regular file with permissions
     //!   @expr{0644@} (after the umask has been applied).
     //!
     //! @param flags
-    //!   As for @[open()]. They include @tt{O_CREAT@}, and eg
+    //!   As for @[open()]. They include @tt{O_CREAT@}, and e.g.
     //!   @tt{O_EXCL@} or @tt{O_TRUNC@} if given to @tt{open(2)@}.
     //!
     //! @returns
@@ -676,7 +678,7 @@ class Operations
 
     //! Check whether the calling user may access @[path], as for
     //! @tt{access(2)@}. Called by @tt{access(2)@} and @tt{chdir(2)@}
-    //! (with @expr{X_OK@}), but not by eg @tt{open(2)@}.
+    //! (with @expr{X_OK@}), but not by e.g. @tt{open(2)@}.
     //!
     //! @param mode
     //!   The access to check, as a bitwise or of @expr{4@}
@@ -782,7 +784,7 @@ class Operations
 
     //! Called on each @tt{close(2)@} of a file descriptor for the
     //! file, so it may be called several times for each @[open()]
-    //! (eg after @tt{dup(2)@} or @tt{fork(2)@}). It is not
+    //! (e.g. after @tt{dup(2)@} or @tt{fork(2)@}). It is not
     //! @tt{fsync(2)@}; it is a chance to write cached data and report
     //! errors to the caller of @tt{close(2)@}.
     //!
@@ -826,7 +828,7 @@ class Operations
 //!     -d                     enable debug output (implies -f)
 //!     -f                     foreground operation (do not daemonize)
 //!     -s                     disable multi-threaded operation
-//!     -o opt[,opt...]        mount options, eg:
+//!     -o opt[,opt...]        mount options, e.g.:
 //!
 //!     ro                     mount read-only
 //!     default_permissions    let the kernel check file access based on
@@ -846,11 +848,11 @@ class Operations
 //!   starts a new session, changes directory to @tt{/@} and
 //!   redirects stdin, stdout and stderr to @tt{/dev/null@}. Paths
 //!   used by @[handler] should therefore be absolute, and output to
-//!   stderr (eg from errors in callbacks) is lost.
+//!   stderr (e.g. from errors in callbacks) is lost.
 //!
 //!   The fork bypasses @[fork()], so in the child only the thread
 //!   that called this function is left (other Pike threads are
-//!   silently gone), and Pike's fork handling is skipped (so eg the
+//!   silently gone), and Pike's fork handling is skipped (so e.g. the
 //!   backend may stop working on systems where it uses kqueue).
 //!   Use @tt{-f@} unless this is the only thread, and nothing else
 //!   needs the process.
@@ -898,17 +900,17 @@ class Operations
 //!   libfuse, or with @tt{-s@} from the thread that called this
 //!   function. Unless @tt{-s@} is given, they may be called
 //!   concurrently. As with other Pike threads, a callback can be
-//!   interrupted by another when it does blocking operations (eg
-//!   I/O), so shared state may need to be protected with eg a
+//!   interrupted by another when it does blocking operations (e.g.
+//!   I/O), so shared state may need to be protected with e.g. a
 //!   @[Thread.Mutex].
 //!
 //!   If Pike is built without thread support, @tt{-s@} is implied.
 //!
 //! @note
 //!   The filesystem may be accessed by other threads in the same
-//!   process (eg in a testsuite), but only with functions that release
+//!   process (e.g. in a testsuite), but only with functions that release
 //!   the interpreter lock while they wait for the kernel. Most file
-//!   functions do, but one that doesn't (eg @[Stdio.File()->read()]
+//!   functions do, but one that doesn't (e.g. @[Stdio.File()->read()]
 //!   into a @[Stdio.Buffer]) stops all Pike threads, including the
 //!   callbacks, and so waits forever.
 //!   Callbacks should not access the filesystem themselves, since that
@@ -919,7 +921,90 @@ class Operations
 //!   function from different threads (with different @[handler]s and
 //!   mount points).
 //!
+//! @note
+//!   This function returns when the filesystem is unmounted. There are
+//!   three ways to do that:
+//!   @ul
+//!     @item
+//!       Call @[stop()] from a callback in @[handler].
+//!     @item
+//!       Call @[unmount()] from another thread, or another process.
+//!     @item
+//!       Run @tt{fusermount3 -u@} (@tt{fusermount -u@} for FUSE 2) or
+//!       @tt{umount@} on the mount point.
+//!   @endul
+//!   Unmounting fails while files on the filesystem are open, or it
+//!   is the current directory of a process, unless it is done lazily.
+//!
+//!   If the process exits while the filesystem is mounted (e.g. with
+//!   @[exit()]), the mount point is left in place, and gives the
+//!   error @tt{ENOTCONN@} ("Transport endpoint is not connected")
+//!   until it is unmounted. The @tt{auto_unmount@} option is meant to
+//!   prevent that, but don't rely on it: with fusermount3 3.10.5 on
+//!   Linux, the mount point was left in the same state.
+//!
 //! @seealso
-//!   @[8.0::Fuse.run()]
+//!   @[stop()], @[unmount()], @[8.0::Fuse.run()]
+
+//! @decl void stop()
+//! Stop the @[run()] whose filesystem is calling the callback that
+//! calls this function. When the callback has returned, @[run()]
+//! unmounts the filesystem and returns @expr{0@}.
+//!
+//! This works with and without @tt{-s@}. With several threads, other
+//! callbacks that are running at the same time are allowed to finish.
+//!
+//! @throws
+//!   Throws an error if not called from a callback of a running
+//!   filesystem. This includes Pike threads started by a callback.
+//!   Use @[unmount()] from other threads.
+//!
+//! @seealso
+//!   @[run()], @[unmount()]
+
+//! Unmount the FUSE filesystem at @[mountpoint], so that the @[run()]
+//! that mounted it returns. The filesystem may belong to this or
+//! another process.
+//!
+//! This runs @tt{fusermount3 -u@} (@tt{fusermount -u@} for FUSE 2),
+//! or @tt{umount@} where there is no fusermount (e.g. on the BSDs and
+//! macOS).
+//!
+//! @param lazy
+//!   If non-zero, unmount even if the filesystem is busy (e.g. has open
+//!   files): it is detached at once, and the @[run()] returns when it
+//!   is no longer used. Only supported with fusermount.
+//!
+//! @throws
+//!   Throws an error if unmounting fails, e.g. if @[mountpoint] isn't a
+//!   mount point, or the filesystem is busy and @[lazy] isn't set.
+//!   The error includes the message from fusermount or umount.
+//!
+//! @note
+//!   Don't call this from a callback of the filesystem itself. The
+//!   unmount helper accesses the mount point, and so may wait for the
+//!   callback (with @tt{-s@} forever). Use @[stop()] there.
+//!
+//! @seealso
+//!   @[run()], @[stop()]
+void unmount(string mountpoint, int(0..1)|void lazy)
+{
+    string helper = FUSE_MAJOR_VERSION >= 3 ? "fusermount3" : "fusermount";
+    array(string) cmd;
+    if (Process.search_path(helper)) {
+        cmd = ({ helper, "-u" }) + (lazy ? ({ "-z" }) : ({})) +
+            ({ "--", mountpoint });
+    } else if (lazy) {
+        error("Lazy unmounting requires %s.\n", helper);
+    } else {
+        cmd = ({ "umount", mountpoint });
+    }
+    mapping res = Process.run(cmd);
+    if (res->exitcode) {
+        string msg = String.trim(res->stderr || "");
+        error("Unmounting %O failed: %s\n", mountpoint,
+              sizeof(msg) ? msg : "exit code " + res->exitcode);
+    }
+}
 
 #endif

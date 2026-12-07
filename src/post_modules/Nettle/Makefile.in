@@ -1,7 +1,7 @@
 @make_variables@
 VPATH=@srcdir@
 
-OBJS = nettle.o hash.o mac.o aead.o cipher.o crypt_md5.o nt.o hogweed.o @IDEA_OBJ@
+OBJS = nettle.o hash.o mac.o aead.o cipher.o crypt_md5.o nt.o hogweed.o kem.o @IDEA_OBJ@
 
 MODULE_LDFLAGS = @LDFLAGS@ @LIBS@
 
@@ -12,12 +12,14 @@ aead.o: $(SRCDIR)/aead.c
 cipher.o: $(SRCDIR)/cipher.c
 hash.o: $(SRCDIR)/hash.c
 hogweed.o: $(SRCDIR)/hogweed.c
+kem.o: $(SRCDIR)/kem.c
 mac.o: $(SRCDIR)/mac.c
 nt.o: $(SRCDIR)/nt.c
 
 $(SRCDIR)/aead.c: aead.H
 $(SRCDIR)/cipher.c: cipher.H
 $(SRCDIR)/hash.c: hash.H
+$(SRCDIR)/kem.c: kem.H
 $(SRCDIR)/mac.c: mac.H
 
 @dependencies@

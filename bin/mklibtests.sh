@@ -2,7 +2,8 @@
 
 #
 # Creates testsuite files from the testsuite.in files
-# found in the lib directory. Also copies *.test files.
+# found in the lib directory. *.test files are run from the
+# lib directory, so any old copies of them are removed.
 #
 
 src_dir=
@@ -45,7 +46,11 @@ recurse () {
 	    dfn="testsuite"
 	    ;;
 	*.test)
-	    ;;
+            # NB: A copy would be run in addition to the original,
+            #     without any data files next to the original.
+            rm -f "$dest_dir$path$fn"
+            continue
+            ;;
 	*)
 	    continue
 	    ;;
@@ -58,16 +63,12 @@ recurse () {
 	continue
     fi
 
-    if [ "$dfn" = "$fn" ]; then
-	cat "$src_dir$path$fn" >&5
+    if [ "$PIKE_PATH_TRANSLATE" = "" ]; then
+      "$bin_dir"mktestsuite "$src_dir$path$fn" >&5 \
+        -DSRCDIR="`echo $src_dir$path|${build_dir}posix_to_native.sh`"
     else
-       if [ "$PIKE_PATH_TRANSLATE" = "" ]; then
-           "$bin_dir"mktestsuite "$src_dir$path$fn" >&5 \
-             -DSRCDIR="`echo $src_dir$path|${build_dir}posix_to_native.sh`"
-       else
-         "$bin_dir"mktestsuite "$src_dir$path$fn" >&5 \
-           -DSRCDIR="`echo $src_dir$path|sed -e $PIKE_PATH_TRANSLATE|${build_dir}posix_to_native.sh`"
-       fi
+      "$bin_dir"mktestsuite "$src_dir$path$fn" >&5 \
+        -DSRCDIR="`echo $src_dir$path|sed -e $PIKE_PATH_TRANSLATE|${build_dir}posix_to_native.sh`"
     fi
 
     exec 5>&-

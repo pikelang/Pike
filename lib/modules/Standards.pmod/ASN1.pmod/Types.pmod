@@ -707,9 +707,11 @@ class Identifier
   array(int) id = ({});
 
   this_program init(int ... args) {
+    // X.690 8.19.4: The first two arcs are encoded together as
+    // 40 * X + Y, so Y is below 40 unless X is 2.
     if ( (sizeof(args) < 2)
-	 || (args[0] > 2)
-	 || (args[1] >= ( (args[0] < 2) ? 40 : 176) ))
+         || (args[0] > 2) || (args[0] < 0) || (args[1] < 0)
+         || ((args[0] < 2) && (args[1] >= 40)) )
       error( "Invalid object identifier.\n" );
     id = args;
     return this;
@@ -739,19 +741,27 @@ class Identifier
       error("Empty object identifier.\n");
     if (sizeof(contents) > 586)
       error("Illegal object identifier.\n");
-    if (contents[0] < 120)
-      id = ({ contents[0] / 40, contents[0] % 40 });
-    else
-      id = ({ 2, contents[0] - 80 });
-    int index = 1;
+    array(int) subids = ({});
+    int index = 0;
     while(index < sizeof(contents))
     {
       int element = 0;
       do {
-	element = element << 7 | (contents[index] & 0x7f);
+        if (index >= sizeof(contents))
+          error("Truncated object identifier.\n");
+        element = element << 7 | (contents[index] & 0x7f);
       } while(contents[index++] & 0x80);
-      id += ({ element });
+      subids += ({ element });
     }
+    // X.690 8.19.4: The first subidentifier is 40 * X + Y, where Y may
+    // be 40 or more (and the subidentifier more than one byte) if X
+    // is 2.
+    int first = subids[0];
+    if (first < 80)
+      id = ({ first / 40, first % 40 });
+    else
+      id = ({ 2, first - 80 });
+    id += subids[1..];
     return this;
   }
 
@@ -918,13 +928,25 @@ class Set
     }
   }
 
+  //! Set when decoded, to encode the elements in the order they were
+  //! decoded in, rather than sorted. A signature over the encoding
+  //! may need that, if it wasn't in DER (where they are sorted).
+  int(0..1) decoded;
+
+  void begin_decode_constructed(string(0..255) raw) {
+    decoded = 1;
+  }
+
+  //! X.690 11.6: In DER, the elements of a SET OF are sorted by their
+  //! encodings (which for a SET orders them by tag, X.690 10.3).
   protected string get_der_content() {
     WERROR("asn1_set->der: elements = '%O\n", elements);
     array(string) a = elements->get_der();
     WERROR("asn1_set->der: der_encode(elements) = '%O\n", a);
+    if (decoded) return [string(0..255)]`+("", @a);
     return [string(0..255)]
       `+("", @[array(string)]
-	 Array.sort_array(a, compare_octet_strings));
+         Array.sort_array(a, compare_octet_strings));
   }
 }
 
@@ -1137,17 +1159,31 @@ class UniversalString
   int(0..) tag = 28;
   constant string(7bit) type_name = "UniversalString";
 
-  protected string get_der_content() {
-    error( "Encoding not implemented\n" );
+  //! X.680 41.3: UCS-4, big-endian.
+  protected string(0..255) get_der_content() {
+    return [string(0..255)]
+      (map((array(int))value, lambda(int c) {
+          if ((c < 0) || (c > 0x10ffff))
+            error("Invalid character %d in UniversalString.\n", c);
+          return sprintf("%4c", c);
+        }) * "");
   }
 
-  this_program decode_primitive (string contents,
-                                 function(Stdio.Buffer,
-                                          mapping(int:program(Object)):
-                                          Object)|void decoder,
-                                 mapping(int:program(Object))|void types,
-                                 void|int(0..1) secure) {
-    error( "Decoding not implemented\n" ); contents;
+  this_program|zero decode_primitive (string(0..255) contents,
+                                      function(Stdio.Buffer,
+                                               mapping(int:program(Object)):
+                                               Object)|void decoder,
+                                      mapping(int:program(Object))|void types,
+                                      void|int(0..1) secure) {
+    if (sizeof(contents) % 4) return 0;
+    array(int) chars = [array(int)]
+      array_sscanf(contents, "%4c" * (sizeof(contents) / 4));
+    foreach(chars, int c) {
+      if (c > 0x10ffff) return 0;
+    }
+    der = contents;
+    value = (string)chars;
+    return this;
   }
 }
 

@@ -102,6 +102,19 @@ Identifier rsa_sha512_256_id = pkcs_1_id->append(16);
 // RFC 4055 2.2:
 Identifier mgf1_id = pkcs_1_id->append(8);
 
+//! @decl Identifier mfg1_id
+//! @deprecated mgf1_id
+
+__deprecated__ Identifier `mfg1_id()
+{
+  return mgf1_id;
+}
+
+__deprecated__ void `mfg1_id=(Identifier id)
+{
+  mgf1_id = id;
+}
+
 // RFC 3447 a.2.1:
 Identifier pspecified_id = pkcs_1_id->append(9);
 

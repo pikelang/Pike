@@ -14,11 +14,20 @@ inherit Connection;
 array(int)|zero client_cert_types;
 array(string(8bit))|zero client_cert_distinguished_names;
 
+//! TLS 1.3 (@rfc{8446:4.3.2@}): the signature schemes from the
+//! server's CertificateRequest, set when it has asked for a client
+//! certificate.
+protected array(int)|zero certificate_request_schemes_1_3;
+
+//! TLS 1.3: the certificate_request_context of the server's
+//! CertificateRequest, echoed back in our Certificate.
+protected string(8bit) certificate_request_context_1_3 = "";
+
 //! TLS 1.3 and later: our ephemeral key share, set up in
 //! @[client_hello()] and consumed once the server's key_share
 //! response arrives in ServerHello.
 protected int client_key_share_group;
-protected Gmp.mpz|string(8bit)|zero client_key_share_secret;
+protected Cipher.KeyShareSecret|zero client_key_share_secret;
 
 //! TLS 1.3 (@rfc{8446:4.1.4@}): set once we've processed one
 //! HelloRetryRequest, since a client MUST abort on a second one.
@@ -175,12 +184,15 @@ protected Packet client_hello(string(8bit)|void server_name,
   };
 
   ext (EXTENSION_elliptic_curves,
-       sizeof(context->ecc_curves)||sizeof(context->ffdhe_groups)) {
+       sizeof(context->ecc_curves)||sizeof(context->ffdhe_groups)||
+       (offering_tls13 && sizeof(context->kem_groups))) {
     // RFC 4492 5.1:
     // The extensions SHOULD be sent along with any ClientHello message
     // that proposes ECC cipher suites.
     Buffer curves = Buffer();
-    foreach(context->ecc_curves, int curve) {
+    // The post-quantum groups are TLS 1.3 only, and preferred.
+    foreach((offering_tls13 ? context->kem_groups : ({})) +
+            context->ecc_curves, int curve) {
       curves->add_int(curve, 2);
     }
     // FFDHE draft 4 3:
@@ -299,8 +311,9 @@ protected Packet client_hello(string(8bit)|void server_name,
     // RFC 8446 4.2.8: offer exactly one key share -- our first choice
     // of group, normally, or (see the @[retry_group] parameter above)
     // whichever single group a HelloRetryRequest asked for.
-    client_key_share_group = retry_group || context->ecc_curves[0];
-    array(Gmp.mpz|string(8bit)) share =
+    client_key_share_group = retry_group ||
+      (context->kem_groups + context->ecc_curves)[0];
+    array(Cipher.KeyShareSecret) share =
       Cipher.generate_key_share(context, client_key_share_group);
     client_key_share_secret = share[0];
     Buffer entry = Buffer();
@@ -916,6 +929,7 @@ protected int(-1..0) handle_hello_retry_request_1_3(int cipher_suite,
              "Unsupported cipher suite in HelloRetryRequest.\n");
 
   int retry_group = -1;
+  int selected_version = -1;
   if (sizeof(input)) {
     Stdio.Buffer extensions = input->read_hbuffer(2);
     while (sizeof(extensions)) {
@@ -928,14 +942,34 @@ protected int(-1..0) handle_hello_retry_request_1_3(int cipher_suite,
         // RFC 9846 4.3: extension structure must consume all its data.
         COND_FATAL(sizeof(extension_data), ALERT_decode_error,
                   "Extraneous data in extension.\n");
+      } else if (extension_type == EXTENSION_supported_versions) {
+        selected_version = extension_data->read_int(2);
+        COND_FATAL(sizeof(extension_data), ALERT_decode_error,
+                  "Extraneous data in extension.\n");
       }
-      // NB: supported_versions may also legitimately appear (echoing
-      // 1.3); nothing else is expected or acted on -- its own content
-      // isn't parsed here at all, so there's nothing to validate.
+      // NB: Nothing else is acted on.
     }
   }
 
-  COND_FATAL(retry_group == -1 || !has_value(context->ecc_curves, retry_group),
+  // RFC 8446 4.1.4: a HelloRetryRequest must select TLS 1.3 with
+  // supported_versions.
+  COND_FATAL(selected_version == -1, ALERT_missing_extension,
+             "HelloRetryRequest without supported_versions.\n");
+  COND_FATAL((selected_version != PROTOCOL_TLS_1_3) ||
+             !has_value(context->supported_versions, PROTOCOL_TLS_1_3),
+             ALERT_illegal_parameter,
+             "HelloRetryRequest selected an unsupported version.\n");
+  // Already, so that the ChangeCipherSpec that a server in middlebox
+  // compatibility mode sends after the HelloRetryRequest
+  // (RFC 8446 D.4) is ignored.
+  version = PROTOCOL_TLS_1_3;
+
+  // RFC 8446 4.1.4: the group must be one we listed, but not the
+  // one we already sent a key share for.
+  COND_FATAL(retry_group == -1 ||
+             !has_value(context->kem_groups + context->ecc_curves,
+                        retry_group) ||
+             (retry_group == client_key_share_group),
              ALERT_illegal_parameter,
              "HelloRetryRequest named a group we didn't offer.\n");
 
@@ -960,9 +994,8 @@ protected int(-1..0) handle_hello_retry_request_1_3(int cipher_suite,
 //! @expr{STATE_wait_for_hello@} for TLS 1.2 and earlier.
 //!
 //! @note
-//!   Client certificate authentication is not implemented yet -- see
-//!   @tt{TLS13_PLAN.md@}. A HelloRetryRequest (@rfc{8446:4.1.4@})
-//!   received before this real ServerHello is handled separately, in
+//!   A HelloRetryRequest (@rfc{8446:4.1.4@}) received before this
+//!   real ServerHello is handled separately, in
 //!   @[handle_hello_retry_request_1_3()].
 protected int(-1..0) got_server_hello_1_3(int server_key_share_group,
                                         string(8bit) server_key_share_key,
@@ -991,7 +1024,11 @@ protected int(-1..0) got_server_hello_1_3(int server_key_share_group,
     Cipher.compute_key_share_secret(client_key_share_group,
                                     client_key_share_secret,
                                     server_key_share_key);
-  COND_FATAL(!shared_secret, ALERT_decode_error, "Bad key_share.\n");
+  COND_FATAL(!shared_secret,
+             KEM_GROUPS[client_key_share_group] ? ALERT_illegal_parameter :
+             ALERT_decode_error,
+             "Bad key_share.\n");
+  key_share_group = client_key_share_group;
 
   // NB: Certificate/CertificateVerify simply won't arrive below when
   // resuming (RFC 8446 4.1.3 has the server omit them entirely), so
@@ -1029,6 +1066,99 @@ protected int(-1..0) got_server_hello_1_3(int server_key_share_group,
 //! TLS 1.3 (RFC 8446 4) handling of the server's post-ServerHello
 //! flight, called from @expr{STATE_wait_for_peer@} for
 //! @expr{version >= PROTOCOL_TLS_1_3@}.
+//! TLS 1.3 (@rfc{8446:4.3.2@}): the server asks for a client
+//! certificate.
+protected int(-1..0) got_certificate_request_1_3(Buffer input)
+{
+  // RFC 8446 4.3.2: not sent when resuming with a PSK, and only once,
+  // before the server's Certificate.
+  COND_FATAL(reuse || certificate_request_schemes_1_3 ||
+             (certificate_state == CERT_received),
+             ALERT_unexpected_message,
+             "Unexpected certificate request.\n");
+
+  certificate_request_context_1_3 = input->read_hstring(1);
+  client_cert_distinguished_names = 0;
+  Buffer extensions = Buffer(input->read_hstring(2));
+  COND_FATAL(sizeof(input), ALERT_decode_error,
+             "Badly formed certificate request.\n");
+  multiset(int) seen = (<>);
+  while (sizeof(extensions)) {
+    int extension_type = extensions->read_int(2);
+    Buffer extension_data = Buffer(extensions->read_hstring(2));
+    COND_FATAL(seen[extension_type], ALERT_illegal_parameter,
+               "Duplicate extension in certificate request.\n");
+    seen[extension_type] = 1;
+    switch (extension_type) {
+    case EXTENSION_signature_algorithms:
+      {
+        string(8bit) bytes = extension_data->read_hstring(2);
+        COND_FATAL(!sizeof(bytes) || (sizeof(bytes) & 1) ||
+                   sizeof(extension_data),
+                   ALERT_decode_error,
+                   "Badly formed signature_algorithms.\n");
+        certificate_request_schemes_1_3 =
+          [array(int)]column(map(bytes/2, array_sscanf, "%2c"), 0);
+      }
+      break;
+    case EXTENSION_certificate_authorities:
+      {
+        Stdio.Buffer authorities = extension_data->read_hbuffer(2);
+        COND_FATAL(!sizeof(authorities) || sizeof(extension_data),
+                   ALERT_decode_error,
+                   "Badly formed certificate_authorities.\n");
+        client_cert_distinguished_names = ({});
+        while (sizeof(authorities))
+          client_cert_distinguished_names += ({ authorities->read_hstring(2) });
+      }
+      break;
+    }
+    // Other extensions are ignored (RFC 8446 4.2).
+  }
+  COND_FATAL(!certificate_request_schemes_1_3, ALERT_missing_extension,
+             "No signature_algorithms in certificate request.\n");
+  return 0;
+}
+
+//! TLS 1.3 (@rfc{8446:4.4.2@}): answer the server's CertificateRequest
+//! with our Certificate, and a CertificateVerify if we have a
+//! suitable certificate.
+//!
+//! As in TLS 1.2, only a certificate issued by one of the authorities
+//! listed in the request (its certificate_authorities) is sent, so
+//! without them none is.
+protected void send_client_certificate_1_3()
+{
+  array(CertificatePair) certs =
+    context->find_cert_issuer(client_cert_distinguished_names || ({})) ||
+    ({});
+  object(CertificatePair)|zero cert;
+  int scheme = -1;
+  foreach(certs, CertificatePair cp) {
+    scheme = select_signature_scheme_1_3(cp,
+                                         [array(int)]
+                                         certificate_request_schemes_1_3);
+    if (scheme != -1) {
+      cert = cp;
+      break;
+    }
+  }
+
+  if (!cert) {
+    SSL3_DEBUG_MSG("No suitable client certificate found.\n");
+    send_packet_1_3(certificate_packet_1_3(({}),
+                                           certificate_request_context_1_3));
+    return;
+  }
+
+  session->private_key = [object(Crypto.Sign.State)]cert->key;
+  session->certificate_chain = cert->certs;
+  send_packet_1_3(certificate_packet_1_3(cert->certs,
+                                         certificate_request_context_1_3));
+  send_packet_1_3(certificate_verify_packet(SIGN_client_certificate_verify,
+                                            scheme));
+}
+
 int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
 {
   switch (type) {
@@ -1068,14 +1198,15 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
     break;
 
   case HANDSHAKE_certificate_request:
-    COND_FATAL(1, ALERT_handshake_failure,
-              "Client certificate authentication not implemented "
-              "for TLS 1.3.\n");
+    if (got_certificate_request_1_3(input) < 0)
+      return -1;
+    add_handshake_message(raw);
     break;
 
   case HANDSHAKE_certificate:
     if (!handle_certificates_1_3(input))
       return -1;
+    certificate_state = CERT_received;
     add_handshake_message(raw);
     break;
 
@@ -1130,10 +1261,13 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
         send_packet(eoed, PRI_urgent);
       }
 
-      // Our Finished is the last message sent under the handshake
-      // traffic secret.
+      // Our Certificate, CertificateVerify and Finished are sent
+      // under the handshake traffic secret.
       current_write_state =
         new_traffic_state([string(8bit)]key_schedule->client_handshake_traffic_secret, 1);
+
+      if (certificate_request_schemes_1_3)
+        send_client_certificate_1_3();
 
       string(8bit) verify_data =
         key_schedule->verify_data(

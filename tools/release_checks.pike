@@ -149,28 +149,33 @@ int test_unicode() {
 }
 
 int test_tzdata() {
-  string timezones_html = get_url_data("http://www.iana.org/time-zones");
+  string timezones_html = get_url_data("https://www.iana.org/time-zones");
   if (!timezones_html) {
     write("Skipping timezone check due to missing info.\n");
     return 0;
   }
   string|zero found_version;
   string|zero found_date;
-  // First try the 2026c markup.
-  foreach((timezones_html/"<div class=")[1..], string div_id) {
-    string div_content = ((div_id/"</div>")[0]/">")[1..] * ">";
-    if (has_prefix(div_id[1..], "tile-link-content")) {
-      foreach((div_content/"<h2>")[1..], string h2) {
-        found_version = (h2/"</h2>")[0];
-        break;
+  // The latest release links to a versioned page and has a machine-readable
+  // date. Let the HTML parser handle quoted and unquoted attributes.
+  string release_path = "/time-zones/releases/";
+  Parser.HTML()->add_container("a",
+    lambda(Parser.HTML parser, mapping(string:string) attr, string content) {
+      string href = attr->href;
+      if (!found_version && href && has_prefix(href, release_path) &&
+          sizeof(href) > sizeof(release_path)) {
+        Parser.HTML()->add_tag("time",
+          lambda(Parser.HTML parser, mapping(string:string) attr) {
+            if (attr->datetime && !found_date) {
+              found_version = href[sizeof(release_path)..];
+              found_date = attr->datetime;
+            }
+            return ({});
+          })->finish(content);
       }
-    } else if (has_prefix(div_id[1..], "tz-released")) {
-      foreach((div_content/"<time")[1..], string tm) {
-        tm = (tm/">")[1];
-        found_date = (tm/"<")[0];
-      }
-    }
-  }
+      return ({});
+    })->finish(timezones_html);
+
   if (!found_version && !found_date) {
     string|zero found_div;
     // This worked when 2026b was the latest,
@@ -201,7 +206,7 @@ int test_tzdata() {
   if (pike_tzdata_version != found_version) {
     write("Calendar tzdata version %s is outdated. Latest: %s %s\n",
           pike_tzdata_version, found_version, found_date);
-    write("Get new tzdata files from http://www.iana.org/time-zones\n");
+    write("Get new tzdata files from https://www.iana.org/time-zones\n");
     return 1;
   }
   return 0;

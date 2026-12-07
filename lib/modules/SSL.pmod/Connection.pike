@@ -62,6 +62,11 @@ constant CERT_received = 2;
 constant CERT_no_certificate = 3;
 int certificate_state;
 
+//! TLS 1.3: the @[NamedGroup] of the key exchange, eg
+//! @[GROUP_X25519MLKEM768] or @[GROUP_x25519], once the ServerHello has
+//! been sent or received. Zero otherwise.
+int key_share_group;
+
 int expect_change_cipher; /* Reset to 0 if a change_cipher message is
 			   * received */
 
@@ -227,6 +232,92 @@ Packet certificate_packet(array(string(8bit)) certificates)
                           Buffer()->add_string_array(certificates, 3, 3));
 }
 
+//! Build a TLS 1.3 @[HANDSHAKE_certificate] @[Packet]
+//! (@rfc{8446:4.4.2@} -- a different wire format from the TLS 1.2
+//! and earlier @[certificate_packet()]: a certificate_request_context
+//! prefix, and per-certificate extensions).
+//!
+//! @param certificate_request_context
+//!   The context of the CertificateRequest this answers, if any
+//!   (@rfc{8446:4.3.2@}). It is empty for a server's Certificate.
+Packet certificate_packet_1_3(array(string(8bit)) certificates,
+                              string(8bit)|void certificate_request_context)
+{
+  Buffer struct = Buffer();
+  struct->add_hstring(certificate_request_context || "", 1);
+  Buffer cert_list = Buffer();
+  foreach(certificates, string(8bit) cert) {
+    cert_list->add_hstring(cert, 3);
+    cert_list->add_hstring("", 2); // No per-certificate extensions.
+  }
+  struct->add_hstring(cert_list, 3);
+  return handshake_packet(HANDSHAKE_certificate, struct);
+}
+
+//! RFC 8446 4.2.3: pick a signature scheme for @[cp] that @[peer_schemes]
+//! (the peer's offered @[EXTENSION_signature_algorithms]) also accepts,
+//! restricted to the schemes TLS 1.3 actually allows for a live
+//! CertificateVerify (RSASSA-PSS, ECDSA or EdDSA, see
+//! @[Cipher.sign_1_3()]).
+//!
+//! @returns
+//!   The chosen @[SignatureScheme], or @expr{-1@} if none fit.
+int select_signature_scheme_1_3(CertificatePair cp,
+                               array(int) peer_schemes)
+{
+  // An EdDSA key can only sign with the scheme of its curve.
+  if ((< SIGNATURE_ed25519, SIGNATURE_ed448 >)[cp->key_alg]) {
+    int scheme = HASH_intrinsic | cp->key_alg;
+    return has_value(peer_schemes, scheme) ? scheme : -1;
+  }
+
+  if (cp->key_alg == SIGNATURE_rsa) {
+    // cp->sign_algs reflects whatever algorithm the certificate
+    // itself happens to be signed with (typically plain
+    // RSASSA-PKCS1-v1_5, eg from a default self-signed test cert) --
+    // relevant for validating the *chain*, but RFC 8446 4.2.3
+    // forbids PKCS1-v1_5 for the live CertificateVerify signature.
+    // Any RSA key can sign with RSASSA-PSS instead, regardless of
+    // how its certificate was itself signed, so build that candidate
+    // list directly here rather than trusting cp->sign_algs.
+    //
+    // RFC 8017 9.1.1: emLen >= hLen + sLen + 2; Cipher.sign_1_3()
+    // uses sLen == hLen, so emLen >= 2*hLen + 2. Skip any hash that
+    // wouldn't fit the key's modulus (eg SHA-512 doesn't fit a
+    // 1024-bit RSA key).
+    int key_bits = [int]cp->key->key_size();
+    int em_len = (key_bits - 1 + 7) / 8;
+    foreach(({ SIGNATURE_rsa_pss_sha512, SIGNATURE_rsa_pss_sha384,
+               SIGNATURE_rsa_pss_sha256 }), int scheme) {
+      if (!has_value(peer_schemes, scheme)) continue;
+      int hash_bytes =
+        [int]PSS_SIG_HASH[scheme & SIGNATURE_MASK]->digest_size();
+      if (em_len >= 2*hash_bytes + 2) return scheme;
+    }
+    return -1;
+  }
+
+  // ECDSA: RFC 8446 4.2.3 ties each ECDSA SignatureScheme to a
+  // specific curve (secp256r1/384r1/521r1) -- the live CertificateVerify
+  // signature must use the curve of the certificate's own key
+  // (cp->key), not cp->sign_algs, which names the *issuer's* signing
+  // algorithm and can legitimately use a different curve (eg Let's
+  // Encrypt's ECDSA intermediates are secp384r1 while commonly
+  // issuing secp256r1 leaf certificates).
+  if (cp->key_alg != SIGNATURE_ecdsa) return -1;
+  object curve = [object]cp->key->get_curve();
+  if (!curve) return -1;
+  int scheme;
+  if (curve == ECC_CURVES[GROUP_secp256r1])
+    scheme = SIGNATURE_ecdsa_secp256r1_sha256;
+  else if (curve == ECC_CURVES[GROUP_secp384r1])
+    scheme = SIGNATURE_ecdsa_secp384r1_sha384;
+  else if (curve == ECC_CURVES[GROUP_secp521r1])
+    scheme = SIGNATURE_ecdsa_secp521r1_sha512;
+  else return -1; // Unsupported curve for a live TLS 1.3 signature.
+  return has_value(peer_schemes, scheme) ? scheme : -1;
+}
+
 //! TLS 1.3 and later: @expr{Transcript-Hash(handshake_messages)@}
 //! (@rfc{8446:4.4.1@}), using the negotiated cipher suite's hash.
 //!
@@ -289,9 +380,12 @@ int(-1..0) validate_certificate_verify(Buffer input,
         int scheme = input->read_int(2);
         string(8bit) sign = input->read_hstring(2);
         string(8bit) signed = signature_context + transcript_hash();
-        verification_ok =
-          .Cipher.verify_1_3([object(Crypto.Sign.State)]session->peer_public_key,
-                           scheme, signed, sign);
+        // RFC 8446 4.4.3: the scheme must be one we offered.
+        if (has_value(context->get_signature_algorithms(), scheme))
+          verification_ok =
+            .Cipher.verify_1_3([object(Crypto.Sign.State)]
+                               session->peer_public_key,
+                               scheme, signed, sign);
       } else {
         verification_ok = session->cipher_spec->verify(
           session, (string(8bit))handshake_messages, input);
@@ -408,7 +502,11 @@ private array(Standards.X509.TBSCertificate)|zero
   };
   if( !result->verified ) return 0;
 
-  if (session->server_name && sizeof([array](result->certificates || ({})))) {
+  // NB: On a server (with a certificate requested), server_name is
+  //     the name the client asked for, which a client certificate
+  //     doesn't need to match.
+  if (session->server_name && (certificate_state != CERT_requested) &&
+      sizeof([array](result->certificates || ({})))) {
     array(Standards.X509.TBSCertificate) certs =
       [array(Standards.X509.TBSCertificate)](result->certificates);
     Standards.X509.TBSCertificate cert = certs[-1];
@@ -495,16 +593,44 @@ int(0..1) handle_certificates(Buffer packet)
 //! message -- a different wire format from the TLS 1.2 and earlier
 //! @[handle_certificates()]: a certificate_request_context prefix,
 //! and per-certificate extensions.
+//!
+//! On a server, @[certificate_state] is @[CERT_requested], and an
+//! empty list is a client without a certificate.
 int(0..1) handle_certificates_1_3(Buffer packet)
 {
-  packet->read_hstring(1); // certificate_request_context; always
-                            // empty -- we never request
-                            // post-handshake client auth.
+  // The certificate_request_context is empty in a server's
+  // Certificate, and we only send CertificateRequests with an empty
+  // one, since post-handshake client auth isn't supported.
+  if (sizeof(packet->read_hstring(1))) {
+    send_packet(alert(ALERT_fatal, ALERT_illegal_parameter,
+                      "Unexpected certificate_request_context.\n"));
+    return 0;
+  }
   Stdio.Buffer cert_list = packet->read_hbuffer(3);
   array(string(8bit)) certs = ({ });
   while (sizeof(cert_list)) {
     certs += ({ cert_list->read_hstring(3) });
     cert_list->read_hbuffer(2); // Per-certificate extensions; ignored.
+  }
+  if (sizeof(packet)) {
+    send_packet(alert(ALERT_fatal, ALERT_decode_error,
+                      "Unknown additional data in packet.\n"));
+    return 0;
+  }
+
+  if (!sizeof(certs)) {
+    // RFC 8446 4.4.2.4.
+    if (certificate_state != CERT_requested) {
+      send_packet(alert(ALERT_fatal, ALERT_decode_error,
+                        "Empty server certificate.\n"));
+      return 0;
+    }
+    if (context->auth_level >= AUTHLEVEL_require) {
+      send_packet(alert(ALERT_fatal, ALERT_certificate_required,
+                        "Certificate required.\n"));
+      return 0;
+    }
+    return 1;
   }
 
   array(Standards.X509.TBSCertificate)|zero decoded =

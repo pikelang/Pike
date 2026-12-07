@@ -172,7 +172,9 @@ int(0..1) is_sorted(array arr,
   mixed n = arr[i];
   while (i--) {
     mixed p = arr[i];
-    if (!([function(mixed,mixed,mixed...:int)]cmp)(n, p, @args)) return 0;
+    // NB: Not just non-zero, since cmp may return -1 for less than,
+    //     as sort_array() allows.
+    if (([function(mixed,mixed,mixed...:int)]cmp)(n, p, @args) <= 0) return 0;
     n = p;
   }
 

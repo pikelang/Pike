@@ -475,7 +475,7 @@ struct pike_type *key_type(struct pike_type *type, node *n);
 int check_indexing(struct pike_type *type,
 		   struct pike_type *type_of_index,
 		   node *n);
-int count_arguments(struct pike_type *s);
+PMOD_EXPORT int count_arguments(struct pike_type *s);
 int minimum_arguments(struct pike_type *s);
 struct pike_type *get_argument_type(struct pike_type *fun, int arg_no);
 struct pike_type *soft_cast(struct pike_type *soft_type,

@@ -164,6 +164,26 @@ test_any([[
   b->set_decrypt_key("A"*16);
   return b->unpad("p\354v\251y8\351]B\367\254+\350G\257""5", Crypto.PAD_TLS);
 ]], 0)
+dnl A padding length larger than the data is invalid padding, not an
+dnl error. PAD_ZERO doesn't use the length byte.
+test_any_equal([[
+  object e = Crypto.AES();
+  e->set_encrypt_key("A"*16);
+  array res = ({});
+  foreach(({ "\xff", "\x10", "\x0f" }), string last) {
+    string c = e->crypt(last * 16);
+    foreach(({ Crypto.PAD_SSL, Crypto.PAD_TLS, Crypto.PAD_ISO_10126,
+               Crypto.PAD_ANSI_X923, Crypto.PAD_PKCS7, Crypto.PAD_ZERO }),
+            int m) {
+      object b = Crypto.AES.Buffer();
+      b->set_decrypt_key("A"*16);
+      res += ({ b->unpad(c, m) });
+    }
+  }
+  return res;
+]], ({ 0, 0, 0, 0, 0, "\xff"*16,
+      0, 0, "", 0, "", "\x10"*16,
+      "", "", "\x0f", 0, "\x0f", "\x0f"*16 }))
 
 
 cond_resolv( Nettle.Yarrow, [[
@@ -691,6 +711,62 @@ test_true( RSA->raw_verify("fl\0rpzprutt",RSA->raw_sign("fl\0rpzprutt")) )
 test_false( RSA->raw_verify("fl\0rpzputt",RSA->raw_sign("fl\0rpzprutt")) )
 test_eq( RSA->decrypt(RSA->encrypt("fl\0rpzprutt")), "fl\0rpzprutt" )
 test_eval_error( RSA->decrypt("\0" + RSA->encrypt("fl\0rpzprutt")) )
+test_eq( RSA->decrypt("\xff"*64), 0 )
+test_do( add_constant("RSA_X", lambda(int n) { return "x" * n; }) )
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 11, RSA_X),
+         "fl\0rpzprutt" )
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 11),
+         "fl\0rpzprutt" )
+dnl A message of another length, a bad message, and ciphertexts
+dnl that are zero or too large give random bytes.
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 10, RSA_X), "x"*10 )
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt")[1..], 11, RSA_X),
+         "x"*11 )
+test_eq( RSA->sec_decrypt("\0"*64, 11, RSA_X), "x"*11 )
+test_eq( RSA->sec_decrypt("\xff"*64, 11, RSA_X), "x"*11 )
+test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 60, RSA_X), "x"*60 )
+test_any([[
+  string a = RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 10);
+  string b = RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 10);
+  return sizeof(a) == 10 && a != b;
+]], 1)
+test_eval_error( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), -1) )
+dnl Without the primes, or with primes that don't match the modulus,
+dnl decryption throws an error.
+test_do([[
+  add_constant("RSA_NO_PRIMES",
+               Crypto.RSA()->set_public_key(RSA->get_n(), RSA->get_e())
+               ->set_private_key(RSA->get_d()));
+  add_constant("RSA_BAD_PRIMES",
+               Crypto.RSA()->set_private_key(RSA->get_d(),
+                                             ({ RSA->get_p(),
+                                                RSA->get_q() + 2 }))
+               ->set_public_key(RSA->get_n(), RSA->get_e()));
+]])
+test_eval_error( RSA_NO_PRIMES->decrypt(RSA->encrypt("fl\0rpzprutt")) )
+test_eval_error( RSA_NO_PRIMES->sec_decrypt(RSA->encrypt("fl\0rpzprutt"),
+                                            11, RSA_X) )
+test_eval_error( RSA_BAD_PRIMES->decrypt(RSA->encrypt("fl\0rpzprutt")) )
+test_eval_error( RSA_BAD_PRIMES->sec_decrypt(RSA->encrypt("fl\0rpzprutt"),
+                                             11, RSA_X) )
+test_do( add_constant("RSA_NO_PRIMES") )
+test_do( add_constant("RSA_BAD_PRIMES") )
+test_do( add_constant("RSA_X") )
+dnl A new key replaces the one used for decryption.
+test_any([[
+  object r = Crypto.RSA()->generate_key(512);
+  string c = r->encrypt("fl\0rpzprutt");
+  if (r->decrypt(c) != "fl\0rpzprutt") return "first key";
+  r->generate_key(512);
+  if (r->decrypt(r->encrypt("fl\0rpzprutt")) != "fl\0rpzprutt")
+    return "generate_key";
+  object o = Crypto.RSA()->generate_key(512);
+  r->set_public_key(o->get_n(), o->get_e());
+  r->set_private_key(o->get_d(), ({ o->get_p(), o->get_q() }));
+  if (r->decrypt(o->encrypt("fl\0rpzprutt")) != "fl\0rpzprutt")
+    return "set_private_key";
+  return "ok";
+]], "ok")
 test_eq( RSA->key_size(), 512 )
 test_true( RSA->public_key_equal(RSA) )
 test_false( RSA->public_key_equal(Crypto.RSA()->generate_key(512)) )
@@ -978,8 +1054,28 @@ test_equal( DSA->raw_sign(DSA->hash("abc", Crypto.SHA1),
          ({ "8bac1ab66410435cb7181f95b16ab97c92b341c0",
             "41e2345f1f56df2458f426d155b4ba2db6dcd8c8" }) )
 test_true(DSA->raw_verify(DSA->hash("abc", Crypto.SHA1), @DSA->raw_sign(DSA->hash("abc", Crypto.SHA1))))
+dnl raw_sign() gives the same signatures as the textbook formula with
+dnl Gmp.mpz powm() and invert(), also for the smallest and largest k.
+test_any([[
+  Gmp.mpz p = DSA->get_p(), q = DSA->get_q(), g = DSA->get_g();
+  Gmp.mpz x = DSA->get_x();
+  array(Gmp.mpz) ks = ({ Gmp.mpz(1), Gmp.mpz(2), q - 1 });
+  for (int i = 0; i < 20; i++)
+    ks += ({ Gmp.mpz(random_string(24), 256) % (q - 1) + 1 });
+  foreach (ks, Gmp.mpz k) {
+    Gmp.mpz h = DSA->hash(random_string(8), Crypto.SHA1);
+    Gmp.mpz r = g->powm(k, p) % q;
+    Gmp.mpz s = (k->invert(q) * (h + x*r)) % q;
+    if (!equal(DSA->raw_sign(h, k), ({ r, s }))) return k;
+  }
+  return 0;
+]], 0)
+test_eval_error( DSA->raw_sign(DSA->hash("abc", Crypto.SHA1), Gmp.mpz(-1)) )
 dnl test_true( DSA->verify_rsaref("abc", DSA->sign_rsaref("abc")) )
 test_true( DSA->pkcs_verify("abc", Crypto.SHA1, DSA->pkcs_sign("abc", Crypto.SHA1)) )
+]])
+
+cond_resolv(Crypto.SHA1.name, [[
 test_do( add_constant("DSB", Crypto.DSA()) )
 test_do( DSB->set_public_key( DSA->get_p(), DSA->get_q(),
                               DSA->get_g(), DSA->get_y() ) )
@@ -2082,5 +2178,39 @@ test_eq( Crypto.DH.FFDHE8192.q, Gmp.mpz(#"
     6B4645DB E2E32126 7FFFFFFF FFFFFFFF
 ",16) )
 
+
+dnl ML-KEM (FIPS 203). The known answer tests are in
+dnl src/post_modules/Nettle/ml_kem.test.
+define(test_ml_kem, [[
+cond_resolv( Crypto.$1, [[
+  test_eq(object_program(Crypto.$1()), Crypto.$1.State)
+  test_any([[
+    object receiver = Crypto.$1()->generate_key();
+    [string secret, string ct] =
+      Crypto.$1()->set_public_key(receiver->get_public_key())->encapsulate();
+    return receiver->decapsulate(ct) == secret;
+  ]], 1)
+  test_any([[
+    return Crypto.$1()->generate_key()->get_public_key() !=
+      Crypto.$1()->generate_key()->get_public_key();
+  ]], 1)
+  dnl An explicit seed and random function are used as given.
+  test_any([[
+    string seed = random_string(64);
+    return Crypto.$1()->generate_key(seed)->get_private_key() ==
+      Nettle.$1()->generate_key(seed)->get_private_key();
+  ]], 1)
+  test_any([[
+    string pub = Crypto.$1()->generate_key()->get_public_key();
+    string m = random_string(32);
+    function rnd = lambda(int n) { return m; };
+    return equal(Crypto.$1()->set_public_key(pub)->encapsulate(rnd),
+                 Nettle.$1()->set_public_key(pub)->encapsulate(rnd));
+  ]], 1)
+]])
+]])
+
+test_ml_kem(ML_KEM_768)
+test_ml_kem(ML_KEM_1024)
 
 END_MARKER

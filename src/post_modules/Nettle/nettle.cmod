@@ -1019,6 +1019,7 @@ PIKE_MODULE_INIT
   mac_init();
   cipher_init();
   aead_init();
+  kem_init();
 #endif /* HAVE_LIBNETTLE */
 #ifdef __NT__
   start_new_program();
@@ -1067,6 +1068,7 @@ PIKE_MODULE_INIT
 PIKE_MODULE_EXIT
 {
 #ifdef HAVE_LIBNETTLE
+  kem_exit();
   aead_exit();
   cipher_exit();
   mac_exit();

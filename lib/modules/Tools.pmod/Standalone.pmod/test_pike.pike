@@ -821,6 +821,7 @@ int main(int argc, array(string) argv)
   // For easy access in spawned test scripts.
   putenv ("TEST_VERBOSITY", (string) verbose);
   putenv ("TEST_ON_TTY", (string) (maybe_tty && Stdio.Terminfo.is_tty()));
+  putenv ("TEST_OMIT_SLOW_TESTS", all_constants()->OMIT_SLOW_TESTS ? "1" : "0");
 
   log_start (verbose, maybe_tty && Stdio.Terminfo.is_tty());
 
@@ -1765,9 +1766,11 @@ Usage: test_pike [args] [testfiles]
                     X<0 For values below zero, _verify_internals will be run
                         before every n:th test, where n=abs(X).
 -S, --omit-slow-tests
-                    Skip or shorten the slow tests (OMIT_SLOW_TESTS). Set
-                    automatically by make verify and the other test targets
-                    if configure finds the build system slow.
+                    Skip or shorten the slow tests (OMIT_SLOW_TESTS, and
+                    TEST_OMIT_SLOW_TESTS=1 in the environment of test
+                    scripts). Set automatically by make verify and the
+                    other test targets if configure finds the build system
+                    slow.
 --run-very-slow-tests
                     Also run the very slow tests (RUN_VERY_SLOW_TESTS), which
                     are skipped by default.

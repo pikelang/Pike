@@ -60,11 +60,15 @@
  *!       Time of last file status change in nanoseconds, added to ctime to
  *!       get sub-second time
  *!     @item ino
- *!       Inode number.
+ *!       Inode number. On Windows this is a 64-bit file identifier when
+ *!       available, or zero when it is unavailable or needs more than
+ *!       64 bits.
  *!     @item nlink
  *!       Number of links.
  *!     @item dev
  *!       ID of the device containing a directory entry for this file.
+ *!       On Windows this is the volume serial number when the file
+ *!       identifier is available.
  *!     @item rdev
  *!       ID of the device.
  *!   @enddl
@@ -344,8 +348,13 @@ static void _stat_index(INT_TYPE code)
 
   switch (code)
   {
+#ifdef __NT__
+    case STAT_DEV: push_int64(THIS_STAT->s.st_dev); break;
+    case STAT_INO: push_int64(THIS_STAT->s.st_ino); break;
+#else
     case STAT_DEV: push_int(THIS_STAT->s.st_dev); break;
     case STAT_INO: push_int(THIS_STAT->s.st_ino); break;
+#endif
     case STAT_MODE: push_int(THIS_STAT->s.st_mode); break;
     case STAT_NLINK: push_int(THIS_STAT->s.st_nlink); break;
     case STAT_UID: push_int(THIS_STAT->s.st_uid); break;
@@ -707,8 +716,13 @@ static void _stat_index_set (INT_TYPE code, struct svalue *val, int got_int_val,
         BAD_ARG_2("integer");
 
       switch (code) {
+#ifdef __NT__
+        case STAT_DEV: THIS_STAT->s.st_dev = int_val; break;
+        case STAT_INO: THIS_STAT->s.st_ino = int_val; break;
+#else
         case STAT_DEV: THIS_STAT->s.st_dev = (int) int_val; break;
         case STAT_INO: THIS_STAT->s.st_ino = (int) int_val; break;
+#endif
         case STAT_MODE: THIS_STAT->s.st_mode = (int) int_val; break;
         case STAT_NLINK: THIS_STAT->s.st_nlink = (int) int_val; break;
         case STAT_UID: THIS_STAT->s.st_uid = (int) int_val; break;

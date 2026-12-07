@@ -264,6 +264,17 @@ array(int)|zero preferred_suites;
 //! largest curves first.
 array(int) ecc_curves = reverse(sort(indices(ECC_CURVES)));
 
+//! Supported post-quantum key exchange groups, in order of
+//! preference. These are hybrids of ML-KEM (FIPS 203) and ECDHE, and
+//! are only used in TLS 1.3, where they are preferred over
+//! @[ecc_curves]. Defaults to all groups in @[KEM_GROUPS], which is
+//! @[GROUP_X25519MLKEM768] with Nettle 4.0 or later.
+//!
+//! A client offers a key share for the first of them (as a single
+//! share, since it's 1216 bytes), and lists the rest in its supported
+//! groups. Set it to @expr{({})@} to only use @[ecc_curves].
+array(int) kem_groups = indices(KEM_GROUPS);
+
 //! Supported FFDHE groups for DHE key exchanges, in order of preference,
 //! most preferred first.
 //!
@@ -560,7 +571,7 @@ array(int) get_suites(int(-1..)|void min_keylength,
   // ke_mode. It's only offered when TLS 1.3 is actually among the
   // supported versions and there are usable key exchange groups, so a
   // context doesn't advertise 1.3-only suite ids it could never select.
-  if (sizeof(ecc_curves) &&
+  if ((sizeof(ecc_curves) || sizeof(kem_groups)) &&
       has_value(supported_versions, PROTOCOL_TLS_1_3)) {
     kes[KE_tls13] = 1;
   }
@@ -898,6 +909,12 @@ optional string(8bit) get_psk(string(8bit) id);
 //! and @[SSL.Constants.AUTHLEVEL_require].
 //!
 //! Defaults to SSL.Constants.AUTHLEVEL_none.
+//!
+//! @note
+//!   In TLS 1.3, a client certificate is only requested during the
+//!   handshake (post-handshake authentication isn't supported), and
+//!   a resumed session keeps the client certificate of the session
+//!   that issued its ticket.
 int auth_level = AUTHLEVEL_none;
 
 //! Array of authorities that are accepted for client certificates.

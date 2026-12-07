@@ -142,6 +142,35 @@ test_any([[
 
 dnl §8.19
 test_eq(Types.Identifier(2,100,3)->get_der(), String.hex2string("0603813403"))
+dnl The second arc of 2 may be 40 or more, also with a first
+dnl subidentifier of more than one byte (2.999 is 1079).
+test_eq(Types.Identifier(2,999,1234567)->get_der(),
+  String.hex2string("06058837cbad07"))
+test_decode("06 05 88 37 cb ad 07", "Identifier(2.999.1234567)")
+test_decode("06 03 81 34 03", "Identifier(2.100.3)")
+test_eval_error(Types.Identifier(1,40))
+test_eval_error(Standards.ASN1.Decode.simple_der_decode("\6\1\x88"))
+
+dnl X.690 11.6: DER sorts the elements of a SET OF by their encodings.
+test_eq(Types.Set(({ Types.Integer(2), Types.Integer(1),
+                     Types.Integer(256) }))->get_der(),
+  String.hex2string("310a02010102010202020100"))
+dnl A decoded SET is encoded as it was, since a signature may cover it.
+test_eq(Standards.ASN1.Decode.simple_der_decode(
+          String.hex2string("310a02010202010102020100"))->get_der(),
+  String.hex2string("310a02010202010102020100"))
+
+test_decode("1a 05 4a 6f 6e 65 73", "VisibleString(Jones)")
+
+dnl UniversalString is UCS-4.
+test_eq(Types.UniversalString("a\x20ac\x1f600")->get_der(),
+  String.hex2string("1c0c00000061000020ac0001f600"))
+test_eq(Standards.ASN1.Decode.simple_der_decode(
+          String.hex2string("1c0c00000061000020ac0001f600"))->value,
+  "a\x20ac\x1f600")
+dnl Not a whole number of characters.
+test_false(Standards.ASN1.Decode.secure_der_decode(
+             String.hex2string("1c03000061")))
 
 dnl §8.21
 test_eq( Types.VisibleString("Jones")->get_der(), "\32\5Jones" )

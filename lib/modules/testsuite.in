@@ -1343,6 +1343,11 @@ dnl Array.sort_array
 
 test_equal(Array.sort_array(({})), ({}))
 test_equal([[ Array.sort_array(enumerate(9), `<) ]], [[ enumerate(9,-1,8) ]])
+dnl A cmp that returns -1 for less than.
+test_equal([[ Array.sort_array(({ 3, 1, 2 }),
+                               lambda(int a, int b) {
+                                 return (a > b) - (a < b);
+                               }) ]], [[ ({ 1, 2, 3 }) ]])
 test_equal([[ Array.sort_array(enumerate(4) + enumerate(3, 1, 0.5), `>) ]],
            [[ ({ 0, 0.5, 1, 1.5, 2, 2.5, 3 }) ]])
 test_equal([[ Array.sort_array(enumerate(4) + enumerate(3, 1, 0.5), `<) ]],

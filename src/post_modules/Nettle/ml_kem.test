@@ -1,0 +1,228 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// Nettle.ML_KEM_768 and ML_KEM_1024 (FIPS 203): known answer tests
+// with the vectors in ml_kem_vectors.txt, and the key checks.
+
+#if constant(Nettle.ML_KEM_768)
+
+int successes, failures;
+
+void test(string name, function(:mixed) f, mixed expected)
+{
+  mixed res;
+  mixed err = catch { res = f(); };
+  if (!err && equal(res, expected)) {
+    successes++;
+    return;
+  }
+  failures++;
+  if (err) {
+    werror("Test %O failed:\n%s", name, describe_backtrace(err));
+  } else {
+    werror("Test %O failed:\nGot: %O\nExp: %O\n", name, res, expected);
+  }
+}
+
+// Checks that @[f] throws an error.
+void test_error(string name, function(:mixed) f)
+{
+  test(name, lambda() { return !!catch { f(); }; }, 1);
+}
+
+mapping(string:string(8bit)) vectors = ([]);
+
+string(8bit) hex(string s)
+{
+  return String.hex2string(s);
+}
+
+// Returns a random function that returns @[bytes].
+function(int(0..):string(8bit)) fixed_random(string(8bit) bytes)
+{
+  return lambda(int(0..) n) {
+    if (n != sizeof(bytes)) error("Unexpected length %d.\n", n);
+    return bytes;
+  };
+}
+
+int main()
+{
+  foreach(Stdio.read_file(combine_path(__DIR__, "ml_kem_vectors.txt")) / "\n",
+          string line) {
+    if (!sizeof(line) || has_prefix(line, "#")) continue;
+    sscanf(line, "%s: %s", string name, string data);
+    vectors[name] = hex(data);
+  }
+
+  mapping(string:program) kems = ([
+    "768": Nettle.ML_KEM_768,
+    "1024": Nettle.ML_KEM_1024,
+  ]);
+
+  // Sizes from FIPS 203 table 3.
+  test("ML-KEM-768 sizes", lambda() {
+      program p = Nettle.ML_KEM_768;
+      return ({ p->public_key_size, p->private_key_size, p->ciphertext_size,
+                p->seed_size, p->shared_secret_size, p()->name() });
+    }, ({ 1184, 2400, 1088, 64, 32, "ML_KEM_768" }));
+  test("ML-KEM-1024 sizes", lambda() {
+      program p = Nettle.ML_KEM_1024;
+      return ({ p->public_key_size, p->private_key_size, p->ciphertext_size,
+                p->seed_size, p->shared_secret_size, p()->name() });
+    }, ({ 1568, 3168, 1568, 64, 32, "ML_KEM_1024" }));
+
+  // NIST ACVP ML-KEM-keyGen-FIPS203.
+  foreach(({ ({ "768", "tc26",
+                "A2B4BCA315A6EA4600B4A316E09A2578AA1E8BCE919C8DF3A96C71C843F5B38B"
+                "D6BF055CB7B375E3271ED131F1BA31F83FEF533A239878A71074578B891265D1" }),
+             ({ "1024", "tc51",
+                "2B5330C4F23BFDFD5C31F050BA3B38235324BF032372FC12D04DD08920F0BD59"
+                "0A064D6C06CEAB73E59CFCA9FF6402255A326AEF1E9CB678BF36929DAFE29A58" }),
+          }), [string size, string tc, string seed]) {
+    string prefix = size + "-keygen-" + tc;
+    test("ML-KEM-" + size + " keygen " + tc, lambda() {
+        object k = kems[size]()->generate_key(hex(seed));
+        return ({ k->get_public_key() == vectors[prefix + ".pk"],
+                  k->get_private_key() == vectors[prefix + ".sk"] });
+      }, ({ 1, 1 }));
+  }
+
+  // NIST ACVP ML-KEM-encapDecap-FIPS203.
+  foreach(({ ({ "768", "tc26",
+                "5BD922AF345AB90F297D0A82EA39527A648E4977AB56242E2AC0ED9A2CC66F10",
+                "B2425299020BCF563B8EBE0512F0479941335A75A32B8D10BFF60E5548B64672" }),
+             ({ "1024", "tc51",
+                "8199CF923CE12126920108569C11CBF97CF03F44AF5CFA7D550E9B2AC7431982",
+                "5D537CD0EF7B58F0FE95370473B96878F138ECC259ADFBF77EBD7328B822D9D9" }),
+          }), [string size, string tc, string m, string secret]) {
+    string prefix = size + "-encapdecap-" + tc;
+    test("ML-KEM-" + size + " encap " + tc, lambda() {
+        return kems[size]()->set_public_key(vectors[prefix + ".pk"])->
+          encapsulate(fixed_random(hex(m)));
+      }, ({ hex(secret), vectors[prefix + ".ct"] }));
+    test("ML-KEM-" + size + " decap " + tc, lambda() {
+        return kems[size]()->set_private_key(vectors[prefix + ".sk"])->
+          decapsulate(vectors[prefix + ".ct"]);
+      }, hex(secret));
+  }
+
+  // Wycheproof mlkem_{768,1024}_test.json: implicit rejection of
+  // random, bit-flipped and modified ciphertexts.
+  foreach(({ ({ "768", "tc142",
+                "3f6f67ff01382a44c8d5dc52295311a1934f1a10f0ca6085e53af2eb52433488"
+                "1674047e7e7a1649482e1d9b0de92455cd14d0049bdcb7cea4b867ace5c8922b",
+                "0483742b451a5b2364318ed5cc233ce07dbb3fd4ec9386050cb8cf0adc8d41e9" }),
+             ({ "768", "tc161",
+                "c0c62fae844fdc8e4715f21f7c54f964a5d14f2fd810480ac85cb248e7894e19"
+                "00e4912eee10aa277a5bc25505fcbcaf9a017c9aa66bedf10ecc5907154ba75d",
+                "fe61122c2de55dc4f077f00b10b4fd9799580aafc85947e030d6f996f2797c80" }),
+             ({ "768", "tc201",
+                "7c9935a0b07694aa0c6d10e4db6b1add2fd81a25ccb148032dcd739936737f2d"
+                "8626ed79d451140800e03b59b956f8210e556067407d13dc90fa9e8b872bfb8f",
+                "e1a42985ba28ea04265e5d50fe8396274ecbe42dd718a199a536b0347d858e6a" }),
+             ({ "1024", "tc142",
+                "3f6f67ff01382a44c8d5dc52295311a1934f1a10f0ca6085e53af2eb52433488"
+                "1674047e7e7a1649482e1d9b0de92455cd14d0049bdcb7cea4b867ace5c8922b",
+                "66e9331f3ed7e258aea053740f4b38f7bb53eb1221eafc8c59f5216491aeff93" }),
+             ({ "1024", "tc152",
+                "c3b1e8d41f7ef9ecc326223af28aaa2ff1417938c2570ffb586bb0815d928dad"
+                "fef0627add21d6172ed739d3c57117969dabc1e3e9b90ceb39f0a5ec2c12f1fb",
+                "b13b4044850f8e5ab79bf49362b52419ccbcec3d3ae02522436e09fc63692f74" }),
+             ({ "1024", "tc202",
+                "7c9935a0b07694aa0c6d10e4db6b1add2fd81a25ccb148032dcd739936737f2d"
+                "8626ed79d451140800e03b59b956f8210e556067407d13dc90fa9e8b872bfb8f",
+                "075ce89e6e644f9ff21de40534e94a22753386f64878c554bb002775dd7a002e" }),
+          }), [string size, string tc, string seed, string secret]) {
+    test("ML-KEM-" + size + " decap " + tc, lambda() {
+        return kems[size]()->generate_key(hex(seed))->
+          decapsulate(vectors[size + "-decap-" + tc + ".ct"]);
+      }, hex(secret));
+  }
+
+  foreach(kems; string size; program p) {
+    string name = "ML-KEM-" + size;
+    object k = p()->generate_key(random_string(64));
+    string(8bit) pub = k->get_public_key();
+    string(8bit) priv = k->get_private_key();
+
+    test(name + " round trip", lambda() {
+        [string secret, string ct] =
+          p()->set_public_key(pub)->encapsulate(random_string);
+        return ({ k->decapsulate(ct) == secret,
+                  p()->set_private_key(priv)->decapsulate(ct) == secret,
+                  // Implicit rejection.
+                  k->decapsulate(ct[..<1] + sprintf("%c", ct[-1] ^ 1)) !=
+                  secret });
+      }, ({ 1, 1, 1 }));
+
+    // FIPS 203 7.2: each 12-bit coefficient must be below q (3329).
+    // The first coefficient is the low 12 bits of the first 3 bytes.
+    test(name + " public key coefficient q - 1", lambda() {
+        string(8bit) key = sprintf("%c%c", 3328 & 0xff,
+                                   (pub[1] & 0xf0) | (3328 >> 8)) + pub[2..];
+        return !!p()->set_public_key(key);
+      }, 1);
+    test_error(name + " public key coefficient q", lambda() {
+        string(8bit) key = sprintf("%c%c", 3329 & 0xff,
+                                   (pub[1] & 0xf0) | (3329 >> 8)) + pub[2..];
+        p()->set_public_key(key);
+      });
+    test_error(name + " public key last coefficient 4095", lambda() {
+        int end = sizeof(pub) - 32;
+        p()->set_public_key(pub[..end - 3] +
+                            sprintf("%c%c", pub[end - 2] | 0xf0, 0xff) +
+                            pub[end..]);
+      });
+    test_error(name + " short public key", lambda() {
+        p()->set_public_key(pub[1..]);
+      });
+
+    // FIPS 203 7.3: the hash of the public key in the private key.
+    test_error(name + " private key hash", lambda() {
+        string(8bit) key = priv;
+        key[-40] ^= 1;
+        p()->set_private_key(key);
+      });
+    test_error(name + " short private key", lambda() {
+        p()->set_private_key(priv[1..]);
+      });
+    test(name + " private key sets public key", lambda() {
+        return p()->set_private_key(priv)->get_public_key() == pub;
+      }, 1);
+    test_error(name + " public key clears private key", lambda() {
+        p()->set_private_key(priv)->set_public_key(pub)->get_private_key();
+      });
+
+    test_error(name + " short ciphertext", lambda() {
+        k->decapsulate("x" * (p->ciphertext_size - 1));
+      });
+    test_error(name + " encapsulate without key", lambda() {
+        p()->encapsulate(random_string);
+      });
+    test_error(name + " decapsulate without key", lambda() {
+        p()->set_public_key(pub)->decapsulate("x" * p->ciphertext_size);
+      });
+    test_error(name + " short random", lambda() {
+        p()->set_public_key(pub)->encapsulate(lambda(int n) {
+            return random_string(n - 1);
+          });
+      });
+    test_error(name + " short seed", lambda() {
+        p()->generate_key(random_string(63));
+      });
+  }
+
+  Tools.Testsuite.report_result(successes, failures);
+  return 0;
+}
+
+#else
+
+int main()
+{
+  // Nettle 4.0 or later is needed.
+  Tools.Testsuite.report_result(0, 0, 1);
+  return 0;
+}
+
+#endif

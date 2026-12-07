@@ -1315,6 +1315,54 @@ static WCHAR *get_absolute_path(const WCHAR *path)
   return NULL;
 }
 
+/* FileIdInfo and FILE_ID_INFO were added in Windows 8 / Server 2012.
+ * Spell out their ABI here for builds with older SDKs. */
+#define PIKE_NT_FILE_ID_INFO_CLASS 18
+
+struct pike_nt_file_id_info {
+  UINT64 volume_serial_number;
+  unsigned char file_id[16];
+};
+
+static void nt_stat_file_id(HANDLE h, PIKE_STAT_T *st)
+{
+  struct pike_nt_file_id_info info;
+  unsigned int i;
+
+  if (!Pike_NT_GetFileInformationByHandleEx ||
+      !Pike_NT_GetFileInformationByHandleEx(h, PIKE_NT_FILE_ID_INFO_CLASS,
+                                          &info, sizeof(info)))
+    return;
+
+  /* A 128-bit ID such as a ReFS ID need not fit in st_ino.
+   * In that case leave the identity unavailable, rather than alias files. */
+  for (i = sizeof(st->st_ino); i < sizeof(info.file_id); i++)
+    if (info.file_id[i]) return;
+
+  /* Copy the bit patterns without narrowing them through the CRT types. */
+  memcpy(&st->st_ino, info.file_id, sizeof(st->st_ino));
+  memcpy(&st->st_dev, &info.volume_serial_number, sizeof(st->st_dev));
+}
+
+static void nt_stat_path_file_id(const WCHAR *path, DWORD flags,
+                                 PIKE_STAT_T *st)
+{
+  HANDLE h;
+
+  if (!Pike_NT_GetFileInformationByHandleEx) return;
+
+  /* FindFirstFileW returns a search handle. Open a file handle to query
+   * the ID, sharing all access and without requesting data access. */
+  h = CreateFileW(path, FILE_READ_ATTRIBUTES,
+                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                  NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | flags,
+                  NULL);
+  if (h == INVALID_HANDLE_VALUE) return;
+
+  nt_stat_file_id(h, st);
+  CloseHandle(h);
+}
+
 /* Note 1: s->st_mtime is the creation time for non-root directories.
  *
  * Note 2: Root directories (e.g. C:\) and network share roots (e.g.
@@ -1388,6 +1436,10 @@ PMOD_EXPORT int debug_fd_stat(const char *file, PIKE_STAT_T *buf)
 
   STATDEBUG (fprintf (stderr, "fd_stat %s drive %d\n", file, drive));
 
+  buf->st_ino = 0;
+  buf->st_rdev = (_dev_t)(drive >= 0 ? drive : _getdrive() - 1);
+  buf->st_dev = buf->st_rdev;
+
   /* get info for file */
   hFind = FindFirstFileW(fname, &findbuf);
 
@@ -1444,6 +1496,7 @@ PMOD_EXPORT int debug_fd_stat(const char *file, PIKE_STAT_T *buf)
       return -1;
     }
 
+    nt_stat_path_file_id(abspath, 0, buf);
     free(abspath);
     abspath = NULL;
 
@@ -1484,6 +1537,11 @@ PMOD_EXPORT int debug_fd_stat(const char *file, PIKE_STAT_T *buf)
 
     fstype[0] = '-';
     fstype[1] = 0;
+
+    /* For reparse points, FindFirstFileW describes the point itself. */
+    nt_stat_path_file_id(fname,
+                         findbuf.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT
+                         ? FILE_FLAG_OPEN_REPARSE_POINT : 0, buf);
 
     if (l>=3 && fname[1] == ':') {
       /* Construct a string "X:\" in fname. */
@@ -1558,9 +1616,7 @@ PMOD_EXPORT int debug_fd_stat(const char *file, PIKE_STAT_T *buf)
   buf->st_nlink = 1;
   buf->st_size = ((INT64) findbuf.nFileSizeHigh << 32) + findbuf.nFileSizeLow;
 
-  buf->st_uid = buf->st_gid = buf->st_ino = 0; /* unused entries */
-  buf->st_rdev = buf->st_dev =
-    (_dev_t) (drive >= 0 ? drive : _getdrive() - 1); /* A=0, B=1, ... */
+  buf->st_uid = buf->st_gid = 0; /* unused entries */
 
   return(0);
 }
@@ -1633,18 +1689,17 @@ PMOD_EXPORT int debug_fd_lstat(const char *file, PIKE_STAT_T *st)
 
         nonfat_filetimes_to_stattimes(&c, &a, &m, st);
       }
-      break;
+      nt_stat_file_id(h, st);
+      CloseHandle(h);
+      return 0;
 
     default:
-      CloseHandle(h);
-
-      return debug_fd_stat(file, st);
+      break;
     }
   }
 
   CloseHandle(h);
-
-  return 0;
+  return debug_fd_stat(file, st);
 }
 
 PMOD_EXPORT int debug_fd_utime(const char *file, struct fd_utimbuf *times)
@@ -3112,6 +3167,7 @@ PMOD_EXPORT int debug_fd_fstat(FD fd, PIKE_STAT_T *s)
 	   * fat_filetimes_to_stattimes when necessary. */
 
 	  nonfat_filetimes_to_stattimes (&c, &a, &m, s);
+          nt_stat_file_id(h, s);
 	  break;
 
 	case FILE_TYPE_CHAR:    s->st_mode=S_IFCHR;  break;
