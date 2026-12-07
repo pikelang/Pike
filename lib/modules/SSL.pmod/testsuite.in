@@ -1819,6 +1819,86 @@ test_any_equal([[
   return res;
 ]], ({ "", 20, "", 20, 10, "", 20, "", 20, 20, "", 20, "", 20, 20 }))
 
+dnl A certificate from the peer that can't be decoded gives a fatal
+dnl bad_certificate alert, also when only the leaf is decoded, and
+dnl with verify_certificates set.
+test_any_equal([[
+  object key = Crypto.RSA();
+  key->generate_key(1024);
+  string root = Standards.X509.make_root_certificate(key, 3600,
+    ([ "commonName" : "Root" ]));
+  string good = Standards.X509.make_site_certificate(
+    Standards.X509.decode_certificate(root), key, key, 3600,
+    ([ "commonName" : "leaf" ]));
+  array(string) bad = ({ "", "0\0", "junk", good + "\0" });
+#if constant(Crypto.ECC.Curve)
+  // An ECDSA certificate whose public key is not a point on the curve.
+  object ec = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  object s = Standards.ASN1.Decode.simple_der_decode(
+    Standards.X509.make_selfsigned_certificate(ec, 3600,
+                                               ([ "commonName": "ec" ])));
+  array(object) tbs = s[0]->elements + ({});
+  foreach(tbs; int i; object e)
+    if ((e->type_name == "SEQUENCE") && (sizeof(e) == 2) &&
+        (e[1]->type_name == "BIT STRING")) {
+      string pt = e[1]->value;
+      tbs[i] = Standards.ASN1.Types.Sequence(({ e[0],
+        Standards.ASN1.Types.BitString(pt[..0] + "\1" * (sizeof(pt) - 1)) }));
+    }
+  bad += ({ Standards.ASN1.Types.Sequence(({
+    Standards.ASN1.Types.Sequence(tbs), s[1], s[2] }))->get_der() });
+#else
+  bad += ({ "" });
+#endif
+  class AlertContext {
+    inherit SSL.Context;
+    int fatal;
+    SSL.Alert alert_factory(SSL.Connection con, int level, int description,
+                            SSL.Constants.ProtocolVersion version,
+                            string|void message)
+    {
+      if ((level == SSL.Constants.ALERT_fatal) && !fatal)
+        fatal = description;
+      return ::alert_factory(con, level, description, version, message);
+    }
+  };
+  array res = ({});
+  // ({ server, verify_certificates, set_authorities })
+  foreach(({ ({ 0, 0, 0 }), ({ 0, 1, 0 }),
+             ({ 1, 0, 0 }), ({ 1, 1, 0 }), ({ 1, 1, 1 }) }), array c) {
+    foreach(({ good }) + bad, string cert) {
+      AlertContext ctx = AlertContext();
+      ctx->verify_certificates = c[1];
+      ctx->set_trusted_issuers(({ ({ root }) }));
+      object conn;
+      if (c[0]) {
+        ctx->auth_level = SSL.Constants.AUTHLEVEL_require;
+        if (c[2]) ctx->set_authorities(({ root }));
+        conn = SSL.ServerConnection(ctx);
+        // As after a ClientHello.
+        conn->session = SSL.Session();
+        conn->certificate_state = conn->CERT_requested;
+      } else {
+        conn = SSL.ClientConnection(ctx);
+      }
+      conn->handshake_state = SSL.Constants.STATE_wait_for_peer;
+      ADT.struct certs = ADT.struct();
+      certs->put_var_string(cert, 3);
+      ADT.struct msg = ADT.struct();
+      msg->put_var_string(certs->pop_data(), 3);
+      string data = msg->pop_data();
+      string raw = sprintf("%c%3H", SSL.Constants.HANDSHAKE_certificate, data);
+      mixed err = catch {
+        int r = conn->handle_handshake(SSL.Constants.HANDSHAKE_certificate,
+                                       data, raw);
+        res += ({ (r < 0) ? ctx->fatal : "ok" });
+      };
+      if (err) res += ({ "error" });
+    }
+  }
+  return res;
+]], (({ "ok" }) + ({ SSL.Constants.ALERT_bad_certificate }) * 5) * 5)
+
 test_do( add_constant("S") )
 
 END_MARKER
