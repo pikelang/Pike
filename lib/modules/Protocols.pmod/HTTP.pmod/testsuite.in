@@ -421,7 +421,6 @@ test_any_equal([[
         q = Protocols.HTTP.get_url(sprintf("https://127.0.0.1:%d/", portno),
                                    0, ([ "Host": "localhost:" + portno ]), q);
         res = q ? q->data() : "no query";
-        q->close();
       };
     if (err) res = "failed";
     array ret = ({ res, t->wait() });

@@ -1943,6 +1943,10 @@ o SSL
 
   - Peers' keys now have size limits, checked before the keys are used.
 
+  - SSL.File()->shutdown(), and so dropping an SSL.File, no longer
+    throws "File not open" when the underlying stream has been closed
+    directly.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
