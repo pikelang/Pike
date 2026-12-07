@@ -176,6 +176,7 @@ CORE_OBJ= \
  block_allocator.o \
  buffer.o \
  builtin.o \
+ builtin_early.o \
  builtin_functions.o \
  callback.o \
  constants.o \
@@ -1423,6 +1424,8 @@ $(SRCDIR)/interpret_functions_fixed.h: $(SRCDIR)/interpret_functions.h precompil
 
 # UnixWare make needs help to find the source file...
 builtin.o: $(SRCDIR)/builtin.c $(SRCDIR)/whitespace.h
+
+builtin_early.o: $(SRCDIR)/builtin_early.c
 
 cpp.o: $(SRCDIR)/cpp.c $(SRCDIR)/pike_unicode.h
 

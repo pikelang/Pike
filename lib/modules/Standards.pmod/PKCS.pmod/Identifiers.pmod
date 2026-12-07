@@ -104,6 +104,7 @@ Identifier mgf1_id = pkcs_1_id->append(8);
 
 //! @decl Identifier mfg1_id
 //! @deprecated mgf1_id
+
 __deprecated__ Identifier `mfg1_id()
 {
   return mgf1_id;

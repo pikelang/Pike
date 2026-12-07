@@ -104,6 +104,8 @@ typedef struct JMP_BUF
   ptrdiff_t stack_pointer;
   ptrdiff_t mark_sp;
   INT32 severity;
+  /* Interpreter was in a signal context when the recovery was set up. */
+  INT32 signal_context;
   ONERROR *onerror;
 #ifdef PIKE_DEBUG
   int line;

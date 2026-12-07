@@ -177,8 +177,6 @@ PMOD_EXPORT void f_get_iterator(INT32 args);
 int foreach_iterate(struct object *o);
 
 /* From builtin.cmod. */
-extern struct program *Future_program;
-extern struct program *Promise_program;
 PMOD_EXPORT extern struct program *Pointer_program;
 
 PMOD_EXPORT void f_cq__describe_program(INT32 args);
@@ -189,7 +187,6 @@ PMOD_EXPORT void f_string2hex(INT32 args);
 PMOD_EXPORT void f_hex2string(INT32 args);
 PMOD_EXPORT void f_column(INT32 args);
 PMOD_EXPORT void f_mkmultiset(INT32 args);
-PMOD_EXPORT void f_trace(INT32 args);
 PMOD_EXPORT void f_gc_parameters(INT32 args);
 PMOD_EXPORT void f_ctime(INT32 args);
 PMOD_EXPORT void f_mkmapping(INT32 args);
@@ -210,8 +207,6 @@ PMOD_EXPORT void f_get_weak_flag(INT32 args);
 PMOD_EXPORT void f_function_name(INT32 args);
 PMOD_EXPORT void f_function_object(INT32 args);
 PMOD_EXPORT void f_function_program(INT32 args);
-PMOD_EXPORT void inhibit_destruct(int inh);
-PMOD_EXPORT void permit_destruct(int inh);
 void low_backtrace(struct Pike_interpreter_struct *, int flags);
 PMOD_EXPORT void f_backtrace(INT32 args);
 
@@ -235,10 +230,18 @@ PMOD_EXPORT struct object *get_setter(struct object *o, int f);
 PMOD_EXPORT struct object *make_pointer_object(void *ptr, void (*destroy_func)(void *));
 PMOD_EXPORT void *get_pointer_from_pointer_object(struct object *o);
 PMOD_EXPORT void set_pointer_in_pointer_object(struct object *o, void *ptr);
-PMOD_EXPORT extern struct program *NoExplicitDestruct_program;
-void init_no_explicit_destruct(void);
 void init_builtin(void);
 void exit_builtin(void);
+
+/* From builtin_early.cmod. */
+extern struct program *Future_program;
+extern struct program *Promise_program;
+PMOD_EXPORT extern struct program *NoExplicitDestruct_program;
+PMOD_EXPORT void f_trace(INT32 args);
+PMOD_EXPORT void inhibit_destruct(int inh);
+PMOD_EXPORT void permit_destruct(int inh);
+void init_builtin_early(void);
+void exit_builtin_early(void);
 
 /* From modules/files */
 void f_werror (INT32 args);

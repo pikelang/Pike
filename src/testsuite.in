@@ -8079,6 +8079,26 @@ dnl Without the fix the main thread's interrupt was lost in every run.
     return 0;
   ]], 0)
 
+dnl An interrupt is thrown from an evaluator callback, which runs in a
+dnl signal context. A thread that caught it went on in that context: it
+dnl could no longer compile or lock a mutex ("Operation not supported in
+dnl a signal context"), and a compile it was in when interrupted could
+dnl be left half done.
+  test_any([[
+    int waiting;
+    Thread.Thread t = Thread.Thread(lambda() {
+      catch { waiting = 1; while (1) sleep(0.001); };
+      mixed err = catch {
+        compile_string("int x;");
+        object key = Thread.Mutex()->lock();
+      };
+      return err ? describe_error(err) : 0;
+    });
+    while (!waiting) sleep(0.001);
+    t->interrupt();
+    return t->wait();
+  ]], 0)
+
 cond_end // thread_create
 
 cond([[0]],

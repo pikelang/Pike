@@ -86,8 +86,9 @@ static void init_builtin_modules(void)
   TRACE("Init error handling...\n");
   init_error();
 
-  TRACE("Init Pike.NoExplicitDestruct...\n");
-  init_no_explicit_destruct();
+  /* Thread.Thread inherits Pike.NoExplicitDestruct. */
+  TRACE("Init early builtins...\n");
+  init_builtin_early();
 
   TRACE("Init threads...\n");
   th_init();
@@ -124,6 +125,7 @@ static void exit_builtin_modules(void)
   exit_signals();
   exit_builtin_efuns();
   exit_builtin();
+  exit_builtin_early();
   exit_cpp();
   exit_string_buffer();
   cleanup_pike_compiler();
