@@ -250,7 +250,13 @@ class CipherSpec {
   }
 
   //! The function used to verify the signature for packets.
-  int(0..1) verify(object session, string data, Stdio.Buffer input)
+  //!
+  //! @param offered
+  //!   For TLS 1.2, the signature schemes we offered. The signature
+  //!   must use one of them (@rfc{5246:7.4.1.4.1@} and
+  //!   @rfc{5246:7.4.8@}).
+  int(0..1) verify(object session, string data, Stdio.Buffer input,
+                   array(int)|void offered)
   {
     if( signature_alg == SIGNATURE_anonymous )
       return 1;
@@ -265,6 +271,12 @@ class CipherSpec {
       int hash_id = signature_scheme & HASH_MASK;
       int sign_id = signature_scheme & SIGNATURE_MASK;
       string sign = input->read_hstring(2);
+
+      if (offered && !has_value(offered, signature_scheme)) {
+        SSL3_DEBUG_MSG("Signature scheme 0x%04x wasn't offered.\n",
+                       signature_scheme);
+        return 0;
+      }
 
       // RFC 5246 7.4.1.4.1: The server may use any of the offered
       // schemes that suit its key.
@@ -510,7 +522,8 @@ class KeyExchange(object context, object session, object connection,
     {
       mixed err = catch {
           verification_ok = session->cipher_spec->verify(
-            session, client_random + server_random + (string)struct, input);
+            session, client_random + server_random + (string)struct, input,
+            context->get_signature_algorithms());
         };
 #ifdef SSL3_DEBUG
       if( err ) {
@@ -2105,6 +2118,61 @@ protected constant EDDSA_SIG_CURVE = ([
   SIGNATURE_ed448: "Curve448",
 ]);
 
+//! The signature algorithm of @[key]: @[SIGNATURE_rsa],
+//! @[SIGNATURE_dsa], @[SIGNATURE_ecdsa], @[SIGNATURE_ed25519] or
+//! @[SIGNATURE_ed448], or @expr{0@} if it's none of them.
+SignatureAlgorithm|zero key_signature_alg(Crypto.Sign.State key)
+{
+  string name = key->name();
+  if (name == "RSA") return SIGNATURE_rsa;
+  if (name == "DSA") return SIGNATURE_dsa;
+#if constant(Crypto.ECC.Curve)
+  // NB: The name of an ECDSA key includes the curve.
+  if (has_prefix(name, "ECDSA")) return SIGNATURE_ecdsa;
+  if (name == "EdDSA") {
+    return ([ "Curve25519": SIGNATURE_ed25519,
+              "Curve448": SIGNATURE_ed448 ])[
+      ([object(Crypto.ECC.Curve)]([object]key)->get_curve())->name()];
+  }
+#endif
+  return 0;
+}
+
+//! A @[CipherSpec] for signing or verifying a TLS 1.0-1.2
+//! CertificateVerify (@rfc{5246:7.4.8@}) with @[key]. The signature
+//! is made with the algorithm of the certificate's key, which needn't
+//! be the one of the cipher suite.
+//!
+//! @param signature_algorithms
+//!   For TLS 1.2, the signature schemes the server sent in its
+//!   CertificateRequest, to choose the hash from.
+//!
+//! @returns
+//!   Returns @expr{0@} if @[key] can't sign a CertificateVerify in
+//!   @[version] with any of @[signature_algorithms].
+object(CipherSpec)|zero certificate_verify_spec(Crypto.Sign.State key,
+                                               ProtocolVersion version,
+                                               array(int)|zero
+                                               signature_algorithms)
+{
+  int alg = key_signature_alg(key);
+  if (!alg) return 0;
+  CipherSpec spec = CipherSpec();
+  spec->signature_alg = alg;
+  if (version < PROTOCOL_TLS_1_2) {
+    // EdDSA needs TLS 1.2 (RFC 8422 5.4).
+    if (EDDSA_SIG_CURVE[alg]) return 0;
+    return spec;
+  }
+  // As in Session.select_cipher_suite(): An RSA key has room for a
+  // hash of its block size less 23 bytes of overhead.
+  mixed k = key;
+  int max_hash_size = k->block_size ? [int]k->block_size() - 23 : 512;
+  if (catch { spec->set_hash(max_hash_size, signature_algorithms); })
+    return 0;
+  return spec;
+}
+
 //! Lookup the crypto parameters for a cipher suite.
 //!
 //! @param suite
@@ -2527,7 +2595,12 @@ object(CipherSpec)|zero lookup(int suite, ProtocolVersion|int version,
 
   if (version >= PROTOCOL_TLS_1_2)
   {
-    res->set_hash(max_hash_size, signature_algorithms);
+    // NB: set_hash() throws if no hash is acceptable, but a suite
+    //     we can't sign for is just unusable.
+    if (catch { res->set_hash(max_hash_size, signature_algorithms); }) {
+      SSL3_DEBUG_MSG("No acceptable signature hash for the suite.\n");
+      return 0;
+    }
   }
 
   if (res->is_exportable && res->bulk_cipher_algorithm &&

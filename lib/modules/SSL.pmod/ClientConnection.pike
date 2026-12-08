@@ -608,6 +608,8 @@ protected int send_certs()
    * ChangeCipherSpec as appropriate, and then Finished.
    */
   object(CertificatePair)|zero cert;
+  // For signing the CertificateVerify with cert's key.
+  object(Cipher.CipherSpec)|zero verify_spec;
 
   /* Only send a certificate if it's been requested. */
   if(client_cert_types)
@@ -636,28 +638,37 @@ protected int send_certs()
                  return 0;
 
                // Are the individual hash and sign algorithms in the
-               // certificate chain supported?
-               foreach([array] cp->sign_algs, int cert_scheme)
-               {
-                 int match;
-                 foreach(session->signature_algorithms, int signature_scheme)
+               // certificate chain supported? Only TLS 1.2 has the
+               // list (RFC 5246 7.4.4).
+               if (version >= PROTOCOL_TLS_1_2) {
+                 foreach([array] cp->sign_algs, int cert_scheme)
                  {
-                   if( cert_scheme == signature_scheme )
+                   int match;
+                   foreach(session->signature_algorithms,
+                           int signature_scheme)
                    {
-                     match = 1;
-                     break;
+                     if( cert_scheme == signature_scheme )
+                     {
+                       match = 1;
+                       break;
+                     }
                    }
+                   if( !match )
+                     return 0;
                  }
-                 if( !match )
-                   return 0;
                }
 
-	       return 1;
-	     });
+               // Can the key sign the CertificateVerify with a
+               // scheme the server accepts?
+               return !!Cipher.certificate_verify_spec(
+                 cp->key, version, session->signature_algorithms);
+             });
 
     if (sizeof(certs)) {
       SSL3_DEBUG_MSG("Found %d matching client certs.\n", sizeof(certs));
       cert = certs[0];
+      verify_spec = Cipher.certificate_verify_spec(
+        cert->key, version, session->signature_algorithms);
       session->private_key = cert->key;
       session->certificate_chain = cert->certs;
       send_packet(certificate_packet(session->certificate_chain));
@@ -678,7 +689,8 @@ protected int send_certs()
 
   if(cert) {
     // We sent a certificate, so we should send the verification.
-    send_packet(certificate_verify_packet());
+    send_packet(certificate_verify_packet(UNDEFINED, UNDEFINED,
+                                          verify_spec));
   }
 
   send_packet(change_cipher_packet());
@@ -1009,7 +1021,7 @@ protected int(-1..0) got_server_hello_1_3(int server_key_share_group,
   // explicit_iv_size (Cipher.pmod's TLS 1.3 override is gated on
   // version). Redo it now that `version` is correct.
   COND_FATAL(!session->set_cipher_suite(session->cipher_suite, version,
-                                        context->signature_algorithms, 512),
+                                        0, 512),
              ALERT_handshake_failure, "Unsupported cipher suite.\n");
 
   // NB: Not "the group we didn't offer" -- client_key_share_group is
@@ -1402,9 +1414,11 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
 
       SSL3_DEBUG_MSG("Server selected suite %s.\n",
                      fmt_cipher_suite(cipher_suite));
-      COND_FATAL(!session->set_cipher_suite(cipher_suite, version,
-                                            context->signature_algorithms,
-                                            512),
+      // NB: No signature algorithms, since we don't sign for the
+      //     suite: the server's ServerKeyExchange names its scheme,
+      //     which verify() checks against the ones we offered, and our
+      //     CertificateVerify uses certificate_verify_spec().
+      COND_FATAL(!session->set_cipher_suite(cipher_suite, version, 0, 512),
                  ALERT_handshake_failure,
                  "Unsupported or obsolete cipher suite.\n");
 

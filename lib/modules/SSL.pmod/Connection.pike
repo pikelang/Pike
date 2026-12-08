@@ -339,8 +339,13 @@ string(8bit) transcript_hash()
 //!   "not suite-tied" marker, not a claim of anonymity), so the
 //!   generic @expr{CipherSpec.sign()@} used below for TLS 1.0-1.2
 //!   can't be reused here.
+//! @param spec
+//!   For TLS 1.0-1.2, the @[Cipher.CipherSpec] to sign with, from
+//!   @[Cipher.certificate_verify_spec()]. Defaults to the cipher
+//!   suite's.
 Packet certificate_verify_packet(string(8bit)|void signature_context,
-                                 int|void signature_scheme)
+                                 int|void signature_scheme,
+                                 object(.Cipher.CipherSpec)|void spec)
 {
   SSL3_DEBUG_MSG("SSL.Connection: CERTIFICATE_VERIFY\n"
 		 "%O: handshake_messages: %d bytes.\n",
@@ -357,7 +362,8 @@ Packet certificate_verify_packet(string(8bit)|void signature_context,
     struct->add_int([int]signature_scheme, 2);
     struct->add_hstring(sign, 2);
   } else {
-    session->cipher_spec->sign(session, (string(8bit))handshake_messages, struct);
+    (spec || session->cipher_spec)->
+      sign(session, (string(8bit))handshake_messages, struct);
   }
 
   return handshake_packet(HANDSHAKE_certificate_verify, struct);
@@ -387,8 +393,18 @@ int(-1..0) validate_certificate_verify(Buffer input,
                                session->peer_public_key,
                                scheme, signed, sign);
       } else {
-        verification_ok = session->cipher_spec->verify(
-          session, (string(8bit))handshake_messages, input);
+        // RFC 5246 7.4.8: Signed with the algorithm of the peer's
+        // certificate, not the suite's, and in TLS 1.2 with a scheme
+        // from our CertificateRequest.
+        object(.Cipher.CipherSpec)|zero spec =
+          session->peer_public_key &&
+          .Cipher.certificate_verify_spec(
+            [object(Crypto.Sign.State)]session->peer_public_key,
+            version, 0);
+        verification_ok = spec &&
+          spec->verify(session, (string(8bit))handshake_messages, input,
+                       (version >= PROTOCOL_TLS_1_2) &&
+                       context->get_signature_algorithms());
       }
     };
 #ifdef SSL3_DEBUG

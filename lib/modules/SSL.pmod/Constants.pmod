@@ -950,9 +950,9 @@ constant CIPHER_SUITES =
    // NB: TLS_rsa_with_null_sha256 has an explicit MODE_cbc in
    //     order to make it invalid for TLS 1.1 and earlier.
    SSL_null_with_null_null :    	({ 0, 0, 0 }),
-   SSL_rsa_with_null_md5 :      	({ KE_rsa_export, 0, HASH_md5 }),
-   SSL_rsa_with_null_sha :      	({ KE_rsa_export, 0, HASH_sha1 }),
-   TLS_rsa_with_null_sha256 :      	({ KE_rsa_export, 0, HASH_sha256, MODE_cbc }),
+   SSL_rsa_with_null_md5 :              ({ KE_rsa, 0, HASH_md5 }),
+   SSL_rsa_with_null_sha :              ({ KE_rsa, 0, HASH_sha1 }),
+   TLS_rsa_with_null_sha256 :           ({ KE_rsa, 0, HASH_sha256, MODE_cbc }),
 
    // NB: The export suites are obsolete in TLS 1.1 and later.
    //     The RC4/40 suite is required for Netscape 4.05 Intl.
