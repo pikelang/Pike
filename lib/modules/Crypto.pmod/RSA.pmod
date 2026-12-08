@@ -34,6 +34,7 @@ protected class LowState {
 
   protected function(int(0..):string(8bit)) random = random_string;
 
+#if constant(Nettle.RSA_Key)
   protected Nettle.RSA_Key|zero nettle_key;
 
   protected void forget_nettle_key()
@@ -58,6 +59,9 @@ protected class LowState {
     }
     return [object(Nettle.RSA_Key)]nettle_key;
   }
+#else
+  protected void forget_nettle_key() {}
+#endif
 
   Gmp.mpz|zero get_n() { return n; } //! Returns the RSA modulo (n).
   Gmp.mpz|zero get_e() { return e; } //! Returns the RSA public exponent (e).
@@ -338,8 +342,10 @@ protected class LowState {
   //
   string(8bit) encrypt(string(8bit) s, function(int:string(8bit))|void r);
   string(8bit) decrypt(string(8bit) s);
+#if constant(Nettle.RSA_Key)
   string(8bit) sec_decrypt(string(8bit) s, int(0..) length,
                            void|function(int(0..):string(8bit)) rnd);
+#endif
   string(8bit) crypt(string(8bit) s);
   int block_size();
   Gmp.mpz rsa_pad(string(8bit) message, int(1..2) type,
@@ -996,23 +1002,29 @@ class PKCS1_5State
   //!   failed.
   //!
   //! @throws
-  //!   Throws an error if the private key lacks the primes, or
-  //!   Nettle doesn't accept it.
+  //!   When using @[Nettle.RSA_Key], throws an error if the private
+  //!   key lacks the primes or Nettle doesn't accept it.
   //!
-  //! @note
-  //!   Where whoever sent @[s] must not learn whether decryption
-  //!   failed, use @[sec_decrypt].
+  //! @seealso
+  //!   @[sec_decrypt]
   string(8bit)|zero decrypt(string(8bit) s)
   {
     if (has_prefix(s, "\0") && (s != "\0")) {
       error("Invalid RSA cipher text.\n");
     }
+#if constant(Nettle.RSA_Key)
     return get_nettle_key()->decrypt(s, random);
+#else
+    if (!d) error("No private key set.\n");
+    Gmp.mpz ciphertext = Gmp.smpz(s, 256);
+    if (ciphertext <= 0 || ciphertext >= n) return 0;
+    return rsa_unpad(ciphertext->powm(d, n), 2);
+#endif
   }
 
+#if constant(Nettle.RSA_Key)
   //! Decrypt a message encrypted with @[encrypt], whose length is
-  //! known in advance, without showing whether the decryption
-  //! failed.
+  //! known in advance.
   //!
   //! @param s
   //!   The encrypted message.
@@ -1024,21 +1036,23 @@ class PKCS1_5State
   //!
   //! @returns
   //!   Returns the message, or @[length] random bytes if the
-  //!   decryption failed or gave a message of another length. It
-  //!   doesn't show in the timing which of them it returns, so the
-  //!   caller can go on with either one in the same way. This is what
-  //!   the TLS RSA key exchange needs, see @rfc{5246:7.4.7.1@}.
+  //!   decryption failed or gave a message of another length.
+  //!
+  //! @note
+  //!   The timing does not reveal which result was returned. This
+  //!   method is available when Nettle provides RSA decryption with
+  //!   implicit rejection.
   //!
   //! @throws
-  //!   Throws an error if the private key lacks the primes, or
-  //!   Nettle doesn't accept it.
+  //!   Throws an error if the private key lacks the primes or Nettle
+  //!   doesn't accept it.
   string(8bit) sec_decrypt(string(8bit) s, int(0..) length,
                            void|function(int(0..):string(8bit)) rnd)
   {
     if (length < 0) error("Negative length.\n");
-    function(int(0..):string(8bit)) r = rnd || random;
-    return get_nettle_key()->sec_decrypt(s, length, r);
+    return get_nettle_key()->sec_decrypt(s, length, rnd || random);
   }
+#endif
 
   //
   // --- Block cipher compatibility.

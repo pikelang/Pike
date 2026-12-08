@@ -47,8 +47,17 @@ static void smpz_powm(INT32 args)
 
   if (!mpz_sgn(n))
     SIMPLE_DIVISION_BY_ZERO_ERROR ("powm");
+  if (mpz_sgn(e) < 0)
+    SIMPLE_ARG_ERROR ("powm", 1, "Expected a nonnegative exponent.");
+  if (!mpz_odd_p(n))
+    SIMPLE_ARG_ERROR ("powm", 2, "Expected an odd modulus.");
+
   res = fast_clone_object(THIS_PROGRAM);
-  mpz_powm_sec(OBTOMPZ(res), THIS, e, n);
+  if (!mpz_sgn(e)) {
+    mpz_set_ui(OBTOMPZ(res), mpz_cmpabs_ui(n, 1) != 0);
+  } else {
+    mpz_powm_sec(OBTOMPZ(res), THIS, e, n);
+  }
   pop_n_elems(args);
   push_object(res);
 }
@@ -121,7 +130,11 @@ void pike_init_smpz_module(void)
   /*! @decl Gmp.mpz powm(int|string|float|Gmp.mpz exp, @
    *!                    int|string|float|Gmp.mpz mod)
    *!
-   *! Return @expr{this->pow(exp) % mod@}.
+   *! Return this value raised to @[exp] modulo the absolute value of @[mod].
+   *! The modulus must be odd and may be composite.
+   *!
+   *! @throws
+   *!   An error is thrown if @[exp] is negative or @[mod] is even.
    *!
    *! @note
    *!   Potentially side-channel resilient.

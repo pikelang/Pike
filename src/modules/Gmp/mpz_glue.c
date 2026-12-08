@@ -1941,7 +1941,14 @@ static void mpzmod_rrsh(INT32 args)
 /*! @decl Gmp.mpz powm(int|string|float|Gmp.mpz exp,@
  *!                    int|string|float|Gmp.mpz mod)
  *!
- *! Return @expr{( this->pow(@[exp]) ) % @[mod]@}.
+ *! Return this value raised to @[exp] modulo the absolute value of @[mod].
+ *! The modulus can be even or composite. For a negative exponent, raise
+ *! the modular inverse to the absolute value of @[exp]. The base and
+ *! the modulus must then be coprime.
+ *!
+ *! @throws
+ *!   An error is thrown if @[mod] is zero or if a negative exponent is
+ *!   given and no modular inverse exists.
  *!
  *! @seealso
  *!   @[pow]
@@ -1961,7 +1968,20 @@ static void mpzmod_powm(INT32 args)
   if (!mpz_sgn(n))
     SIMPLE_DIVISION_BY_ZERO_ERROR ("powm");
   res = fast_clone_object(THIS_PROGRAM);
-  mpz_powm(OBTOMPZ(res), THIS, e, n);
+  if (mpz_sgn(e) < 0) {
+    mpz_t exponent;
+
+    if (!mpz_invert(OBTOMPZ(res), THIS, n)) {
+      free_object(res);
+      Pike_error("Not invertible.\n");
+    }
+    mpz_init(exponent);
+    mpz_abs(exponent, e);
+    mpz_powm(OBTOMPZ(res), OBTOMPZ(res), exponent, n);
+    mpz_clear(exponent);
+  } else {
+    mpz_powm(OBTOMPZ(res), THIS, e, n);
+  }
   pop_n_elems(args);
   PUSH_REDUCED(res);
 }
@@ -2010,6 +2030,8 @@ static void mpzmod_rpow(INT32 args)
   if (TYPEOF(sp[-1]) == PIKE_T_INT) {
     INT_TYPE val = sp[-1].u.integer;
     if (!val || val == 1) {
+      if (!val && mpz_sgn(THIS) < 0)
+        Pike_error("Division by zero.\n");
       /* Identity. */
       return;
     } else if (val == -1) {
@@ -2113,6 +2135,10 @@ static void mpzmod_pow(INT32 args)
       else
       {
           mi = get_mpz(sp-1, 1, "pow", 1, 1);
+          if (mpz_sgn(mi) < 0) {
+            exponent = mpz_get_ui(mi);
+            goto negative_exponent;
+          }
 	  if (mpz_fits_ulong_p(mi) ||
 	      ((mpz_cmp_si(THIS, -1) >= 0) && (mpz_cmp_si(THIS, 1) <= 0))) {
 	      /* The exponent fits in an unsigned long, or
@@ -2120,10 +2146,6 @@ static void mpzmod_pow(INT32 args)
 	       * of the exponent are not relevant.
 	       */
 	      exponent=mpz_get_ui(mi);
-	      if(mpz_sgn(mi)<0)
-	      {
-		goto negative_exponent;
-	      }
 	  } else {
 	      SIMPLE_ARG_ERROR ("pow", 1, "Exponent too large.");
 	  }

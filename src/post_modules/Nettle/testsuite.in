@@ -2467,6 +2467,7 @@ test_eq(Nettle.rsa_unpad(H("01fffeffffffffffff0064"),1),0)
 test_eq(Nettle.rsa_unpad(H("02fffeffffffffffff0064"),1),0)
 test_eq(Nettle.rsa_unpad(H("02fffeffffffffffff0064"),2),10)
 test_eq(Nettle.rsa_unpad(H("01ffffffffffffff000064"),1),0)
+cond_resolv(Nettle.RSA_Key, [[
 test_do([[
   object r = Crypto.RSA()->generate_key(1024);
   add_constant("RSA_KEY", ({ r->get_n(), r->get_e(), r->get_d(),
@@ -2501,10 +2502,17 @@ test_eval_error(RSA_N->sec_decrypt(RSA_ENC("hello"), 5,
                                    lambda(int n) { return "x"; }))
 test_eval_error(RSA_N->decrypt(RSA_ENC("hello"),
                                lambda(int n) { return ""; }))
+dnl Fail during the blinding request, after supplying the replacement.
+test_eval_error(RSA_N->sec_decrypt(RSA_ENC("hello"), 5,
+                                  lambda(int n) {
+                                    if (n == 5) return "xxxxx";
+                                    error("Blinding callback failed.\n");
+                                  }))
 test_do(add_constant("RSA_X"))
 test_do(add_constant("RSA_N"))
 test_do(add_constant("RSA_ENC"))
 test_do(add_constant("RSA_KEY"))
+]])
 cond_resolv(Nettle.ECC_Curve, [[
   test_eval_error(Nettle.ECC_Curve(7))
 ]])

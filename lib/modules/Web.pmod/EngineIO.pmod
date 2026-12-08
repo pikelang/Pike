@@ -187,6 +187,7 @@ class Socket {
   private PriorityQueue sendq = PriorityQueue();
   private Transport conn;
   private Transport upgtransport;
+
   private enum {RUNNING = 0, PAUSED, SCLOSING, RCLOSING};
   private int state = RUNNING;
   private int curpacketno = -1;

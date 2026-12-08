@@ -7,6 +7,7 @@
 #include "module.h"
 #include "pike_compiler.h"
 #include "pike_threads.h"
+#include "pike_memory.h"
 #include "builtin_functions.h"
 #include "operators.h"
 #include "interpret.h"
@@ -21,6 +22,7 @@ DECLARATIONS
 #include "nettle.h"
 #include <nettle/dsa.h>
 #include <nettle/rsa.h>
+#include <nettle/yarrow.h>
 
 /* Includes <gmp.h> */
 #include "bignum.h"
@@ -191,6 +193,26 @@ PIKEFUN array(4: object(Gmp.mpz))
   stack_pop_n_elems_keep_top(args); /* Remove bits, e and rnd. */
 }
 
+#if defined(HAVE_NETTLE_RSA_SEC_DECRYPT) && defined(mpz_powm_sec)
+
+/* Obtain the seed before entering Nettle. A Pike exception from a
+ * random callback in the RSA routine would skip its GMP cleanup. */
+static void seed_rsa_blinding(struct yarrow256_ctx *ctx, struct svalue *rnd)
+{
+  uint8_t seed[YARROW256_SEED_FILE_SIZE];
+
+  random_func_wrapper(rnd, sizeof(seed), seed);
+  yarrow256_init(ctx, 0, NULL);
+  yarrow256_seed(ctx, sizeof(seed), seed);
+  secure_zero(seed, sizeof(seed));
+}
+
+static void rsa_blinding_random(void *ctx, pike_nettle_size_t num,
+                                uint8_t *out)
+{
+  yarrow256_random(ctx, num, out);
+}
+
 /*! @class RSA_Key
  *!
  *! An RSA private key, for PKCS#1 v1.5 decryption with RSA blinding
@@ -292,8 +314,8 @@ program_flags PROGRAM_CLEAR_STORAGE;
   /*! @decl string(8bit)|zero decrypt(string(8bit) ciphertext, @
    *!                                 function(int(0..):string(8bit)) rnd)
    *!
-   *! Decrypts the PKCS#1 v1.5 encrypted @[ciphertext], using random
-   *! data from @[rnd] for the blinding.
+   *! Decrypts the PKCS#1 v1.5 encrypted @[ciphertext], using @[rnd]
+   *! to seed the blinding random generator.
    *!
    *! @returns
    *!   Returns the message, or @expr{0@} (zero) if the decryption
@@ -319,9 +341,14 @@ program_flags PROGRAM_CLEAR_STORAGE;
     SET_ONERROR(uwp_c, mpz_clear, c);
 
     import_ciphertext(c, ciphertext);
-    if (ciphertext_in_range(c, &THIS->pub))
-      ok = rsa_decrypt_tr(&THIS->pub, &THIS->key, rnd, random_func_wrapper,
-                          &length, message, c);
+    if (ciphertext_in_range(c, &THIS->pub)) {
+      struct yarrow256_ctx blinding;
+
+      seed_rsa_blinding(&blinding, rnd);
+      ok = rsa_decrypt_tr(&THIS->pub, &THIS->key, &blinding,
+                          rsa_blinding_random, &length, message, c);
+      secure_zero(&blinding, sizeof(blinding));
+    }
 
     CALL_AND_UNSET_ONERROR(uwp_c);
     pop_n_elems(args);
@@ -337,8 +364,8 @@ program_flags PROGRAM_CLEAR_STORAGE;
    *!                                function(int(0..):string(8bit)) rnd)
    *!
    *! Decrypts the PKCS#1 v1.5 encrypted @[ciphertext], which should
-   *! hold a message of @[length] bytes, using random data from @[rnd]
-   *! for the blinding.
+   *! hold a message of @[length] bytes, using @[rnd] to seed the
+   *! blinding random generator.
    *!
    *! @returns
    *!   Returns the message, or @[length] random bytes from @[rnd] if
@@ -376,9 +403,14 @@ program_flags PROGRAM_CLEAR_STORAGE;
      * mishandled lengths that don't fit the key.
      */
     if (ciphertext_in_range(c, &THIS->pub) &&
-        ((size_t)length + 11 <= THIS->key.size))
-      rsa_sec_decrypt(&THIS->pub, &THIS->key, rnd, random_func_wrapper,
-                      length, message, c);
+        ((size_t)length + 11 <= THIS->key.size)) {
+      struct yarrow256_ctx blinding;
+
+      seed_rsa_blinding(&blinding, rnd);
+      rsa_sec_decrypt(&THIS->pub, &THIS->key, &blinding,
+                      rsa_blinding_random, length, message, c);
+      secure_zero(&blinding, sizeof(blinding));
+    }
 
     CALL_AND_UNSET_ONERROR(uwp_c);
     pop_n_elems(args);
@@ -389,6 +421,8 @@ program_flags PROGRAM_CLEAR_STORAGE;
 
 /*! @endclass
  */
+
+#endif /* HAVE_NETTLE_RSA_SEC_DECRYPT && mpz_powm_sec */
 
 #ifdef dsa_params_init
 

@@ -712,6 +712,7 @@ test_false( RSA->raw_verify("fl\0rpzputt",RSA->raw_sign("fl\0rpzprutt")) )
 test_eq( RSA->decrypt(RSA->encrypt("fl\0rpzprutt")), "fl\0rpzprutt" )
 test_eval_error( RSA->decrypt("\0" + RSA->encrypt("fl\0rpzprutt")) )
 test_eq( RSA->decrypt("\xff"*64), 0 )
+cond_resolv(Nettle.RSA_Key, [[
 test_do( add_constant("RSA_X", lambda(int n) { return "x" * n; }) )
 test_eq( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), 11, RSA_X),
          "fl\0rpzprutt" )
@@ -731,8 +732,8 @@ test_any([[
   return sizeof(a) == 10 && a != b;
 ]], 1)
 test_eval_error( RSA->sec_decrypt(RSA->encrypt("fl\0rpzprutt"), -1) )
-dnl Without the primes, or with primes that don't match the modulus,
-dnl decryption throws an error.
+]])
+dnl The Nettle key requires valid primes. The GMP fallback uses n and d.
 test_do([[
   add_constant("RSA_NO_PRIMES",
                Crypto.RSA()->set_public_key(RSA->get_n(), RSA->get_e())
@@ -743,15 +744,22 @@ test_do([[
                                                 RSA->get_q() + 2 }))
                ->set_public_key(RSA->get_n(), RSA->get_e()));
 ]])
+cond_resolv(Nettle.RSA_Key, [[
 test_eval_error( RSA_NO_PRIMES->decrypt(RSA->encrypt("fl\0rpzprutt")) )
 test_eval_error( RSA_NO_PRIMES->sec_decrypt(RSA->encrypt("fl\0rpzprutt"),
                                             11, RSA_X) )
 test_eval_error( RSA_BAD_PRIMES->decrypt(RSA->encrypt("fl\0rpzprutt")) )
 test_eval_error( RSA_BAD_PRIMES->sec_decrypt(RSA->encrypt("fl\0rpzprutt"),
                                              11, RSA_X) )
+test_do( add_constant("RSA_X") )
+]])
+cond([[ !master()->resolv("Nettle.RSA_Key") ]], [[
+test_eq( RSA_NO_PRIMES->decrypt(RSA->encrypt("fl\0rpzprutt")),
+         "fl\0rpzprutt" )
+test_false( RSA->sec_decrypt )
+]])
 test_do( add_constant("RSA_NO_PRIMES") )
 test_do( add_constant("RSA_BAD_PRIMES") )
-test_do( add_constant("RSA_X") )
 dnl A new key replaces the one used for decryption.
 test_any([[
   object r = Crypto.RSA()->generate_key(512);
