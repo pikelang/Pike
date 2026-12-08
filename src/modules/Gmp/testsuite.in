@@ -163,6 +163,9 @@ cond_resolv(Random.Deterministic, [[
 
   // pow
   test_eq(Gmp.mpz(0)->pow(0), 1)
+  test_eq(Gmp.mpz(2)->pow(Gmp.mpz(-3)), Gmp.mpq(1, 8))
+  test_eq(Gmp.smpz(-2)->pow(Gmp.mpz(-3)), Gmp.mpq(-1, 8))
+  test_eval_error(Gmp.mpz(0)->pow(Gmp.mpz(-3)))
   test_eq(Gmp.mpz(0)->pow(Gmp.mpz("100000000000000000000")), 0)
   test_eq(Gmp.mpz(1)->pow(Gmp.mpz("100000000000000000000")), 1)
   test_eq(Gmp.mpz(-1)->pow(Gmp.mpz("100000000000000000000")), 1)
@@ -176,11 +179,18 @@ cond_resolv(Random.Deterministic, [[
   test_eq(Gmp.mpz(4)->pow(Gmp.mpf(0.5)), 2.0)
   test_equal(Gmp.mpz(2)["``**"](1), 1)
   test_equal(Gmp.mpz(0)["``**"](7), 1)
+  test_eval_error(Gmp.mpz(-3)["``**"](0))
   test_eq(Gmp.mpz(2)["``**"](Gmp.mpq(3, 2)), Gmp.mpz(1))
   test_eq(Gmp.mpz(2)["``**"](Gmp.mpf(1.5)), Gmp.mpz(1))
 
   // powm
   test_eq(Gmp.mpz(17)->powm(12,4711),85)
+  test_eq(Gmp.mpz(3)->powm(Gmp.mpz(-2), 11), 5)
+  test_eq(Gmp.mpz(3)->powm(-1, -8), 3)
+  test_eq(Gmp.mpz(6)->powm(3, 10), 6)
+  test_eq(Gmp.mpz(2)->powm(-2, 15), 4)
+  test_eval_error(Gmp.mpz(6)->powm(-1, 10))
+  test_eval_error(Gmp.mpz(6)->powm(-1, 15))
   test_eq((string)Gmp.mpz(2)->powm(270,Gmp.mpz(10)->pow(39)),"428761855001222473056385648716020711424")
   test_eval_error(Gmp.mpz(2)->powm(47, 0))
 
@@ -473,6 +483,11 @@ dnl    mpx_test($1,$2,$3,Gmp.mpq)
 
 cond([[ Gmp.smpz(1)->sec_powm ]],[[
   test_eq(Gmp.smpz(17)->powm(12,4711),85)
+  test_eq(Gmp.smpz(6)->powm(3, 15), 6)
+  test_eq(Gmp.smpz(3)->powm(0, 11), 1)
+  test_eq(Gmp.smpz(3)->powm(0, -1), 0)
+  test_eval_error(Gmp.smpz(3)->powm(-2, 11))
+  test_eval_error(Gmp.smpz(3)->powm(2, 10))
 ]])
 
 cond([[ Gmp.smpz(1)->sec_invert ]],[[
