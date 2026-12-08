@@ -1159,6 +1159,7 @@ void ins_f_byte(unsigned int opcode)
 }
 
 #if defined(PIKE_BYTECODE_SPARC64) && !defined(PIKE_DEBUG)
+#include "las.h"
 #include "peep.h"
 
 static enum {
