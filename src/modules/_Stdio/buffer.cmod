@@ -2282,7 +2282,7 @@ PIKECLASS Buffer
 
   /*! @decl Buffer|zero peek_buffer(int(0..) length)
    *! @decl Buffer|zero peek_buffer(int(0..) length, int(0..) offset)
-   *! @decl Buffer|zero peek_buffer(int(0..) length, int(0..) offset,
+   *! @decl Buffer|zero peek_buffer(int(0..) length, int(0..) offset, @
    *!                                bool copy)
    *!
    *! Returns a buffer containing @[length] bytes starting @[offset] bytes
