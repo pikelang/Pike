@@ -458,6 +458,10 @@ int portno2;
 
 int protocol_supported;
 
+#ifdef IPV6
+int legacy_linux_ipv6;
+#endif
+
 //! Errno from the most recent call to @[connect_socket()].
 int connect_errno;
 
@@ -466,7 +470,7 @@ int connect_errno;
 //! Returns the connected @[Stdio.File] on success and @expr{0@} on
 //! failure, in which case the errno is available in @[connect_errno].
 //!
-//! Note that the socket is deliberately left unbound; letting
+//! Normally the socket is left unbound. Letting
 //! connect(2) select the local port allows the kernel to avoid local
 //! ports that would make the resulting 4-tuple collide with a
 //! connection in TIME_WAIT. Binding explicitly first (ie
@@ -482,6 +486,15 @@ Stdio.File connect_socket(int portno)
 {
   Stdio.File f = Stdio.File();
   int connected;
+
+#ifdef IPV6
+  // Linux 2.6 can stall when connect() picks the IPv6 source port.
+  if (legacy_linux_ipv6 && !f->open_socket(0, ANY)) {
+    connect_errno = f->errno();
+    return 0;
+  }
+#endif
+
   // Note that connect() throws if it fails to even create the socket
   // (eg no IPv6 support); the errno is available as usual in that case.
   mixed err = catch { connected = f->connect(LOOPBACK, portno); };
@@ -676,13 +689,8 @@ void finish(program Socket)
     _tests++;
     num_tests++;
 #ifdef IPV6
-    // Linux 2.6.x seems to hang when running out of IPV6 ports
-    // on the loopback. Give it some time to clean up its act...
-#if constant(uname)
-    mapping u = uname();
-    if( u->sysname == "Linux" && has_prefix(u->release,"2.6"))
-        sleep(!(_tests&3));
-#endif
+    // Allow Linux 2.6 time to recycle IPv6 loopback ports.
+    if (legacy_linux_ipv6) sleep(!(_tests&3));
 #endif
     switch(_tests)
     {
@@ -953,6 +961,14 @@ int main(int argc, array(string) argv)
 {
   verbose = (int) (getenv()->TEST_VERBOSITY || 2);
   int socket_test_num = argc > 1 && (int)argv[-1];
+
+#ifdef IPV6
+#if constant(uname)
+  mapping kernel = uname();
+  legacy_linux_ipv6 = kernel->sysname == "Linux" &&
+    has_prefix(kernel->release, "2.6.");
+#endif
+#endif
 
   if (verbose) {
     string greeting;

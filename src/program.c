@@ -1923,18 +1923,22 @@ void PIKE_CONCAT(low_add_to_,NAME) (struct program_state *state,	\
 void PIKE_CONCAT(low_add_many_to_,NAME) (struct program_state *state,	\
 					 TYPE *ARG, NUMTYPE cnt) {	\
   NUMTYPE m = state->malloc_size_program->PIKE_CONCAT(num_,NAME);	\
-  CHECK_FOO(NUMTYPE,TYPE,NAME);						\
-  if((m + cnt) > state->new_program->PIKE_CONCAT(num_,NAME)) {		\
-    TYPE *tmp;								\
-    NUMTYPE n = m;							\
-    do {								\
-      if(n==MAXVARS(NUMTYPE)) {						\
-	yyerror("Too many " #NAME ".");					\
-	return;								\
-      }									\
-      n = MINIMUM(n*2+1,MAXVARS(NUMTYPE));				\
-    } while (m + cnt > n);						\
-    m = n;								\
+  NUMTYPE used = state->new_program->PIKE_CONCAT(num_,NAME);            \
+  NUMTYPE limit = MINIMUM(MAXVARS(NUMTYPE),                             \
+                          (size_t)-1 / sizeof(TYPE));\
+  NUMTYPE needed;                                                       \
+  CHECK_FOO(NUMTYPE,TYPE,NAME);                                         \
+  if (!cnt) return;                                                     \
+  if (cnt > limit || used > limit - cnt) {                              \
+    yyerror("Too many " #NAME ".");                                     \
+    return;                                                             \
+  }                                                                     \
+  needed = used + cnt;                                                  \
+  if (m < needed) {                                                     \
+    TYPE *tmp;                                                          \
+    do {                                                                \
+      m = m > (limit - 1) / 2 ? limit : m * 2 + 1;                      \
+    } while (m < needed);                                               \
     tmp = mexec_realloc(state->new_program->NAME, sizeof(TYPE) * m);    \
     if(!tmp) Pike_fatal("Out of memory.\n");				\
     PIKE_CONCAT(RELOCATE_,NAME)(state->new_program, tmp);		\
@@ -1957,18 +1961,22 @@ void PIKE_CONCAT(add_to_,NAME) (ARGTYPE ARG) {				\
   void PIKE_CONCAT(low_add_many_to_,NAME) (struct program_state *state,	\
 					   TYPE *ARG, NUMTYPE cnt) {	\
   NUMTYPE m = state->malloc_size_program->PIKE_CONCAT(num_,NAME);	\
-  CHECK_FOO(NUMTYPE,TYPE,NAME);						\
-  if((m + cnt) > state->new_program->PIKE_CONCAT(num_,NAME)) {		\
-    TYPE *tmp;								\
-    NUMTYPE n = m;							\
-    do {								\
-      if(n==MAXVARS(NUMTYPE)) {						\
-	yyerror("Too many " #NAME ".");					\
-	return;								\
-      }									\
-      n = MINIMUM(n*2+1,MAXVARS(NUMTYPE));				\
-    } while (m + cnt > n);						\
-    m = n;								\
+  NUMTYPE used = state->new_program->PIKE_CONCAT(num_,NAME);            \
+  NUMTYPE limit = MINIMUM(MAXVARS(NUMTYPE),                             \
+                          (size_t)-1 / sizeof(TYPE));\
+  NUMTYPE needed;                                                       \
+  CHECK_FOO(NUMTYPE,TYPE,NAME);                                         \
+  if (!cnt) return;                                                     \
+  if (cnt > limit || used > limit - cnt) {                              \
+    yyerror("Too many " #NAME ".");                                     \
+    return;                                                             \
+  }                                                                     \
+  needed = used + cnt;                                                  \
+  if (m < needed) {                                                     \
+    TYPE *tmp;                                                          \
+    do {                                                                \
+      m = m > (limit - 1) / 2 ? limit : m * 2 + 1;                      \
+    } while (m < needed);                                               \
     tmp = realloc(state->new_program->NAME, sizeof(TYPE) * m);		\
     if(!tmp) Pike_fatal("Out of memory.\n");				\
     PIKE_CONCAT(RELOCATE_,NAME)(state->new_program, tmp);		\

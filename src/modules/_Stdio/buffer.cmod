@@ -220,6 +220,10 @@ PIKECLASS Buffer
   }
 
   static struct object *
+   io_peek_buffer( Buffer *io, size_t len, size_t offset,
+                   int do_copy, size_t headroom ) ATTRIBUTE_NOCLONE;
+
+  static struct object *
    io_read_buffer( Buffer *io, size_t len, int do_copy, size_t headroom )
     ATTRIBUTE_NOCLONE;
 
@@ -609,23 +613,22 @@ PIKECLASS Buffer
   }
 
   static struct object *
-   io_read_buffer( Buffer *io, size_t len, int do_copy, size_t headroom )
+   io_peek_buffer( Buffer *io, size_t len, size_t offset,
+                   int do_copy, size_t headroom )
   {
     struct object *b;
     Buffer *to;
 
-    if (UNLIKELY(!io_avail(io, len)))
+    if (UNLIKELY(!io_avail(io, len + offset)))
       return NULL;
 
     b = fast_clone_object( Buffer_program );
     to = io_buffer_from_object(b);
 
-    to->buffer = io_read_pointer(io);
+    to->buffer = io_read_pointer(io) + offset;
     to->len = len;
     to->error_mode = io->error_mode;
     if (to->error_mode) add_ref(to->error_mode);
-
-    io_consume( io, len );
 
     if (UNLIKELY(do_copy))
       io_ensure_malloced( to, headroom );
@@ -652,6 +655,14 @@ PIKECLASS Buffer
       }
     }
 
+    return b;
+  }
+
+  static struct object *
+   io_read_buffer( Buffer *io, size_t len, int do_copy, size_t headroom )
+  {
+    struct object *b = io_peek_buffer( io, len, 0, do_copy, headroom );
+    if (b) io_consume( io, len );
     return b;
   }
 
@@ -2275,6 +2286,37 @@ PIKECLASS Buffer
       push_int(0);
   }
 
+  /*! @decl Buffer|zero peek_buffer(int(0..) length)
+   *! @decl Buffer|zero peek_buffer(int(0..) length, int(0..) offset)
+   *! @decl Buffer|zero peek_buffer(int(0..) length, int(0..) offset, @
+   *!                                bool copy)
+   *!
+   *! Returns a buffer containing @[length] bytes starting @[offset] bytes
+   *! after the current read position. The read position is unchanged.
+   *! Returns zero if the requested bytes are unavailable.
+   *!
+   *! By default, the new buffer shares storage with this buffer. The
+   *! contents remain valid after this buffer is read, extended, or
+   *! released. Do not explicitly destruct the parent while a shared
+   *! view is in use. Set @[copy] to make an independent copy instead.
+   */
+  PIKEFUN Buffer peek_buffer( int(0..) bytes, int(0..)|void offset,
+                             int|void copy )
+  {
+    struct object *o;
+    INT_TYPE off = offset ? offset->u.integer : 0;
+    int do_copy = copy ? copy->u.integer : 0;
+    Pike_sp -= args;
+    if (off > MAX_INT_TYPE - bytes)
+      o = NULL;
+    else
+      o = io_peek_buffer(THIS, bytes, off, do_copy, 0);
+    if (o)
+      push_object(o);
+    else
+      push_int(0);
+  }
+
   /*! @decl Buffer sprintf(strict_sprintf_format format, sprintf_args ... args)
    *!
    *! Appends the output from @[sprintf] at the end of the buffer.
@@ -2638,7 +2680,7 @@ PIKECLASS Buffer
    *! If there is not enough data available this returns 0.
    *!
    *! @seealso
-   *!   @[try_read()]
+   *!   @[peek()], @[try_read()]
    */
   PIKEFUN string(8bit) read( int bytes )
   {
@@ -2666,6 +2708,39 @@ PIKECLASS Buffer
   PIKEFUN string(8bit) read()
   {
     push_string( io_read_string(THIS, io_len(THIS)) );
+  }
+
+  /*! @decl string(8bit)|zero peek(int(0..) length, void|int(0..) offset)
+   *!
+   *! Returns exactly @[length] bytes as a string without advancing the
+   *! read position. @[offset] counts bytes from that position and defaults
+   *! to zero.
+   *!
+   *! Uses the same error mode as @[read()]. By default, returns
+   *! @[UNDEFINED] if the requested range is unavailable.
+   *!
+   *! @seealso
+   *!   @[read()], @[peek_buffer()]
+   */
+  PIKEFUN string(8bit)|zero peek(int(0..) length, int(0..)|void offset)
+  {
+    Buffer *io = THIS;
+    INT_TYPE off = offset ? offset->u.integer : 0;
+    ptrdiff_t end;
+
+    if (length > 0x7fffffff)
+      Pike_error("This region is too large to convert to a string.\n");
+
+    Pike_sp -= args;
+    if (off <= MAX_INT_TYPE - length) {
+      end = off + length;
+      if (end == off + length && io_avail(io, end)) {
+        push_string(make_shared_binary_string0(io_read_pointer(io) + off,
+                                               length));
+        return;
+      }
+    }
+    push_undefined();
   }
 
   /*! @decl string(8bit) try_read(int(0..) len)
