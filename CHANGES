@@ -821,6 +821,12 @@ o Standards.JSONPath
 
 o Standards.MsgPack
 
+o Stdio.Buffer.peek() and Stdio.Buffer.peek_buffer()
+
+  Return a byte range without advancing the read position. Both methods take
+  an optional offset. peek() returns a string, and peek_buffer() returns a
+  buffer view or an independent copy if its copy flag is set.
+
 o Stdio.FakePipe
 
   A simulated Stdio.Pipe.
