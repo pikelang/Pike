@@ -704,7 +704,52 @@ cond([[ System["__MMAP__"] && Stdio.exist("/proc/self/maps") ]], [[
   ]], 1)
 ]])
 
+dnl Peek without changing the read position.
+test_any([[
+  Stdio.Buffer b = Stdio.Buffer("abcdef");
+  b->consume(2);
+  if (b->peek(2) != "cd" || b->peek(2, 2) != "ef") return 1;
+  if (!undefinedp(b->peek(2, 3))) return 2;
+  if (b->peek(0, 4) != "" || !undefinedp(b->peek(0, 5))) return 3;
+  if (!undefinedp(b->peek(1, __builtin.NATIVE_INT_MAX))) return 4;
+  return b->read() == "cdef" ? 0 : 5;
+]], 0)
+
 dnl create/add( buffer )
+test_any([[
+  Stdio.Buffer b = Stdio.Buffer("abcdef");
+  Stdio.Buffer view = b->peek_buffer(2, 1);
+  if ((string)b->peek_buffer(2) != "ab") return 6;
+  if ((string)view != "bc" || (string)b != "abcdef") return 1;
+  if (b->peek_buffer(2, 5)) return 2;
+  if ((string)b->peek_buffer(0, 6) != "") return 3;
+  b->consume(3);
+  b->add("gh");
+  if ((string)view != "bc" || (string)b != "defgh") return 4;
+  destruct(b);
+  return (string)view == "bc" ? 0 : 5;
+]], 0)
+
+test_any([[
+  Stdio.Buffer b = Stdio.Buffer("abcdef");
+  Stdio.Buffer copy = b->peek_buffer(2, 2, 1);
+  if ((string)b != "abcdef" || (string)copy != "cd") return 1;
+  b->clear();
+  b->add("xxxxxx");
+  return (string)copy == "cd" ? 0 : 2;
+]], 0)
+
+test_any([[
+  Stdio.Buffer b = Stdio.Buffer();
+  b->add("abcdef");
+  Stdio.Buffer view = b->peek_buffer(2, 1);
+  b->consume(6);
+  b->add("ghijklmnop");
+  if ((string)view != "bc") return 1;
+  b = Stdio.Buffer();
+  return (string)view == "bc" ? 0 : 2;
+]], 0)
+
 test_any([[
   Stdio.Buffer a = Stdio.Buffer("buffer 1");
   Stdio.Buffer b = Stdio.Buffer("buffer 2");
