@@ -2856,6 +2856,7 @@ void f_cond_wait(INT32 args)
   struct mutex_storage *mut;
   struct pike_cond *c;
   INT_TYPE seconds = 0, nanos = 0;
+  ONERROR mutex_ref;
 
   if(threads_disabled)
     Pike_error("Cannot wait for conditions when threads are disabled!\n");
@@ -2888,6 +2889,8 @@ void f_cond_wait(INT32 args)
   mut->key=0;
   OB2KEY(key)->mut=0;
   OB2KEY(key)->mutex_obj = NULL;
+  /* Own the mutex reference until it is transferred back to the key. */
+  SET_ONERROR(mutex_ref, do_free_object, mutex_obj);
   co_signal(& mut->condition);
     
   /* Wait and allow mutex operations */
@@ -2916,6 +2919,7 @@ void f_cond_wait(INT32 args)
   mut->key=key;
   OB2KEY(key)->mut=mut;
   OB2KEY(key)->mutex_obj = mutex_obj;
+  UNSET_ONERROR(mutex_ref);
   mut->num_waiting--;
 
   pop_stack();
