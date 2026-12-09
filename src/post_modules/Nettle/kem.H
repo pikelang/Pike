@@ -258,4 +258,5 @@ PIKECLASS PIKE_NAME
   }
 }
 
-/*! @endclass PIKE_NAME */
+DOCSTART() @endclass PIKE_NAME
+DOCEND()
