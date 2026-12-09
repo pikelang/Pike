@@ -315,6 +315,13 @@ void chapter_ref_expansion(Node n, string dir, array(int) section_path) {
       enqueue_move(c, n);
       break;
 
+    case "code":
+      // Old manual revisions used code blocks directly in sections.
+      if (flags & Tools.AutoDoc.FLAG_COMPAT) {
+        c->set_tag_name("example");
+        break;
+      }
+      // Fall through.
     default:
       error("Unknown element %O in %s element.\n",
 	    c->get_tag_name(), n->get_tag_name());
