@@ -323,6 +323,12 @@ void chapter_ref_expansion(Node n, string dir, array(int) section_path) {
       }
       // Fall through.
     default:
+      if (flags & Tools.AutoDoc.FLAG_KEEP_GOING) {
+        werror("Warning: Skipping unknown element %O in %s element.\n",
+               c->get_tag_name(), n->get_tag_name());
+        n->remove_child(c);
+        break;
+      }
       error("Unknown element %O in %s element.\n",
 	    c->get_tag_name(), n->get_tag_name());
       break;
@@ -462,6 +468,7 @@ void ref_expansion(Node n, string dir, void|string file)
     default:
       werror("Warning unhandled tag %O in ref_expansion\n",
 	     c->get_tag_name());
+      if (flags & Tools.AutoDoc.FLAG_KEEP_GOING) n->remove_child(c);
       break;
     }
   }
@@ -795,8 +802,9 @@ int(0..1) main(int num, array(string) args)
 	     "  ch:%d toc:%O\n",
 	     chapter, toc);
     }
-    if (!(flags & Tools.AutoDoc.FLAG_KEEP_GOING))
-      throw(err);
+    // Reference expansion is responsible for naming every output file.
+    // An unexpected failure leaves the remaining tree unusable.
+    throw(err);
   }
 
   if (verbose >= Tools.AutoDoc.FLAG_VERBOSE)
