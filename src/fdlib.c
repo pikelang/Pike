@@ -17,6 +17,13 @@
  * NOTE: It also provides wrappers for some I/O system calls on POSIX.
  */
 
+/* Select the socket ancillary data declarations before loading headers. */
+#define PIKE_FD_PACKET_INFO_SOURCE
+#if defined(__APPLE__) && !defined(__APPLE_USE_RFC_2292) && \
+    !defined(__APPLE_USE_RFC_3542)
+#define __APPLE_USE_RFC_3542 1
+#endif
+
 #include "global.h"
 #define FDLIB_INTERNALS 1
 #include "fdlib.h"
@@ -54,6 +61,10 @@
 
 #include <shlobj.h>
 #include <objbase.h>
+
+#ifdef HAVE_FD_RECV_PACKET_INFO
+#include <mswsock.h>
+#endif
 
 #include <wchar.h>
 #include <io.h>
@@ -2515,6 +2526,142 @@ SOCKFUN5(sendto,void *,int,int,struct sockaddr *,unsigned int)
 SOCKFUN1(shutdown, int)
 SOCKFUN1(listen, int)
 
+#ifdef HAVE_FD_RECV_PACKET_INFO
+static LPFN_WSARECVMSG query_packet_receiver(int fd)
+{
+  SOCKET s;
+  GUID guid = WSAID_WSARECVMSG;
+  LPFN_WSARECVMSG receive = NULL;
+  DWORD bytes;
+  int result, err;
+
+  if (fd_to_socket(fd, &s, 0) < 0) return NULL;
+  result = WSAIoctl(s, SIO_GET_EXTENSION_FUNCTION_POINTER, &guid, sizeof(guid),
+                    &receive, sizeof(receive), &bytes, NULL, NULL);
+  err = WSAGetLastError();
+  release_fd(fd);
+  if (result == SOCKET_ERROR) {
+    set_errno_from_win32_error(err);
+    return NULL;
+  }
+  return receive;
+}
+
+PMOD_EXPORT int fd_set_packet_info(int fd, struct fd_packet_info *info,
+                                   int enable)
+{
+  int level, option;
+  PIKE_SOCKADDR addr;
+  ACCEPT_SIZE_T addrlen = sizeof(addr);
+  LPFN_WSARECVMSG receive = NULL;
+
+  if (fd_getsockname(fd, (struct sockaddr *)&addr, &addrlen) < 0)
+    return -1;
+
+  switch (SOCKADDR_FAMILY(addr)) {
+  case AF_INET:
+    level = IPPROTO_IP;
+    option = IP_PKTINFO;
+    break;
+#ifdef IPV6_PKTINFO
+  case AF_INET6:
+    level = IPPROTO_IPV6;
+    option = IPV6_PKTINFO;
+    break;
+#endif
+  default:
+    errno = EAFNOSUPPORT;
+    return -1;
+  }
+
+  if (enable && !(receive = query_packet_receiver(fd)))
+    return -1;
+  if (fd_setsockopt(fd, level, option, (char *)&enable, sizeof(enable)) < 0)
+    return -1;
+
+#ifdef IPV6_PKTINFO
+  /* Winsock requires separate opt-ins for IPv4 on dual-stack sockets.
+   * The IPv4 option can fail on an IPv6-only socket.
+   */
+  if (level == IPPROTO_IPV6)
+    fd_setsockopt(fd, IPPROTO_IP, IP_PKTINFO, (char *)&enable, sizeof(enable));
+#endif
+
+  info->receiver = (void (*)(void))receive;
+  info->enabled = enable;
+  return 0;
+}
+
+PMOD_EXPORT int fd_recv_packet_info(int fd, const struct fd_packet_info *info,
+                                   char *buffer, int length, int flags,
+                                   PIKE_SOCKADDR *from, unsigned int *ifindex,
+                                   PIKE_SOCKADDR *destination)
+{
+  WSAMSG msg;
+  WSABUF iov;
+  WSACMSGHDR *cmsg;
+  SOCKET s;
+  DWORD bytes;
+  int result, err;
+  union {
+    WSACMSGHDR align;
+    char bytes[WSA_CMSG_SPACE(sizeof(IN_PKTINFO))
+#ifdef IPV6_PKTINFO
+               + WSA_CMSG_SPACE(sizeof(IN6_PKTINFO))
+#endif
+    ];
+  } control;
+
+  if (fd_to_socket(fd, &s, 0) < 0) return -1;
+
+  memset(&msg, 0, sizeof(msg));
+  iov.buf = buffer;
+  iov.len = length;
+  msg.name = (struct sockaddr *)from;
+  msg.namelen = sizeof(*from);
+  msg.lpBuffers = &iov;
+  msg.dwBufferCount = 1;
+  msg.Control.buf = control.bytes;
+  msg.Control.len = sizeof(control.bytes);
+  msg.dwFlags = flags;
+  result = ((LPFN_WSARECVMSG)info->receiver)(s, &msg, &bytes, NULL, NULL);
+  err = WSAGetLastError();
+  release_fd(fd);
+  if (result == SOCKET_ERROR) {
+    set_errno_from_win32_error(err);
+    return -1;
+  }
+  if (msg.dwFlags & MSG_CTRUNC) return (int)bytes;
+
+  for (cmsg = WSA_CMSG_FIRSTHDR(&msg); cmsg;
+       cmsg = WSA_CMSG_NXTHDR(&msg, cmsg)) {
+    if (cmsg->cmsg_level == IPPROTO_IP && cmsg->cmsg_type == IP_PKTINFO &&
+        cmsg->cmsg_len >= WSA_CMSG_LEN(sizeof(IN_PKTINFO))) {
+      IN_PKTINFO info;
+
+      memcpy(&info, WSA_CMSG_DATA(cmsg), sizeof(info));
+      destination->ipv4.sin_family = AF_INET;
+      destination->ipv4.sin_addr = info.ipi_addr;
+      *ifindex = info.ipi_ifindex;
+      break;
+    }
+#ifdef IPV6_PKTINFO
+    if (cmsg->cmsg_level == IPPROTO_IPV6 && cmsg->cmsg_type == IPV6_PKTINFO &&
+        cmsg->cmsg_len >= WSA_CMSG_LEN(sizeof(IN6_PKTINFO))) {
+      IN6_PKTINFO info;
+
+      memcpy(&info, WSA_CMSG_DATA(cmsg), sizeof(info));
+      destination->ipv6.sin6_family = AF_INET6;
+      destination->ipv6.sin6_addr = info.ipi6_addr;
+      *ifindex = info.ipi6_ifindex;
+      break;
+    }
+#endif
+  }
+  return (int)bytes;
+}
+#endif
+
 PMOD_EXPORT int debug_fd_connect (FD fd, struct sockaddr *a, int len)
 {
   int ret;
@@ -3650,6 +3797,182 @@ PMOD_EXPORT void closedir(DIR *dir)
 #endif /* EMULATE_DIRECT */
 
 #endif /* HAVE_WINSOCK_H */
+
+#if defined(HAVE_FD_RECV_PACKET_INFO) && !defined(HAVE_WINSOCK_H)
+
+#ifdef HAVE_UDP_IP_RECVIF_SOCKADDR_DL
+#include <net/if_dl.h>
+#endif
+
+#if defined(HAVE_UDP_IP_RECVIF_INDEX) || defined(HAVE_UDP_IP_RECVIF_SOCKADDR_DL)
+#define HAVE_UDP_IP_RECVIF
+#endif
+#if defined(HAVE_UDP_IPV6_PKTINFO)
+#define UDP_IPV6_PKTINFO IPV6_PKTINFO
+#define UDP_IPV6_RECVPKTINFO IPV6_RECVPKTINFO
+#elif defined(HAVE_UDP_IPV6_2292_PKTINFO)
+#define UDP_IPV6_PKTINFO IPV6_2292PKTINFO
+#define UDP_IPV6_RECVPKTINFO IPV6_2292PKTINFO
+#endif
+
+PMOD_EXPORT int fd_set_packet_info(int fd, struct fd_packet_info *info,
+                                   int enable)
+{
+  int level, option;
+  PIKE_SOCKADDR addr;
+  ACCEPT_SIZE_T addrlen = sizeof(addr);
+
+  if (fd_getsockname(fd, (struct sockaddr *)&addr, &addrlen) < 0)
+    return -1;
+
+  switch (SOCKADDR_FAMILY(addr)) {
+#if defined(HAVE_UDP_IP_PKTINFO) || defined(HAVE_UDP_IP_RECVIF)
+  case AF_INET:
+    level = IPPROTO_IP;
+#if defined(HAVE_UDP_IP_PKTINFO) && defined(IP_RECVPKTINFO)
+    option = IP_RECVPKTINFO;
+#elif defined(HAVE_UDP_IP_PKTINFO)
+    option = IP_PKTINFO;
+#else
+    option = IP_RECVIF;
+#endif
+    break;
+#endif
+#ifdef UDP_IPV6_PKTINFO
+  case AF_INET6:
+    level = IPPROTO_IPV6;
+    option = UDP_IPV6_RECVPKTINFO;
+    break;
+#endif
+  default:
+    errno = EAFNOSUPPORT;
+    return -1;
+  }
+
+  if (fd_setsockopt(fd, level, option, (char *)&enable, sizeof(enable)) < 0)
+    return -1;
+#ifdef HAVE_UDP_IP_RECVIF
+  if (level == IPPROTO_IP && option == IP_RECVIF &&
+      fd_setsockopt(fd, IPPROTO_IP, IP_RECVDSTADDR,
+                    (char *)&enable, sizeof(enable)) < 0) {
+    int err = errno;
+
+    fd_setsockopt(fd, IPPROTO_IP, IP_RECVIF,
+                  (char *)&info->enabled, sizeof(info->enabled));
+    errno = err;
+    return -1;
+  }
+#endif
+
+  info->enabled = enable;
+  return 0;
+}
+
+/* Older Solaris has CMSG_DATA and CMSG_NXTHDR, but no length or space
+ * macros. Use the same alignment as the native macros.
+ */
+#ifndef CMSG_LEN
+#define CMSG_LEN(len) (_CMSG_DATA_ALIGN(sizeof(struct cmsghdr)) + (len))
+#endif
+#ifndef CMSG_SPACE
+#define CMSG_SPACE(len) _CMSG_HDR_ALIGN(CMSG_LEN(len))
+#endif
+
+PMOD_EXPORT int fd_recv_packet_info(int fd, const struct fd_packet_info *info,
+                                   char *buffer, int length, int flags,
+                                   PIKE_SOCKADDR *from, unsigned int *ifindex,
+                                   PIKE_SOCKADDR *destination)
+{
+  struct msghdr msg;
+  struct iovec iov;
+  struct cmsghdr *cmsg;
+  int result;
+  union {
+    struct cmsghdr align;
+    char bytes[
+#ifdef HAVE_UDP_IP_PKTINFO
+      CMSG_SPACE(sizeof(struct in_pktinfo)) +
+#endif
+#ifdef UDP_IPV6_PKTINFO
+      CMSG_SPACE(sizeof(struct in6_pktinfo)) +
+#endif
+#ifdef HAVE_UDP_IP_RECVIF_INDEX
+      CMSG_SPACE(sizeof(unsigned int)) + CMSG_SPACE(sizeof(struct in_addr)) +
+#elif defined(HAVE_UDP_IP_RECVIF_SOCKADDR_DL)
+      CMSG_SPACE(sizeof(struct sockaddr_storage)) +
+      CMSG_SPACE(sizeof(struct in_addr)) +
+#endif
+      1];
+  } control;
+
+  (void)info;
+  memset(&msg, 0, sizeof(msg));
+  iov.iov_base = buffer;
+  iov.iov_len = length;
+  msg.msg_name = (void *)from;
+  msg.msg_namelen = sizeof(*from);
+  msg.msg_iov = &iov;
+  msg.msg_iovlen = 1;
+  msg.msg_control = control.bytes;
+  msg.msg_controllen = sizeof(control.bytes);
+
+  result = recvmsg(fd, &msg, flags);
+  if (result < 0 || (msg.msg_flags & MSG_CTRUNC)) return result;
+
+  for (cmsg = CMSG_FIRSTHDR(&msg); cmsg; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+#ifdef HAVE_UDP_IP_RECVIF
+    if (cmsg->cmsg_level == IPPROTO_IP) {
+      if (cmsg->cmsg_type == IP_RECVDSTADDR &&
+          cmsg->cmsg_len >= CMSG_LEN(sizeof(struct in_addr))) {
+        destination->ipv4.sin_family = AF_INET;
+        memcpy(&destination->ipv4.sin_addr, CMSG_DATA(cmsg),
+               sizeof(struct in_addr));
+      } else if (cmsg->cmsg_type == IP_RECVIF) {
+#ifdef HAVE_UDP_IP_RECVIF_INDEX
+        if (cmsg->cmsg_len >= CMSG_LEN(sizeof(*ifindex)))
+          memcpy(ifindex, CMSG_DATA(cmsg), sizeof(*ifindex));
+#else
+        struct sockaddr_dl iface;
+        size_t offset = offsetof(struct sockaddr_dl, sdl_index);
+
+        if (cmsg->cmsg_len >= CMSG_LEN(offset + sizeof(iface.sdl_index))) {
+          memcpy(&iface.sdl_index, (const char *)CMSG_DATA(cmsg) + offset,
+                 sizeof(iface.sdl_index));
+          *ifindex = iface.sdl_index;
+        }
+#endif
+      }
+      continue;
+    }
+#endif
+#ifdef HAVE_UDP_IP_PKTINFO
+    if (cmsg->cmsg_level == IPPROTO_IP && cmsg->cmsg_type == IP_PKTINFO &&
+        cmsg->cmsg_len >= CMSG_LEN(sizeof(struct in_pktinfo))) {
+      struct in_pktinfo info;
+
+      memcpy(&info, CMSG_DATA(cmsg), sizeof(info));
+      destination->ipv4.sin_family = AF_INET;
+      destination->ipv4.sin_addr = info.ipi_addr;
+      *ifindex = info.ipi_ifindex;
+      break;
+    }
+#endif
+#ifdef UDP_IPV6_PKTINFO
+    if (cmsg->cmsg_level == IPPROTO_IPV6 && cmsg->cmsg_type == UDP_IPV6_PKTINFO &&
+        cmsg->cmsg_len >= CMSG_LEN(sizeof(struct in6_pktinfo))) {
+      struct in6_pktinfo info;
+
+      memcpy(&info, CMSG_DATA(cmsg), sizeof(info));
+      destination->ipv6.sin6_family = AF_INET6;
+      destination->ipv6.sin6_addr = info.ipi6_addr;
+      *ifindex = info.ipi6_ifindex;
+      break;
+    }
+#endif
+  }
+  return result;
+}
+#endif /* Unix packet information */
 
 /*
  * Wrap/emulate I/O-related system calls that have different

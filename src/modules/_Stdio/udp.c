@@ -5,7 +5,6 @@
 */
 
 #include "global.h"
-
 #include "file_machine.h"
 
 #include "fdlib.h"
@@ -113,11 +112,19 @@
 #include <netdb.h>
 #endif
 
+#ifdef HAVE_FD_RECV_PACKET_INFO
+static const struct fd_packet_info no_packet_info;
+#endif
+
 struct udp_storage {
   struct fd_callback_box box;	/* Must be first. */
   int my_errno;
 
   int inet_flags;
+
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  struct fd_packet_info packet_info;
+#endif
 
   int type;
   int protocol;
@@ -239,6 +246,9 @@ static void low_dup_udp(struct udp_storage *to,
 
   assign_svalue (&to->read_callback, &from->read_callback);
   assign_svalue (&to->write_callback, &from->write_callback);
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  to->packet_info = from->packet_info;
+#endif
 }
 
 /*! @decl Stdio.UDP|zero dup()
@@ -371,6 +381,9 @@ static void udp_bind(INT32 args)
   }
 
   THIS->inet_flags &= ~PIKE_INET_FLAG_IPV6;
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  THIS->packet_info = no_packet_info;
+#endif
 
   port = TYPEOF(Pike_sp[-args])==PIKE_T_INT ? Pike_sp[-args].u.integer : -1;
   addr_len = get_inet_addr(&addr, (args > 1 && TYPEOF(Pike_sp[1-args])==PIKE_T_STRING?
@@ -507,6 +520,9 @@ static void udp_set_fd(INT32 args)
   }
 
   change_fd_for_box (&THIS->box, fd);
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  THIS->packet_info = no_packet_info;
+#endif
   pop_n_elems(args);
   ref_push_object(THISOBJ);
 }
@@ -887,6 +903,31 @@ void udp_wait(INT32 args)
 
 #define UDP_BUFFSIZE 65536
 
+#ifdef HAVE_FD_RECV_PACKET_INFO
+/*! @decl int(0..1) enable_packet_info(void|int(0..1) enable)
+ *!
+ *! Enable or disable receiving the destination address and ingress
+ *! interface index. The default argument is one. Call after opening the
+ *! socket. When enabled, @[read()] and read callbacks can report these
+ *! fields. The option is off on newly opened sockets.
+ *!
+ *! Returns one on success, or zero and sets @[errno()] on failure.
+ *! Availability depends on the platform and socket address family.
+ */
+static void udp_enable_packet_info(INT32 args)
+{
+  int enable = 1, result;
+
+  get_all_args(NULL, args, ".%d", &enable);
+  if (enable != 0 && enable != 1)
+    SIMPLE_ARG_TYPE_ERROR("enable_packet_info", 1, "int(0..1)");
+  pop_n_elems(args);
+  result = fd_set_packet_info(FD, &THIS->packet_info, enable);
+  THIS->my_errno = result ? errno : 0;
+  push_int(!result);
+}
+#endif /* HAVE_FD_RECV_PACKET_INFO */
+
 /*! @decl mapping(string:int|string)|zero read()
  *! @decl mapping(string:int|string)|zero read(int flag)
  *!
@@ -902,15 +943,27 @@ void udp_wait(INT32 args)
  *!	   "port" : int    ...and this port
  *!	])
  *!
+ *!  If packet information has been enabled and is available for this
+ *!  datagram, the mapping also contains @tt{interface@}, the ingress
+ *!  interface index, and @tt{destination@}, the destination IP address.
+ *!
  *! @seealso
  *!   @[Stdio.UDP()->set_read_callback()], @[MSG_OOB], @[MSG_PEEK]
  */
 void udp_read(INT32 args)
 {
   int flags = 0, res=0, fd, e;
+  int mapping_items = 6;
   PIKE_SOCKADDR from;
   char buffer[UDP_BUFFSIZE];
   ACCEPT_SIZE_T fromlen = sizeof(from);
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  const struct fd_packet_info packet_info = THIS->packet_info;
+  unsigned int ifindex = 0;
+  PIKE_SOCKADDR destination;
+
+  memset(&destination, 0, sizeof(destination));
+#endif
 
   if(args)
   {
@@ -934,9 +987,15 @@ void udp_read(INT32 args)
     Pike_error("Not open\n");
   do {
     THREADS_ALLOW();
-    res = fd_recvfrom(fd, buffer, UDP_BUFFSIZE, flags,
-		      (struct sockaddr *)&from, &fromlen);
-    e = errno;
+#ifdef HAVE_FD_RECV_PACKET_INFO
+    if (packet_info.enabled)
+      res = fd_recv_packet_info(fd, &packet_info, buffer, UDP_BUFFSIZE,
+                                flags, &from, &ifindex, &destination);
+    else
+#endif
+      res = fd_recvfrom(fd, buffer, UDP_BUFFSIZE, flags,
+                       (struct sockaddr *)&from, &fromlen);
+    e = res < 0 ? errno : 0;
     THREADS_DISALLOW();
 
     check_threads_etc();
@@ -1012,7 +1071,23 @@ void udp_read(INT32 args)
 
   push_constant_text("port");
   push_int(ntohs(from.ipv4.sin_port));
-  f_aggregate_mapping( 6 );
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  if (ifindex) {
+    push_static_text("interface");
+    push_int64(ifindex);
+    mapping_items += 2;
+  }
+#ifdef fd_inet_ntop
+  if (SOCKADDR_FAMILY(destination) &&
+      fd_inet_ntop(SOCKADDR_FAMILY(destination), SOCKADDR_IN_ADDR(destination),
+                   buffer, sizeof(buffer))) {
+    push_static_text("destination");
+    push_text(buffer);
+    mapping_items += 2;
+  }
+#endif
+#endif
+  f_aggregate_mapping(mapping_items);
 
   if (!(THIS->inet_flags & PIKE_INET_FLAG_NB))
     INVALIDATE_CURRENT_TIME();
@@ -1203,6 +1278,9 @@ void zero_udp(struct object *o)
   INIT_FD_CALLBACK_BOX(&THIS->box, NULL, o, -1, 0, got_udp_event, 0);
   THIS->my_errno = 0;
   THIS->inet_flags = PIKE_INET_FLAG_UDP;
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  THIS->packet_info = no_packet_info;
+#endif
   THIS->type=SOCK_DGRAM;
   THIS->protocol=0;
   /* map_variable handles read_callback and write_callback. */
@@ -1772,6 +1850,10 @@ void init_stdio_udp(void)
   ADD_FUNCTION("drop_membership", udp_drop_membership,
                tFunc(tStr tOr3(tVoid,tStr,tZero) tOr(tVoid,tIntPos),tInt), 0);
 
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  ADD_FUNCTION("enable_packet_info", udp_enable_packet_info,
+               tFunc(tOr(tVoid,tInt01),tInt01), 0);
+#endif
 
   ADD_FUNCTION("wait", udp_wait, tFunc(tOr(tInt, tFloat), tInt), 0);
 

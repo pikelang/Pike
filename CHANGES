@@ -1325,10 +1325,10 @@ o Stdio.File: Support concurrent close() during read() and write().
 o Stdio.UDP
 
   IPv6 multicast can select the outgoing and membership interfaces by
-  index.
-
-  Pass a fourth argument of 1 to bind() to opt in to sharing a multicast
-  port with other sockets.
+  index. Where the socket API supports packet information,
+  enable_packet_info() adds the destination address and ingress interface
+  index to received datagrams. Pass a fourth argument of 1 to bind() to
+  opt in to sharing a multicast port with other sockets.
 
 o String
 
