@@ -1,0 +1,28 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+#pike __REAL_VERSION__
+
+
+void check_shared_bind()
+{
+  Stdio.UDP first = Stdio.UDP()->bind(0, "0.0.0.0", 0, 1);
+  int port = (int)(first->query_address() / " ")[1];
+  Stdio.UDP second = Stdio.UDP()->bind(port, "0.0.0.0", 0, 1);
+  first->close();
+  second->close();
+  write("Shared UDP bind passed.\n");
+
+  Stdio.UDP ipv6 = Stdio.UDP();
+  if (catch { ipv6->bind(0, "::", 0, 1); }) return;
+  port = (int)(ipv6->query_address() / " ")[1];
+  // An exclusive IPv4 socket can share the port with an IPv6-only socket.
+  Stdio.UDP ipv4 = Stdio.UDP()->bind(port, "0.0.0.0", 1);
+  ipv4->close();
+  ipv6->close();
+  write("Separate IPv4 and IPv6 binds passed.\n");
+}
+
+int main()
+{
+  check_shared_bind();
+  return 0;
+}

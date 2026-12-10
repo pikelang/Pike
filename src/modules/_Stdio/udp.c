@@ -292,7 +292,7 @@ static void udp_close(INT32 args)
 }
 
 /*! @decl UDP bind(int|string port, string|void address,@
- *!string|int(0..1) no_reuseaddr)
+ *!               void|int(0..1) no_reuseaddr, void|int(0..1) shared)
  *!
  *! Binds a port for receiving or transmitting UDP.
  *!
@@ -307,9 +307,16 @@ static void udp_close(INT32 args)
  *! 	If set to @expr{1@}, Pike will not set the @expr{SO_REUSEADDR@} option
  *! 	on the UDP port.
  *!
+ *! @param shared
+ *!   Use a shared multicast port. This enables @tt{SO_REUSEADDR@} and,
+ *!   where available, @tt{SO_REUSEPORT@} before binding, including when
+ *!   binding to port zero. For IPv6, request an IPv6-only socket so
+ *!   IPv4 can use a separate socket on the same port.
+ *!   Set @[no_reuseaddr] to zero when using this option.
+ *!
  *! @note
- *! 	@expr{SO_REUSEADDR@} is never applied when binding a random port
- *!	(@expr{bind(0)@}).
+ *!   Binding a random port (@expr{bind(0)@}) skips @tt{SO_REUSEADDR@}
+ *!   by default.
  *!
  *! 	In general, @expr{SO_REUSEADDR@} is not desirable on UDP ports.
  *! 	Unless used for receiving multicast, be sure to never bind a
@@ -323,7 +330,8 @@ static void udp_bind(INT32 args)
   PIKE_SOCKADDR addr;
   int addr_len;
   int zero=0, one=1;
-  int fd, port, tmp;
+  int fd, port, tmp, shared = 0;
+  int no_reuseaddr = 0;
 #if !defined(SOL_IP) && defined(HAVE_GETPROTOBYNAME)
   static int ip_proto_num = -1;
 #endif /* !SOL_IP && HAVE_GETPROTOBYNAME */
@@ -338,6 +346,15 @@ static void udp_bind(INT32 args)
 
   if(args > 2 && TYPEOF(Pike_sp[2-args]) != PIKE_T_INT)
     SIMPLE_ARG_TYPE_ERROR("bind", 3, "int(0..1)");
+  if (args > 2) no_reuseaddr = !!Pike_sp[2-args].u.integer;
+  if (args > 3) {
+    if (TYPEOF(Pike_sp[3-args]) != PIKE_T_INT ||
+        (Pike_sp[3-args].u.integer != 0 && Pike_sp[3-args].u.integer != 1))
+      SIMPLE_ARG_TYPE_ERROR("bind", 4, "int(0..1)");
+    shared = Pike_sp[3-args].u.integer;
+    if (shared && no_reuseaddr)
+      Pike_error("A shared UDP bind requires SO_REUSEADDR.\n");
+  }
 
 #if 0
   f_backtrace(0);
@@ -385,7 +402,7 @@ static void udp_bind(INT32 args)
   /* linux kernel commit f24d43c07e208372aa3d3bff419afbf43ba87698 introduces
    * a behaviour change where you can get used random ports if bound with
    * SO_REUSEADDR. */
-  if(addr.ipv4.sin_port && (args > 2 ? !Pike_sp[2-args].u.integer : 1)
+  if((shared || (addr.ipv4.sin_port && !no_reuseaddr))
      && fd_setsockopt(fd, SOL_SOCKET,SO_REUSEADDR,
 		      (char *)&one, sizeof(int)) < 0)
   {
@@ -395,12 +412,24 @@ static void udp_bind(INT32 args)
     Pike_error("setsockopt SO_REUSEADDR failed\n");
   }
 
+#ifdef SO_REUSEPORT
+  if (shared &&
+      fd_setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, (char *)&one, sizeof(one)) < 0
+      && errno != ENOPROTOOPT) {
+    THIS->my_errno = errno;
+    while (fd_close(fd) && errno == EINTR)
+      ;
+    Pike_error("setsockopt SO_REUSEPORT failed\n");
+  }
+#endif
+
 #if defined(IPV6_V6ONLY) && defined(IPPROTO_IPV6)
   if (SOCKADDR_FAMILY(addr) == AF_INET6) {
     /* Attempt to enable dual-stack (ie mapped IPv4 adresses). Needed on WIN32.
      * cf http://msdn.microsoft.com/en-us/library/windows/desktop/bb513665(v=vs.85).aspx
      */
-    fd_setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&zero, sizeof(int));
+    fd_setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY,
+                  (char *)(shared ? &one : &zero), sizeof(int));
   }
 #endif
 
@@ -1734,7 +1763,8 @@ void init_stdio_udp(void)
   ADD_FUNCTION("close", udp_close, tFunc(tNone, tInt01), 0);
 
   ADD_FUNCTION("bind",udp_bind,
-	       tFunc(tOr(tInt,tStr) tOr(tVoid,tStr) tOr(tVoid,tInt),tObj),0);
+               tFunc(tOr(tInt,tStr) tOr(tVoid,tStr) tOr(tVoid,tInt)
+                     tOr(tVoid,tInt01),tObj),0);
 
   ADD_FUNCTION("set_fd",udp_set_fd,
          tFunc(tInt,tObj),0);

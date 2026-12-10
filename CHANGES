@@ -1322,6 +1322,11 @@ o Stdio.File: Support concurrent close() during read() and write().
 
   Previously this had an inconsistent behavior.
 
+o Stdio.UDP
+
+  Pass a fourth argument of 1 to bind() to opt in to sharing a multicast
+  port with other sockets.
+
 o String
 
   Add strict mode for hex2string().
