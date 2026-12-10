@@ -11569,6 +11569,23 @@ test_eq(1 ? "a" : 1 ? "b" : 1, "a")
 test_eq(0 ? "a" : 1 ? "b" : 1 ? "c" : 1, "b")
 test_eq(0 ? "a" : 0 ? "b" : 1 ? "c" : 1, "c")
 
+// Integer division and remainder by positive powers of two.
+test_any([[
+  function div4 = lambda(int x) { return x / 4; };
+  function mod4 = lambda(int x) { return x % 4; };
+  function div1 = lambda(int x) { return x / 1; };
+  function generic_mod4 = lambda(mixed x) { return x % 4; };
+  int divisor = 4;
+  foreach (({ UNDEFINED, Int.NATIVE_MIN, Int.NATIVE_MAX, -17, 17,
+              -(1<<100)-1, (1<<100)+1 }), int x) {
+    int q = div4(x), r = mod4(x);
+    if (q != x / divisor || r != x % divisor ||
+        zero_type(q) || zero_type(r))
+      return 0;
+  }
+  return !zero_type(div1(UNDEFINED)) && generic_mod4(7.5) == 3.5;
+]], 1)
+
 // testing overflow checks
 test_eq(-1 - 0x7fffffff, -0x80000000)
 test_eq(Int.NATIVE_MIN % -1, 0)

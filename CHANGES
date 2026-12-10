@@ -1443,6 +1443,9 @@ o Compiler and runtime performance
   resolution, including unions and intersections known to be compatible
   with integers.
 
+  Division and remainder of integers by constant powers of two can use
+  right shifts and bit masks. This also handles negative dividends.
+
   Addition to local object variables can use destructive addition when
   unaliased. This avoids repeated buffer copying in String.Buffer loops.
 
