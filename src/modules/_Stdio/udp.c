@@ -549,11 +549,20 @@ void udp_enable_broadcast(INT32 args)
 #endif /* SO_BROADCAST */
 }
 
-/*! @decl int(0..1) enable_multicast(string reply_address)
+/*! @decl int enable_multicast(string reply_address)
+ *! @decl int enable_multicast(int interface_index)
  *!   Set the local device for a multicast socket.
  *!
  *! @param reply_address
- *!   Local address that should appear in the multicast packets.
+ *!   Local IPv4 address that should appear in the multicast packets, or
+ *!   a scoped IPv6 address specifying the outgoing interface.
+ *!
+ *! @param interface_index
+ *!   Outgoing interface index for IPv6 multicast. Zero selects the
+ *!   default interface.
+ *!
+ *! @returns
+ *!   Zero on success, or minus one on failure.
  *!
  *! See also the Unix man page for setsocketopt IPPROTO_IP IP_MULTICAST_IF
  *! and IPPROTO_IPV6 IPV6_MULTICAST_IF.
@@ -567,30 +576,42 @@ void udp_enable_multicast(INT32 args)
   char *ip;
   PIKE_SOCKADDR reply;
 
-  get_all_args(NULL, args, "%c", &ip);
-
-  get_inet_addr(&reply, ip, NULL, -1, THIS->inet_flags);
-  INVALIDATE_CURRENT_TIME();
-
 #ifdef AF_INET6
   if (THIS->inet_flags & PIKE_INET_FLAG_IPV6) {
-    if(SOCKADDR_FAMILY(reply) != AF_INET6)
-      Pike_error("Multicast only supported for IPv6.\n");
+    unsigned int iface;
+
+    if (args && TYPEOF(Pike_sp[-args]) == PIKE_T_INT) {
+      INT_TYPE index;
+
+      get_all_args(NULL, args, "%+", &index);
+      if (index > INT_MAX)
+        Pike_error("Multicast interface index out of range.\n");
+      iface = (unsigned int)index;
+    } else {
+      get_all_args(NULL, args, "%c", &ip);
+      get_inet_addr(&reply, ip, NULL, -1, THIS->inet_flags);
+      INVALIDATE_CURRENT_TIME();
+      if (SOCKADDR_FAMILY(reply) != AF_INET6)
+        Pike_error("Multicast only supported for IPv6.\n");
+      iface = reply.ipv6.sin6_scope_id;
+    }
 
     result = fd_setsockopt(FD, IPPROTO_IPV6, IPV6_MULTICAST_IF,
-			   (char *)&reply.ipv6.sin6_addr,
-			   sizeof(reply.ipv6.sin6_addr));
-    pop_n_elems(args);
-    push_int(result);
-    return;
-  }
+                           (char *)&iface, sizeof(iface));
+  } else
 #endif
-  if(SOCKADDR_FAMILY(reply) != AF_INET)
-    Pike_error("Multicast only supported for IPv4.\n");
+  {
+    get_all_args(NULL, args, "%c", &ip);
+    get_inet_addr(&reply, ip, NULL, -1, THIS->inet_flags);
+    INVALIDATE_CURRENT_TIME();
+    if (SOCKADDR_FAMILY(reply) != AF_INET)
+      Pike_error("Multicast only supported for IPv4.\n");
 
-  result = fd_setsockopt(FD, IPPROTO_IP, IP_MULTICAST_IF,
-			 (char *)&reply.ipv4.sin_addr,
-			 sizeof(reply.ipv4.sin_addr));
+    result = fd_setsockopt(FD, IPPROTO_IP, IP_MULTICAST_IF,
+                           (char *)&reply.ipv4.sin_addr,
+                           sizeof(reply.ipv4.sin_addr));
+  }
+  THIS->my_errno = result ? errno : 0;
   pop_n_elems(args);
   push_int(result);
 }
@@ -634,7 +655,8 @@ void udp_set_multicast_ttl(INT32 args)
 			  (char *)&ttl, sizeof(int)) );
 }
 
-/*! @decl int add_membership(string group, void|string address)
+/*! @decl int add_membership(string group, void|zero|string address, @
+ *!                          void|int interface_index)
  *!   Join a multicast group.
  *!
  *! @param group
@@ -649,8 +671,9 @@ void udp_set_multicast_ttl(INT32 args)
  *! See also the Unix man page for setsocketopt IPPROTO_IP IP_ADD_MEMBERSHIP
  *! and IPPROTO_IPV6 IPV6_JOIN_GROUP.
  *!
- *! @note
- *!   The @[address] parameter is currently not supported for IPv6.
+ *! @param interface_index
+ *!   For IPv6, leave @[address] omitted or zero and specify the ingress
+ *!   interface by index. Zero selects the default interface.
  *!
  *! @note
  *!   This function did not support IPv6 in Pike 7.8 and earlier.
@@ -658,15 +681,18 @@ void udp_set_multicast_ttl(INT32 args)
  *! @seealso
  *!   @[drop_membership()]
  */
-void udp_add_membership(INT32 args)
+static void udp_change_membership(INT32 args, int join)
 {
-  int face=0;
+  INT_TYPE index = 0;
+  int result;
   char *group;
   char *address=0;
   struct ip_mreq sock;
   PIKE_SOCKADDR addr;
 
-  get_all_args(NULL, args, "%c.%c%d", &group, &address, &face);
+  get_all_args(NULL, args, "%c.%C%+", &group, &address, &index);
+  if (index > INT_MAX)
+    Pike_error("Multicast interface index out of range.\n");
 
   get_inet_addr(&addr, group, NULL, -1, THIS->inet_flags);
   INVALIDATE_CURRENT_TIME();
@@ -678,19 +704,20 @@ void udp_add_membership(INT32 args)
     if (address)
       Pike_error("Interface address is not supported for IPv6.\n");
 
-    /* NB: This sets imr_interface to IN6ADDR_ANY,
-     *     and clears imr_ifindex if it exists.
-     */
     memset(&sock, 0, sizeof(sock));
 
     if(SOCKADDR_FAMILY(addr) != AF_INET6)
       Pike_error("Mixing IPv6 and other multicast is not supported.\n");
 
     sock.ipv6mr_multiaddr = addr.ipv6.sin6_addr;
+    sock.ipv6mr_interface = (unsigned int)index;
 
+    result = fd_setsockopt(FD, IPPROTO_IPV6,
+                           join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP,
+                           (char *)&sock, sizeof(sock));
+    THIS->my_errno = result ? errno : 0;
     pop_n_elems(args);
-    push_int( fd_setsockopt(FD, IPPROTO_IPV6, IPV6_JOIN_GROUP,
-			    (char *)&sock, sizeof(sock)) );
+    push_int(result);
     return;
   }
 #endif /* AF_INET6 */
@@ -702,6 +729,9 @@ void udp_add_membership(INT32 args)
 
   if(SOCKADDR_FAMILY(addr) != AF_INET)
     Pike_error("Mixing IPv6 and IPv4 multicast is not supported.\n");
+
+  if (index)
+    Pike_error("Use an IPv4 address to select an IPv4 multicast interface.\n");
 
   sock.imr_multiaddr = addr.ipv4.sin_addr;
 
@@ -715,12 +745,21 @@ void udp_add_membership(INT32 args)
     sock.imr_interface = addr.ipv4.sin_addr;
   }
 
+  result = fd_setsockopt(FD, IPPROTO_IP,
+                         join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP,
+                         (char *)&sock, sizeof(sock));
+  THIS->my_errno = result ? errno : 0;
   pop_n_elems(args);
-  push_int( fd_setsockopt(FD, IPPROTO_IP, IP_ADD_MEMBERSHIP,
-			  (char *)&sock, sizeof(sock)) );
+  push_int(result);
 }
 
-/*! @decl int drop_membership(string group, void|string address)
+void udp_add_membership(INT32 args)
+{
+  udp_change_membership(args, 1);
+}
+
+/*! @decl int drop_membership(string group, void|zero|string address, @
+ *!                           void|int interface_index)
  *!   Leave a multicast group.
  *!
  *! @param group
@@ -735,8 +774,9 @@ void udp_add_membership(INT32 args)
  *! See also the Unix man page for setsocketopt IPPROTO_IP IP_DROP_MEMBERSHIP
  *! and IPPROTO_IPV6 IPV6_LEAVE_GROUP.
  *!
- *! @note
- *!   The @[address] parameter is currently not supported for IPv6.
+ *! @param interface_index
+ *!   For IPv6, leave @[address] omitted or zero and specify the ingress
+ *!   interface by index. Zero selects the default interface.
  *!
  *! @note
  *!   This function did not support IPv6 in Pike 7.8 and earlier.
@@ -746,64 +786,7 @@ void udp_add_membership(INT32 args)
  */
 void udp_drop_membership(INT32 args)
 {
-  int face=0;
-  char *group;
-  char *address=0;
-  struct ip_mreq sock;
-  PIKE_SOCKADDR addr;
-
-  get_all_args(NULL, args, "%c.%c%d", &group, &address, &face);
-
-  get_inet_addr(&addr, group, NULL, -1, THIS->inet_flags);
-  INVALIDATE_CURRENT_TIME();
-
-#ifdef AF_INET6
-  if (THIS->inet_flags & PIKE_INET_FLAG_IPV6) {
-    struct ipv6_mreq sock;
-
-    if (address)
-      Pike_error("Interface address is not supported for IPv6.\n");
-
-    /* NB: This sets imr_interface to IN6ADDR_ANY,
-     *     and clears imr_ifindex if it exists.
-     */
-    memset(&sock, 0, sizeof(sock));
-
-    if(SOCKADDR_FAMILY(addr) != AF_INET6)
-      Pike_error("Mixing IPv6 and other multicast is not supported.\n");
-
-    sock.ipv6mr_multiaddr = addr.ipv6.sin6_addr;
-
-    pop_n_elems(args);
-    push_int( fd_setsockopt(FD, IPPROTO_IPV6, IPV6_LEAVE_GROUP,
-			    (char *)&sock, sizeof(sock)) );
-    return;
-  }
-#endif /* AF_INET6 */
-
-  /* NB: This sets imr_interface to INADDR_ANY,
-   *     and clears imr_ifindex if it exists.
-   */
-  memset(&sock, 0, sizeof(sock));
-
-  if(SOCKADDR_FAMILY(addr) != AF_INET)
-    Pike_error("Mixing IPv6 and IPv4 multicast is not supported.\n");
-
-  sock.imr_multiaddr = addr.ipv4.sin_addr;
-
-  if (address) {
-    get_inet_addr(&addr, address, NULL, -1, THIS->inet_flags);
-    INVALIDATE_CURRENT_TIME();
-
-    if(SOCKADDR_FAMILY(addr) != AF_INET)
-      Pike_error("Mixing IPv6 and IPv4 multicast is not supported.\n");
-
-    sock.imr_interface = addr.ipv4.sin_addr;
-  }
-
-  pop_n_elems(args);
-  push_int( fd_setsockopt(FD, IPPROTO_IP, IP_DROP_MEMBERSHIP,
-			  (char *)&sock, sizeof(sock)) );
+  udp_change_membership(args, 0);
 }
 
 /*! @decl int(0..1) wait(int|float timeout)
@@ -1778,16 +1761,17 @@ void init_stdio_udp(void)
 	       tFunc(tNone,tInt01), 0);
 
   ADD_FUNCTION("enable_multicast", udp_enable_multicast,
-	       tFunc(tStr,tInt01), 0);
+               tFunc(tOr(tStr,tIntPos),tInt), 0);
 
   ADD_FUNCTION("set_multicast_ttl", udp_set_multicast_ttl,
 	       tFunc(tInt,tInt), 0);
 
   ADD_FUNCTION("add_membership", udp_add_membership,
-	       tFunc(tStr tOr(tVoid,tStr tOr(tVoid,tInt)),tInt), 0);
+               tFunc(tStr tOr3(tVoid,tStr,tZero) tOr(tVoid,tIntPos),tInt), 0);
 
   ADD_FUNCTION("drop_membership", udp_drop_membership,
-	       tFunc(tStr tOr(tVoid,tStr tOr(tVoid,tInt)),tInt), 0);
+               tFunc(tStr tOr3(tVoid,tStr,tZero) tOr(tVoid,tIntPos),tInt), 0);
+
 
   ADD_FUNCTION("wait", udp_wait, tFunc(tOr(tInt, tFloat), tInt), 0);
 
