@@ -1,0 +1,95 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+#pike __REAL_VERSION__
+
+mapping receive(Stdio.UDP sender, string address, int port, string payload,
+                function(:mapping|zero) result)
+{
+  if (sender->send(address, port, payload) != sizeof(payload))
+    error("Could not send UDP packet to %s.\n", address);
+  for (int i = 0; i < 100; i++) {
+    mapping|zero packet = result();
+    if (packet) return packet;
+    Pike.DefaultBackend(0.02);
+  }
+  error("Did not receive UDP packet at %s.\n", address);
+}
+
+void check_packet_info(string address)
+{
+  object receiver = Stdio.UDP();
+  mixed failure = catch { receiver->bind(0, address); };
+  if (failure) {
+    if (address != "::1") throw(failure);
+    write("Skipping IPv6 packet information: no IPv6 loopback.\n");
+    return;
+  }
+  if (!receiver->enable_packet_info()) {
+    write("Skipping packet information for %s: %s.\n",
+          address, strerror(receiver->errno()));
+    return;
+  }
+
+  int port = (int)(receiver->query_address() / " ")[1];
+  Stdio.UDP sender = Stdio.UDP()->bind(0, address);
+  mapping|zero packet;
+  receiver->set_nonblocking();
+  receiver->set_read_callback(lambda(mapping message) { packet = message; });
+  function(:mapping|zero) get_packet = lambda() { return packet; };
+  mapping info = receive(sender, address, port, "first", get_packet);
+  if (info->data != "first" || info->destination != address ||
+      info->interface <= 0)
+    error("Missing UDP packet information for %s: %O.\n", address, info);
+
+  if (address == "::1") {
+    if (!sender->enable_multicast(info->interface))
+      error("Could not select the IPv6 multicast interface.\n");
+    if (receiver->add_membership("ff02::fb", UNDEFINED, info->interface))
+      write("Skipping IPv6 mDNS group on loopback: %s.\n",
+            strerror(receiver->errno()));
+    else if (receiver->drop_membership("ff02::fb", 0, info->interface))
+      error("Could not leave the IPv6 mDNS group: %s.\n",
+            strerror(receiver->errno()));
+  }
+
+  packet = 0;
+  if (!receiver->enable_packet_info(0))
+    error("Could not disable UDP packet information.\n");
+  info = receive(sender, address, port, "second", get_packet);
+  if (info->data != "second" || has_index(info, "interface") ||
+      has_index(info, "destination"))
+    error("Unexpected packet information after disabling it: %O.\n", info);
+  receiver->close();
+  sender->close();
+  write("UDP packet information for %s passed.\n", address);
+}
+
+void check_shared_bind()
+{
+  Stdio.UDP first = Stdio.UDP()->bind(0, "0.0.0.0", 0, 1);
+  int port = (int)(first->query_address() / " ")[1];
+  Stdio.UDP second = Stdio.UDP()->bind(port, "0.0.0.0", 0, 1);
+  first->close();
+  second->close();
+  write("Shared UDP bind passed.\n");
+
+  Stdio.UDP ipv6 = Stdio.UDP();
+  if (catch { ipv6->bind(0, "::", 0, 1); }) return;
+  port = (int)(ipv6->query_address() / " ")[1];
+  // An exclusive IPv4 socket can share the port with an IPv6-only socket.
+  Stdio.UDP ipv4 = Stdio.UDP()->bind(port, "0.0.0.0", 1);
+  ipv4->close();
+  ipv6->close();
+  write("Separate IPv4 and IPv6 binds passed.\n");
+}
+
+int main()
+{
+  check_shared_bind();
+  if (!Stdio.UDP()->?enable_packet_info) {
+    write("Skipping UDP packet information: unavailable.\n");
+    return 0;
+  }
+  check_packet_info("127.0.0.1");
+  check_packet_info("::1");
+  return 0;
+}

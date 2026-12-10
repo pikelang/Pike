@@ -5,7 +5,6 @@
 */
 
 #include "global.h"
-
 #include "file_machine.h"
 
 #include "fdlib.h"
@@ -113,11 +112,19 @@
 #include <netdb.h>
 #endif
 
+#ifdef HAVE_FD_RECV_PACKET_INFO
+static const struct fd_packet_info no_packet_info;
+#endif
+
 struct udp_storage {
   struct fd_callback_box box;	/* Must be first. */
   int my_errno;
 
   int inet_flags;
+
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  struct fd_packet_info packet_info;
+#endif
 
   int type;
   int protocol;
@@ -239,6 +246,9 @@ static void low_dup_udp(struct udp_storage *to,
 
   assign_svalue (&to->read_callback, &from->read_callback);
   assign_svalue (&to->write_callback, &from->write_callback);
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  to->packet_info = from->packet_info;
+#endif
 }
 
 /*! @decl Stdio.UDP|zero dup()
@@ -299,7 +309,7 @@ static void udp_close(INT32 args)
 }
 
 /*! @decl UDP bind(int|string port, string|void address, @
- *!                void|int(0..1) no_reuseaddr)
+ *!               void|int(0..1) no_reuseaddr, void|int(0..1) shared)
  *!
  *! Binds a port for receiving or transmitting UDP.
  *!
@@ -314,9 +324,16 @@ static void udp_close(INT32 args)
  *! 	If set to @expr{1@}, Pike will not set the @expr{SO_REUSEADDR@} option
  *! 	on the UDP port.
  *!
+ *! @param shared
+ *!   Use a shared multicast port. This enables @tt{SO_REUSEADDR@} and,
+ *!   where available, @tt{SO_REUSEPORT@} before binding, including when
+ *!   binding to port zero. For IPv6, request an IPv6-only socket so
+ *!   IPv4 can use a separate socket on the same port.
+ *!   Set @[no_reuseaddr] to zero when using this option.
+ *!
  *! @note
- *! 	@expr{SO_REUSEADDR@} is never applied when binding a random port
- *!	(@expr{bind(0)@}).
+ *!   Binding a random port (@expr{bind(0)@}) skips @tt{SO_REUSEADDR@}
+ *!   by default.
  *!
  *! 	In general, @expr{SO_REUSEADDR@} is not desirable on UDP ports.
  *! 	Unless used for receiving multicast, be sure to never bind a
@@ -330,7 +347,8 @@ static void udp_bind(INT32 args)
   PIKE_SOCKADDR addr;
   int addr_len;
   int zero=0, one=1;
-  int fd, port, tmp;
+  int fd, port, tmp, shared = 0;
+  int no_reuseaddr = 0;
 #if !defined(SOL_IP) && defined(HAVE_GETPROTOBYNAME)
   static int ip_proto_num = -1;
 #endif /* !SOL_IP && HAVE_GETPROTOBYNAME */
@@ -345,6 +363,15 @@ static void udp_bind(INT32 args)
 
   if(args > 2 && TYPEOF(Pike_sp[2-args]) != PIKE_T_INT)
     SIMPLE_ARG_TYPE_ERROR("bind", 3, "int(0..1)");
+  if (args > 2) no_reuseaddr = !!Pike_sp[2-args].u.integer;
+  if (args > 3) {
+    if (TYPEOF(Pike_sp[3-args]) != PIKE_T_INT ||
+        (Pike_sp[3-args].u.integer != 0 && Pike_sp[3-args].u.integer != 1))
+      SIMPLE_ARG_TYPE_ERROR("bind", 4, "int(0..1)");
+    shared = Pike_sp[3-args].u.integer;
+    if (shared && no_reuseaddr)
+      Pike_error("A shared UDP bind requires SO_REUSEADDR.\n");
+  }
 
 #if 0
   f_backtrace(0);
@@ -361,6 +388,9 @@ static void udp_bind(INT32 args)
   }
 
   THIS->inet_flags &= ~PIKE_INET_FLAG_IPV6;
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  THIS->packet_info = no_packet_info;
+#endif
 
   port = TYPEOF(Pike_sp[-args])==PIKE_T_INT ? Pike_sp[-args].u.integer : -1;
   addr_len = get_inet_addr(&addr, (args > 1 && TYPEOF(Pike_sp[1-args])==PIKE_T_STRING?
@@ -392,7 +422,7 @@ static void udp_bind(INT32 args)
   /* linux kernel commit f24d43c07e208372aa3d3bff419afbf43ba87698 introduces
    * a behaviour change where you can get used random ports if bound with
    * SO_REUSEADDR. */
-  if(addr.ipv4.sin_port && (args > 2 ? !Pike_sp[2-args].u.integer : 1)
+  if((shared || (addr.ipv4.sin_port && !no_reuseaddr))
      && fd_setsockopt(fd, SOL_SOCKET,SO_REUSEADDR,
 		      (char *)&one, sizeof(int)) < 0)
   {
@@ -402,12 +432,24 @@ static void udp_bind(INT32 args)
     Pike_error("setsockopt SO_REUSEADDR failed\n");
   }
 
+#ifdef SO_REUSEPORT
+  if (shared &&
+      fd_setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, (char *)&one, sizeof(one)) < 0
+      && errno != ENOPROTOOPT) {
+    THIS->my_errno = errno;
+    while (fd_close(fd) && errno == EINTR)
+      ;
+    Pike_error("setsockopt SO_REUSEPORT failed\n");
+  }
+#endif
+
 #if defined(IPV6_V6ONLY) && defined(IPPROTO_IPV6)
   if (SOCKADDR_FAMILY(addr) == AF_INET6) {
     /* Attempt to enable dual-stack (ie mapped IPv4 adresses). Needed on WIN32.
      * cf http://msdn.microsoft.com/en-us/library/windows/desktop/bb513665(v=vs.85).aspx
      */
-    fd_setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&zero, sizeof(int));
+    fd_setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY,
+                  (char *)(shared ? &one : &zero), sizeof(int));
   }
 #endif
 
@@ -485,6 +527,9 @@ static void udp_set_fd(INT32 args)
   }
 
   change_fd_for_box (&THIS->box, fd);
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  THIS->packet_info = no_packet_info;
+#endif
   pop_n_elems(args);
   ref_push_object(THISOBJ);
 }
@@ -528,10 +573,19 @@ void udp_enable_broadcast(INT32 args)
 }
 
 /*! @decl int(0..1) enable_multicast(string reply_address)
+ *! @decl int(0..1) enable_multicast(int interface_index)
  *!   Set the local device for a multicast socket.
  *!
  *! @param reply_address
- *!   Local address that should appear in the multicast packets.
+ *!   Local IPv4 address that should appear in the multicast packets, or
+ *!   a scoped IPv6 address specifying the outgoing interface.
+ *!
+ *! @param interface_index
+ *!   Outgoing interface index for IPv6 multicast. Zero selects the
+ *!   default interface.
+ *!
+ *! @returns
+ *!   Returns one on success, or zero and sets @[errno()] on failure.
  *!
  *! See also the Unix man page for setsocketopt IPPROTO_IP IP_MULTICAST_IF
  *! and IPPROTO_IPV6 IPV6_MULTICAST_IF.
@@ -545,30 +599,42 @@ void udp_enable_multicast(INT32 args)
   char *ip;
   PIKE_SOCKADDR reply;
 
-  get_all_args(NULL, args, "%c", &ip);
-
-  get_inet_addr(&reply, ip, NULL, -1, THIS->inet_flags);
-  INVALIDATE_CURRENT_TIME();
-
 #ifdef AF_INET6
   if (THIS->inet_flags & PIKE_INET_FLAG_IPV6) {
-    if(SOCKADDR_FAMILY(reply) != AF_INET6)
-      Pike_error("Multicast only supported for IPv6.\n");
+    unsigned int iface;
+
+    if (args && TYPEOF(Pike_sp[-args]) == PIKE_T_INT) {
+      INT_TYPE index;
+
+      get_all_args(NULL, args, "%+", &index);
+      if (index > INT_MAX)
+        Pike_error("Multicast interface index out of range.\n");
+      iface = (unsigned int)index;
+    } else {
+      get_all_args(NULL, args, "%c", &ip);
+      get_inet_addr(&reply, ip, NULL, -1, THIS->inet_flags);
+      INVALIDATE_CURRENT_TIME();
+      if (SOCKADDR_FAMILY(reply) != AF_INET6)
+        Pike_error("Multicast only supported for IPv6.\n");
+      iface = reply.ipv6.sin6_scope_id;
+    }
 
     result = fd_setsockopt(FD, IPPROTO_IPV6, IPV6_MULTICAST_IF,
-			   (char *)&reply.ipv6.sin6_addr,
-			   sizeof(reply.ipv6.sin6_addr));
-    pop_n_elems(args);
-    push_int(!result);
-    return;
-  }
+                           (char *)&iface, sizeof(iface));
+  } else
 #endif
-  if(SOCKADDR_FAMILY(reply) != AF_INET)
-    Pike_error("Multicast only supported for IPv4.\n");
+  {
+    get_all_args(NULL, args, "%c", &ip);
+    get_inet_addr(&reply, ip, NULL, -1, THIS->inet_flags);
+    INVALIDATE_CURRENT_TIME();
+    if (SOCKADDR_FAMILY(reply) != AF_INET)
+      Pike_error("Multicast only supported for IPv4.\n");
 
-  result = fd_setsockopt(FD, IPPROTO_IP, IP_MULTICAST_IF,
-			 (char *)&reply.ipv4.sin_addr,
-			 sizeof(reply.ipv4.sin_addr));
+    result = fd_setsockopt(FD, IPPROTO_IP, IP_MULTICAST_IF,
+                           (char *)&reply.ipv4.sin_addr,
+                           sizeof(reply.ipv4.sin_addr));
+  }
+  THIS->my_errno = result ? errno : 0;
   pop_n_elems(args);
   push_int(!result);
 }
@@ -612,7 +678,8 @@ void udp_set_multicast_ttl(INT32 args)
 			  (char *)&ttl, sizeof(int)) );
 }
 
-/*! @decl int add_membership(string group, void|string address)
+/*! @decl int add_membership(string group, void|zero|string address, @
+ *!                          void|int interface_index)
  *!   Join a multicast group.
  *!
  *! @param group
@@ -627,8 +694,9 @@ void udp_set_multicast_ttl(INT32 args)
  *! See also the Unix man page for setsocketopt IPPROTO_IP IP_ADD_MEMBERSHIP
  *! and IPPROTO_IPV6 IPV6_JOIN_GROUP.
  *!
- *! @note
- *!   The @[address] parameter is currently not supported for IPv6.
+ *! @param interface_index
+ *!   For IPv6, leave @[address] omitted or zero and specify the ingress
+ *!   interface by index. Zero selects the default interface.
  *!
  *! @note
  *!   This function did not support IPv6 in Pike 7.8 and earlier.
@@ -636,15 +704,18 @@ void udp_set_multicast_ttl(INT32 args)
  *! @seealso
  *!   @[drop_membership()]
  */
-void udp_add_membership(INT32 args)
+static void udp_change_membership(INT32 args, int join)
 {
-  int face=0;
+  INT_TYPE index = 0;
+  int result;
   char *group;
   char *address=0;
   struct ip_mreq sock;
   PIKE_SOCKADDR addr;
 
-  get_all_args(NULL, args, "%c.%c%d", &group, &address, &face);
+  get_all_args(NULL, args, "%c.%C%+", &group, &address, &index);
+  if (index > INT_MAX)
+    Pike_error("Multicast interface index out of range.\n");
 
   get_inet_addr(&addr, group, NULL, -1, THIS->inet_flags);
   INVALIDATE_CURRENT_TIME();
@@ -656,19 +727,20 @@ void udp_add_membership(INT32 args)
     if (address)
       Pike_error("Interface address is not supported for IPv6.\n");
 
-    /* NB: This sets imr_interface to IN6ADDR_ANY,
-     *     and clears imr_ifindex if it exists.
-     */
     memset(&sock, 0, sizeof(sock));
 
     if(SOCKADDR_FAMILY(addr) != AF_INET6)
       Pike_error("Mixing IPv6 and other multicast is not supported.\n");
 
     sock.ipv6mr_multiaddr = addr.ipv6.sin6_addr;
+    sock.ipv6mr_interface = (unsigned int)index;
 
+    result = fd_setsockopt(FD, IPPROTO_IPV6,
+                           join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP,
+                           (char *)&sock, sizeof(sock));
+    THIS->my_errno = result ? errno : 0;
     pop_n_elems(args);
-    push_int( fd_setsockopt(FD, IPPROTO_IPV6, IPV6_JOIN_GROUP,
-			    (char *)&sock, sizeof(sock)) );
+    push_int(result);
     return;
   }
 #endif /* AF_INET6 */
@@ -680,6 +752,9 @@ void udp_add_membership(INT32 args)
 
   if(SOCKADDR_FAMILY(addr) != AF_INET)
     Pike_error("Mixing IPv6 and IPv4 multicast is not supported.\n");
+
+  if (index)
+    Pike_error("Use an IPv4 address to select an IPv4 multicast interface.\n");
 
   sock.imr_multiaddr = addr.ipv4.sin_addr;
 
@@ -693,12 +768,21 @@ void udp_add_membership(INT32 args)
     sock.imr_interface = addr.ipv4.sin_addr;
   }
 
+  result = fd_setsockopt(FD, IPPROTO_IP,
+                         join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP,
+                         (char *)&sock, sizeof(sock));
+  THIS->my_errno = result ? errno : 0;
   pop_n_elems(args);
-  push_int( fd_setsockopt(FD, IPPROTO_IP, IP_ADD_MEMBERSHIP,
-			  (char *)&sock, sizeof(sock)) );
+  push_int(result);
 }
 
-/*! @decl int drop_membership(string group, void|string address)
+void udp_add_membership(INT32 args)
+{
+  udp_change_membership(args, 1);
+}
+
+/*! @decl int drop_membership(string group, void|zero|string address, @
+ *!                           void|int interface_index)
  *!   Leave a multicast group.
  *!
  *! @param group
@@ -713,8 +797,9 @@ void udp_add_membership(INT32 args)
  *! See also the Unix man page for setsocketopt IPPROTO_IP IP_DROP_MEMBERSHIP
  *! and IPPROTO_IPV6 IPV6_LEAVE_GROUP.
  *!
- *! @note
- *!   The @[address] parameter is currently not supported for IPv6.
+ *! @param interface_index
+ *!   For IPv6, leave @[address] omitted or zero and specify the ingress
+ *!   interface by index. Zero selects the default interface.
  *!
  *! @note
  *!   This function did not support IPv6 in Pike 7.8 and earlier.
@@ -724,64 +809,7 @@ void udp_add_membership(INT32 args)
  */
 void udp_drop_membership(INT32 args)
 {
-  int face=0;
-  char *group;
-  char *address=0;
-  struct ip_mreq sock;
-  PIKE_SOCKADDR addr;
-
-  get_all_args(NULL, args, "%c.%c%d", &group, &address, &face);
-
-  get_inet_addr(&addr, group, NULL, -1, THIS->inet_flags);
-  INVALIDATE_CURRENT_TIME();
-
-#ifdef AF_INET6
-  if (THIS->inet_flags & PIKE_INET_FLAG_IPV6) {
-    struct ipv6_mreq sock;
-
-    if (address)
-      Pike_error("Interface address is not supported for IPv6.\n");
-
-    /* NB: This sets imr_interface to IN6ADDR_ANY,
-     *     and clears imr_ifindex if it exists.
-     */
-    memset(&sock, 0, sizeof(sock));
-
-    if(SOCKADDR_FAMILY(addr) != AF_INET6)
-      Pike_error("Mixing IPv6 and other multicast is not supported.\n");
-
-    sock.ipv6mr_multiaddr = addr.ipv6.sin6_addr;
-
-    pop_n_elems(args);
-    push_int( fd_setsockopt(FD, IPPROTO_IPV6, IPV6_LEAVE_GROUP,
-			    (char *)&sock, sizeof(sock)) );
-    return;
-  }
-#endif /* AF_INET6 */
-
-  /* NB: This sets imr_interface to INADDR_ANY,
-   *     and clears imr_ifindex if it exists.
-   */
-  memset(&sock, 0, sizeof(sock));
-
-  if(SOCKADDR_FAMILY(addr) != AF_INET)
-    Pike_error("Mixing IPv6 and IPv4 multicast is not supported.\n");
-
-  sock.imr_multiaddr = addr.ipv4.sin_addr;
-
-  if (address) {
-    get_inet_addr(&addr, address, NULL, -1, THIS->inet_flags);
-    INVALIDATE_CURRENT_TIME();
-
-    if(SOCKADDR_FAMILY(addr) != AF_INET)
-      Pike_error("Mixing IPv6 and IPv4 multicast is not supported.\n");
-
-    sock.imr_interface = addr.ipv4.sin_addr;
-  }
-
-  pop_n_elems(args);
-  push_int( fd_setsockopt(FD, IPPROTO_IP, IP_DROP_MEMBERSHIP,
-			  (char *)&sock, sizeof(sock)) );
+  udp_change_membership(args, 0);
 }
 
 /*! @decl int(0..1) wait(int|float timeout)
@@ -882,6 +910,31 @@ void udp_wait(INT32 args)
 
 #define UDP_BUFFSIZE 65536
 
+#ifdef HAVE_FD_RECV_PACKET_INFO
+/*! @decl int(0..1) enable_packet_info(void|int(0..1) enable)
+ *!
+ *! Enable or disable receiving the destination address and ingress
+ *! interface index. The default argument is one. Call after opening the
+ *! socket. When enabled, @[read()] and read callbacks can report these
+ *! fields. The option is off on newly opened sockets.
+ *!
+ *! Returns one on success, or zero and sets @[errno()] on failure.
+ *! Availability depends on the platform and socket address family.
+ */
+static void udp_enable_packet_info(INT32 args)
+{
+  int enable = 1, result;
+
+  get_all_args(NULL, args, ".%d", &enable);
+  if (enable != 0 && enable != 1)
+    SIMPLE_ARG_TYPE_ERROR("enable_packet_info", 1, "int(0..1)");
+  pop_n_elems(args);
+  result = fd_set_packet_info(FD, &THIS->packet_info, enable);
+  THIS->my_errno = result ? errno : 0;
+  push_int(!result);
+}
+#endif /* HAVE_FD_RECV_PACKET_INFO */
+
 /*! @decl mapping(string:int|string)|zero read()
  *! @decl mapping(string:int|string)|zero read(int flag)
  *!
@@ -900,15 +953,27 @@ void udp_wait(INT32 args)
  *!  Returns @expr{0@} (zero) if no data was available to read on a
  *!  nonblocking socket.
  *!
+ *!  If packet information has been enabled and is available for this
+ *!  datagram, the mapping also contains @tt{interface@}, the ingress
+ *!  interface index, and @tt{destination@}, the destination IP address.
+ *!
  *! @seealso
  *!   @[Stdio.UDP()->set_read_callback()], @[MSG_OOB], @[MSG_PEEK]
  */
 void udp_read(INT32 args)
 {
   int flags = 0, res=0, fd, e;
+  int mapping_items = 6;
   PIKE_SOCKADDR from;
   char buffer[UDP_BUFFSIZE];
   ACCEPT_SIZE_T fromlen = sizeof(from);
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  const struct fd_packet_info packet_info = THIS->packet_info;
+  unsigned int ifindex = 0;
+  PIKE_SOCKADDR destination;
+
+  memset(&destination, 0, sizeof(destination));
+#endif
 
   if(args)
   {
@@ -932,9 +997,15 @@ void udp_read(INT32 args)
     Pike_error("Not open\n");
   do {
     THREADS_ALLOW();
-    res = fd_recvfrom(fd, buffer, UDP_BUFFSIZE, flags,
-		      (struct sockaddr *)&from, &fromlen);
-    e = errno;
+#ifdef HAVE_FD_RECV_PACKET_INFO
+    if (packet_info.enabled)
+      res = fd_recv_packet_info(fd, &packet_info, buffer, UDP_BUFFSIZE,
+                                flags, &from, &ifindex, &destination);
+    else
+#endif
+      res = fd_recvfrom(fd, buffer, UDP_BUFFSIZE, flags,
+                       (struct sockaddr *)&from, &fromlen);
+    e = res < 0 ? errno : 0;
     THREADS_DISALLOW();
 
     check_threads_etc();
@@ -1010,7 +1081,23 @@ void udp_read(INT32 args)
 
   push_constant_text("port");
   push_int(ntohs(from.ipv4.sin_port));
-  f_aggregate_mapping( 6 );
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  if (ifindex) {
+    push_static_text("interface");
+    push_int64(ifindex);
+    mapping_items += 2;
+  }
+#ifdef fd_inet_ntop
+  if (SOCKADDR_FAMILY(destination) &&
+      fd_inet_ntop(SOCKADDR_FAMILY(destination), SOCKADDR_IN_ADDR(destination),
+                   buffer, sizeof(buffer))) {
+    push_static_text("destination");
+    push_text(buffer);
+    mapping_items += 2;
+  }
+#endif
+#endif
+  f_aggregate_mapping(mapping_items);
 
   if (!(THIS->inet_flags & PIKE_INET_FLAG_NB))
     INVALIDATE_CURRENT_TIME();
@@ -1201,6 +1288,9 @@ void zero_udp(struct object *o)
   INIT_FD_CALLBACK_BOX(&THIS->box, NULL, o, -1, 0, got_udp_event, 0);
   THIS->my_errno = 0;
   THIS->inet_flags = PIKE_INET_FLAG_UDP;
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  THIS->packet_info = no_packet_info;
+#endif
   THIS->type=SOCK_DGRAM;
   THIS->protocol=0;
   /* map_variable handles read_callback and write_callback. */
@@ -1748,7 +1838,8 @@ void init_stdio_udp(void)
   ADD_FUNCTION("close", udp_close, tFunc(tNone, tInt01), 0);
 
   ADD_FUNCTION("bind",udp_bind,
-	       tFunc(tOr(tInt,tStr) tOr(tVoid,tStr) tOr(tVoid,tInt),tObj),0);
+               tFunc(tOr(tInt,tStr) tOr(tVoid,tStr) tOr(tVoid,tInt)
+                     tOr(tVoid,tInt01),tObj),0);
 
   ADD_FUNCTION("set_fd",udp_set_fd,
          tFunc(tInt,tObj),0);
@@ -1762,16 +1853,21 @@ void init_stdio_udp(void)
 	       tFunc(tNone,tInt01), 0);
 
   ADD_FUNCTION("enable_multicast", udp_enable_multicast,
-	       tFunc(tStr,tInt01), 0);
+               tFunc(tOr(tStr,tIntPos),tInt01), 0);
 
   ADD_FUNCTION("set_multicast_ttl", udp_set_multicast_ttl,
 	       tFunc(tInt,tInt), 0);
 
   ADD_FUNCTION("add_membership", udp_add_membership,
-	       tFunc(tStr tOr(tVoid,tStr tOr(tVoid,tInt)),tInt), 0);
+               tFunc(tStr tOr3(tVoid,tStr,tZero) tOr(tVoid,tIntPos),tInt), 0);
 
   ADD_FUNCTION("drop_membership", udp_drop_membership,
-	       tFunc(tStr tOr(tVoid,tStr tOr(tVoid,tInt)),tInt), 0);
+               tFunc(tStr tOr3(tVoid,tStr,tZero) tOr(tVoid,tIntPos),tInt), 0);
+
+#ifdef HAVE_FD_RECV_PACKET_INFO
+  ADD_FUNCTION("enable_packet_info", udp_enable_packet_info,
+               tFunc(tOr(tVoid,tInt01),tInt01), 0);
+#endif
 
   ADD_FUNCTION("wait", udp_wait, tFunc(tOr(tInt, tFloat), tInt), 0);
 

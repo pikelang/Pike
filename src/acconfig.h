@@ -533,7 +533,27 @@
  * be established. */
 #undef FB_CPU_TIME_IS_THREAD_LOCAL
 
+/* Define these if recvmsg() can receive UDP packet information. */
+#undef HAVE_UDP_IP_PKTINFO
+#undef HAVE_UDP_IPV6_PKTINFO
+#undef HAVE_UDP_IPV6_2292_PKTINFO
+#undef HAVE_UDP_IP_RECVIF_INDEX
+#undef HAVE_UDP_IP_RECVIF_SOCKADDR_DL
+
+/* Define this if the UDP ancillary data API requires XPG4.2 sockets. */
+#undef HAVE_UDP_XPG4_2
+
 @BOTTOM@
+
+/* Select the ancillary data ABI before including any socket headers. */
+#if defined(PIKE_FD_PACKET_INFO_SOURCE) && defined(HAVE_UDP_XPG4_2)
+#ifndef _XPG4_2
+#define _XPG4_2
+#endif
+#ifndef __EXTENSIONS__
+#define __EXTENSIONS__
+#endif
+#endif
 
 /* Define this if your <sys/sendfile.h> is broken. */
 #undef HAVE_BROKEN_SYS_SENDFILE_H

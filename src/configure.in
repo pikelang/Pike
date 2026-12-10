@@ -3285,7 +3285,7 @@ AC_CHECK_HEADERS(winsock2.h sys/rusage.h sys/time.h \
 		 sys/termio.h termios.h sys/termios.h \
                  sys/sendfile.h utime.h sys/utime.h \
                  rctl.h xmath.h ymath.h \
-		 ws2tcpip.h valgrind/memcheck.h memcheck.h valgrind.h \
+                 ws2tcpip.h mswsock.h valgrind/memcheck.h memcheck.h valgrind.h \
                  sys/prctl.h sys/ioctl.h \
                  mach/message.h mach/task_info.h mach/task.h \
 		 mach/mach_init.h syscall.h sys/syscall.h devices/timer.h \
@@ -3356,6 +3356,32 @@ AC_CHECK_HEADERS(winsock2.h sys/rusage.h sys/time.h \
 #include <sys/termios.h>
 #endif
 ])
+
+if test "$ac_cv_header_winsock_h" = yes &&
+   test "$ac_cv_header_winsock2_h" = yes &&
+   test "$ac_cv_header_mswsock_h" = yes; then
+  AC_CACHE_CHECK([for Windows UDP packet information], pike_cv_fd_recv_packet_info, [
+    AC_TRY_COMPILE([
+#if !defined(_WIN32_WINNT) || (_WIN32_WINNT < 0x05ff)
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x05ff
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <mswsock.h>
+    ], [
+      GUID guid = WSAID_WSARECVMSG;
+      LPFN_WSARECVMSG receive = 0;
+      WSAMSG message;
+      return sizeof(guid) + sizeof(receive) + sizeof(message) +
+        WSA_CMSG_SPACE(sizeof(IN_PKTINFO)) + IP_PKTINFO;
+    ], [pike_cv_fd_recv_packet_info=yes], [pike_cv_fd_recv_packet_info=no])
+  ])
+  if test "$pike_cv_fd_recv_packet_info" = yes; then
+    AC_DEFINE(HAVE_FD_RECV_PACKET_INFO, 1,
+              [Define if fdlib supports receiving UDP packet information.])
+  fi
+fi
 
 AC_CHECK_TYPES([HPCON, LPPROC_THREAD_ATTRIBUTE_LIST, LPSTARTUPINFOEXW,
                 struct winsize],,,[
@@ -3868,6 +3894,113 @@ fi
 
 AC_CHECK_LIB(nsl, gethostbyname)
 AC_CHECK_LIB(rt, nanosleep)
+
+dnl Check the ancillary data API and the fields we use. Some systems
+dnl define packet information socket constants without these structures.
+if test "$ac_cv_header_winsock_h" != yes &&
+   test "$ac_cv_header_sys_socket_h" = yes; then
+  define(PIKE_UDP_PKTINFO_INCLUDES, [
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#if defined(__APPLE__) && !defined(__APPLE_USE_RFC_2292) && !defined(__APPLE_USE_RFC_3542)
+#define __APPLE_USE_RFC_3542 1
+#endif
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#if !defined(CMSG_DATA) || !defined(CMSG_FIRSTHDR) || !defined(CMSG_NXTHDR)
+#error No ancillary data support
+#endif
+#if !defined(CMSG_LEN) && !defined(_CMSG_DATA_ALIGN)
+#error No ancillary data length support
+#endif
+#if !defined(CMSG_SPACE) && !defined(_CMSG_HDR_ALIGN)
+#error No ancillary data alignment support
+#endif
+  ])
+  pike_udp_save_CPPFLAGS="$CPPFLAGS"
+  AC_CACHE_CHECK([for UDP ancillary data], pike_cv_udp_cmsg, [
+    AC_TRY_LINK(PIKE_UDP_PKTINFO_INCLUDES, [
+      struct msghdr msg;
+      msg.msg_control = 0;
+      msg.msg_controllen = 0;
+      return recvmsg(0, &msg, 0);
+    ], [pike_cv_udp_cmsg=yes], [
+      CPPFLAGS="$CPPFLAGS -D__EXTENSIONS__ -D_XPG4_2"
+      AC_TRY_LINK(PIKE_UDP_PKTINFO_INCLUDES, [
+        struct msghdr msg;
+        msg.msg_control = 0;
+        msg.msg_controllen = 0;
+        return recvmsg(0, &msg, 0);
+      ], [pike_cv_udp_cmsg=xpg42], [pike_cv_udp_cmsg=no])
+      CPPFLAGS="$pike_udp_save_CPPFLAGS"
+    ])
+  ])
+  if test "$pike_cv_udp_cmsg" = xpg42; then
+    CPPFLAGS="$CPPFLAGS -D__EXTENSIONS__ -D_XPG4_2"
+    AC_DEFINE(HAVE_UDP_XPG4_2)
+  fi
+
+  define(PIKE_CHECK_UDP_PKTINFO, [
+    AC_CACHE_CHECK([for UDP $1 packet information], pike_cv_udp_$1_pktinfo, [
+      AC_TRY_COMPILE(PIKE_UDP_PKTINFO_INCLUDES, [
+        struct msghdr msg;
+        struct $2 info;
+        msg.msg_control = 0;
+        msg.msg_controllen = 0;
+        return MSG_CTRUNC + $3 + $4 + sizeof(info.$5) + sizeof(info.$6);
+      ], [pike_cv_udp_$1_pktinfo=yes], [pike_cv_udp_$1_pktinfo=no])
+    ])
+    if test "$pike_cv_udp_$1_pktinfo" = yes; then
+      AC_DEFINE($7)
+    fi
+  ])
+  if test "$pike_cv_udp_cmsg" != no; then
+    PIKE_CHECK_UDP_PKTINFO(ipv4, in_pktinfo, IP_PKTINFO, IPPROTO_IP,
+                         ipi_ifindex, ipi_addr, HAVE_UDP_IP_PKTINFO)
+    if test "$pike_cv_udp_ipv4_pktinfo" != yes; then
+      AC_CACHE_CHECK([for the IPv4 IP_RECVIF ancillary data layout],
+                     pike_cv_udp_recvif, [
+        AC_TRY_COMPILE(PIKE_UDP_PKTINFO_INCLUDES[
+#ifndef __sun
+#error IP_RECVIF does not return a Solaris interface index
+#endif
+        ], [return IP_RECVIF + IP_RECVDSTADDR + MSG_CTRUNC;],
+        [pike_cv_udp_recvif=index], [
+          AC_TRY_COMPILE(PIKE_UDP_PKTINFO_INCLUDES[
+#include <net/if_dl.h>
+          ], [
+            struct sockaddr_dl iface;
+            return IP_RECVIF + IP_RECVDSTADDR + MSG_CTRUNC +
+              sizeof(iface.sdl_index);
+          ], [pike_cv_udp_recvif=sockaddr_dl], [pike_cv_udp_recvif=no])
+        ])
+      ])
+      case "$pike_cv_udp_recvif" in
+        index) AC_DEFINE(HAVE_UDP_IP_RECVIF_INDEX) ;;
+        sockaddr_dl) AC_DEFINE(HAVE_UDP_IP_RECVIF_SOCKADDR_DL) ;;
+      esac
+    fi
+    PIKE_CHECK_UDP_PKTINFO(ipv6, in6_pktinfo, IPV6_RECVPKTINFO, IPV6_PKTINFO,
+                         ipi6_ifindex, ipi6_addr, HAVE_UDP_IPV6_PKTINFO)
+    if test "$pike_cv_udp_ipv6_pktinfo" != yes; then
+      PIKE_CHECK_UDP_PKTINFO(ipv6_2292, in6_pktinfo, IPV6_2292PKTINFO,
+                           IPPROTO_IPV6, ipi6_ifindex, ipi6_addr,
+                           HAVE_UDP_IPV6_2292_PKTINFO)
+    fi
+    if test "$pike_cv_udp_ipv4_pktinfo" = yes ||
+       test "$pike_cv_udp_recvif" = index ||
+       test "$pike_cv_udp_recvif" = sockaddr_dl ||
+       test "$pike_cv_udp_ipv6_pktinfo" = yes ||
+       test "$pike_cv_udp_ipv6_2292_pktinfo" = yes; then
+      AC_DEFINE(HAVE_FD_RECV_PACKET_INFO, 1,
+                [Define if fdlib supports receiving UDP packet information.])
+    fi
+  fi
+  CPPFLAGS="$pike_udp_save_CPPFLAGS"
+fi
+
 
 AC_CHECK_LIB(dl, dlopen)
 AC_CHECK_LIB(dld, shl_load)

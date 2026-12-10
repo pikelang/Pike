@@ -4170,7 +4170,7 @@ void f_cond_wait(INT32 args)
   struct pike_cond *c;
   INT_TYPE seconds = 0, nanos = 0;
   struct mutex_wait_unwind mw;
-  ONERROR mw_uwp;
+  ONERROR unwind;
 
   if(threads_disabled)
     Pike_error("Cannot wait for conditions when threads are disabled!\n");
@@ -4222,6 +4222,8 @@ void f_cond_wait(INT32 args)
   key->mut = NULL;
   key->mutex_obj = NULL;
   key->kind = KEY_INITIALIZED;
+  /* Own the mutex reference until it is transferred back to the key. */
+  SET_ONERROR(unwind, do_free_object, mutex_obj);
   co_broadcast(& mut->condition);
 
   if (!c->mutex_obj) {
@@ -4250,7 +4252,6 @@ void f_cond_wait(INT32 args)
   mw.kind = MUTEX_WAIT_COND;
   mw.m = mut;
   mw.key = key;
-  SET_ONERROR(mw_uwp, mutex_wait_unwind, &mw);
   {
     key->kind = KEY_PENDING;
     if ((key->next = mut->key)) {
@@ -4259,6 +4260,8 @@ void f_cond_wait(INT32 args)
     mut->key = key;
     key->mut = mut;
     key->mutex_obj = mutex_obj;
+    UNSET_ONERROR(unwind);
+    SET_ONERROR(unwind, mutex_wait_unwind, &mw);
     while(key->next) {
       SWAP_OUT_CURRENT_THREAD();
       co_wait_interpreter(& mut->condition);
@@ -4267,7 +4270,7 @@ void f_cond_wait(INT32 args)
     }
     key->kind = KEY_EXCLUSIVE;
   }
-  UNSET_ONERROR(mw_uwp);
+  UNSET_ONERROR(unwind);
   mut->num_waiting--;
 
   pop_stack();

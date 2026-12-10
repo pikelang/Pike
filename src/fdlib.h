@@ -79,6 +79,23 @@ PMOD_EXPORT int pike_threads_support_io_interrupts(void);
   (pike_threads_support_io_interrupts() ? fd_CAN_INTERRUPT : 0)
 
 
+#ifdef HAVE_FD_RECV_PACKET_INFO
+struct fd_packet_info {
+  int enabled;
+#ifdef HAVE_WINSOCK_H
+  void (*receiver)(void); /* Private to fdlib. */
+#endif
+};
+
+/* Initialize info to zero for a new socket and copy it when duplicating one. */
+PMOD_EXPORT int fd_set_packet_info(int fd, struct fd_packet_info *info,
+                                   int enable);
+PMOD_EXPORT int fd_recv_packet_info(int fd, const struct fd_packet_info *info,
+                                   char *buffer, int length, int flags,
+                                   PIKE_SOCKADDR *from, unsigned int *ifindex,
+                                   PIKE_SOCKADDR *destination);
+#endif
+
 #ifdef HAVE_WINSOCK_H
 
 #define HAVE_FD_FLOCK
