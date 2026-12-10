@@ -17,9 +17,21 @@ int main()
 #if constant(alarm)
   alarm(60);
 #endif
-  string directory = combine_path(getenv("TMPDIR") || "/tmp",
-    sprintf("pike-inherit-%d-%d", getpid(), random(1000000000)));
-  if (!mkdir(directory)) error("Cannot create test directory.\n");
+  string name = sprintf("pike-inherit-%d-%d", getpid(), random(1000000000));
+  string directory;
+  array(string) mkdir_errors = ({});
+  foreach (({ getenv("TMPDIR"), getenv("TEMP"), getenv("TMP"), getcwd() }),
+           string|zero base) {
+    if (!base || base == "") continue;
+    string candidate = combine_path(base, name);
+    if (mkdir(candidate)) {
+      directory = candidate;
+      break;
+    }
+    mkdir_errors += ({ sprintf("%O: %s", candidate, strerror(errno())) });
+  }
+  if (!directory)
+    error("Cannot create test directory:\n%s\n", mkdir_errors * "\n");
   int passed, failed, sequence;
 
   function test = lambda(string name, mapping(string:string) sources,
