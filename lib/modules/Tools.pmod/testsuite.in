@@ -278,8 +278,11 @@ test_any_equal([[
     " */\n");
   string xml = Tools.AutoDoc.ProcessXML.extractXML(dir + "/t.c", 0, 0, 0,
                                                    ({ "predef::" }));
+  string text = "caf\u00e9 \u03bb";
+  xml = replace(xml, "<p>A ", "<p>" + string_to_utf8(text) + " ");
   xml = Tools.AutoDoc.ProcessXML.moveImages(xml, dir, dir + "/img", 1);
   array res = ({
+    has_value(utf8_to_string(xml), text),
     sort(get_dir(dir + "/img")),
     has_value(xml, "<illustration"),
     sizeof(xml / "<image ") - 1,
@@ -288,7 +291,7 @@ test_any_equal([[
   });
   Stdio.recursive_rm(dir);
   return res;
-]], ({ ({ "predef.f.1.png", "predef.f.2.png", "predef.f.3.gif" }),
+]], ({ 1, ({ "predef.f.1.png", "predef.f.2.png", "predef.f.3.gif" }),
        0, 3, 1, 1 }))
 
 dnl Illustrations always give the same image, and don't change random().
