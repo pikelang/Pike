@@ -805,6 +805,12 @@ o Program.inherit_annotations()
 
 o Protocols.Bittorrent.DHT
 
+o Protocols.HTTP
+
+  Session's asynchronous request methods return a Future when called
+  without callbacks. At the Query level, do_async_method_future() and
+  do_async_proxied_method_future() return a Future for the response headers.
+
 o Protocols.HTTP2
 
 o Regexp.PCRE2

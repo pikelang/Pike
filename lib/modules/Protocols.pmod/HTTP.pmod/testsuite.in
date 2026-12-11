@@ -304,4 +304,81 @@ test_any_equal([[
 
 test_do(add_constant("A"))
 
+test_any_equal([[
+  Stdio.Port port = Stdio.Port();
+  if (!port->bind(0, lambda() {
+    Stdio.File peer = port->accept();
+    string request = "";
+    peer->set_read_callback(lambda(mixed id, string bytes) {
+      request += bytes;
+      int body_offset = search(request, "\r\n\r\n");
+      if (body_offset < 0) return;
+      int size;
+      sscanf(lower_case(request[..body_offset-1]),
+             "%*s\r\ncontent-length: %d", size);
+      if (sizeof(request) < body_offset + 4 + size) return;
+      peer->set_blocking();
+      string method, target;
+      sscanf(request, "%s %s HTTP/", method, target);
+      if (target == "/truncated") {
+        peer->write("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nshort");
+        peer->close();
+      } else {
+        peer->write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n"
+                    "Content-Length: %d\r\nX-Method: %s\r\n\r\n",
+                    sizeof(method), method);
+        call_out(lambda() {
+          if (method != "HEAD") peer->write(method);
+          peer->close();
+        }, 0.02);
+      }
+    });
+  }, "127.0.0.1")) error("Failed to bind HTTP test port.\n");
+
+  string url = "http://" + replace(port->query_address(), " ", ":");
+  object s = Protocols.HTTP.Session();
+  array result = ({});
+  array futures = ({
+    s->async_get_url(url + "/"),
+    s->async_post_url(url + "/", ([ "key": "value" ])),
+    s->async_put_url(url + "/", "data"),
+    s->async_delete_url(url + "/"),
+    s->async_do_method_url("HEAD", url + "/"),
+    s->async_get_url(url + "/truncated"),
+    s->async_get_url("httpu://example.test/"),
+    Protocols.HTTP.do_async_method_future("GET", url + "/"),
+    Protocols.HTTP.do_async_proxied_method_future(
+      url, "", "", "GET", "http://example.test/"),
+  });
+  s->async_get_url(url + "/", 0, 0,
+    lambda(object r) { result += ({ r->data() }); },
+    lambda(object r) { result += ({ "callback failed" }); });
+
+  for (int i = 0; i < 300; i++) {
+    if (sizeof(result) && !sizeof(filter(futures, lambda(object f) {
+      mixed value;
+      mixed failure = catch { value = f->try_get(); };
+      return !failure && undefinedp(value);
+    }))) break;
+    Pike.DefaultBackend(0.01);
+  }
+  foreach (futures, object f) {
+    mixed value;
+    mixed failure = catch { value = f->try_get(); };
+    if (!failure && undefinedp(value))
+      error("HTTP future did not complete.\n");
+  }
+  foreach (futures[..4], object f) {
+    object r = f->get();
+    result += ({ ({ r->status(), r->data() }) });
+  }
+  mixed truncated = catch { futures[5]->get(); };
+  mixed invalid = catch { futures[6]->get(); };
+  return result + ({ objectp(truncated) && !!truncated->con->errno,
+                     !!invalid, futures[7]->get()->status,
+                     futures[8]->get()->status });
+]], ({ "GET", ({ 404, "GET" }), ({ 404, "POST" }), ({ 404, "PUT" }),
+       ({ 404, "DELETE" }), ({ 404, "" }),
+       1, 1, 404, 404 }))
+
 END_MARKER
