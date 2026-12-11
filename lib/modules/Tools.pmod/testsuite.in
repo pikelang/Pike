@@ -267,9 +267,14 @@ test_any_equal([[
   Stdio.recursive_rm(dir);
   mkdir(dir);
   mkdir(dir + "/img");
+  mkdir(dir + "/assets");
+  Stdio.write_file(dir + "/draw.pike",
+    "object draw() { return Image.Image(3, 2, 255, 0, 0); }\n");
   Stdio.write_file(dir + "/t.c",
     "/*! @decl void f()\n"
-    " *! A @illustration{ return Image.Image(3, 2, 255, 0, 0); @} and\n"
+    " *! A @illustration{\n"
+    " *!   return compile_file(fix_source_path(\"draw.pike\"))()->draw();\n"
+    " *! @} and\n"
     " *! @illustration{\n"
     " *!   return ([ \"image\": Image.Image(4, 4),\n"
     " *!             \"alpha\": Image.Image(4, 4, 255, 255, 255) ]);\n"
@@ -280,7 +285,8 @@ test_any_equal([[
                                                    ({ "predef::" }));
   string text = "caf\u00e9 \u03bb";
   xml = replace(xml, "<p>A ", "<p>" + string_to_utf8(text) + " ");
-  xml = Tools.AutoDoc.ProcessXML.moveImages(xml, dir, dir + "/img", 1);
+  xml = Tools.AutoDoc.ProcessXML.moveImages(xml, dir, dir + "/img", 1,
+                                             dir + "/assets");
   array res = ({
     has_value(utf8_to_string(xml), text),
     sort(get_dir(dir + "/img")),
