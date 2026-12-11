@@ -1144,6 +1144,9 @@ o Process.Process
 
 o Protocols.DNS
 
+  - Async clients can return futures for raw and generic DNS queries.
+    The shared client exposes async_query() and async_generic_query().
+
   - Protocols.DNS now supports encoding and decoding CAA RRs.
 
   - Classes derived from Protocols.DNS.server may now override

@@ -90,4 +90,100 @@ test_any([[
 ]], 3)
 ]])
 
+test_any_equal([[
+  class Resolver {
+    inherit Protocols.DNS.async_client;
+
+    protected void create(void|string|array(string) servers,
+                          void|string|array(string) domains) {}
+
+    Request do_query(string domain, int cl, int type,
+        function(string, mapping, __unknown__ ... : void) callback,
+        mixed ... args)
+    {
+      mapping reply;
+      switch (domain) {
+      case "startup.example.":
+        error("Unable to start DNS request.\n");
+      case "empty.example.":
+        reply = ([ "rcode": Protocols.DNS.NXDOMAIN, "an": ({}) ]);
+        break;
+      case "refused.example.":
+        reply = ([ "rcode": Protocols.DNS.REFUSED, "an": ({}) ]);
+        break;
+      case "answer.example.":
+        reply = ([ "rcode": Protocols.DNS.NOERROR, "an": ({
+          type == Protocols.DNS.T_AAAA ? ([ "aaaa": "2001:db8::1" ]) :
+                                        ([ "a": "192.0.2.1" ])
+        }) ]);
+        break;
+      }
+      call_out(callback, 0, domain, reply, @args);
+      return UNDEFINED;
+    }
+  }
+  object resolver = Resolver();
+  object dns = master()->resolv("Protocols.DNS");
+  object previous = dns->global_async_client;
+  object raw, generic;
+  mixed err = catch {
+    dns->global_async_client = resolver;
+    raw = Protocols.DNS.async_query("refused.example.", Protocols.DNS.C_IN,
+                                   Protocols.DNS.T_A);
+    generic = Protocols.DNS.async_generic_query("aaaa", "answer.example.");
+  };
+  dns->global_async_client = previous;
+  if (err) throw(err);
+  object empty = resolver->generic_query("a", "empty.example.");
+  object denied = resolver->generic_query("a", "refused.example.");
+  object missing = resolver->generic_query("aaaa", "timeout.example.");
+  object absent = resolver->do_query_future("timeout.example.",
+                          Protocols.DNS.C_IN, Protocols.DNS.T_TXT);
+  object startup = resolver->generic_query("a", "startup.example.");
+  object unsupported = resolver->generic_query("bogus", "answer.example.");
+  for (int i = 0; i < 10; i++) Pike.DefaultBackend(0.001);
+  return ({ raw->try_get()->rcode, generic->try_get(), empty->try_get(),
+            !!catch { denied->try_get(); }, !!catch { missing->try_get(); },
+            !!catch { absent->try_get(); }, !!catch { startup->try_get(); },
+            !!catch { unsupported->try_get(); } });
+]], ({ Protocols.DNS.REFUSED, ({ "2001:db8::1", "192.0.2.1" }), ({}),
+        1, 1, 1, 1, 1 }))
+
+test_any([[
+  class UnboundResolver {
+    inherit Protocols.DNS.async_client;
+
+    int fail_query;
+    int reserved;
+
+    protected void create(void|string|array(string) servers,
+                          void|string|array(string) domains) {
+      nameservers = ({ "127.0.0.1" });
+    }
+
+    string low_mkquery(int id, string domain, int cl, int type) {
+      reserved = !!requests[id];
+      if (fail_query) error("Unable to build DNS query.\n");
+      return ::low_mkquery(id, domain, cl, type);
+    }
+  }
+  UnboundResolver resolver = UnboundResolver();
+  resolver->fail_query = 1;
+  object future = resolver->do_query_future("example.test.",
+                      Protocols.DNS.C_IN, Protocols.DNS.T_A);
+  mixed failure = catch { future->try_get(); };
+  if (!resolver->reserved || sizeof(resolver->requests)) return 1;
+  if (!failure || !has_value(describe_error(failure), "Unable to build"))
+    return 2;
+
+  resolver->fail_query = 0;
+  future = resolver->do_query_future("example.test.",
+                      Protocols.DNS.C_IN, Protocols.DNS.T_A);
+  failure = catch { future->try_get(); };
+  if (!failure || !has_value(describe_error(failure), "UDP: not open"))
+    return 3;
+  if (sizeof(resolver->requests)) return 4;
+  return has_value(column(call_out_info(), 2), resolver->retry) ? 5 : 0;
+]], 0)
+
 END_MARKER
