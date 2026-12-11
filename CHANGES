@@ -2001,6 +2001,9 @@ o System.Memory and Stdio.Buffer
   System.Memory object preserves the memory until the last buffer stops
   using it, at which point it is released.
 
+o Shared views of storage allocated by Stdio.Buffer defer explicit
+  destruction of the original owner until the last view is destroyed.
+
 o Thread
 
   - interrupt() now passes along the supplied message.

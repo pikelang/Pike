@@ -97,6 +97,10 @@ PIKECLASS Buffer
     PIKE_MAP_VARIABLE_SIZED("__output", OFFSETOF(Buffer_struct, b.output),
                       PIKE_SIZEOF_MEMBER(Buffer_struct, b.output),
 		      tMix, PIKE_T_MIXED, ID_PRIVATE|ID_HIDDEN|ID_PROTECTED);
+    PIKE_MAP_VARIABLE_SIZED("__view_owner",
+                      OFFSETOF(Buffer_struct, b.view_owner),
+                      PIKE_SIZEOF_MEMBER(Buffer_struct, b.view_owner),
+                      tObj, PIKE_T_OBJECT, ID_PRIVATE|ID_HIDDEN|ID_PROTECTED);
   }
 
 #undef THIS
@@ -642,6 +646,14 @@ PIKECLASS Buffer
           parent = io->source.parent;
           /* FALLTHROUGH */
         default:
+          /* Pin the original owner. Growth may move the backing storage
+           * to a private object. Keep the pin until the view exits, so
+           * moving or detaching it cannot run a pending destructor.
+           */
+          to->view_owner = io->sourcetype == PIKE_T_RING ?
+                           io->view_owner : io->this;
+          add_ref(to->view_owner);
+          object_inhibit_destruct(to->view_owner);
           to->sourcetype = PIKE_T_RING;
           to->source.parent = parent;
           to->child = parent->child;
@@ -2261,7 +2273,8 @@ PIKECLASS Buffer
    *! points into the old one.
    *!
    *! @note
-   *!  As long as the subbuffer exists the main buffer is locked in memory.
+   *!  A shared view of storage allocated by this buffer delays explicit
+   *!  destruction of the original owner until the view is destroyed.
    *!
    *!  Usually this is OK, since it often represents something that
    *!  should be parsed before the next whatever is extracted from
@@ -2291,8 +2304,9 @@ PIKECLASS Buffer
    *!
    *! By default, the new buffer shares storage with this buffer. The
    *! contents remain valid after this buffer is read, extended, or
-   *! released. Do not explicitly destruct the parent while a shared
-   *! view is in use. Set @[copy] to make an independent copy instead.
+   *! released. A shared view of storage allocated by this buffer delays
+   *! explicit destruction of the original owner until the view is
+   *! destroyed. Set @[copy] to make an independent copy instead.
    */
   PIKEFUN Buffer peek_buffer( int(0..) bytes, int(0..)|void offset,
                              int|void copy )
@@ -3145,6 +3159,9 @@ PIKECLASS Buffer
 
   EXIT {
     Buffer *this = THIS;
+    struct object *owner = this->view_owner;
+
+    this->view_owner = NULL;
     io_unlink_external_storage( this );
     if( this->error_mode ) {
       free_program( this->error_mode );
@@ -3152,6 +3169,10 @@ PIKECLASS Buffer
     }
     if( this->allocated )
       free( this->buffer );
+    if (owner) {
+      object_permit_destruct(owner);
+      free_object(owner);
+    }
   }
 
 

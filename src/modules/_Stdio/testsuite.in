@@ -680,6 +680,33 @@ test_any([[
 ]], 0)
 
 test_any([[
+  class Owner {
+    inherit Stdio.Buffer;
+    function(void:void) on_destruct;
+    protected void _destruct(int reason) { on_destruct(); }
+  }
+  Owner b = Owner(8);
+  int destroyed = 0;
+  b->on_destruct = lambda() { destroyed++; };
+  b->add("abcdef");
+  Stdio.Buffer read_view = b->read_buffer(2);
+  Stdio.Buffer peek_view = b->peek_buffer(2);
+  Stdio.Buffer copy = b->peek_buffer(2, 0, 1);
+  if (!destruct(b) || destroyed || !objectp(b)) return 1;
+  b->add("x" * 256);
+  if (destroyed || (string)read_view != "ab" || (string)peek_view != "cd")
+    return 2;
+  Stdio.Buffer nested = peek_view->peek_buffer(2);
+  peek_view->add("!");
+  if (destroyed || (string)peek_view != "cd!") return 3;
+  destruct(read_view);
+  destruct(peek_view);
+  if (destroyed || (string)nested != "cd") return 4;
+  destruct(nested);
+  return destroyed == 1 && !objectp(b) && (string)copy == "cd" ? 0 : 5;
+]], 0)
+
+test_any([[
   Stdio.Buffer a = Stdio.Buffer("buffer 1");
   Stdio.Buffer b = Stdio.Buffer("buffer 2");
 

@@ -23,6 +23,8 @@ struct _Buffer
 #ifdef PIKE_DEBUG
   INT_TYPE num_malloc, num_move; /* debug mainly, for testsuite*/
 #endif
+
+  struct object *view_owner; /* Explicit destruction is pinned until exit. */
 };
 
 struct rewind_to {
