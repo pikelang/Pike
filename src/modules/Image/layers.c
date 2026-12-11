@@ -35,331 +35,331 @@
  *! @xml{<table cellspacing='0' cellpadding='1'>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}top layer@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("top");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("top", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}bottom layer@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("bottom");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("bottom", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}normal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("normal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("normal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L applied with alpha: D=(L*aL+S*(1-aL)*aS) / (aL+(1-aL)*aS), aD=(aL+(1-aL)*aS)@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}add@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("add");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("add", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L+S applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}subtract@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("subtract");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("subtract", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=S-L applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}multiply@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("multiply");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("multiply", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=S*L applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}divide@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("divide");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("divide", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=S/L applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}negdivide@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("negdivide");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("negdivide", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=1.0-S/L applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}modulo@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("modulo");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("modulo", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=S%L applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}invsubtract@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("invsubtract");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("invsubtract", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L-S applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}invdivide@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("invdivide");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("invdivide", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L/S applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}invmodulo@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("invmodulo");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("invmodulo", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L%S applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}imultiply@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("imultiply");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("imultiply", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=(1-L)*S applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}idivide@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("idivide");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("idivide", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=S/(1-L) applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}invidivide@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("invidivide");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("invidivide", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L/(1-S) applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}difference@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("difference");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("difference", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=abs(L-S) applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}max@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("max");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("max", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=max(L,S) applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}min@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("min");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("min", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=min(L,S) applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}bitwise_and@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("bitwise_and");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("bitwise_and", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L&S applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}bitwise_or@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("bitwise_or");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("bitwise_or", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L|S applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}bitwise_xor@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("bitwise_xor");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("bitwise_xor", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=L^S applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}replace@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("replace");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("replace", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=(L*aL+S*(1-aL)*aS) / (aL+(1-aL)*aS), aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}red@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("red");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("red", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dr=(Lr*aLr+Sr*(1-aLr)*aSr) / (aLr+(1-aLr)*aSr), Dgb=Sgb, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}green@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("green");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("green", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dg=(Lg*aLg+Sg*(1-aLg)*aSg) / (aLg+(1-aLg)*aSg), Drb=Srb, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}blue@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("blue");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("blue", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Db=(Lb*aLb+Sb*(1-aLb)*aSb) / (aLb+(1-aLb)*aSb), Drg=Srg, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hardlight@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hardlight");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hardlight", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Like photoshop hardlight layer mode, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}replace_hsv@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("replace_hsv");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("replace_hsv", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dhsv=Lhsv apply with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hue@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hue");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hue", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dh=Lh apply with alpha, Dsv=Lsv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}saturation@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("saturation");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("saturation", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Ds=Ls apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}value@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("value");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("value", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dv=Lv apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}color@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("color");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("color", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dhs=Lhs apply with alpha, Dv=Lv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}value_mul@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("value_mul");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("value_mul", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dv=Lv*Sv apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}darken@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("darken");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("darken", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dv=min(Lv,Sv) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}lighten@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("lighten");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("lighten", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dv=max(Lv,Sv) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}saturate@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("saturate");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("saturate", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Ds=max(Ls,Ss) apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}desaturate@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("desaturate");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("desaturate", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Ds=min(Ls,Ss) apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_replace@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_replace");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_replace", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dhls=Lhls apply with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_hue@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_hue");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_hue", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dh=Lh apply with alpha, Dsv=Lsv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_saturation@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_saturation");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_saturation", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Ds=Ls apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lightness@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_lightness");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_lightness", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dl=Ll apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_color@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_color");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_color", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dhs=Lhs apply with alpha, Dl=Ll, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lightness_mul@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_lightness_mul");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_lightness_mul", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dl=Ll*Sl apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_darken@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_darken");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_darken", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dl=min(Ll,Sl) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lighten@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_lighten");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_lighten", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Dl=max(Ll,Sl) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_saturate@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_saturate");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_saturate", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Ds=max(Ls,Ss) apply with alpha, Dhl=Lhl, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_desaturate@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("hls_desaturate");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("hls_desaturate", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}Ds=min(Ls,Ss) apply with alpha, Dhl=Lhl, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}dissolve@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("dissolve");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("dissolve", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}i=random 0 or 1, D=i?L:S, aD=i+aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}behind@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("behind");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("behind", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=(S*aS+L*(1-aS)*aL) / (aS+(1-aS)*aL), aD=(aS+(1-aS)*aL); simply swap S and L@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}erase@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("erase");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("erase", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}D=S, aD=aS*(1-aL)@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}screen@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("screen");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("screen", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}1-(1-S)*(1-L) applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}overlay@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("overlay");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("overlay", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}(1-(1-a)*(1-b)-a*b)*a+a*b applied with alpha, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}burn_alpha@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("burn_alpha");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("burn_alpha", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}aD=aL+aS applied with alpha, D=L+S; experimental, may change or be removed@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("equal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("equal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L==S, 0 otherwise, apply with alpha@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}not_equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("not_equal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("not_equal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L!=S, 0 otherwise, apply with alpha@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}less@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("less");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("less", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L<S, 0 otherwise, apply with alpha@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}more@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("more");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("more", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L>S, 0 otherwise, apply with alpha@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}less_or_equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("less_or_equal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("less_or_equal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L<=S, 0 otherwise, apply with alpha@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}more_or_equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("more_or_equal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("more_or_equal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}each channel D=max if L>=S, 0 otherwise, apply with alpha@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}logic_equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("logic_equal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("logic_equal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if L==S, black and transparent otherwise@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}logic_not_equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("logic_not_equal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("logic_not_equal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if any L!=S, black and transparent otherwise@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_less@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("logic_strict_less");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("logic_strict_less", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L<S, black and transparent otherwise@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_more@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("logic_strict_more");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("logic_strict_more", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L>S, black and transparent otherwise@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_less_equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("logic_strict_less_equal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("logic_strict_less_equal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L<=S, black and transparent otherwise@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}logic_strict_more_equal@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
- *!   return compile_file(fix_image_path("layer_modes.pike"))()->
- *!     render("logic_strict_more_equal");
+ *!   return compile_file(fix_source_path("layer_modes.pike"))()->
+ *!     render("logic_strict_more_equal", load("circle50.pnm"), lena());
  *! @}@xml{</td><td align='left' valign='center'>@}logic: D=white and opaque if all L>=S, black and transparent otherwise@xml{</td></tr>@}
  *! @xml{</table>@}
  */

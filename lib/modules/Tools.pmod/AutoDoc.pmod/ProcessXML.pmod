@@ -255,10 +255,17 @@ protected constant illustration_template = #"// Illustration.
 
   // The directory with the images used by illustrations.
   protected string image_dir;
+  protected string source_dir;
 
-  protected void create(string dir)
+  protected void create(string image_path, string source_path)
   {
-    image_dir = dir;
+    image_dir = image_path;
+    source_dir = source_path;
+  }
+
+  string fix_source_path(string name)
+  {
+    return combine_path(source_dir, name);
   }
 
   string fix_image_path(string name)
@@ -361,6 +368,8 @@ protected array(string) encode_illustration(mixed res)
 //!   The code can use @expr{lena()@} to get a test image, and
 //!   @expr{load()@}, @expr{load_layer()@} and
 //!   @expr{fix_image_path()@} to access images in @[imageDir].
+//!   Use @expr{fix_source_path()@} to find helper files beside the
+//!   documented source file.
 //!   @expr{indices()@} and @expr{values()@} of @[Image.Color] are
 //!   sorted on the color name.
 //!
@@ -374,6 +383,9 @@ protected array(string) encode_illustration(mixed res)
 //! @param where
 //!   Name of the illustration, used in error messages.
 //!
+//! @param sourceDir
+//!   The directory of the documented source file. Defaults to @[imageDir].
+//!
 //! @returns
 //!   Returns an array with the encoded image and the file name
 //!   extension for its format.
@@ -382,7 +394,7 @@ protected array(string) encode_illustration(mixed res)
 //!   Throws an error with the compiler messages if the code can't be
 //!   compiled, and if the code fails or doesn't return an image.
 array(string) makeIllustration(string code, string imageDir,
-                               string|void where)
+                               string|void where, string|void sourceDir)
 {
   where = where || "illustration";
   IllustrationHandler handler = IllustrationHandler();
@@ -405,7 +417,7 @@ array(string) makeIllustration(string code, string imageDir,
                          code + "\n;\n  }\n", where, handler);
     };
   mixed run_err = !err && p && catch {
-      res = encode_illustration(p(imageDir)->render());
+      res = encode_illustration(p(imageDir, sourceDir || imageDir)->render());
     };
   foreach (saved; string name; mixed val)
     add_constant(name, val);
@@ -469,7 +481,8 @@ string moveImages(string docXMLFile,
   array(int) docgroupcounters = ({}); // docgroup on top level is impossible
   string cwd = getcwd();
   string position = "";
-  illustrationDir = combine_path(cwd, illustrationDir || imageSourceDir);
+  string sourceDir = combine_path(cwd, imageSourceDir);
+  illustrationDir = combine_path(cwd, illustrationDir || sourceDir);
   SimpleNode n;
   mixed err = catch {
       n = simple_parse_input(docXMLFile)->get_first_element();
@@ -580,7 +593,8 @@ string moveImages(string docXMLFile,
             if (sizeof(position))
               where += " (documentation at " + position + ")";
             [string data, string formatExt] =
-              makeIllustration(n->value_of_node(), illustrationDir, where);
+              makeIllustration(n->value_of_node(), illustrationDir, where,
+                               sourceDir);
             string destFilename = imageDestDir + "/" + canonicalName
               + "." + formatExt;
             if (!quiet)

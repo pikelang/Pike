@@ -267,9 +267,14 @@ test_any_equal([[
   Stdio.recursive_rm(dir);
   mkdir(dir);
   mkdir(dir + "/img");
+  mkdir(dir + "/assets");
+  Stdio.write_file(dir + "/draw.pike",
+    "object draw() { return Image.Image(3, 2, 255, 0, 0); }\n");
   Stdio.write_file(dir + "/t.c",
     "/*! @decl void f()\n"
-    " *! A @illustration{ return Image.Image(3, 2, 255, 0, 0); @} and\n"
+    " *! A @illustration{\n"
+    " *!   return compile_file(fix_source_path(\"draw.pike\"))()->draw();\n"
+    " *! @} and\n"
     " *! @illustration{\n"
     " *!   return ([ \"image\": Image.Image(4, 4),\n"
     " *!             \"alpha\": Image.Image(4, 4, 255, 255, 255) ]);\n"
@@ -278,8 +283,12 @@ test_any_equal([[
     " */\n");
   string xml = Tools.AutoDoc.ProcessXML.extractXML(dir + "/t.c", 0, 0, 0,
                                                    ({ "predef::" }));
-  xml = Tools.AutoDoc.ProcessXML.moveImages(xml, dir, dir + "/img", 1);
+  string text = "caf\u00e9 \u03bb";
+  xml = replace(xml, "<p>A ", "<p>" + string_to_utf8(text) + " ");
+  xml = Tools.AutoDoc.ProcessXML.moveImages(xml, dir, dir + "/img", 1,
+                                             dir + "/assets");
   array res = ({
+    has_value(utf8_to_string(xml), text),
     sort(get_dir(dir + "/img")),
     has_value(xml, "<illustration"),
     sizeof(xml / "<image ") - 1,
@@ -288,7 +297,7 @@ test_any_equal([[
   });
   Stdio.recursive_rm(dir);
   return res;
-]], ({ ({ "predef.f.1.png", "predef.f.2.png", "predef.f.3.gif" }),
+]], ({ 1, ({ "predef.f.1.png", "predef.f.2.png", "predef.f.3.gif" }),
        0, 3, 1, 1 }))
 
 dnl Illustrations always give the same image, and don't change random().
