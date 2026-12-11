@@ -2679,7 +2679,7 @@ PMOD_EXPORT int fd_set_packet_info(int fd, struct fd_packet_info *info,
     break;
 #endif
   default:
-    errno = EAFNOSUPPORT;
+    set_errno_from_win32_error(WSAEAFNOSUPPORT);
     return -1;
   }
 

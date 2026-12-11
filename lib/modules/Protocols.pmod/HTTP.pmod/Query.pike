@@ -562,10 +562,7 @@ void async_fetch_read(mixed dummy,string data)
    }
 }
 
-// This function is "liberal in what it receives" because it has no
-// real way to inform the user of errors in the chunked encoding sent
-// by the server. Except for calling the callback and have ->data() be
-// the messenger...
+// Untimed fetches leave chunk decoding errors to data().
 void async_fetch_read_chunked(mixed dummy, string data) {
     TOUCH_TIMEOUT_WATCHDOG();
     int np = -1, f;
@@ -586,6 +583,11 @@ OUTER: while (sizeof(buf) > cpos) {
 		    }
 		    continue OUTER;
 		}
+                if (request_fail) {
+                    close_connection();
+                    low_async_failed(System.EIO);
+                    return;
+                }
 		break;
 	    }
 	    return;
@@ -601,6 +603,14 @@ OUTER: while (sizeof(buf) > cpos) {
 void async_fetch_close()
 {
    DBG("-> close\n");
+   if (request_fail && !is_empty_response() &&
+       (lower_case(headers["transfer-encoding"]) == "chunked" ||
+        (has_index(headers, "content-length") &&
+         sizeof(buf)-datapos < (int)headers["content-length"]))) {
+     close_connection();
+     low_async_failed(errno || System.EIO);
+     return;
+   }
    close_connection();
    remove_async_timeout();
    REMOVE_MAXTIME_CALL_OUT();

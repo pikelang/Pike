@@ -293,7 +293,9 @@ class Request
       // clear callbacks for possible garbation of this Request object
       con->set_callbacks(0,0);
 
-      if (data_callback)
+      if (data_callback && fail_callback)
+         con->timed_async_fetch(lambda(Query q) { async_data(); }, async_fail);
+      else if (data_callback)
 	 con->async_fetch(async_data); // start data downloading
       else
 	 extra_callback_arguments=0; // to allow garb
@@ -316,8 +318,10 @@ class Request
       // clear callbacks for possible garbation of this Request object
       con->set_callbacks(0,0);
 
-      if (data_callback) data_callback(@extra_callback_arguments);
-      extra_callback_arguments=0; // clear references there too
+      array eca = extra_callback_arguments;
+      function|zero dc = data_callback;
+      set_callbacks(0,0,0);
+      if (dc) dc(@eca);
    }
 
    void wait_for_connection(function callback,mixed ...args)
@@ -896,11 +900,11 @@ string post_url_data(URL url,
 // ================================================================
 // async operation
 
-Request async_do_method_url(string method,
+variant Request async_do_method_url(string method,
 			    URL url,
-			    void|mapping query_variables,
-			    void|string|mapping data,
-			    void|mapping extra_headers,
+                            void|zero|mapping query_variables,
+                            void|zero|string|mapping data,
+                            void|zero|mapping extra_headers,
 			    function|zero callback_headers_ok,
 			    function|zero callback_data_ok,
 			    function|zero callback_fail,
@@ -928,32 +932,62 @@ Request async_do_method_url(string method,
    return p;
 }
 
+//! Send an HTTP request and fulfill the future with the @[Request] once
+//! its response body has been fetched. HTTP error statuses are delivered
+//! as responses. A transport failure rejects with the failed @[Request],
+//! and an exception starting the request rejects with that exception.
+//! The backend must be running.
+//!
+//! @seealso
+//!   @[async_get_url()], @[async_post_url()], @[async_put_url()],
+//!   @[async_delete_url()]
+variant Concurrent.Future(<Request>) async_do_method_url(
+   string method, URL url, void|zero|mapping query_variables,
+   void|zero|string|mapping data, void|zero|mapping extra_headers)
+{
+   Concurrent.Promise(<Request>) promise = Concurrent.Promise(<Request>)();
+   mixed failure = catch {
+      async_do_method_url(method, url, query_variables, data, extra_headers,
+                          0, promise->try_success, promise->try_failure, ({}));
+   };
+   if (failure) promise->try_failure(failure);
+   return promise->future();
+}
 
 //! @decl Request async_get_url(URL url,@
-//! 			    void|mapping query_variables,@
+//! 			    void|zero|mapping query_variables,@
 //! 			    function|zero callback_headers_ok,@
 //! 			    function|zero callback_data_ok,@
 //! 			    function|zero callback_fail,@
 //! 			    mixed... callback_arguments)
 //! @decl Request async_put_url(URL url,@
-//! 			    void|string file,@
-//! 			    void|mapping query_variables,@
+//! 			    void|zero|string file,@
+//! 			    void|zero|mapping query_variables,@
 //! 			    function|zero callback_headers_ok,@
 //! 			    function|zero callback_data_ok,@
 //! 			    function|zero callback_fail,@
 //! 			    mixed... callback_arguments)
 //! @decl Request async_delete_url(URL url,@
-//! 			       void|mapping query_variables,@
+//! 			       void|zero|mapping query_variables,@
 //! 			       function|zero callback_headers_ok,@
 //! 			       function|zero callback_data_ok,@
 //! 			       function|zero callback_fail,@
 //! 			       mixed... callback_arguments)
 //! @decl Request async_post_url(URL url,@
-//! 			     mapping query_variables,@
+//! 			     mapping|string|zero query_variables,@
 //! 			     function|zero callback_headers_ok,@
 //! 			     function|zero callback_data_ok,@
 //! 			     function|zero callback_fail,@
 //! 			     mixed... callback_arguments)
+//! @decl Concurrent.Future(<Request>) async_get_url(URL url,@
+//!                                   void|zero|mapping query_variables)
+//! @decl Concurrent.Future(<Request>) async_put_url(URL url,@
+//!                                   void|zero|string file,@
+//!                                   void|zero|mapping query_variables)
+//! @decl Concurrent.Future(<Request>) async_delete_url(URL url,@
+//!                                   void|zero|mapping query_variables)
+//! @decl Concurrent.Future(<Request>) async_post_url(URL url,@
+//!                                   void|zero|mapping|string query_variables)
 //!
 //! 	Sends a HTTP GET, POST, PUT or DELETE request to the server in
 //!     the URL asynchroneously, and call the corresponding callbacks
@@ -970,10 +1004,11 @@ Request async_do_method_url(string method,
 //!	@[callback_fail] is called when the HTTP request has failed,
 //!	on a TCP/IP or DNS level, or has received a forced timeout.
 //!
-//!	The created Request object is returned.
+//!	The callback forms return the created @[Request]. With the callbacks
+//!	omitted, the methods return a future. See @[async_do_method_url()].
 
-Request async_get_url(URL url,
-		      void|mapping query_variables,
+variant Request async_get_url(URL url,
+                      void|zero|mapping query_variables,
 		      function|zero callback_headers_ok,
 		      function|zero callback_data_ok,
 		      function|zero callback_fail,
@@ -984,9 +1019,9 @@ Request async_get_url(URL url,
 			      callback_fail,callback_arguments);
 }
 
-Request async_put_url(URL url,
-		      void|string file,
-		      void|mapping query_variables,
+variant Request async_put_url(URL url,
+                      void|zero|string file,
+                      void|zero|mapping query_variables,
 		      function|zero callback_headers_ok,
 		      function|zero callback_data_ok,
 		      function|zero callback_fail,
@@ -997,8 +1032,8 @@ Request async_put_url(URL url,
 			      callback_fail,callback_arguments);
 }
 
-Request async_delete_url(URL url,
-			 void|mapping query_variables,
+variant Request async_delete_url(URL url,
+                         void|zero|mapping query_variables,
 			 function|zero callback_headers_ok,
 			 function|zero callback_data_ok,
 			 function|zero callback_fail,
@@ -1009,8 +1044,8 @@ Request async_delete_url(URL url,
 			      callback_fail,callback_arguments);
 }
 
-Request async_post_url(URL url,
-		       mapping|string query_variables,
+variant Request async_post_url(URL url,
+                       mapping|string|zero query_variables,
 		       function|zero callback_headers_ok,
 		       function|zero callback_data_ok,
 		       function|zero callback_fail,
@@ -1019,6 +1054,30 @@ Request async_post_url(URL url,
    return async_do_method_url("POST", url, 0, query_variables, 0,
 			      callback_headers_ok,callback_data_ok,
 			      callback_fail,callback_arguments);
+}
+
+variant Concurrent.Future(<Request>) async_get_url(
+   URL url, void|zero|mapping query_variables)
+{
+   return async_do_method_url("GET", url, query_variables);
+}
+
+variant Concurrent.Future(<Request>) async_put_url(
+   URL url, void|zero|string file, void|zero|mapping query_variables)
+{
+   return async_do_method_url("PUT", url, query_variables, file);
+}
+
+variant Concurrent.Future(<Request>) async_delete_url(
+   URL url, void|zero|mapping query_variables)
+{
+   return async_do_method_url("DELETE", url, query_variables);
+}
+
+variant Concurrent.Future(<Request>) async_post_url(
+   URL url, void|zero|mapping|string query_variables)
+{
+   return async_do_method_url("POST", url, 0, query_variables);
 }
 
 // ----------------------------------------------------------------

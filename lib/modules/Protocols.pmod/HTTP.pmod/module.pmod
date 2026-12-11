@@ -642,6 +642,64 @@ void do_async_proxied_method(string|Standards.URI proxy,
   do_async_method(method, url, query_variables, proxy_headers, con, data);
 }
 
+private Concurrent.Future(<.Query>) async_query_future(
+    .Query con, function(.Query:void) start)
+{
+  Concurrent.Promise(<.Query>) promise = Concurrent.Promise(<.Query>)();
+  con->set_callbacks(lambda(.Query query) {
+    query->set_callbacks(0, 0);
+    promise->try_success(query);
+  }, lambda(.Query query) {
+    query->set_callbacks(0, 0);
+    promise->try_failure(query);
+  });
+  mixed failure = catch { start(con); };
+  if (failure) {
+    con->set_callbacks(0, 0);
+    promise->try_failure(failure);
+  }
+  return promise->future();
+}
+
+//! Like @[do_async_method()], but return a future that fulfills with the
+//! @[Query] when the response headers are available, regardless of HTTP
+//! status. The backend must be running.
+//!
+//! The future rejects with the failed @[Query] on transport failure or
+//! with the exception if starting the request throws.
+//!
+//! If @[con] is omitted, a new @[Query] is created. If provided, its
+//! callbacks are replaced. Use @[Session.async_do_method_url()] to fetch
+//! the body asynchronously as well.
+//!
+//! @seealso
+//!   @[do_async_proxied_method_future()]
+Concurrent.Future(<.Query>) do_async_method_future(
+    string method, string|Standards.URI url,
+    void|mapping(string:int|string|array(string)) query_variables,
+    void|mapping(string:string|array(string)|int) request_headers,
+    void|.Query con, void|string data)
+{
+  return async_query_future(con || .Query(), lambda(.Query query) {
+    do_async_method(method, url, query_variables, request_headers, query, data);
+  });
+}
+
+//! Like @[do_async_proxied_method()], but return a future with the same
+//! completion and failure behavior as @[do_async_method_future()].
+Concurrent.Future(<.Query>) do_async_proxied_method_future(
+    string|Standards.URI proxy, string user, string password,
+    string method, string|Standards.URI url,
+    void|mapping(string:int|string|array(string)) query_variables,
+    void|mapping(string:string|array(string)|int) request_headers,
+    void|.Query con, void|string data)
+{
+  return async_query_future(con || .Query(), lambda(.Query query) {
+    do_async_proxied_method(proxy, user, password, method, url, query_variables,
+                           request_headers, query, data);
+  });
+}
+
 //! Sends a HTTP GET request to the server in the URL and returns the
 //! created and initialized @[Query] object. @expr{0@} is returned
 //! upon failure. If a query object having

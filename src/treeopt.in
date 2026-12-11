@@ -1295,6 +1295,37 @@ F_FOREACH(F_FOREACH_VAL_LVAL(0 = +, -), 1):
 //   }
 //   ;
 
+// Replace integer division and remainder by powers of two with
+// a right shift and a mask, respectively. Leave division by one
+// alone since a shift by zero can preserve UNDEFINED.
+F_APPLY(
+  0 = F_CONSTANT
+    [TYPEOF($$->u.sval) == T_FUNCTION]
+    [SUBTYPEOF($$->u.sval) == FUNCTION_BUILTIN]
+    [$$->u.sval.u.efun->function == f_divide ||
+     $$->u.sval.u.efun->function == f_mod],
+  F_ARG_LIST(
+    1 = +[ $$->type && pike_types_le($$->type, int_type_string, 0, 0) ],
+    F_ARG_LIST(
+      2 = F_CONSTANT
+        [TYPEOF($$->u.sval) == T_INT] [$$->u.sval.u.integer > 1]
+        [!($$->u.sval.u.integer & ($$->u.sval.u.integer - 1))],
+      -
+    )
+  )
+):
+{
+  INT_TYPE divisor = $2->u.sval.u.integer;
+  if ($0->u.sval.u.efun->function == f_divide) {
+    int shift = 0;
+    while ((divisor >>= 1)) shift++;
+    $$ = mkopernode("`>>", $1, mkintnode(shift));
+  } else {
+    $$ = mkopernode("`&", $1, mkintnode(divisor - 1));
+  }
+}
+;
+
 // foreach(str/"x", ...)
 //   ==>
 // foreach(String.SplitIterator(<typeof(str)>)(str, 'x'), ...)

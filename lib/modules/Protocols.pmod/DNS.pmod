@@ -2080,14 +2080,29 @@ class async_client
     for(int e=next_client ? 100 : 256;e>=0;e--)
     {
       int lid = random(65536);
-      if(!catch { requests[lid]++; })
+      mixed previous;
+      // Reserve the ID in the same operation that reads its old value.
+      // An existing Request cannot be incremented.
+      if (!catch { previous = requests[lid]++; } && !previous)
       {
-	string req=low_mkquery(lid,domain,cl,type);
-
-        object r = Request(domain, req, callback, args);
-	r->retry_co = call_out(retry, RETRY_DELAY, r, 1);
-	requests[lid] = r;
-	udp::send(nameservers[0], 53, req);
+        string req;
+        Request r;
+        if (mixed failure = catch {
+          req = low_mkquery(lid, domain, cl, type);
+          r = Request(domain, req, callback, args);
+          r->retry_co = call_out(retry, RETRY_DELAY, r, 1);
+        }) {
+          m_delete(requests, lid);
+          throw(failure);
+        }
+        requests[lid] = r;
+        if (mixed failure = catch { udp::send(nameservers[0], 53, req); }) {
+          if (r && requests[lid] == r) {
+            m_delete(requests, lid);
+            remove_call_out(r->retry_co);
+          }
+          throw(failure);
+        }
 	return r;
       }
     }
@@ -2102,6 +2117,26 @@ class async_client
     return next_client->do_query(domain, cl, type, callback, @args);
   }
 
+  //! Enqueue a raw DNS request and return its reply as a future.
+  //! A DNS reply fulfills the future regardless of its response code.
+  //! The future rejects if the request cannot be started or the
+  //! transport reports a failure. The client's backend must be running.
+  //! @seealso
+  //!   @[do_query()], @[generic_query()], @[async_query()]
+  Concurrent.Future(<mapping>) do_query_future(string domain, int cl, int type)
+  {
+    Concurrent.Promise(<mapping>) promise = Concurrent.Promise(<mapping>)();
+    mixed failure = catch {
+      do_query(domain, cl, type, lambda(string name, mapping|zero reply) {
+        if (reply) promise->try_success(reply);
+        else promise->try_failure(
+          Error.Generic(sprintf("No DNS reply for %O.\n", name)));
+      });
+    };
+    if (failure) promise->try_failure(failure);
+    return promise->future();
+  }
+
   protected private void rec_data(mapping m)
   {
     mixed err;
@@ -2110,12 +2145,13 @@ class async_client
     if (err = catch {
       if(m->port != 53 || !has_value(nameservers, m->ip)) return;
       sscanf(m->data,"%2c",int id);
-      r = requests[id];
-      if(!r) {
+      mixed entry = requests[id];
+      if (!objectp(entry)) {
 	// Invalid request id. Spoofed answer?
 	// FIXME: Consider black- or greylisting the answer.
 	return;
       }
+      r = entry;
       m_delete(requests,id);
       res = decode_res(m->data);
     }) {
@@ -2134,9 +2170,13 @@ class async_client
     destruct(r);
   }
 
-  private void collect_return(string domain, mapping res,
+  private void collect_return(string domain, mapping|zero res,
                               function(array|zero, __unknown__ ...:void)|zero callback,
                               mixed ... restargs) {
+    if (!res) {
+      if (callback) callback(0, @restargs);
+      return;
+    }
     array an = res->an;
     switch (res->rcode) {
       case Protocols.DNS.SERVFAIL:
@@ -2374,6 +2414,29 @@ class async_client
     low_generic_query(0, upper_case(type), domain, callback, @restargs);
   }
 
+  //! Run a generic DNS lookup and return the results as a future.
+  //! An empty answer fulfills the future with @expr{({})@}.
+  //! A lookup failure rejects the future.
+  //! The supported query types are the same as in the callback form.
+  //! The client's backend must be running.
+  //! @seealso
+  //!   @[do_query_future()], @[async_generic_query()]
+  variant Concurrent.Future(<array(string)>)
+  generic_query(string type, string domain)
+  {
+    Concurrent.Promise(<array(string)>) promise =
+      Concurrent.Promise(<array(string)>)();
+    mixed failure = catch {
+      generic_query(type, domain, lambda(array(string)|zero results) {
+        if (results) promise->try_success(results);
+        else promise->try_failure(Error.Generic(sprintf(
+          "DNS %s lookup failed for %O.\n", type, domain)));
+      });
+    };
+    if (failure) promise->try_failure(failure);
+    return promise->future();
+  }
+
   private void single_result(array|zero results,
       string domain, function(string, string, __unknown__ ...:void) callback,
       mixed ... restargs) {
@@ -2577,8 +2640,8 @@ class async_client
   //!   All active requests are aborted.
   void close()
   {
-    foreach(requests; ; Request r) {
-      remove(r);
+    foreach(requests; ; mixed entry) {
+      if (objectp(entry)) remove(entry);
     }
     udp::close();
     udp::set_read_callback(0);
@@ -2666,7 +2729,8 @@ class async_tcp_client
     {
       ::create(domain, req, callback, args);
       sock=Stdio.File();
-      sock->async_connect(nameservers[0], 53, connectedcb);
+      if (!sock->async_connect(nameservers[0], 53, connectedcb))
+        connectedcb(0);
     }
 
     protected void close()
@@ -2678,7 +2742,13 @@ class async_tcp_client
     protected void connectedcb(int ok)
     {
       if (!callback) return;
-      if (!ok) {callback(domain, 0, @args); return;}
+      if (!ok) {
+        function reply = callback;
+        callback = 0;
+        close();
+        reply(domain, 0, @args);
+        return;
+      }
       sock->set_nonblocking(readcb, writecb, closecb);
       writebuf=sprintf("%2H",req);
       writecb();
@@ -2689,9 +2759,14 @@ class async_tcp_client
       readbuf+=data;
       if (sscanf(readbuf,"%2H",string ret))
       {
-        if (callback) callback(domain, decode_res(ret), @args);
+        function reply = callback;
         callback=0;
         close();
+        if (reply) {
+          mapping result;
+          catch { result = decode_res(ret); };
+          reply(domain, result, @args);
+        }
       }
     }
 
@@ -2768,6 +2843,25 @@ class async_dual_client
 
 
 async_client global_async_client;
+
+//! Enqueue a raw DNS request on the shared asynchronous client.
+//! @seealso
+//!   @[async_client.do_query_future()]
+Concurrent.Future(<mapping>) async_query(string domain, int cl, int type)
+{
+  if (!global_async_client) global_async_client = async_client();
+  return global_async_client->do_query_future(domain, cl, type);
+}
+
+//! Run a generic DNS lookup on the shared asynchronous client.
+//! @seealso
+//!   @[async_client.generic_query()]
+Concurrent.Future(<array(string)>) async_generic_query(string type,
+                                                      string domain)
+{
+  if (!global_async_client) global_async_client = async_client();
+  return global_async_client->generic_query(type, domain);
+}
 
 #define GAC(X)								\
 async_client.Request async_##X( string host, function callback, mixed ... args ) 	\
