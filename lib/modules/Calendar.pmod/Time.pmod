@@ -1088,6 +1088,7 @@ class TimeofDay
 class cSuperTimeRange
 {
 //! @endignore
+   //! @decl inherit Calendar.TimeRanges.SuperTimeRange : cSuperTimeRange
    inherit TimeRanges::cSuperTimeRange;
 
 //! @ignore
@@ -1657,6 +1658,7 @@ function(mixed...:cFraction) Fraction=cFraction;
 class cFraction
 {
 //! @endignore
+   //! @decl inherit Calendar.Time.Second : cSecond
    inherit cSecond;
 
    constant is_timeofday_f=1;

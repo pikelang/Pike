@@ -2727,9 +2727,10 @@ function(mixed...:cHour) Hour=cHour;
 class cHour
 {
 //! @endignore
+   //! @decl inherit Calendar.Time.Hour : cHour
    inherit Time::cHour;
-   inherit YMD_Time;
    //! @ignore
+   inherit YMD_Time;
    OVERLOAD_TIMEOFDAY;
    //! @endignore
 //! @ignore
@@ -2751,9 +2752,10 @@ function(mixed...:cMinute) Minute=cMinute;
 class cMinute
 {
 //! @endignore
+   //! @decl inherit Calendar.Time.Minute : cMinute
    inherit Time::cMinute;
-   inherit YMD_Time;
    //! @ignore
+   inherit YMD_Time;
    OVERLOAD_TIMEOFDAY;
    //! @endignore
 //! @ignore
@@ -2775,9 +2777,10 @@ function(mixed...:cSecond) Second=cSecond;
 class cSecond
 {
 //! @endignore
+   //! @decl inherit Calendar.Time.Second : cSecond
    inherit Time::cSecond;
-   inherit YMD_Time;
    //! @ignore
+   inherit YMD_Time;
    OVERLOAD_TIMEOFDAY;
    //! @endignore
 //! @ignore
@@ -2799,9 +2802,10 @@ function(mixed...:cFraction) Fraction=cFraction;
 class cFraction
 {
 //! @endignore
+   //! @decl inherit Calendar.Time.Fraction : cFraction
    inherit Time::cFraction;
-   inherit YMD_Time;
    //! @ignore
+   inherit YMD_Time;
    OVERLOAD_TIMEOFDAY;
    //! @endignore
 //! @ignore
@@ -2822,6 +2826,7 @@ class cFraction
 class cSuperTimeRange
 {
 //! @endignore
+   //! @decl inherit Calendar.Time.SuperTimeRange : cSuperTimeRange
    inherit Time::cSuperTimeRange;
 
    array(cYear) years(int ...range) { return get_units("years",@range); }

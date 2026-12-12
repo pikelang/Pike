@@ -299,6 +299,7 @@ function(mixed...:cTick) Day=cTick;
 //  global convinience functions
 //------------------------------------------------------------------------
 
+//! @decl Tick now()
 //! Give the zero-length time period of the current time.
 /*Calendar.Time.TimeofDay*/cTick now()
 {
