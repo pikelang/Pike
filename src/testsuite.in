@@ -14849,6 +14849,34 @@ test_eq(`&(A(7),A(5),A(4))->x, 4)
 test_eq(`&(7,A(5),A(4))->x, 4)
 test_do(add_constant("A"));
 
+test_any_equal([[
+  class Forward {
+    protected string `&(int bits) { return "and"; }
+    protected float `|(int bits) { return 1.0; }
+    protected array(int) `^(int bits) { return ({ bits }); }
+  }
+  class Reverse {
+    protected string ``&(int bits) { return "and"; }
+    protected float ``|(int bits) { return 1.0; }
+    protected array(int) ``^(int bits) { return ({ bits }); }
+  }
+  int bits = 1;
+  Forward left = Forward();
+  Reverse right = Reverse();
+  return equal(({ typeof(left & bits), typeof(left | bits),
+                  typeof(left ^ bits), typeof(bits & right),
+                  typeof(bits | right), typeof(bits ^ right) }),
+               ({ typeof([string](mixed)0), typeof([float](mixed)0),
+                  typeof([array(int)](mixed)0) }) * 2);
+]], 1)
+
+cond_resolv(Gmp.mpz, [[
+test_any_equal([[
+  Gmp.mpz n = Gmp.mpz(7);
+  Gmp.mpz e = Gmp.mpz(3);
+  return typeof((n > 1) & n & (e >= 3) & (e < n) & e) == _typeof(n);
+]], 1)
+]])
 
 // - `()
 test_eq(1,`()(a))

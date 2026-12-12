@@ -1856,6 +1856,27 @@ array test_pss_server_key_exchange()
   return res;
 }
 
+// Invalid RSA verification keys give the same result as a bad signature.
+array test_invalid_rsa_verification_key()
+{
+  object key = Crypto.RSA()->generate_key(512);
+  object session = SSL.Session();
+  session->version = PROTOCOL_TLS_1_2;
+  session->peer_public_key = key;
+  object cs = SSL.Cipher.CipherSpec();
+  cs->signature_alg = SIGNATURE_rsa;
+  string data = "Signed data";
+  Stdio.Buffer input = Stdio.Buffer();
+  input->add_int(SIGNATURE_rsa_pkcs1_sha256, 2);
+  input->add_hstring(key->pkcs_sign(data, Crypto.SHA256), 2);
+  string signature = (string)input;
+  array result = ({ cs->verify(session, data, Stdio.Buffer(signature)),
+                    cs->verify(session, "Bad data", Stdio.Buffer(signature)) });
+  session->peer_public_key =
+    Crypto.RSA()->set_public_key(key->get_n(), -key->get_e());
+  return result + ({ cs->verify(session, data, Stdio.Buffer(signature)) });
+}
+
 #if constant(Crypto.ECC.Curve25519)
 // TLS 1.2 ServerKeyExchange signed with EdDSA for an ECDSA suite.
 array test_eddsa_server_key_exchange()
@@ -2408,6 +2429,36 @@ array test_rsa_key_exchange()
   return res;
 }
 
+// Exercise the RSA fallback even on builds with Nettle.RSA_Key.
+array test_rsa_premaster_fallback()
+{
+  class Fallback {
+    inherit SSL.Cipher;
+    string decrypt(Crypto.RSA.State key, string data) {
+      return decrypt_rsa_premaster_secret_fallback(
+        key, data, lambda(int n) { return "r"*n; });
+    }
+  };
+  object fallback = Fallback();
+  Crypto.RSA.State rsa = Crypto.RSA()->generate_key(512);
+  string message = "\3\3" + "t"*46;
+  string good = rsa->encrypt(message);
+  Gmp.mpz n = rsa->get_n();
+  int width = n->size(256);
+  string bad_block = "\0\2\0" + "p"*(width-52) + "\0" + message;
+  Gmp.mpz bad = Gmp.mpz(bad_block, 256)->powm(rsa->get_e(), n);
+  array result = map(({ good, "\0"+good, rsa->encrypt(message[1..]),
+                        bad->digits(256), "\0", n->digits(256) }),
+                     lambda(string data) { return fallback->decrypt(rsa, data); });
+  Gmp.mpz d = rsa->get_d();
+  foreach (({ ({ n, -d }), ({ n, 0 }), ({ n+1, d }) }), array parts) {
+    Crypto.RSA.State key = Crypto.RSA()->set_public_key(parts[0], rsa->get_e())
+      ->set_private_key(parts[1]);
+    result += ({ !!catch { fallback->decrypt(key, good); } });
+  }
+  return result;
+}
+
 // Bad CBC padding gives bad_record_mac, like a bad MAC, whatever the
 // padding length byte decrypts to (RFC 5246 6.2.3.2). Random records
 // decrypted with random keys hit all of the cases.
@@ -2645,6 +2696,12 @@ int main()
   test_equal("sha512WithRSAEncryption certificates",
              test_sha512_certificates,
              ({ ({ SIGNATURE_rsa_pkcs1_sha512 }), 256, 256, 512, 512 }));
+  test_equal("Invalid RSA verification key gives a failed signature check",
+             test_invalid_rsa_verification_key, ({ 1, 0, 0 }));
+  test_equal("TLS RSA premaster-secret fallback",
+             test_rsa_premaster_fallback,
+             ({ "\3\3" + "t"*46, "\3\3" + "t"*46 }) +
+             ({ "r"*48 })*4 + ({ 1, 1, 1 }));
   test_equal("RSA key exchange as in RFC 5246 7.4.7.1",
              test_rsa_key_exchange, ({ 1 }) * 16);
   test_equal("Bad CBC padding gives bad_record_mac",

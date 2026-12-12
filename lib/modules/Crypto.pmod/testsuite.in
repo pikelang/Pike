@@ -709,6 +709,28 @@ test_eq( S(RSA->pkcs_sign("\0", Crypto.SHA1)), "06e10d3bffa8a8f84f0fe1425453a553
 test_eq( S(RSA->pkcs_sign(Gmp.mpz(331)->digits(256), Crypto.SHA1)), "00fd12bb2966d3059f74c3ce9da8a4430f7597dc96d137222bce32cf74cd0a05edd5eaccf92c607b75a4920444d8747de22bd04905267664dee7408c421d0056" )
 test_true( RSA->raw_verify("fl\0rpzprutt",RSA->raw_sign("fl\0rpzprutt")) )
 test_false( RSA->raw_verify("fl\0rpzputt",RSA->raw_sign("fl\0rpzprutt")) )
+test_true([[
+  string message = "Signed data";
+  Gmp.mpz raw = RSA->raw_sign(message);
+  string pkcs = RSA->pkcs_sign(message, Crypto.SHA1);
+  string pss = RSA.PSS.pkcs_sign(message, Crypto.SHA1);
+  Gmp.mpz n = RSA->get_n();
+  Gmp.mpz e = RSA->get_e();
+  array keys = ({ Crypto.RSA(),
+                  Crypto.RSA()->set_public_key(n, -e),
+                  Crypto.RSA()->set_public_key(n + 1, e),
+                  Crypto.RSA()->set_public_key(-n, e),
+                  Crypto.RSA()->set_public_key(n, 1),
+                  Crypto.RSA()->set_public_key(n, 4),
+                  Crypto.RSA()->set_public_key(n, n) });
+  foreach (keys, object key) {
+    if (key->raw_verify(message, raw) ||
+        key->pkcs_verify(message, Crypto.SHA1, pkcs) ||
+        key->PSS->pkcs_verify(message, Crypto.SHA1, pss))
+      return 0;
+  }
+  return 1;
+]])
 test_eq( RSA->decrypt(RSA->encrypt("fl\0rpzprutt")), "fl\0rpzprutt" )
 test_eval_error( RSA->decrypt("\0" + RSA->encrypt("fl\0rpzprutt")) )
 test_eq( RSA->decrypt("\xff"*64), 0 )

@@ -5992,8 +5992,8 @@ void init_operators(void)
 
 /*
 
-object & mixed -> mixed
-mixed & object -> mixed
+object & mixed -> result of the left operand's lfun
+mixed & object -> result of the right operand's reverse lfun
 
 int & int -> int
 array & array -> array
@@ -6009,8 +6009,8 @@ multiset & mapping -> mapping
 
  */
 
-#define LOW_LOG_TYPE(OP)						\
-  tOr8(tFunc(tSetvar(0, tInt) tSetvar(1, tInt),				\
+#define LOW_LOG_TYPE(OP, LFUN)						\
+  tOr7(tFunc(tSetvar(0, tInt) tSetvar(1, tInt),				\
 	     OP(tVar(0), tVar(1))),					\
        tFunc(tMap(tSetvar(0, tMix), tSetvar(1, tMix))			\
 	     tMap(tSetvar(2, tMix), tSetvar(3, tMix)),			\
@@ -6024,15 +6024,18 @@ multiset & mapping -> mapping
        tFunc(tOr(tType(tMix), tPrg(tObj))				\
 	     tOr(tType(tMix), tPrg(tObj)),				\
 	     tType(tMix)),						\
-       tFunc(tObj tMix, tMix),						\
-       tFunc(tMix tObj, tMix)						\
+       tOr(tFuncArg(tSetvar(0, tObj), tFindLFun(tVar(0), LFUN)),		\
+           tFuncArg(tSetvar(0, tMix),					\
+                    tFuncArg(tSetvar(1, tObj),				\
+                             tApply(tFindLFun(tVar(1), "`" LFUN),	\
+                                    tVar(0)))))				\
        )
 
 #define LOG_TYPE(TRANS)							\
   tTransitive(tFunc(tSetvar(0, tMix), tVar(0)), TRANS)
 
   ADD_EFUN2("`&",f_and,
-	    LOG_TYPE(tOr3(LOW_LOG_TYPE(tAndInt),
+            LOG_TYPE(tOr3(LOW_LOG_TYPE(tAndInt, "`&"),
 			  tFunc(tSetvar(4, tMapping)
 				tOr(tArray,tMultiset),
 				tVar(4)),
@@ -6041,10 +6044,10 @@ multiset & mapping -> mapping
 				tVar(4)))),
 	    OPT_TRY_OPTIMIZE,optimize_binary,generate_and);
 
-  ADD_EFUN2("`|", f_or, LOG_TYPE(LOW_LOG_TYPE(tOrInt)),
+  ADD_EFUN2("`|", f_or, LOG_TYPE(LOW_LOG_TYPE(tOrInt, "`|")),
 	    OPT_TRY_OPTIMIZE, optimize_binary, generate_or);
 
-  ADD_EFUN2("`^", f_xor, LOG_TYPE(LOW_LOG_TYPE(tXorInt)),
+  ADD_EFUN2("`^", f_xor, LOG_TYPE(LOW_LOG_TYPE(tXorInt, "`^")),
 	    OPT_TRY_OPTIMIZE, optimize_binary, generate_xor);
 
 #define SHIFT_TYPE(LFUN)						\

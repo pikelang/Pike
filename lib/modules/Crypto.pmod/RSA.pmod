@@ -145,6 +145,12 @@ protected class LowState {
     return this;
   }
 
+  // Check the public components before using them to verify a signature.
+  protected int(0..1) valid_verification_key()
+  {
+    return !!((n > 1) & n & (e >= 3) & (e < n) & e);
+  }
+
   //! Compares the public key of this RSA object with another RSA
   //! object.
   int(0..1) public_key_equal(this_program rsa)
@@ -652,6 +658,8 @@ class PSSState {
     int(0..1) pkcs_verify(string(8bit) message, .Hash h, string(8bit) sign,
 			  int(0..) saltlen = default_salt_size)
     {
+      if (!valid_verification_key()) return 0;
+
       // 1. Length checking: If the length of the signature S is not k
       //    octets, output "invalid signature" and stop.
       if (sizeof(sign) != n->size(256)) {
@@ -871,7 +879,7 @@ class PKCS1_5State
   //! algorithm @[h].
   int(0..1) pkcs_verify(string(8bit) message, .Hash h, string(8bit) sign)
   {
-    if( sizeof(sign)!=n->size(256) ) return 0;
+    if (!n || sizeof(sign) != n->size(256)) return 0;
     string(8bit) s =
       [string]Standards.PKCS.Signature.build_digestinfo(message, h);
     return raw_verify(s, Gmp.mpz(sign, 256));
@@ -1147,6 +1155,8 @@ class PKCS1_5State
   //!   @[rsa_pad], @[raw_sign]
   int(0..1) raw_verify(string(8bit) digest, Gmp.mpz s)
   {
+    if (!valid_verification_key() || sizeof(digest) + 11 > n->size(256))
+      return 0;
     return Gmp.smpz(s)->powm(e, n) == rsa_pad(digest, 1, 0);
   }
 }

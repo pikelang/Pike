@@ -637,6 +637,44 @@ class KeyExchangePSK
   }
 }
 
+// Keep the fallback's padding check and selection independent of the
+// decoded padding length. GMP and Pike's integer and string conversions
+// can still leak timing on this path, especially without mpz_powm_sec.
+protected string(8bit) decrypt_rsa_premaster_secret_fallback(
+    Crypto.RSA.State rsa, string(8bit) ciphertext,
+    function(int(0..):string(8bit)) random)
+{
+  object(Gmp.mpz)|zero n = rsa->get_n();
+  object(Gmp.mpz)|zero d = rsa->get_d();
+  if (!n || n <= 0 || (n & 1) == 0 || !d || d <= 0) {
+    error("TLS RSA decryption requires an odd modulus and a positive "
+          "private exponent.\n");
+  }
+
+  int width = n->size(256);
+  if (width < 48 + 11) error("RSA key too small for TLS decryption.\n");
+
+  string(8bit) replacement = random(48);
+  if (sizeof(replacement) != 48 || String.width(replacement) > 8) {
+    error("Random function did not return correct number of bytes.\n");
+  }
+
+  // The range check uses only public values. Still perform exponentiation
+  // for out-of-range ciphertexts, using a nonzero base of comparable size.
+  Gmp.smpz c = Gmp.smpz(ciphertext, 256);
+  int invalid = c <= 0 || c >= n;
+  if (invalid) c = Gmp.smpz(n >> 1);
+
+  string(8bit) block = [string(8bit)]sprintf("%*c", width, c->powm(d, n));
+  int delimiter = width - 49;
+  invalid |= block[0] | (block[1] ^ 2) | block[delimiter];
+  for (int i = 2; i < delimiter; i++)
+    invalid |= block[i] == 0;
+
+  string(8bit) mask = [string(8bit)]sprintf("%c", -(invalid == 0) & 255) * 48;
+  return replacement ^ ((replacement ^ block[delimiter + 1..]) & mask);
+}
+
 // RFC 5246 7.4.7.1: Substitute a random premaster secret if decryption
 // fails. Callers use the version from the ClientHello in either case.
 protected string(8bit) decrypt_rsa_premaster_secret(
@@ -646,20 +684,7 @@ protected string(8bit) decrypt_rsa_premaster_secret(
 #if constant(Nettle.RSA_Key)
   return rsa->sec_decrypt(ciphertext, 48, random);
 #else
-  // Older Nettle lacks implicit rejection. Ordinary RSA decryption
-  // can reveal a padding failure through timing.
-  string(8bit) replacement = random(48);
-  if (sizeof(replacement) != 48 || String.width(replacement) > 8) {
-    error("Random function did not return correct number of bytes.\n");
-  }
-
-  // TLS ciphertext can include leading zero bytes. RSA.decrypt()
-  // expects the minimal encoding of the ciphertext integer.
-  int offset = 0;
-  while (offset < sizeof(ciphertext) && !ciphertext[offset]) offset++;
-  string(8bit)|zero secret = rsa->decrypt(ciphertext[offset..]);
-  if (secret && sizeof(secret) == 48) return [string(8bit)]secret;
-  return replacement;
+  return decrypt_rsa_premaster_secret_fallback(rsa, ciphertext, random);
 #endif
 }
 
