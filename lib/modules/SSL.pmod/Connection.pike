@@ -610,8 +610,8 @@ int(0..1) handle_certificates(Buffer packet)
 //! @[handle_certificates()]: a certificate_request_context prefix,
 //! and per-certificate extensions.
 //!
-//! On a server, @[certificate_state] is @[CERT_requested], and an
-//! empty list is a client without a certificate.
+//! A server expects this message after it requests a client certificate.
+//! An empty list means the client sent no certificate.
 int(0..1) handle_certificates_1_3(Buffer packet)
 {
   // The certificate_request_context is empty in a server's
