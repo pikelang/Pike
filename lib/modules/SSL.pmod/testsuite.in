@@ -1846,6 +1846,26 @@ test_any([[
 
 cond_end
 
+dnl Invalid RSA verification keys give the same result as a bad signature.
+test_any_equal([[
+  object key = Crypto.RSA()->generate_key(512);
+  object session = SSL.Session();
+  session->version = SSL.Constants.PROTOCOL_TLS_1_2;
+  session->peer_public_key = key;
+  object cs = SSL.Cipher.CipherSpec();
+  cs->signature_alg = SSL.Constants.SIGNATURE_rsa;
+  string data = "Signed data";
+  Stdio.Buffer input = Stdio.Buffer();
+  input->add_int(SSL.Constants.SIGNATURE_rsa_pkcs1_sha256, 2);
+  input->add_hstring(key->pkcs_sign(data, Crypto.SHA256), 2);
+  string signature = (string)input;
+  array result = ({ cs->verify(session, data, Stdio.Buffer(signature)),
+                    cs->verify(session, "Bad data", Stdio.Buffer(signature)) });
+  session->peer_public_key =
+    Crypto.RSA()->set_public_key(key->get_n(), -key->get_e());
+  return result + ({ cs->verify(session, data, Stdio.Buffer(signature)) });
+]], ({ 1, 0, 0 }))
+
 dnl TLS 1.2 ServerKeyExchange signed with EdDSA for an ECDSA suite.
 cond_resolv(Crypto.ECC.Curve25519, [[
 test_any_equal([[
@@ -2063,6 +2083,35 @@ test_any_equal([[
   }
   return res;
 ]], ({ 1 }) * 16)
+
+dnl Exercise the RSA fallback even on builds with Nettle.RSA_Key.
+test_any_equal([[
+  class Fallback {
+    inherit SSL.Cipher;
+    string decrypt(Crypto.RSA.State key, string data) {
+      return decrypt_rsa_premaster_secret_fallback(
+        key, data, lambda(int n) { return "r"*n; });
+    }
+  };
+  object fallback = Fallback();
+  Crypto.RSA.State rsa = Crypto.RSA()->generate_key(512);
+  string message = "\3\3" + "t"*46;
+  string good = rsa->encrypt(message);
+  Gmp.mpz n = rsa->get_n();
+  int width = n->size(256);
+  string bad_block = "\0\2\0" + "p"*(width-52) + "\0" + message;
+  Gmp.mpz bad = Gmp.mpz(bad_block, 256)->powm(rsa->get_e(), n);
+  array result = map(({ good, "\0"+good, rsa->encrypt(message[1..]),
+                        bad->digits(256), "\0", n->digits(256) }),
+                     lambda(string data) { return fallback->decrypt(rsa, data); });
+  Gmp.mpz d = rsa->get_d();
+  foreach (({ ({ n, -d }), ({ n, 0 }), ({ n+1, d }) }), array parts) {
+    Crypto.RSA.State key = Crypto.RSA()->set_public_key(parts[0], rsa->get_e())
+      ->set_private_key(parts[1]);
+    result += ({ !!catch { fallback->decrypt(key, good); } });
+  }
+  return result;
+]], ({ "\3\3" + "t"*46, "\3\3" + "t"*46 }) + ({ "r"*48 })*4 + ({ 1, 1, 1 }))
 
 dnl Bad CBC padding gives bad_record_mac, like a bad MAC, whatever the
 dnl padding length byte decrypts to (RFC 5246 6.2.3.2). Random records
