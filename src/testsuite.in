@@ -15160,6 +15160,15 @@ test_eq(`^(7,A(1),A(7))->x, 1)
 test_do(add_constant("A"));
 
 // - `|
+test_any_equal([[
+  multiset(string) selected = (< "a" >);
+  mapping(string:multiset(string)) flags = ([]);
+  flags["new"] |= selected;
+  return ({ typeof(UNDEFINED | selected) == typeof(selected),
+            typeof(selected | UNDEFINED) == typeof(selected),
+            UNDEFINED | selected, selected | UNDEFINED, flags["new"] });
+]], ({ 1, 1, (< "a" >), (< "a" >), (< "a" >) }))
+
 
 test_do([[
    class A (int x) { protected mixed `|(mixed y) { return this_program(x | (objectp(y)?y->x:y)); } };

@@ -251,6 +251,18 @@ test_equal([[Calendar.Events.find_namedays("cs")->
 test_eq([[Calendar.Events["bahai/declaration of bab"]->name]],
         "Declaration of B\u00e1b")
 
+test_any_equal([[
+  Calendar.Event.Namedays first =
+    Calendar.Event.Namedays("id", "first", ({}), 0);
+  Calendar.Event.Namedays second =
+    Calendar.Event.Namedays("id", "second", ({}), 0);
+  Calendar.Event.Namedays third =
+    Calendar.Event.Namedays("id", "third", ({}), 0);
+  Calendar.Event.SuperNamedays group =
+    Calendar.Event.SuperNamedays(({ second, third }), "id");
+  return column((first | group)->namedayss, "name");
+]], ({ "second", "third", "first" }))
+
 test_eq([[Calendar.ISO.Day (2007, 12, 31)->week()->month_day()]], 31);
 test_any([[
   object d = Calendar.ISO.Day (2007, 12, 01);

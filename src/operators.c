@@ -6044,7 +6044,11 @@ multiset & mapping -> mapping
 				tVar(4)))),
 	    OPT_TRY_OPTIMIZE,optimize_binary,generate_and);
 
-  ADD_EFUN2("`|", f_or, LOG_TYPE(LOW_LOG_TYPE(tOrInt, "`|")),
+  /* UNDEFINED acts as an empty multiset. */
+  ADD_EFUN2("`|", f_or,
+            LOG_TYPE(tOr3(LOW_LOG_TYPE(tOrInt, "`|"),
+                          tFunc(tZero tSetvar(0, tMultiset), tVar(0)),
+                          tFunc(tSetvar(0, tMultiset) tZero, tVar(0)))),
 	    OPT_TRY_OPTIMIZE, optimize_binary, generate_or);
 
   ADD_EFUN2("`^", f_xor, LOG_TYPE(LOW_LOG_TYPE(tXorInt, "`^")),

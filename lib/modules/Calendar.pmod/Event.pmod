@@ -399,8 +399,8 @@ class Namedays
 	 mixed ...extra)
    {
       object(SuperEvent)|object(SuperNamedays)|object(Namedays) res;
-      if (e->is_nameday_wrapper && e->id==id && id!="?")
-	 res=SuperNamedays(e->namedays|({this}),e->id);
+      if (e->is_namedays_wrapper && e->id==id && id!="?")
+         res=SuperNamedays(e->namedayss|({this}),e->id);
       else
       {
 	 array a=({e})|({this});
@@ -415,7 +415,7 @@ class Namedays
 
 //! Container for merged @[Namedays] objects. Presumes non-overlapping
 //! namedays
-class SuperNamedays (array(Nameday) namedayss, string id)
+class SuperNamedays (array(Namedays) namedayss, string id)
 {
    inherit Event;
    constant is_namedays_wrapper=1;
