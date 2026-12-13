@@ -7355,6 +7355,33 @@ cond_begin([[all_constants()->thread_create]])
   test_true(objectp(Thread.Fifo()))
   test_true(objectp(Thread.Queue()))
 
+  test_any([[
+    class Queue {
+      inherit Thread.Queue : queue;
+      inherit Thread.Mutex : other;
+      Thread.MutexKey queue_lock() { return queue::lock(); }
+      Thread.MutexKey other_lock() { return other::lock(); }
+    };
+    Queue q = Queue();
+    int rejected = !!catch { q->wait(q->other_lock(), 0.001); };
+    q->wait(q->queue_lock(), 0.001);
+    return rejected;
+  ]], 1)
+
+  test_any([[
+    class Queue {
+      inherit Thread.Queue;
+      inherit Pike.DestructImmediate;
+      array(int) destroyed;
+      protected void _destruct() { destroyed[0] = 1; }
+    };
+    array(int) destroyed = ({ 0 });
+    object|zero q = Queue();
+    q->destroyed = destroyed;
+    q = 0;
+    return destroyed[0];
+  ]], 1)
+
   // Check that Thread.Queue works on the basic level.
   test_any([[
     Thread.Queue q = Thread.Queue();
