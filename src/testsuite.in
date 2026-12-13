@@ -15489,8 +15489,13 @@ test_do(mkdir("get_dir_test"))
 test_equal(get_dir("get_dir_test"),({}))
 test_do(Stdio.write_file("get_dir_test/x", "x"));
 test_equal(get_dir("get_dir_test"),({"x"}))
-test_do(Stdio.recursive_rm("get_dir_test"))
 test_true(arrayp(get_dir()))
+test_any_equal([[
+#pragma strict_types
+  return ({ sort(get_dir(0) || ({})), sort(get_dir(UNDEFINED) || ({})),
+            sort(get_dir("") || ({})) });
+]], ({ sort(get_dir() || ({})) }) * 3)
+test_do(Stdio.recursive_rm("get_dir_test"))
 
 // - get_groups_for_user
 // - get_weak_flag

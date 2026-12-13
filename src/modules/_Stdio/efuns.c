@@ -983,11 +983,11 @@ void f_mkdir(INT32 args)
 
 #endif /* _REENTRANT && HAVE_READDIR_R */
 
-/*! @decl array(string)|zero get_dir(void|string dirname)
+/*! @decl array(string)|zero get_dir(void|zero|string dirname)
  *!
  *! Returns an array of all filenames in the directory @[dirname], or
- *! @expr{0@} (zero) if the directory does not exist. When no
- *! @[dirname] is given, current work directory is used.
+ *! @expr{0@} (zero) if the directory does not exist. If @[dirname]
+ *! is omitted, zero, or an empty string, use the current directory.
  *!
  *! @seealso
  *!   @[mkdir()], @[cd()]
@@ -1001,7 +1001,7 @@ void f_get_dir(INT32 args)
   p_wchar1 *pattern;
   size_t plen;
 
-  get_all_args("get_dir", args, ".%n", &str);
+  get_all_args("get_dir", args, ".%N", &str);
 
   /* NB: The empty string is also an alias for the current directory.
    *     This is a convenience eg when recursing with dirname().
@@ -1775,8 +1775,9 @@ void init_stdio_efuns(void)
 /* function(string,string:int) */
   ADD_EFUN("mv", f_mv,tFunc(tStr tStr,tInt), OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
-/* function(string:string *) */
-  ADD_EFUN("get_dir",f_get_dir,tFunc(tOr(tVoid,tStr),tOr(tArr(tStr), tZero)),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
+  ADD_EFUN("get_dir", f_get_dir, tFunc(tOr3(tVoid,tZero,tStr),
+                                     tOr(tArr(tStr),tZero)),
+           OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
 
 /* function(string:int) */
   ADD_EFUN("cd",f_cd,tFunc(tStr,tInt),OPT_EXTERNAL_DEPEND|OPT_SIDE_EFFECT);
