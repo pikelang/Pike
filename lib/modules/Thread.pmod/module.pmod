@@ -273,6 +273,8 @@ class Fifo {
   //!
   protected void create(int|void size)
   {
+    r_cond::create(lock::this);
+    w_cond::create(lock::this);
     write_tres=0;
     buffer=allocate(read_tres=size || 128);
   }
@@ -480,6 +482,11 @@ class Queue {
     if (!this)				// Only if not destructed
       return "(destructed)";
     return f=='O' && sprintf( "%O(%d)", this_program, size() );
+  }
+
+  protected void create()
+  {
+    r_cond::create(lock::this);
   }
 }
 
