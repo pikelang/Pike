@@ -2053,6 +2053,9 @@ o SSL.Constants retains the old PROTOCOL_SSL_3_1 through PROTOCOL_SSL_3_3
 o Stdio.Buffer()->match has been deprecated.
   Use Stdio.Buffer()->sscanf() instead.
 
+o Creating a Thread.Condition without a mutex is deprecated.
+  Pass the mutex to Thread.Condition() or use Thread.Mutex()->condition().
+
 
 Removed features and modules
 ----------------------------

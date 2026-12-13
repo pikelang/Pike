@@ -7341,6 +7341,13 @@ cond_begin([[all_constants()->thread_create]])
   ]], 1)
 
 // /precompiled/condition
+  test_compile_warning(Thread.Condition())
+  test_compile_warning(Thread.Condition(0))
+  test_compile_warning(Thread.Condition(UNDEFINED))
+  test_any([[
+#pragma no_deprecation_warnings
+    return objectp(Thread.Condition()) && objectp(Thread.Condition(0));
+  ]], 1)
   test_true(objectp(Thread.Condition(Thread.Mutex())))
   test_do(Thread.Condition(Thread.Mutex())->signal())
   test_do(Thread.Condition(Thread.Mutex())->broadcast())
