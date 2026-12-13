@@ -4103,7 +4103,16 @@ static void f_cond_create(INT32 args)
 {
   struct pike_cond *cond = THIS_COND;
   struct object *mux = NULL;
-  get_all_args("create", args, ".%O", &mux);
+  if (args) {
+    struct svalue *s = Pike_sp - args;
+    if(TYPEOF(*s) == T_OBJECT)
+      mux = s->u.object;
+    else if (!UNSAFE_IS_ZERO (s)) {
+      bad_arg_error("create", args, 1, "object or zero",
+                    Pike_sp,
+                    "Bad argument 1 to create(). Expected object or zero.\n");
+    }
+  }
   if (cond->mutex_obj) {
     free_object(cond->mutex_obj);
     cond->mutex_obj = NULL;
