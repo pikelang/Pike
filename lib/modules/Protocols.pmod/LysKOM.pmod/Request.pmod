@@ -24,8 +24,8 @@ class _Request
    private mixed res;
 
 #if constant(thread_create) && !LYSKOM_UNTHREADED
-  private object wait_cond = Thread.Condition();
   private object wait_mutex = Thread.Mutex();
+  private object wait_cond = Thread.Condition(wait_mutex);
 #endif
 
    function callback;

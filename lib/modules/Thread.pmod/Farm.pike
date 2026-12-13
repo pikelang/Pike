@@ -8,7 +8,7 @@
 #require constant(thread_create)
 
 protected .Mutex mutex = .Mutex();
-protected .Condition ft_cond = .Condition();
+protected .Condition ft_cond = .Condition(mutex);
 protected .Queue job_queue = .Queue();
 protected object dispatcher_thread;
 protected function(object, string|zero: void) thread_name_cb;
@@ -18,7 +18,7 @@ protected string thread_name_prefix;
 protected class Handler
 {
   .Mutex job_mutex = .Mutex();
-  .Condition cond = .Condition();
+  .Condition cond = .Condition(job_mutex);
   array(Concurrent.Promise|array(function|array)) job;
   object|zero thread;
 

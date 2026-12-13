@@ -62,6 +62,8 @@ Tests use the `test_pike` runner and macros such as `test_any`, `test_equal`, an
 
 Exercise boundary cases and report commands, skipped tests, and baseline failures. For performance changes, compare equivalent builds and repeat measurements.
 
+When AutoDoc or MirarDoc comments have been altered the extractor should be used to validate that the syntax is correct.
+
 ## Commit & Pull Request Guidelines
 
 Use the history's subsystem-prefixed subjects, for example `Compiler [Typechecker]: Cache object and program type binops.` Keep commits focused. Describe behavior, link relevant issues, and include validation results; attach screenshots for UI changes. Update `CHANGES` for significant user-visible changes.

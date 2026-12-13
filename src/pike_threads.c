@@ -4090,11 +4090,14 @@ struct pike_cond {
 
 #define THIS_COND ((struct pike_cond *)(CURRENT_STORAGE))
 
-/*! @decl void create(Thread.Mutex|void mutex)
+/*! @decl void create(Thread.Mutex mutex)
+ *! @decl __deprecated__ void create(void|zero mutex)
  *!
  *! @param mutex
- *!   Optional @[Mutex] that protects the resource that the
- *!   condition signals for.
+ *!   The @[Mutex] that protects the resource that the condition signals for.
+ *!
+ *! @note
+ *!   Omitting @[mutex] or passing zero is deprecated.
  */
 static void f_cond_create(INT32 args)
 {
@@ -5156,7 +5159,8 @@ void th_init(void)
                     PIKE_SIZEOF_MEMBER(pike_cond, mutex_obj),
                     tObjIs_THREAD_MUTEX, T_OBJECT, ID_PROTECTED|ID_PRIVATE);
   ADD_FUNCTION("create", f_cond_create,
-               tFunc(tOr(tObjIs_THREAD_MUTEX, tVoid), tVoid),
+               tOr(tFunc(tObjIs_THREAD_MUTEX, tVoid),
+                   tDeprecated(tFunc(tOr(tVoid, tZero), tVoid))),
                ID_PROTECTED);
   ADD_FUNCTION("wait",f_cond_wait,
                tOr(tFunc(tObjIs_THREAD_MUTEX_KEY tOr3(tVoid, tIntPos, tFloat),

@@ -16,7 +16,7 @@ local protected enum State {
 };
 
 protected Thread.Mutex mux = Thread.Mutex();
-protected Thread.Condition cond = Thread.Condition();
+protected Thread.Condition cond = Thread.Condition(mux);
 
 //! Global failure callback, called when a promise without failure
 //! callback fails. This is useful to log exceptions, so they are not

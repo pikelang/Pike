@@ -366,7 +366,7 @@ protected void create(void|string direction)
 {
   object(Stdio.Buffer)|zero abuf, bbuf;
   Thread.Mutex mux = Thread.Mutex();
-  Thread.Condition cond = Thread.Condition();
+  Thread.Condition cond = Thread.Condition(mux);
 
   if (!direction)
     direction = "rw";

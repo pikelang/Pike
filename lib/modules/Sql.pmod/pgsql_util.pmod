@@ -484,7 +484,7 @@ class conxiin {
   protected void create() {
     i::create();
     fillreadmux = MUTEX();
-    fillread = Thread.Condition();
+    fillread = Thread.Condition(fillreadmux);
   }
 };
 
@@ -943,8 +943,8 @@ class Result {
       losterror(LOSTERROR);
     _query = query;
     datarows = Thread.Queue();
-    _ddescribe = Thread.Condition();
     _ddescribemux = MUTEX();
+    _ddescribe = Thread.Condition(_ddescribemux);
     closemux = MUTEX();
     portalbuffersize = _portalbuffersize;
     alltext = !alltyped;
@@ -2084,7 +2084,7 @@ class proxy {
     register_backend(this);
     shortmux = MUTEX();
     PD("Connect\n");
-    waitforauthready = Thread.Condition();
+    waitforauthready = Thread.Condition(shortmux);
     qportals = Thread.Queue();
     readyforquerycount = 1;
     qportals->write(1);
