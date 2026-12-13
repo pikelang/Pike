@@ -96,6 +96,7 @@
 /* The Windows implementation of longjmp in ucrtbase.dll always does stack
    unwinding on 64-bit ARM, which does not work with generated code.
    Use the MinGW implementation of setjmp/longjmp instead */
+#define __USE_MINGW_SETJMP_NON_SEH
 #include <setjmp.h>
 #undef setjmp
 #undef longjmp
