@@ -367,13 +367,15 @@ class Connection {
 
   // This condition variable and mutex protects addition of new data to
   // write_buffer and setting of the closed flag to nonzero.
-  Thread.Condition write_buffer_cond = Thread.Condition();
   Thread.Mutex write_buffer_cond_mutex = Thread.Mutex();
+  Thread.Condition write_buffer_cond =
+    Thread.Condition(write_buffer_cond_mutex);
 
   // This condition variable and mutex protects addition of new entries
   // to finished_calls and setting of the closed flag to nonzero.
-  Thread.Condition finished_calls_cond = Thread.Condition();
   Thread.Mutex finished_calls_cond_mutex = Thread.Mutex();
+  Thread.Condition finished_calls_cond =
+    Thread.Condition(finished_calls_cond_mutex);
 
   Thread.Queue calls = Thread.Queue();
   int call_threads;

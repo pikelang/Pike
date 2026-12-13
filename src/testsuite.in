@@ -7307,7 +7307,8 @@ cond_begin([[all_constants()->thread_create]])
   ]],1)
 
   test_any([[
-    array data=({1, Thread.Mutex(), Thread.Condition(), 0});
+    Thread.Mutex mutex = Thread.Mutex();
+    array data=({1, mutex, Thread.Condition(mutex), 0});
     object key = data[1]->lock();
 
     for(int e=0;e<3;e++) {
@@ -7340,9 +7341,9 @@ cond_begin([[all_constants()->thread_create]])
   ]], 1)
 
 // /precompiled/condition
-  test_true(Thread.Condition())
-  test_do(Thread.Condition()->signal())
-  test_do(Thread.Condition()->broadcast())
+  test_true(objectp(Thread.Condition(Thread.Mutex())))
+  test_do(Thread.Condition(Thread.Mutex())->signal())
+  test_do(Thread.Condition(Thread.Mutex())->broadcast())
 
   test_true(objectp(Thread.Fifo()))
   test_true(objectp(Thread.Queue()))
@@ -7632,7 +7633,7 @@ cond([[all_constants()->RUN_VERY_SLOW_TESTS]], [[
           while (!stop) x++;
         });
       Thread.Mutex m = Thread.Mutex();
-      Thread.Condition c = Thread.Condition();
+      Thread.Condition c = Thread.Condition(m);
       float worst = 0.0;
       for (int i = 0; i < 200; i++) {
         int t = gethrtime();

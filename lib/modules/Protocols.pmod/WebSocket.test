@@ -13,7 +13,7 @@ int skips;
 
 Thread.Mutex mux = Thread.Mutex();
 
-Thread.Condition cond = Thread.Condition();
+Thread.Condition cond = Thread.Condition(mux);
 
 enum brokeness {
   NOT_WEBSOCKET,

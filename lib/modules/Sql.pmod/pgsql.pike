@@ -581,8 +581,8 @@ private void resync_cb() {
        proxy.statementsinflight, proxy.portalsinflight);
       if(!proxy.waitforauthready) {
         if (!resynced) {
-          resynced = Thread.Condition();
           resyncmux = Thread.Mutex();
+          resynced = Thread.Condition(resyncmux);
         }
         Thread.MutexKey lock = resyncmux->lock();
         proxy.readyforquery_cb = resync_cb;

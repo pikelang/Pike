@@ -520,8 +520,8 @@ class ResourceCountKey {
 //!   @[ResourceCountKey], @[Condition], @[Mutex]
 class ResourceCount {
   /*semi*/final int _count;
-  /*semi*/final Condition _cond = Condition();
   /*semi*/final Mutex _mutex = Mutex();
+  /*semi*/final Condition _cond = Condition(_mutex);
 
   //! @param level
   //!   The maximum level that is considered drained.
