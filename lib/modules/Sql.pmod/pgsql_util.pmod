@@ -2207,7 +2207,19 @@ class proxy {
         }
       }		      // Do not flush at this point, PostgreSQL 9.4 disapproves
     };
-    if (!err)
+    if (err) {
+      // End as procmessage() ends, so that the threads that wait for
+      // authentication are woken, and get the error.
+      PD("Terminating processloop during setup due to %s\n",
+       describe_backtrace(err));
+      catch {
+        unnamedstatement = 0;
+        termlock = 1;
+        delayederror = err;
+        destruct(waitforauthready);
+        c->purge();
+      };
+    } else
       procmessage();
   }
 

@@ -245,6 +245,36 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
 ]])
 ]])
 
+dnl A query on a connection whose setup failed, before the startup
+dnl message was sent, should fail with the error instead of waiting for
+dnl authentication forever: an option value that can't be cast to a
+dnl string makes the setup throw. In a child process that must end
+dnl within 30 s; without the fix it waits forever, on every run. Needs
+dnl PIKE_TEST_PGSQL_URL.
+cond([[!all_constants()->OMIT_SLOW_TESTS]], [[
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any([[
+    mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #{
+      Thread.Thread(lambda() {
+          sleep(30);
+          werror("hung\n");
+          _exit(3);
+        });
+      // Past the type check, which allows only strings and ints.
+      mixed options = ([ "application_name": Thread.Mutex() ]);
+      mixed err = catch {
+          Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"), options)->query("SELECT 1");
+        };
+      write("%s", err ? "error: " + describe_error(err) : "no error\n");
+      _exit(0);
+    #} }));
+    if (r->exitcode || sizeof(r->stderr) || !has_prefix(r->stdout, "error: "))
+      return sprintf("exit %d: %s%s", r->exitcode, r->stdout, r->stderr);
+    return 0;
+  ]], 0)
+]])
+]])
+
 dnl Sql.pgsql connections opened from four threads at once should each
 dnl answer their first query right, without errors or hangs: 200
 dnl connections in a child process with a watchdog, up to five times.
