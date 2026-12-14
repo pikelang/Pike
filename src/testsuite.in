@@ -15793,6 +15793,29 @@ test_true(has_prefix("",""))
 test_false(has_prefix("","abc"))
 test_true(has_prefix("\666abc","\666a"))
 
+test_any_equal([[
+  class Indexed {
+    protected int `[](int i) { return 'a'; }
+  }
+  class Sized {
+    inherit Indexed;
+    object indexed_view() { return Indexed::this; }
+    protected int _sizeof() { return 1; }
+  }
+  class Derived {
+    int before_inherit() { return 0; }
+    inherit Sized;
+    object sized_view() { return Sized::this; }
+  }
+
+  Derived obj = Derived();
+  return ({
+    has_prefix(obj, "a"),
+    has_prefix(obj->sized_view(), "a"),
+    !!catch { has_prefix(obj->indexed_view(), "a"); },
+  });
+]], ({ 1, 1, 1 }))
+
 // - has_suffix
 test_true(has_suffix("cba","a"))
 test_false(has_suffix("cba","b"))
@@ -16444,6 +16467,27 @@ test_equal(reverse(({})),({}))
 test_equal(reverse(({42})),({42}))
 test_equal(reverse(({42,4711})),({4711,42}))
 test_equal(reverse(0x12345678),0x1e6a2c48)
+
+test_any_equal([[
+  class Base { int marker; }
+  class Reversible {
+    inherit Base;
+    object base_view() { return Base::this; }
+    protected array(int) _reverse(int ... bounds) { return bounds; }
+  }
+  class Derived {
+    int before_inherit() { return 0; }
+    inherit Reversible;
+    object reversible_view() { return Reversible::this; }
+  }
+
+  Derived obj = Derived();
+  return ({
+    reverse(obj, 1, 3),
+    reverse(obj->reversible_view(), 2, 4),
+    !!catch { reverse(obj->base_view()); },
+  });
+]], ({ ({ 1, 3 }), ({ 2, 4 }), 1 }))
 
 // - rm
 
