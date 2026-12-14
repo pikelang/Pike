@@ -1555,6 +1555,13 @@ array(int) clamp_int_range(PikeType complex_type, string ranged_type,
   case "sprintf_format":
     return ({ min, max });
 
+  case "zero":
+    // The integer 0. This makes eg zero|int(1..10) accept 0.
+    if (ranged_type == "int") {
+      return ({ 0, 0 });
+    }
+    return UNDEFINED;
+
   case "utf8_string":
     if (ranged_type == "string") {
       return ({ 0, 255 });
