@@ -12011,6 +12011,56 @@ test_any([[
   return ((object(A))17)->next();
 ]], 18)
 
+test_any_equal([[
+  class Base {
+    protected mixed cast(string type)
+    {
+      return ([
+        "float": 2.5,
+        "array": ({ 1, 2, 3 }),
+      ])[type];
+    }
+
+    protected int _is_type(string type) { return type == "float"; }
+    protected int _sizeof() { return 6; }
+    protected array(int) `[](int ... bounds) { return bounds; }
+  }
+
+  class Derived {
+    int before_inherit() { return -1; }
+    inherit Base;
+    object base_view() { return Base::this; }
+  }
+
+  class ReturnsView(object view) {
+    protected mixed cast(string type) { return view; }
+  }
+
+  Derived derived = Derived();
+  object view = derived->base_view();
+  return ({
+    (float)view,
+    (float)derived,
+    (mixed)(float)ReturnsView(view) == view,
+    map(view, lambda(int n) { return n * 2; }),
+    filter(view, lambda(int n) { return n & 1; }),
+    view[1..<2],
+    `[..](view, 1, Pike.INDEX_FROM_BEG, 2, Pike.INDEX_FROM_END),
+  });
+]], ({ 2.5, 2.5, 1, ({ 2, 4, 6 }), ({ 1, 3 }), ({ 1, 3 }), ({ 1, 3 }) }))
+
+test_eval_error([[
+  class Base { int marker; }
+  class Derived {
+    inherit Base;
+    object base_view() { return Base::this; }
+    protected array(int) `[](int ... bounds) { return bounds; }
+  }
+
+  object view = Derived()->base_view();
+  return view[1..3];
+]])
+
 // testing @
 test_equal(({1,2,3}),lambda(mixed ... x) { return x; }(@a()))
 test_equal("foo"/"",lambda(mixed ... x) { return x; }(@a()))

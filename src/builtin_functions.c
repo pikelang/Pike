@@ -9477,9 +9477,7 @@ PMOD_EXPORT void f_map(INT32 args)
 
 	 {
            struct object *o = mysp[-3].u.object;
-           INT16 osub = SUBTYPEOF(mysp[-3]);
-           int f = FIND_LFUN(o->prog->inherits[osub].prog,
-                             LFUN_CAST);
+           int f = FIND_OBJECT_LFUN(o, SUBTYPEOF(mysp[-3]), LFUN_CAST);
 
            if( f!=-1 )
            {
@@ -9866,8 +9864,7 @@ PMOD_EXPORT void f_filter(INT32 args)
 
 	 {
             struct object *o = mysp[-3].u.object;
-            int f = FIND_LFUN(o->prog->inherits[SUBTYPEOF(mysp[-3])].prog,
-                              LFUN_CAST);
+            int f = FIND_OBJECT_LFUN(o, SUBTYPEOF(mysp[-3]), LFUN_CAST);
 
             if( f!=-1 )
             {

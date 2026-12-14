@@ -439,8 +439,7 @@ PMOD_EXPORT void o_cast(struct pike_type *type, INT32 run_time_type)
     if(TYPEOF(Pike_sp[-1]) == T_OBJECT)
     {
       struct object *o = Pike_sp[-1].u.object;
-      int f = FIND_LFUN(o->prog->inherits[SUBTYPEOF(Pike_sp[-1])].prog,
-			LFUN_CAST);
+      int f = FIND_OBJECT_LFUN(o, SUBTYPEOF(Pike_sp[-1]), LFUN_CAST);
       if(f >= 0) {
 	push_static_text(get_name_of_type(run_time_type));
 	apply_low(o, f, 1);
@@ -698,8 +697,7 @@ PMOD_EXPORT void o_cast(struct pike_type *type, INT32 run_time_type)
       if(Pike_sp[-1].u.object->prog)
       {
 	struct object *o = Pike_sp[-1].u.object;
-	int f = FIND_LFUN(o->prog->inherits[SUBTYPEOF(Pike_sp[-1])].prog,
-			  LFUN__IS_TYPE);
+        int f = FIND_OBJECT_LFUN(o, SUBTYPEOF(Pike_sp[-1]), LFUN__IS_TYPE);
 	if( f != -1)
 	{
 	  push_static_text(get_name_of_type(run_time_type));
@@ -1117,17 +1115,19 @@ int low_check_soft_cast(struct svalue *s, struct pike_type *type)
   }
   if (TYPEOF(*s) == PIKE_T_OBJECT) {
     int lfun;
-    if (!s->u.object->prog) return 0;
+    struct object *o = s->u.object;
+    int inherit = SUBTYPEOF(*s);
+    if (!o->prog) return 0;
     if (type->type == PIKE_T_FUNCTION) {
-      if ((lfun = FIND_LFUN(s->u.object->prog, LFUN_CALL)) != -1) {
+      if (FIND_OBJECT_LFUN(o, inherit, LFUN_CALL) != -1) {
 	/* FIXME: Add code here. */
 	return 1;
       }
     }
-    if ((lfun = FIND_LFUN(s->u.object->prog, LFUN__IS_TYPE)) != -1) {
+    if ((lfun = FIND_OBJECT_LFUN(o, inherit, LFUN__IS_TYPE)) != -1) {
       int ret;
       push_static_text(get_name_of_type(type->type));
-      apply_low(s->u.object, lfun, 1);
+      apply_low(o, lfun, 1);
       ret = !UNSAFE_IS_ZERO(Pike_sp-1);
       pop_stack();
       return ret;
@@ -4814,17 +4814,19 @@ static void string_or_array_range (int bound_types,
   }
 }
 
-static int call_old_range_lfun (int bound_types, struct object *o,
-				struct svalue *low, struct svalue *high)
+static int call_old_range_lfun (int bound_types, struct svalue *ind,
+                                struct svalue *low, struct svalue *high)
 /* Returns nonzero on errors to let the caller format the appropriate
  * messages to throw. o is assumed to be undestructed on entry. One
  * ref each is consumed to low and high when they're in use. */
 {
   struct svalue end_pos;
   ONERROR uwp;
-  int f;
+  struct object *o = ind->u.object;
+  int inherit = SUBTYPEOF(*ind);
+  int f = FIND_OBJECT_LFUN(o, inherit, LFUN_INDEX);
 
-  if ((f = FIND_LFUN (o->prog, LFUN_INDEX)) == -1)
+  if (f == -1)
     return 1;
 
   /* FIXME: Check if the `[] lfun accepts at least two arguments. */
@@ -4841,7 +4843,7 @@ static int call_old_range_lfun (int bound_types, struct object *o,
    */
 
   if (bound_types & (RANGE_LOW_FROM_END|RANGE_HIGH_FROM_END)) {
-    int f2 = FIND_LFUN (o->prog, LFUN__SIZEOF);
+    int f2 = FIND_OBJECT_LFUN(o, inherit, LFUN__SIZEOF);
     if (f2 == -1)
       return 2;
     apply_low (o, f2, 0);
@@ -4998,7 +5000,7 @@ PMOD_EXPORT void o_range2 (int bound_types)
       }
 
       else
-	switch (call_old_range_lfun (bound_types, o, low, high)) {
+        switch (call_old_range_lfun (bound_types, ind, low, high)) {
 	  case 1:
 	    bad_arg_error (range_func_name (bound_types),
                            Pike_sp - ind, 1, "object", ind,
@@ -5212,7 +5214,7 @@ PMOD_EXPORT void f_range(INT32 args)
       else {
 	int bound_types;
 	CALC_BOUND_TYPES (bound_types);
-	switch (call_old_range_lfun (bound_types, o, ind + 1, ind + 3)) {
+        switch (call_old_range_lfun (bound_types, ind, ind + 1, ind + 3)) {
 	  case 1:
 	    SIMPLE_ARG_ERROR ("predef::`[..]", 1,
 			      "Object got neither `[..] nor `[].\n");
