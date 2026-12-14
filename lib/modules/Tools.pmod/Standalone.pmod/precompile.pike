@@ -2422,7 +2422,7 @@ sprintf("        } else {\n"
 
               post = ({
                 PC.Token(indent + "pop_stack();\n"),
-              });
+              }) + post;
             }
 
 	    addfuncs +=
