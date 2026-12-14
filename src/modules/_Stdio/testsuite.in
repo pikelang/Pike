@@ -483,6 +483,23 @@ cond_end
 
 dnl Buffer
 
+test_any_equal([[
+  Stdio.Buffer buf = Stdio.Buffer();
+  int calls = 0;
+  object owner = class {
+    void notify() { error("Destructed callback was called.\n"); }
+  }();
+  buf->__set_on_write(owner->notify);
+  destruct(owner);
+  buf->add("a");
+
+  buf->__set_on_write(lambda() { calls++; });
+  buf->add("b")->add("c");
+  buf->__set_on_write(time);
+  buf->add("d");
+  return ({ calls, (string)buf });
+]], ({ 1, "abcd" }))
+
 test_equal([[Stdio.Buffer("hej")->read(1)]], "h")
 
 test_equal([[Stdio.Buffer("0123456789")[1..2] ]], "0123456789"[1..2])
