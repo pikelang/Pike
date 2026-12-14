@@ -2053,8 +2053,20 @@ array generate_overload_func_for(array(FuncData) d,
 
   array out=({});
 
+  /* From tail_start and up, the set of implementations that accept
+   * that number of arguments no longer changes, since the only ones
+   * left are those with varargs (max_args 0x7fffffff). x[tail_start]
+   * stands for all the argument counts from tail_start and up.
+   */
+  int tail_start = min_possible_arg;
+  foreach(d, FuncData q) {
+    tail_start = max(tail_start, q->min_args);
+    if (q->max_args != 0x7fffffff)
+      tail_start = max(tail_start, q->max_args + 1);
+  }
+
   /* This part should be recursive */
-  array(array(FuncData)) x=allocate(256,({}));
+  array(array(FuncData)) x=allocate(tail_start + 1,({}));
   int min_args=0x7fffffff;
   int max_args=0;
   foreach(d, FuncData q)
@@ -2065,7 +2077,7 @@ array generate_overload_func_for(array(FuncData) d,
 #endif /* PRECOMPILE_OVERLOAD_DEBUG */
       int low = max(min_possible_arg, q->min_args);
       int high = min(max_possible_arg, q->max_args);
-      for(int a = low; a <= min(high, 255); a++)
+      for(int a = low; a <= min(high, tail_start); a++)
 	x[a]+=({q});
       min_args=min(min_args, low);
       max_args=max(max_args, high);
@@ -2131,20 +2143,33 @@ array generate_overload_func_for(array(FuncData) d,
 
   if(best_method == -1)
   {
-    if (min_args == max_args) {
+    // The argument counts that get a case label of their own. If
+    // max_args is past tail_start, the rest are handled by default.
+    int last_case = (max_args > tail_start) ? tail_start - 1 : max_args;
+
+    // Switching on the number of arguments only helps if it leaves
+    // fewer implementations to choose between for some count.
+    int splits = 0;
+    for (int a = min_args; a <= min(max_args, tail_start); a++) {
+      if (sizeof(x[a]) && sizeof(x[a]) < sizeof(d)) {
+        splits = 1;
+        break;
+      }
+    }
+    if (!splits) {
       error("Can't differentiate between %d implementations of %s().\n",
 	    sizeof(d), name);
     }
 
     /* Switch on number of arguments */
     out+=({PC.Token(sprintf("%*nswitch(args) {\n",indent))});
-    for(int a=min_args;a<=max_args;a++)
+    for(int a=min_args;a<=last_case;a++)
     {
       array tmp=x[a];
       if(tmp && sizeof(tmp))
       {
 	int d;
-	for(d=a;d<sizeof(x);d++)
+        for(d=a;d<=last_case;d++)
 	{
 	  if(equal(tmp, x[d]) && !sizeof(tmp ^ x[d]))
 	  {
@@ -2167,6 +2192,25 @@ array generate_overload_func_for(array(FuncData) d,
     }
     out+=({
       PC.Token(sprintf("%*n default:\n",indent)),
+    });
+    if ((max_args > last_case) && sizeof(x[tail_start])) {
+      // All argument counts from tail_start and up.
+#ifdef PRECOMPILE_OVERLOAD_DEBUG
+      werror("Generating code for %d..%d arguments.\n",
+             tail_start, max_args);
+#endif /* PRECOMPILE_OVERLOAD_DEBUG */
+      out += ({
+        PC.Token(sprintf("%*n  if (args >= %d) {\n", indent, tail_start)),
+      }) + generate_overload_func_for(x[tail_start],
+                                      indent+4,
+                                      tail_start,
+                                      max_args,
+                                      name,
+                                      attributes) + ({
+        PC.Token(sprintf("%*n  }\n", indent)),
+      });
+    }
+    out+=({
 	PC.Token(sprintf("%*n  wrong_number_of_args_error(%O,args,%d);\n",
 			 indent,
 			 name,
