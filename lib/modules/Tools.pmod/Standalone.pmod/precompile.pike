@@ -3097,18 +3097,19 @@ static struct %s *%s_gdb_dummy_ptr;
 	// werror("%O %O\n",proto,args);
 	// werror("parsed args: %O\n", args);
 
-	if((<"`<", "`>", "`==", "_equal">)[name])
-	{
-	  if(sizeof(args) != 1)
-	  {
-	    warn("%s must take one argument.\n");
-	  }
-	  if(sprintf("%s", [string](mixed)args[0]->type()) != "mixed")
-	  {
-	    warn("%s:%s must take a mixed argument (was declared as %s)\n",
-		 location, name, args[0]->type());
-	  }
-	}
+        if((<"`<", "`>", "`==", "_equal">)[name])
+        {
+          if(sizeof(args) != 1)
+          {
+            warn("%s:%s must take one argument.\n", location, name);
+          }
+          if(sizeof(args) &&
+             sprintf("%s", [string](mixed)args[0]->type()) != "mixed")
+          {
+            warn("%s:%s must take a mixed argument (was declared as %s)\n",
+                 location, name, args[0]->type());
+          }
+        }
 
 	// FIXME: support ... types
 	PikeType type;
