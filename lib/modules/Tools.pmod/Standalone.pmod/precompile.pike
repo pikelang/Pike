@@ -1244,6 +1244,23 @@ class PikeType
       }
     }
 
+  // Parse an integer literal (decimal, hex, octal or binary, with an
+  // optional sign) and return it in decimal, since the rest of the
+  // code converts the bounds back with (int), which only knows decimal.
+  protected string parse_int_bound(array(PC.Token) bound,
+                                   array(PC.Token) range)
+  {
+    string s = (array(string))bound * "";
+    int val;
+    string rest;
+    if ((sscanf(s, "%i%s", val, rest) != 2) || sizeof(rest)) {
+      werror("%s:%d: Syntax error: %s is not a valid range.\n",
+             t->file, t->line, merge(range));
+      exit(1);
+    }
+    return (string)val;
+  }
+
   array(PikeType) parse_int_range(array(PC.Token) range)
   {
     string low = (string)(int)-0x80000000;
@@ -1253,23 +1270,30 @@ class PikeType
     if(sizeof(tmp)==1)
     {
       int bits;
+      string suffix = "";
       array(PC.Token) q = tmp[0];
       /* Support the string(Xbit) syntax too. */
-      if (sizeof(q) == 1 && sscanf((string)q[0], "%dbit", bits))
+      if (sizeof(q) == 1 && sscanf((string)q[0], "%dbit%s", bits, suffix) &&
+          has_value((string)q[0], "bit"))
       {
-        if (has_value((string)q[0], "bit")) {
-          low = "0";
-          high = sprintf("%d", (1 << bits) - 1);
-        } else {
-          // Shorthand for bits..bits.
-          low = high = (string)bits;
+        if (sizeof(suffix)) {
+          werror("%s:%d: Syntax error: %s is not a valid range.\n",
+                 t->file, t->line, merge(range));
+          exit(1);
         }
+        low = "0";
+        high = sprintf("%d", (1 << bits) - 1);
+      }
+      else if (sizeof(q) && !(sizeof(q) == 2 && q[1] == "bit"))
+      {
+        // Shorthand for X..X.
+        low = high = parse_int_bound(q, range);
       }
       else if (sizeof(q) == 2 && q[1] == "bit")
       {
         // Parser.Pike from Pike 8.1.3 or earlier.
         low = "0";
-        high = sprintf("%d", (1 << (int)(string)q[0]) - 1);
+        high = sprintf("%d", (1 << (int)parse_int_bound(({ q[0] }), range)) - 1);
       }
       else
       {
@@ -1278,8 +1302,13 @@ class PikeType
         exit(1);
       }
     } else {
-      if(sizeof(tmp[0])) low=(array(string))tmp[0]*"";
-      if(sizeof(tmp[1])) high=(array(string))tmp[1]*"";
+      if (sizeof(tmp) > 2) {
+        werror("%s:%d: Syntax error: %s is not a valid range.\n",
+               t->file, t->line, merge(range));
+        exit(1);
+      }
+      if(sizeof(tmp[0])) low = parse_int_bound(tmp[0], range);
+      if(sizeof(tmp[1])) high = parse_int_bound(tmp[1], range);
     }
     return ({ PikeType(PC.Token(low)), PikeType(PC.Token(high)) });
   }
