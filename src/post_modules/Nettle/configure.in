@@ -185,6 +185,7 @@ else
                      nettle/sm4.h \
                      nettle/drbg-ctr.h \
                      nettle/ml-kem.h \
+                     nettle/yarrow.h nettle/memxor.h nettle/blowfish.h \
 		    )
     nettle_header_version=
     if test "x$ac_cv_header_nettle_version_h" = "xyes"; then

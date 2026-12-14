@@ -4086,6 +4086,7 @@ struct pike_cond {
   COND_T cond;
   int wait_count;
   struct object *mutex_obj;
+  ptrdiff_t mutex_offset;
 };
 
 #define THIS_COND ((struct pike_cond *)(CURRENT_STORAGE))
@@ -4102,19 +4103,25 @@ struct pike_cond {
 static void f_cond_create(INT32 args)
 {
   struct pike_cond *cond = THIS_COND;
-  struct object *mux = NULL;
-  get_all_args("create", args, ".%O", &mux);
-  if (cond->mutex_obj) {
-    free_object(cond->mutex_obj);
-    cond->mutex_obj = NULL;
+  struct svalue *arg = args ? Pike_sp - args : NULL;
+
+  if (arg && TYPEOF(*arg) != T_OBJECT && !UNSAFE_IS_ZERO(arg)) {
+    bad_arg_error("create", args, 1, "object or zero", arg,
+                  "Bad argument 1 to create(). Expected object or zero.\n");
   }
-  if (mux) {
-    struct program *prog = mux->prog;
-    if (prog) {
-      prog = prog->inherits[SUBTYPEOF(Pike_sp[-args])].prog;
-      if (prog == mutex_program) {
+
+  if (cond->mutex_obj && cond->mutex_obj != Pike_fp->current_object) {
+    free_object(cond->mutex_obj);
+  }
+  cond->mutex_obj = NULL;
+  if (arg && TYPEOF(*arg) == T_OBJECT) {
+    struct object *mux = arg->u.object;
+    if (mux->prog) {
+      const struct inherit *inherit = mux->prog->inherits + SUBTYPEOF(*arg);
+      if (inherit->prog == mutex_program) {
         cond->mutex_obj = mux;
-        add_ref(mux);
+        cond->mutex_offset = inherit->storage_offset;
+        if (mux != Pike_fp->current_object) add_ref(mux);
       }
     }
   }
@@ -4196,7 +4203,8 @@ void f_cond_wait(INT32 args)
       (!((key = OB2KEY(key_obj))->kind)) ||
       (!(mut = key->mut)) ||
       (c->mutex_obj && key->mutex_obj &&
-       (key->mutex_obj != c->mutex_obj))) {
+       (key->mutex_obj != c->mutex_obj ||
+        (char *)mut - key->mutex_obj->storage != c->mutex_offset))) {
     Pike_error("Bad argument 1 to wait()\n");
   }
 
@@ -4232,7 +4240,8 @@ void f_cond_wait(INT32 args)
   if (!c->mutex_obj) {
     /* Lock the condition to the first mutex it is used together with. */
     c->mutex_obj = mutex_obj;
-    add_ref(mutex_obj);
+    c->mutex_offset = (char *)mut - mutex_obj->storage;
+    if (mutex_obj != Pike_fp->current_object) add_ref(mutex_obj);
   }
 
   /* Wait and allow mutex operations */
@@ -4334,7 +4343,7 @@ void init_cond_obj(struct object *UNUSED(o))
   THIS_COND->wait_count = 0;
 }
 
-void exit_cond_obj(struct object *UNUSED(o))
+void exit_cond_obj(struct object *o)
 {
   /* Wake up any threads that might be waiting on this cond.
    *
@@ -4358,10 +4367,10 @@ void exit_cond_obj(struct object *UNUSED(o))
   }
   co_destroy(&(THIS_COND->cond));
 
-  if (THIS_COND->mutex_obj) {
+  if (THIS_COND->mutex_obj && THIS_COND->mutex_obj != o) {
     free_object(THIS_COND->mutex_obj);
-    THIS_COND->mutex_obj = NULL;
   }
+  THIS_COND->mutex_obj = NULL;
 }
 
 /*! @endclass
@@ -5155,9 +5164,11 @@ void th_init(void)
 
   START_NEW_PROGRAM_ID(THREAD_CONDITION);
   ADD_STORAGE(struct pike_cond);
+  /* The condition can share an object with its mutex through inheritance. */
   PIKE_MAP_VARIABLE_SIZED("_mutex", OFFSETOF(pike_cond, mutex_obj),
                     PIKE_SIZEOF_MEMBER(pike_cond, mutex_obj),
-                    tObjIs_THREAD_MUTEX, T_OBJECT, ID_PROTECTED|ID_PRIVATE);
+                    tObjIs_THREAD_MUTEX, PIKE_T_NO_REF_OBJECT,
+                    ID_PROTECTED|ID_PRIVATE);
   ADD_FUNCTION("create", f_cond_create,
                tOr(tFunc(tObjIs_THREAD_MUTEX, tVoid),
                    tDeprecated(tFunc(tOr(tVoid, tZero), tVoid))),
