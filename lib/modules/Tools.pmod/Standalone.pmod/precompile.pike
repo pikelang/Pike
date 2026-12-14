@@ -3724,30 +3724,57 @@ static struct %s *%s_gdb_dummy_ptr;
     }
 }
 
+// Make the text of a C++ comment safe to put inside a C comment.
+protected string quote_comment_text(string s)
+{
+  // NB: The order matters. After the first replace there is no "*/"
+  //     left, and the second replace can not create a new one.
+  return replace(replace(s, "*/", "* /"), "/*", "/ *");
+}
+
 array(PC.Token) convert_comments(array(PC.Token) tokens)
 {
-  // Filter AutoDoc mk II, and convert other C++ comments to C-style.
+  // Convert C++ comments to C-style. Consecutive AutoDoc mk II
+  // comments (//!) are joined into a single /*! ... */ comment.
   array new = ({});
-  array autodoc;
+  // NB: The generated comment tokens have no line number, like
+  //     before, so that no #line directives are added for them.
+  array(string)|zero autodoc;
+  // Whitespace after the latest line of the AutoDoc block. It is
+  // dropped if the block continues, and kept if the block ends.
+  array(PC.Token) autodoc_space = ({});
+
+  void flush_autodoc() {
+    if (!autodoc) return;
+    new += ({ PC.Token("/*!" + autodoc * "\n *!" + "\n */") }) +
+      autodoc_space;
+    autodoc = 0;
+    autodoc_space = ({});
+  };
 
   foreach(tokens, PC.Token token) {
-    if(has_prefix((string)token, "//!") ||
-       has_prefix((string)token, "/*!")) {
-      if(!autodoc)
-	autodoc = ({});
-      autodoc += ({ ((string)token)[3..] });
-    }
-    else {
-      if(autodoc) {
-	new += ({ PC.Token("/*!" + autodoc*"\n *!" ) });
-	autodoc = 0;
-      }
-      if(has_prefix((string)token, "//"))
-	new += ({ PC.Token("/*" + ((string)token)[2..] + " */") });
+    string s = (string)token;
+    if (has_prefix(s, "//!")) {
+      if (!autodoc) autodoc = ({});
+      autodoc += ({ quote_comment_text(s[3..]) });
+      autodoc_space = ({});
+    } else if (autodoc && sizeof(s) && (string_trim(s) == "")) {
+      // Whitespace that may be between two lines of the same block.
+      autodoc_space += ({ token });
+      // A blank line ends the block.
+      if (String.count((array(string))autodoc_space * "", "\n") > 1)
+        flush_autodoc();
+    } else {
+      flush_autodoc();
+      if (has_prefix(s, "//"))
+        new += ({ PC.Token("/*" + quote_comment_text(s[2..]) + " */") });
+      else if (has_prefix(s, "/*!"))
+        new += ({ PC.Token(s) });
       else
-	new += ({ token });
+        new += ({ token });
     }
   }
+  flush_autodoc();
 
   return new;
 }
