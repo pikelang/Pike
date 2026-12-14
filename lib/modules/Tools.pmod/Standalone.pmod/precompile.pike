@@ -324,7 +324,7 @@ mapping(string:string) strings = ([
 
   "`==":"lfun_strings[LFUN_EQ]",
   "`<":"lfun_strings[LFUN_LT]",
-  "`>":"lfun_strings[FLUN_GT]",
+  "`>":"lfun_strings[LFUN_GT]",
   "_equal":"lfun_strings[LFUN__EQUAL]",
   "_is_type":"lfun_strings[LFUN__IS_TYPE]",
 
