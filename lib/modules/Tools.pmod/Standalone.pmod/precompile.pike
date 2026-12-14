@@ -4166,9 +4166,12 @@ int main(int argc, array(string) argv)
 
   if( sizeof( need_obj_defines ) )
   {
+    // NB: One extra entry, so that there's always a terminating
+    //     entry with from == 0 for the lookup loop below, even
+    //     if all the programs are resolved.
     tmp->declarations += ({
       "static struct { INT32 from;INT32 to;struct program *p; } ___cmod_ext_used[" +
-      sizeof( need_obj_defines ) + "];\n"
+      (sizeof( need_obj_defines ) + 1) + "];\n"
     });
 
     x += ({
