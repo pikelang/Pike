@@ -4096,18 +4096,19 @@ int main(int argc, array(string) argv)
   // Make sure that the user specifies the correct
   // minimum API level for build-script compatibility.
   if (api >= 4) {
-    x=sprintf("#cmod_line %d %O\n%s", __LINE__+1, __FILE__,
-	      sprintf("#cmod_define cmod_CONCAT_EVAL(x...)\tcmod_CONCAT(x)\n"
-		      "#cmod_define cmod_EVAL(x...)\tcmod_CONCAT(x)\n"
-		      "#cmod_define cmod_STRFY(x...)\t#x\n"
-		      "#cmod_define cmod_DEFINE_EVAL(x...)\tcmod_DEFINE(x)\n"
-		      "#cmod_define cmod_STRFY_EVAL(x...)\tcmod_STRFY( x )\n"
-		      "#cmod_define cmod_REDEFINE(x)\tcmod_DEFINE(##x, x)\n"
-		      "#cmod_define cmod_COMMA ,\n"
-                      "#cmod_define cmod_DIRECTIVE_EVAL(x...)"
-                      "\tcmod_DIRECTIVE(x)\n"
-                      "#cmod_line 1 %q\n"
-                      "%s", file, x));
+    // NB: No #cmod_line for these definitions. It would be copied to
+    // the output as a #line directive into this file.
+    x=sprintf("#cmod_define cmod_CONCAT_EVAL(x...)\tcmod_CONCAT(x)\n"
+              "#cmod_define cmod_EVAL(x...)\tcmod_CONCAT(x)\n"
+              "#cmod_define cmod_STRFY(x...)\t#x\n"
+              "#cmod_define cmod_DEFINE_EVAL(x...)\tcmod_DEFINE(x)\n"
+              "#cmod_define cmod_STRFY_EVAL(x...)\tcmod_STRFY( x )\n"
+              "#cmod_define cmod_REDEFINE(x)\tcmod_DEFINE(##x, x)\n"
+              "#cmod_define cmod_COMMA ,\n"
+              "#cmod_define cmod_DIRECTIVE_EVAL(x...)"
+              "\tcmod_DIRECTIVE(x)\n"
+              "#cmod_line 1 %q\n"
+              "%s", file, x);
     x=cpp(x, ([
 	    "current_file" : file,
 	    "prefix" : "cmod",
