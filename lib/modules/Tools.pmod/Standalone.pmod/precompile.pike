@@ -2256,7 +2256,7 @@ array generate_overload_func_for(array(FuncData) d,
     out+=({
 	PC.Token(sprintf("%*n  wrong_number_of_args_error(%O,args,%d);\n",
 			 indent,
-			 name,
+                         attributes->errname || name,
 			 min_args)),
 	PC.Token(sprintf("%*n}\n",indent)),
 	});
@@ -2270,7 +2270,7 @@ array generate_overload_func_for(array(FuncData) d,
 	PC.Token(sprintf("%*nif(args < %d) wrong_number_of_args_error(%O,args,%d);\n",
 			 indent,
 			 best_method+1,
-			 name,
+                         attributes->errname || name,
 			 min_args))
 	  });
       min_possible_arg=best_method;
@@ -3341,7 +3341,7 @@ static struct %s *%s_gdb_dummy_ptr;
 		PC.Token(sprintf("if(args < %d) "
 				 "wrong_number_of_args_error(%O,args,%d);\n",
 				 min_args,
-				 name,
+                                 attributes->errname || name,
 				 min_args), proto[0]->line)
 	      });
 	    } else {
@@ -3360,7 +3360,7 @@ static struct %s *%s_gdb_dummy_ptr;
 		PC.Token(sprintf("if(args > %d) "
 				 "wrong_number_of_args_error(%O,args,%d);\n",
 				 max_args,
-				 name,
+                                 attributes->errname || name,
 				 max_args), proto[0]->line)
 	      });
 	    }
@@ -3371,7 +3371,8 @@ static struct %s *%s_gdb_dummy_ptr;
           if (attributes->get_all_args && sizeof(args) && repeat_arg != 0)
           {
             ret += ({ PC.Token(sprintf("get_all_args(%O,args,%O%{,&%s%});\n",
-                                       name, attributes->get_all_args,
+                                       attributes->errname || name,
+                                       attributes->get_all_args,
                                        map(args[..(repeat_arg > 0?
                                                    repeat_arg : sizeof(args))-1],
                                            "name")/1),
