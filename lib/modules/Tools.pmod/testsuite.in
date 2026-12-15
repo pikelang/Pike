@@ -245,6 +245,43 @@ test_any([[
   return ret;
 ]], 1)
 
+// Tools.Standalone.precompile
+test_any([[
+  string input = sprintf("precompile_inherit_%d.cmod", getpid());
+  string output = input + ".c";
+  Stdio.write_file(input, #{
+DECLARATIONS
+PIKEFUN int with_inherit(object|void|zero target)
+{
+  if (target_inherit) { RETURN 1; }
+  RETURN 0;
+}
+PIKEFUN int without_inherit(object other)
+{
+  /* other_inherit */
+  RETURN !!other;
+}
+PIKEFUN int with_named_argument(object obj, int obj_inherit)
+{
+  RETURN obj_inherit;
+}
+#});
+  int status;
+  mixed err = catch {
+    status = Tools.Standalone.precompile()->main(
+      4, ({ "precompile", "--out", output, input }));
+  };
+  string c = Stdio.read_file(output);
+  rm(input);
+  rm(output);
+  if (err) throw(err);
+  return !status && has_value(c, "struct inherit *target_inherit;") &&
+    has_value(c, "target->prog->inherits + target_inh_num : NULL;") &&
+    !has_value(c, "struct inherit *other_inherit;") &&
+    !has_value(c, "struct inherit *obj_inherit;");
+]], 1)
+
+
 cond_resolv(Tools.Markdown, [[
 
 define(test_md_eq, [[

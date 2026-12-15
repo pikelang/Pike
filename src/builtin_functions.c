@@ -1213,12 +1213,13 @@ PMOD_EXPORT void f_has_prefix(INT32 args)
     ptrdiff_t i;
     struct object *o = Pike_sp[-args].u.object;
     int inherit_no = SUBTYPEOF(Pike_sp[-args]);
+    int fun = FIND_OBJECT_LFUN(o, inherit_no, LFUN__SIZEOF);
 
-    if (!o->prog || FIND_LFUN(o->prog, LFUN__SIZEOF) < 0) {
+    if (fun < 0) {
       Pike_error("Object in argument 1 lacks lfun::_sizeof().\n");
     }
 
-    apply_lfun(o, LFUN__SIZEOF, 0);
+    apply_low(o, fun, 0);
     if ((TYPEOF(Pike_sp[-1]) != T_INT) || (Pike_sp[-1].u.integer < b->len)) {
       pop_n_elems(args + 1);
       push_int(0);
@@ -4499,7 +4500,17 @@ PMOD_EXPORT void f_reverse(INT32 args)
 
   case T_OBJECT:
     {
-      apply_lfun(sv->u.object, LFUN__REVERSE, args - 1);
+      struct object *o = sv->u.object;
+      int fun = FIND_OBJECT_LFUN(o, SUBTYPEOF(*sv), LFUN__REVERSE);
+
+      if (!o->prog)
+        PIKE_ERROR("destructed object", "Apply on destructed object.\n",
+                   Pike_sp, args - 1);
+      if (fun < 0)
+        Pike_error("Calling undefined lfun::%pS.\n",
+                   lfun_strings[LFUN__REVERSE]);
+
+      apply_low(o, fun, args - 1);
       stack_swap();
       pop_stack();
       break;
@@ -9597,9 +9608,7 @@ PMOD_EXPORT void f_map(INT32 args)
 
 	 {
            struct object *o = mysp[-3].u.object;
-           INT16 osub = SUBTYPEOF(mysp[-3]);
-           int f = FIND_LFUN(o->prog->inherits[osub].prog,
-                             LFUN_CAST);
+           int f = FIND_OBJECT_LFUN(o, SUBTYPEOF(mysp[-3]), LFUN_CAST);
 
            if( f!=-1 )
            {
@@ -9988,8 +9997,7 @@ PMOD_EXPORT void f_filter(INT32 args)
 
 	 {
             struct object *o = mysp[-3].u.object;
-            int f = FIND_LFUN(o->prog->inherits[SUBTYPEOF(mysp[-3])].prog,
-                              LFUN_CAST);
+            int f = FIND_OBJECT_LFUN(o, SUBTYPEOF(mysp[-3]), LFUN_CAST);
 
             if( f!=-1 )
             {

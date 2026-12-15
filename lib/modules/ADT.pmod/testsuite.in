@@ -355,6 +355,74 @@ test_any([[
 
 dnl - ADT.Scheduler
 
+test_true(zero_type(ADT.Scheduler()->get()))
+
+dnl get() leaves the next consumer in place until it uses its share.
+test_any_equal([[
+  ADT.Scheduler(<string>) scheduler = ADT.Scheduler();
+  scheduler->add(1, "light");
+  scheduler->add(2, "heavy");
+  array(string) selected = ({ scheduler->get()->value,
+                             scheduler->get()->value });
+  scheduler->get()->consume(0.25);
+  selected += ({ scheduler->get()->value });
+  scheduler->get()->consume(0.5);
+  return selected + ({ scheduler->get()->value });
+]], ({ "heavy", "heavy", "heavy", "light" }))
+
+dnl Reactivating a consumer preserves its accumulated priority.
+test_any_equal([[
+  ADT.Scheduler(<string>) scheduler = ADT.Scheduler();
+  object light = scheduler->add(1, "light");
+  object heavy = scheduler->add(2, "heavy");
+  heavy->consume(1.0);
+  scheduler->remove(heavy);
+  scheduler->remove(heavy);
+  int inactive = scheduler->get() == light;
+  int reactivated = scheduler->add(heavy) == heavy;
+  int kept_priority = scheduler->get() == light;
+  light->consume(1.0);
+  int selected = scheduler->get() == heavy;
+  scheduler->remove(heavy);
+  scheduler->remove(light);
+  return ({ inactive, reactivated, kept_priority, selected,
+            zero_type(scheduler->get()) });
+]], ({ 1, 1, 1, 1, 1 }))
+
+dnl Updating an active consumer's weight changes its scheduling order.
+test_any_equal([[
+  ADT.Scheduler(<string>) scheduler = ADT.Scheduler();
+  object first = scheduler->add(1, "first");
+  scheduler->add(2, "second");
+  string before = scheduler->get()->value;
+  first->weight = 4;
+  string after = scheduler->get()->value;
+  scheduler->get()->consume(1.0);
+  return ({ before, first->weight, after, scheduler->get()->value });
+]], ({ "second", 4, "first", "second" }))
+
+test_any_equal([[
+  ADT.Scheduler(<string>) scheduler = ADT.Scheduler();
+  object first = scheduler->add(1, "first");
+  scheduler->add(2, "second");
+  scheduler->adjust_weight(first, 4);
+  return ({ first->weight, scheduler->get() == first });
+]], ({ 4, 1 }))
+
+dnl Check the weighted share over enough quanta to renormalize priorities.
+test_any_equal([[
+  ADT.Scheduler(<int>) scheduler = ADT.Scheduler();
+  scheduler->add(1, 0);
+  scheduler->add(2, 1);
+  array(int) counts = ({ 0, 0 });
+  for (int i = 0; i < 900; i++) {
+    object consumer = scheduler->get();
+    counts[consumer->value]++;
+    consumer->consume(1.0);
+  }
+  return counts;
+]], ({ 300, 600 }))
+
 dnl - ADT.Sequence
 
 dnl create(array)

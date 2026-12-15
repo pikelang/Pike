@@ -519,18 +519,15 @@ PIKECLASS Buffer
 
   PMOD_EXPORT void io_actually_trigger_output( Buffer *io )
   {
-    int destructed = 0;
+    if (UNLIKELY(IS_DESTRUCTED(&io->output))) {
+      assign_svalue(&io->output, &svalue_int_zero);
+      return;
+    }
+
     move_svalue(Pike_sp, &io->output);
-    if (UNLIKELY(!io->output.u.object->prog)) {
-      /* Destructed object. */
-      free_svalue(&io->output);
-      destructed = 1;
-    }
     SET_SVAL(io->output, PIKE_T_INT, NUMBER_NUMBER, integer, 0);
-    if (LIKELY(!destructed)) {
-      apply_svalue(Pike_sp++, 0);
-      pop_n_elems(2);
-    }
+    apply_svalue(Pike_sp++, 0);
+    pop_n_elems(2);
   }
 
   static int io_range_error( Buffer *io, ptrdiff_t howmuch )

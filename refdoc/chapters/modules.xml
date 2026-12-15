@@ -304,6 +304,15 @@ PIKE_MODULE_EXIT
         cases. Automatic decoding does not remove the need to validate
         ranges and other constraints of the underlying C library.
       </p>
+
+      <p>
+        For an object argument named <tt>sym</tt>, the precompiler provides
+        <tt>struct inherit *sym_inherit</tt> if the function body uses that
+        name and no argument already has it. It points to the inherit
+        selected by the argument's object subtype, including the root
+        inherit for subtype zero. The pointer is <tt>NULL</tt> if the
+        argument is omitted, zero, or destructed.
+      </p>
     </subsection>
 
     <subsection title="Reference ownership and error handling">
