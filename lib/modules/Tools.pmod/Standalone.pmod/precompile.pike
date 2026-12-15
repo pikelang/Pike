@@ -3156,7 +3156,10 @@ static struct %s *%s_gdb_dummy_ptr;
 	  sprintf("#define %s\n", define),
 	});
 
-	if (!attributes->efun) {
+        // Overload variants (foo_1, foo_2, ...) are not identifiers in
+        // the program, so they have no reference number. The fun_num for
+        // the combined function is declared below.
+        if (!attributes->efun && (name_occurances[common_name] == 1)) {
           check_used[func_num] = 1;
 	  global_declarations += ({
             IFDEF(func_num+"_used",
@@ -3764,7 +3767,7 @@ static struct %s *%s_gdb_dummy_ptr;
 	    name=common_name;
 	    funcname=mkname("f",base,common_name);
 	    define=make_unique_name("f",base,common_name,"defined");
-	    func_num=mkname(base,funcname,"fun_num");
+            func_num=mkname("f",base,common_name,"fun_num");
 	    array(string) defines=({});
 
 	    type=PikeType(PC.Token("|"), tmp->type);
@@ -3781,11 +3784,14 @@ static struct %s *%s_gdb_dummy_ptr;
 	     * somewhere outside of all #ifdefs really!
 	     * -Hubbe
 	     */
-	    global_declarations += ({
-              IFDEF(func_num+"_used",
-                    ({sprintf("DEFAULT_CMOD_STORAGE ptrdiff_t %s = -1;\n", func_num)})),
-	    });
-            check_used[func_num] = 1;
+            if (!attributes->efun) {
+              global_declarations += ({
+                IFDEF(func_num+"_used",
+                      ({sprintf("DEFAULT_CMOD_STORAGE ptrdiff_t %s = -1;\n",
+                                func_num)})),
+              });
+              check_used[func_num] = 1;
+            }
 	    ret+=IFDEF(tmp->define, ({
 	      sprintf("#define %s\n",define),
 	      sprintf("DEFAULT_CMOD_STORAGE void %s(INT32 args) ",funcname),
