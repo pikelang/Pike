@@ -163,7 +163,7 @@ variant Consumer(< ValueType >) add(int|float weight, ValueType val)
 //! scheduling table.
 void adjust_weight(Consumer(< ValueType >) c, int new_weight)
 {
-  c->set_weight(new_weight);
+  c->weight = new_weight;
 }
 
 //! Remove the @[Consumer] @[c] from the set of active consumers.
