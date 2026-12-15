@@ -3239,6 +3239,8 @@ static struct %s *%s_gdb_dummy_ptr;
                                                    attributes->get_all_args);
           }
 
+          array(Argument) inherit_args = ({});
+          array(string) arg_names = args->name();
           foreach(args; int argno; Argument arg)
 	    if( arg->name() != "UNUSED" ) {
               ret+=({
@@ -3248,12 +3250,21 @@ static struct %s *%s_gdb_dummy_ptr;
                                   && argno != repeat_arg ? "= 0" : "")),
                            arg->line()),
               });
-	      if (arg->c_type() == "struct object *") {
-		ret += ({
+              if (arg->c_type() == "struct object *") {
+                string inherit_name = arg->name() + "_inherit";
+                ret += ({
                   PC.Token(sprintf("int %s_inh_num;\n", arg->name()),
                            arg->line()),
-		});
-	      }
+                });
+                if (!has_value(arg_names, inherit_name) &&
+                    find_identifier(body, inherit_name)) {
+                  ret += ({
+                    PC.Token(sprintf("struct inherit *%s;\n", inherit_name),
+                             arg->line()),
+                  });
+                  inherit_args += ({ arg });
+                }
+              }
 	    }
 
 
@@ -3669,6 +3680,14 @@ static struct %s *%s_gdb_dummy_ptr;
 
 	    argnum++;
 	  }
+
+          foreach (inherit_args, Argument arg) {
+            ret += ({
+              PC.Token(sprintf("%[0]s_inherit = %[0]s && %[0]s->prog ?\n"
+                               "  %[0]s->prog->inherits + %[0]s_inh_num"
+                               " : NULL;\n", arg->name()), arg->line()),
+            });
+          }
 
 	  body=recursive(fix_return,body,rettype, num_arguments);
 	  if(sizeof(body))
