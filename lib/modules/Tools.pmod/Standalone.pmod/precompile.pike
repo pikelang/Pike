@@ -2035,8 +2035,14 @@ array generate_overload_func_for(array(FuncData) d,
 				 int min_possible_arg,
 				 int max_possible_arg,
 				 string name,
-				 mapping attributes)
+                                 mapping attributes,
+                                 void|multiset(int) switched_args)
 {
+  // switched_args are the arguments whose type the generated code has
+  // already switched on to get here. Switching on them again can not
+  // tell the implementations apart, and would recurse forever.
+  if (!switched_args) switched_args = (<>);
+
   if(sizeof(d)==1)
   {
     return IFDEF(d[0]->define, ({
@@ -2125,6 +2131,7 @@ array generate_overload_func_for(array(FuncData) d,
 
     for(int a=0;a<sizeof(y);a++)
     {
+      if (switched_args[a]) continue;
       int v=evaluate_method(y[a]);
 #ifdef PRECOMPILE_OVERLOAD_DEBUG
       werror("Value %d: %d\n",a,v);
@@ -2187,7 +2194,8 @@ array generate_overload_func_for(array(FuncData) d,
 					a,
 					d-1,
 					name,
-					attributes);
+                                        attributes,
+                                        switched_args);
       }
     }
     out+=({
@@ -2206,7 +2214,8 @@ array generate_overload_func_for(array(FuncData) d,
                                       tail_start,
                                       max_args,
                                       name,
-                                      attributes) + ({
+                                      attributes,
+                                      switched_args) + ({
         PC.Token(sprintf("%*n  }\n", indent)),
       });
     }
@@ -2262,7 +2271,8 @@ array generate_overload_func_for(array(FuncData) d,
 					  min_possible_arg,
 					  max_possible_arg,
 					  name,
-					  attributes);
+                                          attributes,
+                                          switched_args + (< best_method >));
 	}
       }
     out+=({
