@@ -1623,6 +1623,20 @@ class Argument
     return _realtype = type()->realtype();
   }
 
+  // The int or string range of the argument, see clamp_int_range().
+  // An empty range (eg int(1..5)&int(7..9)) is an error, since the
+  // argument would accept no values.
+  array(int) range(string ranged_type, int(0..1)|void wide)
+  {
+    array(int)|zero res = clamp_int_range(type(), ranged_type, wide);
+    if (!res) {
+      werror("%s:%d: Type %s of argument %s accepts no %s values.\n",
+             _file, _line, typename(), name(), ranged_type);
+      exit(1);
+    }
+    return res;
+  }
+
   string c_type()
     {
       if(_c_type) return _c_type;
@@ -3434,7 +3448,7 @@ static struct %s *%s_gdb_dummy_ptr;
 	      case "int":
 		{
                   // Clamp the integer range to 64 bit signed.
-                  [int low, int high] = clamp_int_range(arg->type(), "int", 1);
+                  [int low, int high] = arg->range("int", 1);
                   int min = -0x8000000000000000;
                   int max = 0x7fffffffffffffff;
 
@@ -3483,7 +3497,7 @@ static struct %s *%s_gdb_dummy_ptr;
 		break;
 	      case "string":
 		// Clamp the integer range to 32 bit signed.
-		[int low, int high] = clamp_int_range(arg->type(), "string");
+                [int low, int high] = arg->range("string");
 		if ((low >= 0) && (high <= 0xffff)) {
 		  // Narrow string.
 		  if (high <= 0xff) {
