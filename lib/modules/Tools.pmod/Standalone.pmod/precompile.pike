@@ -734,9 +734,20 @@ class PikeType
 	  else return "void";
 	}
 
+        case "&": {
+          // An intersection is the type of its most specific operand.
+          // mixed doesn't restrict anything, so int(1..5)&mixed is an
+          // int. If the operands disagree the last one wins.
+          string res = "mixed";
+          foreach (args, PikeType arg) {
+            string type = arg->basetype();
+            if (type != "mixed") res = type;
+          }
+          return res;
+        }
+
         case "__deprecated__":
 	case "=":
-	case "&":
 	  return args[-1]->basetype();
 
 	case "!":
@@ -814,9 +825,16 @@ class PikeType
 	case "|":
 	  return `|(@args->basetypes());
 
+        case "&": {
+          // The basetypes that every operand allows. Fall back to the
+          // last operand if nothing is left (eg int&zero).
+          array(string) res = `&(@args->basetypes());
+          if (sizeof(res)) return res;
+          return args[-1]->basetypes();
+        }
+
         case "__deprecated__":
 	case "=":
-	case "&":
 	  return args[-1]->basetypes();
 
 	case "!":
@@ -1543,6 +1561,8 @@ array(int) clamp_int_range(PikeType complex_type, string ranged_type,
     {
       array(int) res = ({ min, max });
       foreach(complex_type->args, PikeType arg) {
+        // mixed doesn't restrict the range.
+        if ((string)arg->t == "mixed") continue;
         array(int)|zero sub_res = clamp_int_range(arg, ranged_type, wide);
 	if (!sub_res) return UNDEFINED;
 	if (res[0] < sub_res[0]) res[0] = sub_res[0];
