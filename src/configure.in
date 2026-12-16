@@ -3852,7 +3852,10 @@ else
   sizeof_int_type="$ac_cv_sizeof_int"
 fi
 
-AC_TYPE_SIGNAL
+dnl ISO C requires signal handlers to return void. Autoconf 2.58 and
+dnl 2.59 misdetect this in C23 mode because their probe redeclares signal()
+dnl without a parameter list, which is treated as a zero-argument prototype.
+AC_DEFINE(RETSIGTYPE, void, [Return type of signal handlers.])
 
 dnl AC_CHECK_LIB(PW, alloca)
 

@@ -65,7 +65,7 @@ if [ "$autoconf:$autoheader" = ":" ]; then
     autoconf=autoconf
     autoheader=autoheader
     # Try supported versions in priority order.
-    for ver in $AUTOCONF_VERSION 2.72 2.71 2.69 2.64 2.59 2.52 2.50; do
+    for ver in $AUTOCONF_VERSION 2.72 2.71 2.69 2.64 2.59 2.58 2.52 2.50; do
         if findprog "autoconf-$ver" && findprog "autoheader-$ver"; then
             autoconf="autoconf-$ver"
             autoheader="autoheader-$ver"
@@ -84,6 +84,12 @@ ah_args=""
 autom4te_polluted="no"
 
 autoconf_version="`\"$autoconf\" --version $ac_args|head -n 1|awk '{ print $NF }'`"
+
+if [ "$autoconf_version" = "2.66" ]; then
+  # 2.66 regressed AC_CHECK_SIZEOF for pointer types and AC_CONFIG_SUBDIRS.
+  echo "Autoconf 2.66 is not supported. Use 2.67 or later." >&2
+  exit 1
+fi
 
 if [ "`echo \"$autoconf_version\"|awk -F. '{ print $1 }'|sed -e 's/[A-Za-z]//g'`" -ne "2" -o \
      "`echo \"$autoconf_version\"|awk -F. '{ print $2 }'|sed -e 's/[A-Za-z]//g'`" -le "10" -o \
