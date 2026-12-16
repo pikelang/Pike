@@ -1084,6 +1084,34 @@ test_any([[
   return k;
 ]], -1)
 
+// The list backing array must be visible to the GC when its contents
+// refer back to the object owning the list.
+test_any([[
+  program Holder = compile_string(
+    "object list = _ADT.CircularList(1); "
+    "class Entry { object get_list() { return list; } } "
+    "void create() { list->add(Entry()); }");
+  object holder = Holder();
+  array weak = ({ holder });
+  set_weak_flag(weak, 1);
+  holder = 0;
+  gc();
+  return !weak[0];
+]], 1)
+
+// An iterator retains its list through a C pointer too.
+test_any([[
+  object list = _ADT.CircularList(1);
+  object iterator = list->_get_iterator();
+  list->add(iterator);
+  array weak = ({ list, iterator });
+  set_weak_flag(weak, 1);
+  list = 0;
+  iterator = 0;
+  gc();
+  return !weak[0] && !weak[1];
+]], 1)
+
 ************************** test copy on change *****************************
 
 

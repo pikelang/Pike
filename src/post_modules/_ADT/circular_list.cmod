@@ -9,6 +9,7 @@
 #include "object.h"
 #include "svalue.h"
 #include "array.h"
+#include "gc.h"
 #include "pike_error.h"
 #include "interpret.h"
 #include "stralloc.h"
@@ -1068,12 +1069,26 @@ PIKECLASS CircularList
   }
 
   EXIT
-    gc_trivial;
   {
     if( THIS->a )
     {
       free_array(THIS->a);
       THIS->a = NULL;
+    }
+  }
+
+  GC_CHECK
+  {
+    if (THIS->a)
+      debug_gc_check(THIS->a, " as array of ADT.CircularList");
+  }
+
+  GC_RECURSE
+  {
+    if (THIS->a) {
+      struct svalue val;
+      SET_SVAL(val, T_ARRAY, 0, array, THIS->a);
+      gc_recurse_svalues(&val, 1);
     }
   }
 
@@ -1468,13 +1483,24 @@ PIKECLASS CircularList
     }
 
     EXIT
-      gc_trivial;
     {
       if( THIS->obj )
       {
         free_object(THIS->obj);
         THIS->obj = NULL;
       }
+    }
+
+    GC_CHECK
+    {
+      if (THIS->obj)
+        debug_gc_check(THIS->obj, " as list of ADT.CircularListIterator");
+    }
+
+    GC_RECURSE
+    {
+      if (THIS->obj)
+        gc_recurse_object(THIS->obj);
     }
     
   }
