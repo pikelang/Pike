@@ -1149,7 +1149,7 @@ class PikeType
 	  ret=sprintf("mapping(%s:%s)",
 		      args[0]->output_pike_type(0),
 		      args[1]->output_pike_type(0));
-	  if(ret=="mapping(mixed:mixed")
+          if(ret=="mapping(mixed:mixed)")
 	    return "mapping";
 	  return ret;
 
