@@ -510,8 +510,16 @@ string merge(array x)
 /*
  * make a C identifier representation of 'n'
  */
+
+// The quoted names so far, and the names they were made from. The
+// quoting isn't one-to-one (eg both `+ and _backtick_add become
+// cq__backtick_add), so two names that give the same C identifier are
+// an error.
+mapping(string:string) cquoted = ([]);
+
 string cquote(string|object(PC.Token) n)
 {
+  string orig = (string)n;
   string ret="";
   while(sscanf((string)n,"%[a-zA-Z0-9]%c%s",string safe, int c, n)==3)
   {
@@ -527,6 +535,16 @@ string cquote(string|object(PC.Token) n)
   ret+=n;
   if(ret[0]=='_' || (ret[0]>='0' && ret[0]<='9'))
     ret="cq_"+ret;
+  // NB: A name that is already quoted is unchanged, and is not a
+  //     different name.
+  if (ret != orig) {
+    if (cquoted[ret] && (cquoted[ret] != orig)) {
+      werror("Error: The names %O and %O both become the C identifier %s.\n",
+             cquoted[ret], orig, ret);
+      exit(1);
+    }
+    cquoted[ret] = orig;
+  }
   return ret;
 }
 
@@ -3879,23 +3897,36 @@ array(PC.Token) convert_comments(array(PC.Token) tokens)
   return new;
 }
 
+// Returns the string literal in MK_STRING("...") or
+// MK_STRING_SVALUE("..."), where tokens[i] is the macro name. Anything
+// else, eg concatenated literals or a variable, is an error.
+protected string mk_string_literal(array(PC.Token|array(PC.Token)) tokens,
+                                   int i)
+{
+  if ((i + 1 < sizeof(tokens)) && arrayp(tokens[i+1]) &&
+      (sizeof(tokens[i+1]) == 3) && objectp(tokens[i+1][1]) &&
+      has_prefix((string)tokens[i+1][1], "\"")) {
+    return (string)tokens[i+1][1];
+  }
+  werror("%s:%d: %s() takes a single string literal.\n",
+         tokens[i]->file || "-", tokens[i]->line, (string)tokens[i]);
+  exit(1);
+}
+
 array(PC.Token) allocate_strings(array(PC.Token|array(PC.Token)) tokens)
 {
   int i = -1;
 
   while ((i = search(tokens, PC.Token("MK_STRING"), i+1)) != -1) {
     // werror("MK_STRING found: %O\n", tokens[i..i+10]);
-    if (arrayp(tokens[i+1]) && (sizeof(tokens[i+1]) == 3)) {
-      tokens[i] = PC.Token(allocate_string((string)tokens[i+1]->text[1]));
-      tokens = tokens[..i] + tokens[i+2..];
-    }
+    tokens[i] = PC.Token(allocate_string(mk_string_literal(tokens, i)));
+    tokens = tokens[..i] + tokens[i+2..];
   }
   while ((i = search(tokens, PC.Token("MK_STRING_SVALUE"), i+1)) != -1) {
     // werror("MK_STRING_SVALUE found: %O\n", tokens[i..i+10]);
-    if (arrayp(tokens[i+1]) && (sizeof(tokens[i+1]) == 3)) {
-      tokens[i] = PC.Token(allocate_string_svalue((string)tokens[i+1][1]));
-      tokens = tokens[..i] + tokens[i+2..];
-    }
+    tokens[i] =
+      PC.Token(allocate_string_svalue(mk_string_literal(tokens, i)));
+    tokens = tokens[..i] + tokens[i+2..];
   }
   return tokens;
 }
@@ -4334,6 +4365,27 @@ int main(int argc, array(string) argv)
   });
 
   tmp->addfuncs = tmp->addtypes + tmp->addfuncs;
+
+  // INIT, EXIT and DECLARATIONS are replaced with generated code
+  // wherever they are, so each may only be used once. Another use, eg
+  // a C identifier with one of those names, would be replaced too.
+  foreach(({ "INIT", "EXIT", "DECLARATIONS" }), string placeholder) {
+    array(PC.Token) found = ({});
+    recursive(lambda(array a) {
+                found += filter(a, lambda(mixed t) {
+                                     return objectp(t) &&
+                                       ((string)t == placeholder);
+                                   });
+                return a;
+              }, x);
+    if (sizeof(found) > 1) {
+      sort(found->line, found);
+      werror("%s:%d: %s can only be used once (also used at line %d).\n",
+             found[1]->file || "-", found[1]->line, placeholder,
+             found[0]->line);
+      exit(1);
+    }
+  }
 
   tmp->code = x;
   x=recursive(replace,x,PC.Token("INIT",0),tmp->addfuncs);
