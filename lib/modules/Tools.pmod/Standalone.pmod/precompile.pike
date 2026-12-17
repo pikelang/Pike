@@ -597,8 +597,13 @@ PikeType convert_ctype(array(PC.Token) tokens)
   }
 }
 
+// Writes s as a C string literal with every character as an octal
+// escape. Only 8-bit strings can be written this way: a wider
+// character would give an escape that C reads as a different string.
 string stringify(string s)
 {
+  if (String.width(s) > 8)
+    error("stringify() can't handle wide strings: %O\n", s);
   return sprintf("\"%{\\%o%}\"",(array)s);
 //  return sprintf("%O",s);
 }
