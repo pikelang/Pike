@@ -1174,6 +1174,35 @@ test_any([[
   return k;
 ]], -1)
 
+// The list backing array can contain an object that retains the list.
+test_any([[
+  class Holder {
+    object list = _ADT.CircularList(1);
+    class Entry { object get_list() { return list; } }
+    protected void create() { list->add(Entry()); }
+  };
+
+  object|zero holder = Holder();
+  array weak = ({ holder });
+  set_weak_flag(weak, 1);
+  holder = 0;
+  gc();
+  return !weak[0];
+]], 1)
+
+// An iterator retains its list through a C pointer.
+test_any([[
+  object|zero list = _ADT.CircularList(1);
+  object|zero iterator = get_iterator(list);
+  list->add(iterator);
+  array weak = ({ list, iterator });
+  set_weak_flag(weak, 1);
+  list = 0;
+  iterator = 0;
+  gc();
+  return !weak[0] && !weak[1];
+]], 1)
+
 ************************** test copy on change *****************************
 
 
