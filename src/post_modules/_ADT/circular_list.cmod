@@ -9,6 +9,7 @@
 #include "object.h"
 #include "svalue.h"
 #include "array.h"
+#include "gc.h"
 #include "pike_error.h"
 #include "interpret.h"
 #include "stralloc.h"
@@ -1671,10 +1672,21 @@ PIKECLASS CircularList
     }
 
     EXIT
-      gc_trivial;
     {
-      if( THIS->obj )
+      if (THIS->obj)
         free_object(THIS->obj);
+    }
+
+    GC_CHECK
+    {
+      if (THIS->obj)
+        debug_gc_check(THIS->obj, " as list of ADT.CircularListIterator");
+    }
+
+    GC_RECURSE
+    {
+      if (THIS->obj)
+        gc_recurse_object(THIS->obj);
     }
 
   }
