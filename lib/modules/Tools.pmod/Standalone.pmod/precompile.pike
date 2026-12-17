@@ -3609,8 +3609,46 @@ static struct %s *%s_gdb_dummy_ptr;
 		});
 		break;
 
-	      case "mixed":
-		break check_arg;
+              case "mixed":
+                {
+                  // A union of different types, eg int|float. Check
+                  // that the value has one of them.
+                  multiset(string) types =
+                    (multiset)arg->type()->basetypes();
+                  if (types["__unknown__"]) break check_arg;
+                  // NB: void and zero are handled above, but an
+                  //     explicit 0 is accepted like it is for other
+                  //     void or zero types.
+                  int zero_ok = types["void"] || types["zero"];
+                  types -= (< "void", "zero" >);
+                  array(string) checks = ({});
+                  foreach(({ "int", "float", "string", "object", "program",
+                             "function", "array", "mapping", "multiset",
+                             "type" }), string t) {
+                    if (types[t]) {
+                      checks += ({ sprintf("(TYPEOF(Pike_sp[%d%s]) != PIKE_T_%s)",
+                                           argnum, check_argbase,
+                                           upper_case(t)) });
+                      types[t] = 0;
+                    }
+                  }
+                  // Something that can't be checked, or anything goes.
+                  if (sizeof(types) || !sizeof(checks) ||
+                      (sizeof(checks) == 10)) {
+                    break check_arg;
+                  }
+                  if (zero_ok && !(<@arg->type()->basetypes()>)["int"]) {
+                    checks += ({
+                      sprintf("((TYPEOF(Pike_sp[%d%s]) != PIKE_T_INT) ||"
+                              " Pike_sp[%d%s].u.integer)",
+                              argnum, check_argbase, argnum, check_argbase),
+                    });
+                  }
+                  ret += ({
+                    PC.Token("if(" + checks * " && " + ")", arg->line()),
+                  });
+                }
+                break;
 	      }
 
 	    ret+=({
