@@ -139,7 +139,7 @@ public Concurrent.Future put_url(Protocols.HTTP.Session.URL url,
 public Concurrent.Future delete_url(Protocols.HTTP.Session.URL url,
                                     void|Arguments args)
 {
-  return do_method("POST", url, args);
+  return do_method("DELETE", url, args);
 }
 
 
