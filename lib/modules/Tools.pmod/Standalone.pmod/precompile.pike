@@ -1615,7 +1615,6 @@ class Argument
   int _line;		// Line number in CMOD.
   string _file;		// Filename of CMOD.
 
-  int _is_c_type;
 
   // The following are cached values.
   string _c_type;	// _type->c_storage_type().
@@ -1623,7 +1622,6 @@ class Argument
   string _typename;	// Pretty-printed Pike type (used in error messages).
   string _realtype;	// _type->realtype().
 
-  int is_c_type() { return _is_c_type; }
   int may_be_void_or_zero (int may_be_void, int may_be_zero)
     { return type()->may_be_void_or_zero (may_be_void, may_be_zero); }
   int may_be_void() { return type()->may_be_void(); }
@@ -3452,21 +3450,6 @@ static struct %s *%s_gdb_dummy_ptr;
 	    }
 
 	  check_arg: {
-	    if(arg->is_c_type() && arg->basetype() == "string")
-	    {
-	      // FIXME: Probably dead code!
-	      /* Special case for 'char *' */
-	      /* This will have to be amended when we want to support
-	       * wide strings
-	       */
-	      ret+=({
-		PC.Token(sprintf("if(TYPEOF(Pike_sp[%d%s]) != PIKE_T_STRING ||\n"
-				 "   Pike_sp[%d%s].u.string->shift_size)",
-				 argnum,check_argbase,
-				 argnum,check_argbase), arg->line())
-	      });
-	    } else {
-
 	      switch(arg->realtype())
 	      {
 	      case "int":
@@ -3599,7 +3582,6 @@ static struct %s *%s_gdb_dummy_ptr;
 	      case "mixed":
 		break check_arg;
 	      }
-	    }
 
 	    ret+=({
 	      PC.Token(sprintf(" SIMPLE_ARG_TYPE_ERROR(%O,%d%s,%O);\n",
@@ -3680,34 +3662,19 @@ static struct %s *%s_gdb_dummy_ptr;
 		  break;
 
 		default:
-		  if(arg->is_c_type() && arg->basetype() == "string")
-		  {
-		    /* some sort of 'char *' */
-		    /* This will have to be amended when we want to support
-		     * wide strings
-		     */
-		    ret+=({
-		      PC.Token(sprintf("%s=Pike_sp[%d%s].u.string->str; debug_malloc_touch(Pike_sp[%d%s].u.string)\n",
-				       arg->name(),
-				       argnum,argbase,
-				       argnum,argbase),arg->line())
-		    });
-
-		  }else{
-		    ret+=({
-		      PC.Token(sprintf("debug_malloc_pass(%s=Pike_sp[%d%s].u.%s);\n",
-				       arg->name(),
-				       argnum,argbase,
-				       arg->basetype()),arg->line())
-		    });
-		    if (arg->c_type() == "struct object *") {
-		      ret += ({
-			PC.Token(sprintf("%s_inh_num = SUBTYPEOF(Pike_sp[%d%s]);\n",
-					 arg->name(),
-					 argnum,argbase),arg->line())
-		      });
-		    }
-		  }
+                  ret+=({
+                    PC.Token(sprintf("debug_malloc_pass(%s=Pike_sp[%d%s].u.%s);\n",
+                                     arg->name(),
+                                     argnum,argbase,
+                                     arg->basetype()),arg->line())
+                  });
+                  if (arg->c_type() == "struct object *") {
+                    ret += ({
+                      PC.Token(sprintf("%s_inh_num = SUBTYPEOF(Pike_sp[%d%s]);\n",
+                                       arg->name(),
+                                       argnum,argbase),arg->line())
+                    });
+                  }
 
 		case "program":
 	      }
