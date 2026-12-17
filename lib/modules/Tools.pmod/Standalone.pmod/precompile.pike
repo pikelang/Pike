@@ -4356,8 +4356,8 @@ int main(int argc, array(string) argv)
   }
   tmp->code = x;
 
-  // FIXME: This line is fishy; there is no optfuncs in ParseBlock.
-  x=recursive(replace,x,PC.Token("OPTIMIZE",0),tmp->optfuncs);
+  // NB: OPTIMIZE blocks have already been handled by ParseBlock, so
+  //     any OPTIMIZE token left is ordinary C code, and is kept.
 
   array(string) cond_used = ({});
   foreach( sort(indices(check_used)), string key)
@@ -4386,7 +4386,7 @@ int main(int argc, array(string) argv)
 
   if(equal(x,tmp->code))
   {
-    // No OPTIMIZE / DECLARATIONS
+    // No DECLARATIONS
     // FIXME: Add our own stuff...
     // NOTA BENE: DECLARATIONS are not handled automatically
     //            on the file level
