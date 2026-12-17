@@ -675,8 +675,12 @@ class PikeType
         u2 = !u2;
       foreach (args, PikeType arg) {
         int new = arg->get_limit(upper);
-        if (undefinedp(new))
+        if (undefinedp(new)) {
+          // An unbounded operand makes a union unbounded, but doesn't
+          // restrict an intersection.
+          if (ret == "&") continue;
           return new;
+        }
         if (undefinedp(current) ||
             (u2? (new > current) : (new < current)))
           current = new;
@@ -1705,12 +1709,18 @@ string make_get_all_args_format_for_args(array(Argument) args, int min_args,
     if (index == min_args)
       fmt += ".";
     switch (arg->realtype()) {
-    case "int": fmt += (arg->type()->get_limit() >= 0? "%+" : "%i"); break;
+    case "int": {
+      int low = arg->type()->get_limit();
+      fmt += ((!undefinedp(low) && (low >= 0))? "%+" : "%i");
+      break;
+    }
     case "float": fmt += "%f"; break;
     case "utf8_string": fmt += (arg->may_be_void_or_zero(1, 1)? "%N" : "%n"); break;
     case "string":
-      if (arg->type()->get_limit(0) >= 0 &&
-          arg->type()->get_limit(1) <= 255)
+      int low = arg->type()->get_limit(0);
+      int high = arg->type()->get_limit(1);
+      if (!undefinedp(low) && (low >= 0) &&
+          !undefinedp(high) && (high <= 255))
         { fmt += (arg->may_be_void_or_zero(1, 1)? "%N" : "%n"); break; }
       /* FALLTHRU */
     case "sprintf_format": fmt += (arg->may_be_void_or_zero(1, 1)? "%T" : "%t"); break;
