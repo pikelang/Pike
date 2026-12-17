@@ -2856,11 +2856,6 @@ sprintf("        } else {\n"
 				  x[pos2]->line),
 		      }));
         }
-        else
-        {
-            if( name[0] == "." )
-                name = name[1..];
-        }
 
             string map_name = sprintf("%O", ((string)name/".")[-1]);
             string map_offset = sprintf("%s_storage_offset + OFFSETOF(%s_struct, %s)",
