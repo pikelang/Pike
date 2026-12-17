@@ -1170,8 +1170,10 @@ class PikeType
 		      tmp[..sizeof(tmp)-3]*","+
 		      (tmp[-2]=="void"?"":tmp[-2] + "..."),
 		      tmp[-1]);
-	  if(ret=="function(mixed...:any)")
-	    return "function";
+          // A plain function is function(unknown...:any).
+          if ((ret == "function(unknown...:any)") ||
+              (ret == "function(mixed...:any)"))
+            return "function";
 	  return ret;
 
 	case "=":
