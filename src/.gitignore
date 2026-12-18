@@ -7,6 +7,7 @@ autom4te.cache
 /autodoc-stamp
 /backend.c
 /builtin.c
+/builtin_early.c
 /case_info.h
 /confdefs.h
 /config.cache

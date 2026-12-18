@@ -646,10 +646,11 @@ void export_refdoc(mapping(string:array(string)) src_commit)
   splitter->verbosity = Tools.AutoDoc.FLAG_QUIET;
   splitter->image_path = "../images/";
   splitter->default_namespace = "predef";
+  // Use the source commit time so exporting it again keeps the same blob.
+  int generated = (int)(src_commit->committer[0]/" ")[-2];
   splitter->low_main("build/modref.xml",
-		     combine_path(refdocdir, "structure/modref.html"),
-		     "modref",
-		     exporter);
+                     combine_path(refdocdir, "structure/modref.html"),
+                     "modref", exporter, generated);
 }
 
 bool has_autodoc_filename( string diffline )
@@ -1226,14 +1227,13 @@ int main(int argc, array(string) argv)
       }
     }
     if (!sizeof(src_refs)) break;
-    // Update one of the remaining refs at semi-random,
-    // The master branch first, then the other branches,
-    // and last any remaining refs.
+    // Update the default branch first, then the other branches,
+    // and finally any remaining refs. Use the same order on every run.
     string ref = master_ref;
     if (!src_refs[ref]) {
       array(string) refs = filter(indices(src_refs), has_prefix, "refs/heads/");
       if (!sizeof(refs)) refs = indices(src_refs);
-      ref = random(refs);
+      ref = sort(refs)[0];
     }
     export_autodoc_for_ref(ref);
     m_delete(src_refs, ref);
