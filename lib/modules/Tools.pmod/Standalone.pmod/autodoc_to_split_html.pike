@@ -1617,7 +1617,7 @@ class TopNode {
 }
 
 int low_main(string doc_file, string template_file, string outdir,
-             Git.Export|void exporter)
+             Git.Export|void exporter, int|void generated)
 {
   PROFILE();
   if (verbosity >= Tools.AutoDoc.FLAG_VERBOSE)
@@ -1640,6 +1640,7 @@ int low_main(string doc_file, string template_file, string outdir,
     werror("Splitting to destination directory %s...\n", outdir);
 
   TopNode top = TopNode(doc);
+  if (undefinedp(generated)) generated = time();
 
   string js_constants = sprintf(
     "PikeDoc.VERSION = '%s';\n"
@@ -1647,7 +1648,7 @@ int low_main(string doc_file, string template_file, string outdir,
     "PikeDoc.GENERATED = %d;\n",
     top->pike_version,
     top->timestamp,
-    time());
+    generated);
 
   if (exporter) {
     exporter->filemodify(Git.MODE_FILE, outdir + "/constants.js");
@@ -1672,7 +1673,7 @@ int low_main(string doc_file, string template_file, string outdir,
                        ([ "$constants$":"<script src='$dotdot$constants.js'></script>",
                           "$version$":top->pike_version,
                           "$date$":top->timestamp,
-                          "$generated$":time()+"",
+                          "$generated$":(string)generated,
                           "$nodynamic$":"<script>PikeDoc.NO_DYNAMIC = false;</script>"
                        ]) );
   }
