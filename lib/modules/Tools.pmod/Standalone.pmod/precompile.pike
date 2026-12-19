@@ -2306,7 +2306,9 @@ array generate_overload_func_for(array(FuncData) d,
                          attributes->errname || name,
 			 min_args))
 	  });
-      min_possible_arg=best_method;
+      // The check above means that there are at least best_method+1
+      // arguments.
+      min_possible_arg=best_method+1;
     }
 
     if(min_possible_arg == max_possible_arg)
