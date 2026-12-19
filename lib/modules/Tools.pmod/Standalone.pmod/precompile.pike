@@ -1633,6 +1633,20 @@ array(int) clamp_int_range(PikeType complex_type, string ranged_type,
   }
 }
 
+// The C condition for "sval isn't callable", used to check function
+// arguments. Like the Pike type system, it accepts programs and
+// objects with `() as well as functions.
+string not_callable(string sval)
+{
+  return sprintf("((TYPEOF(%[0]s) != PIKE_T_FUNCTION) &&\n"
+                 "    (TYPEOF(%[0]s) != PIKE_T_PROGRAM) &&\n"
+                 "    ((TYPEOF(%[0]s) != PIKE_T_OBJECT) ||\n"
+                 "     !%[0]s.u.object->prog ||\n"
+                 "     (FIND_LFUN(%[0]s.u.object->prog->"
+                 "inherits[SUBTYPEOF(%[0]s)].prog,\n"
+                 "                LFUN_CALL) == -1)))", sval);
+}
+
 /*
  * This class is used to represent one function argument
  */
@@ -3582,6 +3596,15 @@ static struct %s *%s_gdb_dummy_ptr;
 		});
 		break;
 
+              case "function":
+                ret += ({
+                  PC.Token("if" +
+                           not_callable(sprintf("Pike_sp[%d%s]",
+                                                argnum, check_argbase)),
+                           arg->line()),
+                });
+                break;
+
 	      case "program":
 		ret+=({
 		  PC.Token(sprintf("if(!(%sprogram_from_svalue(Pike_sp%+d%s)))",
@@ -3628,9 +3651,17 @@ static struct %s *%s_gdb_dummy_ptr;
                              "function", "array", "mapping", "multiset",
                              "type" }), string t) {
                     if (types[t]) {
-                      checks += ({ sprintf("(TYPEOF(Pike_sp[%d%s]) != PIKE_T_%s)",
-                                           argnum, check_argbase,
-                                           upper_case(t)) });
+                      if (t == "function") {
+                        checks += ({
+                          not_callable(sprintf("Pike_sp[%d%s]",
+                                               argnum, check_argbase)),
+                        });
+                      } else {
+                        checks += ({
+                          sprintf("(TYPEOF(Pike_sp[%d%s]) != PIKE_T_%s)",
+                                  argnum, check_argbase, upper_case(t)),
+                        });
+                      }
                       types[t] = 0;
                     }
                   }
