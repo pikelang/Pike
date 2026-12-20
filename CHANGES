@@ -556,6 +556,27 @@ o Fuse
 
 o Some GL constants have been renamed to match the documentation.
 
+o Protocols.HTTP verifies HTTPS servers by default.
+
+  HTTPS requests made with Protocols.HTTP.Query, and so with the
+  Protocols.HTTP functions and Protocols.HTTP.Session, now fail unless
+  the server's certificate is issued by a certificate authority in the
+  system's trust store and is for the requested host name. A plain
+  SSL.Context(), with AUTHLEVEL_none, accepts any certificate as before.
+
+o Protocols.LDAP verifies ldaps:// and StartTLS servers.
+
+  Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
+  fails ldaps:// connections and start_tls() unless the server's
+  certificate is issued by a certificate authority in the system's
+  trust store and is for the host name in the URL.
+
+o Protocols.WebSocket verifies wss:// servers.
+
+  Protocols.WebSocket.Connection()->connect() to a wss:// URL now fails
+  unless the server's certificate is issued by a certificate authority
+  in the system's trust store and is for the host name in the URL.
+
 o Regexp.PCRE
 
   Regexp.PCRE and the convenience functions in Regexp now use PCRE2
@@ -1839,6 +1860,10 @@ o Protocols.HTTP.Query
 
   Fixed timeout calculation for asynchronous requests.
 
+  The server name sent for HTTPS no longer includes the port from the
+  Host header, and is now sent by thread_request() too. HTTPS requests
+  through a proxy now send the server's name instead of the proxy's.
+
 o Protocols.HTTP.Server
 
   The server module will now read payloads for HTTP PUT requests, just
@@ -1864,6 +1889,12 @@ o Protocols.HTTP.Server
 
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
+
+o Protocols.WebSocket
+
+  When the TLS handshake of a wss:// connection fails, eg because the
+  server's certificate can't be verified, Connection()->onclose is now
+  called.
 
 o Runtime
 
@@ -1968,6 +1999,22 @@ o SSL
     works as before. Clients that want a self-signed server
     certificate accepted can leave the trusted issuers empty, or use
     AUTHLEVEL_none and check the certificate themselves.
+
+  - A TLS 1.2 AEAD record too short for the explicit nonce and the
+    tag now gives a bad_record_mac alert.
+
+  - Peers' keys now have size limits, checked before the keys are used.
+
+  - TLS 1.2 clients now refuse Diffie-Hellman groups smaller than
+    SSL.Context()->min_dh_bits, 2048 by default.
+
+  - Callbacks set with SSL.File()->set_nonblocking() while a handshake
+    is in progress are now installed when it fails too, so the close
+    callback is called.
+
+  - SSL.File()->shutdown(), and so dropping an SSL.File, no longer
+    throws "File not open" when the underlying stream has been closed
+    directly.
 
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 

@@ -442,10 +442,11 @@ object(SSL.Session)|zero connect(string|void dest_addr,
     stream->set_read_callback(ssl_read_callback);
     stream->set_close_callback(ssl_close_callback);
 
-    // Wait for the handshake to finish in blocking mode.
+    // Wait for the handshake to finish in blocking mode. It has
+    // failed if either side sent a fatal alert.
     if (!nonblocking_mode) {
-      if (!direct_write()) {
-	local_errno = errno();
+      if (!direct_write() || !conn || (conn->state & CONNECTION_failing)) {
+        local_errno = errno() || System.ECONNABORTED;
 	if (stream) {
 	  stream->set_callbacks(0, 0, 0, 0, 0);
 	}
@@ -499,10 +500,11 @@ int(1bit) accept(string|void pending_data)
     stream->set_read_callback(ssl_read_callback);
     stream->set_close_callback(ssl_close_callback);
 
-    // Wait for the handshake to finish in blocking mode.
+    // Wait for the handshake to finish in blocking mode. It has
+    // failed if either side sent a fatal alert.
     if (!nonblocking_mode) {
-      if (!direct_write()) {
-	local_errno = errno();
+      if (!direct_write() || !conn || (conn->state & CONNECTION_failing)) {
+        local_errno = errno() || System.ECONNABORTED;
 	if (stream) {
 	  stream->set_callbacks(0, 0, 0, 0, 0);
 	}
@@ -862,7 +864,11 @@ Stdio.File shutdown()
     global::stream = 0;
 
     // Zapp all the callbacks.
-    stream->set_nonblocking();
+    if (stream->is_open())
+        stream->set_nonblocking();
+    else
+        stream->set_callbacks(0,0,0,0,0);
+
     // Restore the configured backend.
     stream->set_backend(real_backend);
 
@@ -1258,6 +1264,18 @@ protected void internal_poll()
   user_cb_co = UNDEFINED;
   if (!conn) return;
   SSL3_DEBUG_MSG("poll: %s\n", conn->describe_state());
+
+  // Callbacks set during the handshake are installed when it is done
+  // (see set_nonblocking()). Install them when it has failed too, so
+  // that the failure reaches the close and write callbacks.
+  if ((d_read_callback || d_write_callback || d_close_callback) &&
+      (!SSL_HANDSHAKING || (conn->state & CONNECTION_failing))) {
+    SSL3_DEBUG_MSG("poll: Handshake over, installing deferred callbacks.\n");
+    if (d_read_callback) read_callback = d_read_callback;
+    if (d_write_callback) write_callback = d_write_callback;
+    if (d_close_callback) close_callback = d_close_callback;
+    d_read_callback = d_write_callback = d_close_callback = 0;
+  }
 
   if (conn->state & CONNECTION_failing) {
     // Fatal alert received from or sent to the peer.

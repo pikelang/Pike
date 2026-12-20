@@ -2151,6 +2151,178 @@ test_any_equal([[
        "2f/303": (< SSL.Constants.ALERT_bad_record_mac >),
        "3c/303": (< SSL.Constants.ALERT_bad_record_mac >) ]))
 
+dnl An AEAD record too short for the explicit nonce and the tag gives
+dnl bad_record_mac (RFC 5246 6.2.3.3). With AES-CCM a record of 1 or
+dnl 2 bytes gave a nonce shorter than 7 bytes, and set_iv() threw.
+cond_resolv(Crypto.AES.CCM, [[
+test_any_equal([[
+  class FakeCon(SSL.Session session) {
+    mixed alert(int level, int desc, string|void msg) { return desc; }
+  };
+  int version = SSL.Constants.PROTOCOL_TLS_1_2;
+  mapping(string:multiset) res = ([]);
+  foreach(({ SSL.Constants.TLS_rsa_with_aes_128_ccm,
+             SSL.Constants.TLS_rsa_with_aes_128_ccm_8,
+             SSL.Constants.TLS_rsa_with_aes_128_gcm_sha256 }), int suite) {
+    SSL.Session session = SSL.Session();
+    session->cipher_spec = SSL.Cipher.lookup(suite, version, 0, 0);
+    session->master_secret = random_string(48);
+    object con = [object(SSL.Connection)](mixed)FakeCon(session);
+    object state =
+      session->new_server_states(con, random_string(32),
+                                 random_string(32), version)[0];
+    int short = session->cipher_spec->explicit_iv_size +
+      state->crypt->digest_size();
+    multiset alerts = (<>);
+    for (int len = 1; len < short; len++) {
+      SSL.Packet p = SSL.Packet(version);
+      p->content_type = SSL.Constants.PACKET_application_data;
+      p->fragment = random_string(len);
+      mixed err = catch { alerts[state->decrypt_packet(p)] = 1; };
+      if (err) alerts[describe_error(err)] = 1;
+    }
+    res[sprintf("%x", suite)] = alerts;
+  }
+  return res;
+]], ([ "c09c": (< SSL.Constants.ALERT_bad_record_mac >),
+       "c0a0": (< SSL.Constants.ALERT_bad_record_mac >),
+       "9c": (< SSL.Constants.ALERT_bad_record_mac >) ]))
+]])
+
+dnl Peer key size limits. Context()->peer_key_size_ok() checks RSA and
+dnl DSA keys against max_rsa_bits and max_dsa_bits, and an RSA modulus
+dnl over 3072 bits needs an exponent of at most 64 bits.
+test_any_equal([[
+  SSL.Context ctx = SSL.Context();
+  Gmp.mpz odd(int bits) {
+    return Gmp.mpz(random_string((bits + 7)/8), 256) %
+      (Gmp.mpz(1) << (bits - 1)) | (Gmp.mpz(1) << (bits - 1)) | 1;
+  };
+  int rsa(int bits, int ebits) {
+    Crypto.RSA.State k = Crypto.RSA.State();
+    k->set_public_key(odd(bits), odd(ebits));
+    return ctx->peer_key_size_ok(k);
+  };
+  int dsa(int bits, int qbits) {
+    Crypto.DSA.State k = Crypto.DSA.State();
+    k->set_public_key(odd(bits), odd(qbits), Gmp.mpz(2), Gmp.mpz(2));
+    return ctx->peer_key_size_ok(k);
+  };
+  array res = ({ ctx->max_rsa_bits, ctx->max_dsa_bits,
+                 rsa(16384, 17), rsa(16385, 17), rsa(3072, 3071),
+                 rsa(3073, 64), rsa(3073, 65),
+                 dsa(8192, 256), dsa(8193, 256), dsa(2048, 8193) });
+  ctx->max_rsa_bits = 2048;
+  ctx->max_dsa_bits = 2048;
+  res += ({ rsa(2048, 17), rsa(2049, 17), dsa(2048, 256), dsa(2049, 256) });
+  return res;
+]], ({ 16384, 8192, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0 }))
+
+dnl A TLS 1.2 client refuses a DH group larger than max_dh_bits in a
+dnl ServerKeyExchange, before validate_dh().
+test_any_equal([[
+  import SSL.Constants;
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->cipher_spec =
+    SSL.Cipher.lookup(TLS_dhe_rsa_with_aes_128_cbc_sha, PROTOCOL_TLS_1_2,
+                      ctx->signature_algorithms, 512);
+  session->ffdhe_groups = ctx->ffdhe_groups;
+  object conn = class { mixed ke; }();
+  int accepted(Gmp.mpz p) {
+    object ke = SSL.Cipher.KeyExchangeDHE(ctx, session, conn,
+                                          PROTOCOL_TLS_1_2);
+    Stdio.Buffer b = Stdio.Buffer();
+    b->add_hint(p, 2);
+    b->add_hint(Gmp.mpz(2), 2);
+    b->add_hint(Gmp.mpz(2), 2);
+    return !!ke->parse_server_key_exchange(b);
+  };
+  Gmp.mpz p2048 = FFDHE_GROUPS[GROUP_ffdhe2048]->p;
+  Gmp.mpz p8192 = FFDHE_GROUPS[GROUP_ffdhe8192]->p;
+  array res = ({ ctx->max_dh_bits, accepted(p2048), accepted(p8192),
+                 accepted((Gmp.mpz(1) << 8192) + 1) });
+  ctx->max_dh_bits = 2047;
+  res += ({ accepted(p2048) });
+  return res;
+]], ({ 8192, 1, 1, 0, 0 }))
+
+dnl A TLS 1.2 client refuses a DH group smaller than min_dh_bits in a
+dnl ServerKeyExchange, before validate_dh(), unless it is lowered.
+test_any_equal([[
+  import SSL.Constants;
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->cipher_spec =
+    SSL.Cipher.lookup(TLS_dhe_rsa_with_aes_128_cbc_sha, PROTOCOL_TLS_1_2,
+                      ctx->signature_algorithms, 512);
+  session->ffdhe_groups = ctx->ffdhe_groups;
+  object conn = class { mixed ke; }();
+  int accepted(Gmp.mpz p) {
+    object ke = SSL.Cipher.KeyExchangeDHE(ctx, session, conn,
+                                          PROTOCOL_TLS_1_2);
+    Stdio.Buffer b = Stdio.Buffer();
+    b->add_hint(p, 2);
+    b->add_hint(Gmp.mpz(2), 2);
+    b->add_hint(Gmp.mpz(2), 2);
+    return !!ke->parse_server_key_exchange(b);
+  };
+  // The 1024-bit MODP group of RFC 2409 6.2, and a 23 for p.
+  Gmp.mpz p1024 = Gmp.mpz("FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
+                          "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
+                          "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245"
+                          "E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+                          "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381"
+                          "FFFFFFFFFFFFFFFF", 16);
+  Gmp.mpz p2048 = FFDHE_GROUPS[GROUP_ffdhe2048]->p;
+  array res = ({ ctx->min_dh_bits, accepted(Gmp.mpz(23)), accepted(p1024),
+                 accepted(p2048) });
+  ctx->min_dh_bits = 1024;
+  res += ({ accepted(p1024), accepted(Gmp.mpz(23)) });
+  return res;
+]], ({ 2048, 0, 0, 1, 1, 0 }))
+
+dnl Certificate keys over the limits fail the handshake with
+dnl unsupported_certificate: a server's key on the client, and a
+dnl client's key on a server that asks for client certificates.
+test_any_equal([[
+  import SSL.Constants;
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State ckey = Crypto.RSA()->generate_key(1024);
+  array hs(int client_max, int server_max) {
+    SSL.Context sctx = SSL.Context();
+    sctx->add_cert(skey, ({ Standards.X509.make_selfsigned_certificate(
+                              skey, 3600, ([ "commonName": "*" ])) }));
+    sctx->auth_level = AUTHLEVEL_ask;
+    sctx->max_rsa_bits = server_max;
+    string ccert = Standards.X509.make_selfsigned_certificate(
+      ckey, 3600, ([ "commonName": "client" ]));
+    sctx->set_authorities(({ ccert }));
+    SSL.Context cctx = SSL.Context();
+    cctx->add_cert(ckey, ({ ccert }));
+    cctx->max_rsa_bits = client_max;
+    SSL.ServerConnection s = SSL.ServerConnection(sctx);
+    SSL.ClientConnection c = SSL.ClientConnection(cctx);
+    array(int) alerts = ({});
+    for (int i = 0; i < 10; i++) {
+      foreach(({ ({ c, s }), ({ s, c }) }), [object from, object to]) {
+        Stdio.Buffer out = Stdio.Buffer();
+        while (from->to_write(out) > 0);
+        string data = out->read();
+        for (string r = data; sizeof(r) >= 7; r = r[5 + r[3]*256 + r[4]..])
+          if (r[0] == PACKET_alert) alerts += ({ r[6] });
+        if (sizeof(data)) catch { to->got_data(data); };
+      }
+    }
+    return ({ !(c->state & CONNECTION_handshaking) &&
+              !(s->state & CONNECTION_handshaking) &&
+              !!s->session->peer_public_key, alerts });
+  };
+  return ({ hs(1024, 1024), hs(1023, 1024), hs(1024, 1023) });
+]], ({ ({ 1, ({}) }),
+       ({ 0, ({ SSL.Constants.ALERT_unsupported_certificate }) }),
+       ({ 0, ({ SSL.Constants.ALERT_unsupported_certificate }) }) }))
+
 dnl A record that doesn't decrypt after the handshake gets a fatal
 dnl alert, which is sent to the peer.
 test_any([[
@@ -2234,6 +2406,107 @@ test_any_equal([[
   res += ({ t->wait() });
   return res;
 ]], ({ "alert", "server done", "read 0" }))
+
+dnl Callbacks set with set_nonblocking() during a handshake that then
+dnl fails are installed, and the close callback is called: the client
+dnl refuses the server's certificate, or the server has no certificate
+dnl for the client's server name.
+test_any_equal([[
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "other.example" ]));
+  array res = ({});
+  foreach(({ "client refuses", "server refuses" }), string mode) {
+    SSL.Context sctx = SSL.Context();
+    if (mode == "server refuses")
+      sctx->add_cert(key, ({ cert }));
+    else
+      sctx->add_cert(key, ({ cert }), ({ "*" }));
+    SSL.Context cctx = SSL.Context();
+    if (mode == "client refuses")
+      cctx->auth_level = SSL.Constants.AUTHLEVEL_require;
+    object a = Stdio.File();
+    object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+    SSL.File server = SSL.File(a, sctx);
+    SSL.File client = SSL.File(b, cctx);
+    server->set_nonblocking(0, 0, 0);
+    server->accept();
+    client->connect("localhost");
+    int closed, errno;
+    client->set_nonblocking(0, 0, lambda() {
+        closed++;
+        errno = client->errno();
+      });
+    for (int i = 0; !closed && (i < 50); i++) Pike.DefaultBackend(0.1);
+    res += ({ ({ mode, closed, errno ? "errno" : "no errno" }) });
+    catch { client->close(); };
+    catch { server->close(); };
+  }
+  return res;
+]], ({ ({ "client refuses", 1, "errno" }),
+       ({ "server refuses", 1, "errno" }) }))
+
+dnl Blocking accept() and connect() return 0 when the handshake fails
+dnl with a fatal alert, from either side: a server without a
+dnl certificate for the client's server name, and a client that
+dnl refuses the server's certificate.
+test_any_equal([[
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "other.example" ]));
+  array res = ({});
+  foreach(({ "ok", "server refuses", "client refuses" }), string mode) {
+    SSL.Context sctx = SSL.Context();
+    if (mode == "server refuses")
+      sctx->add_cert(key, ({ cert }));
+    else
+      sctx->add_cert(key, ({ cert }), ({ "*" }));
+    SSL.Context cctx = SSL.Context();
+    if (mode == "client refuses")
+      cctx->auth_level = SSL.Constants.AUTHLEVEL_require;
+    Stdio.File a = Stdio.File();
+    Stdio.File b = a->pipe(Stdio.PROP_BIDIRECTIONAL);
+    Thread.Thread t = Thread.Thread(lambda() {
+        SSL.File server = SSL.File(a, sctx);
+        server->set_blocking();
+        return server->accept();
+      });
+    SSL.File client = SSL.File(b, cctx);
+    client->set_blocking();
+    int connected = !!client->connect("localhost");
+    res += ({ ({ mode, connected, t->wait() }) });
+  }
+  return res;
+]], ({ ({ "ok", 1, 1 }), ({ "server refuses", 0, 0 }),
+       ({ "client refuses", 0, 0 }) }))
+
+dnl shutdown(), and so _destruct(), of an SSL.File whose stream was
+dnl closed directly after the peer closed the connection doesn't throw
+dnl "File not open".
+test_any_equal([[
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({
+    Standards.X509.make_selfsigned_certificate(key, 3600,
+                                               ([ "commonName": "*" ])) }));
+  Stdio.File a = Stdio.File();
+  Stdio.File b = a->pipe(Stdio.PROP_BIDIRECTIONAL);
+  Thread.Thread t = Thread.Thread(lambda() {
+      SSL.File client = SSL.File(b, SSL.Context());
+      client->set_blocking();
+      int res = !!client->connect();
+      b->close();
+      return res;
+    });
+  SSL.File server = SSL.File(a, server_ctx);
+  server->set_blocking();
+  int accepted = server->accept();
+  int connected = t->wait();
+  string data = server->read(10, 1);
+  a->close();
+  mixed err = catch { server->shutdown(); };
+  return ({ accepted, connected, data, err && describe_error(err) });
+]], ({ 1, 1, "", 0 }))
 cond_end // thread_create
 
 dnl A certificate from the peer that can't be decoded gives a fatal

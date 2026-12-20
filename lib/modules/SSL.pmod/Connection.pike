@@ -442,6 +442,29 @@ OUTER: foreach (map(globs, lower_case);; string the_glob) {
   return 0;
 }
 
+// Checks the sizes of the public keys in the certificates from the
+// peer against the limits in the context, before any of them is
+// used. Only the first is used with AUTHLEVEL_none. Sends an
+// unsupported_certificate alert and returns 0 if a key is too large.
+protected int(0..1) check_peer_key_sizes(array(string(8bit)) certs)
+{
+  if (context->auth_level == AUTHLEVEL_none) certs = certs[..0];
+  foreach(certs, string(8bit) cert) {
+    object(Standards.X509.TBSCertificate)|zero tbs;
+    // Certificates that don't decode are left to
+    // verify_certificate_chain().
+    catch { tbs = Standards.X509.decode_certificate(cert); };
+    object(Crypto.Sign.State)|zero key = tbs && tbs->public_key &&
+      tbs->public_key->pkc;
+    if (key && !context->peer_key_size_ok(key)) {
+      send_packet(alert(ALERT_fatal, ALERT_unsupported_certificate,
+                        "Certificate key too large.\n"));
+      return 0;
+    }
+  }
+  return 1;
+}
+
 // Decodes certificate data. Leaves session->peer_certificate_chain
 // either 0 or with an array with 1 or more certificates. If
 // certificates are received session->peer_public_key is updated with
@@ -465,6 +488,8 @@ int(0..1) handle_certificates(Buffer packet)
                       "Unknown additional data in packet.\n"));
     return 0;
   }
+
+  if (!check_peer_key_sizes(certs)) return 0;
 
   // This array is in the reverse order of the certs array.
   array(Standards.X509.TBSCertificate)|zero decoded =

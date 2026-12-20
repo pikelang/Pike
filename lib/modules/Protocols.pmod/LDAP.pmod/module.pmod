@@ -1829,6 +1829,8 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 	  mixed err = catch {
 	      DWRITE("Attempt #%d: %O.\n", j, ips[i]);
 	      parsed_url->host = ips[i];
+              // Verify the server's certificate against the name.
+              parsed_url->server_name = host;
 	      conn = Protocols.LDAP["client"](parsed_url, ctx);
 	      ips[0] = i;
 	      break;
@@ -1840,6 +1842,7 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 	  if (++i >= sizeof(ips)) i = 1;
 	}
 	parsed_url->host = host;
+        m_delete(parsed_url, "server_name");
 	if (!conn) {
 	  m_delete(host_lookup, host);
 	}

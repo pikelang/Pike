@@ -157,6 +157,15 @@ Alert|Packet decrypt_packet(Packet packet)
     case CIPHER_aead:
 
       // NB: Only valid in TLS 1.2 and later.
+      int digest_size = crypt->digest_size();
+
+      // A record shorter than the explicit nonce and the tag fails
+      // to decrypt, and RFC 5246 6.2.3.3 requires bad_record_mac for
+      // that. It would also give a nonce shorter than AES-CCM allows.
+      if (sizeof(msg) < session->cipher_spec->explicit_iv_size + digest_size)
+        return alert(ALERT_fatal, ALERT_bad_record_mac,
+                     "SSL.State: Too short message.\n");
+
       string iv;
       if (session->cipher_spec->explicit_iv_size) {
 	// The message consists of explicit_iv + crypted-msg + digest.
@@ -170,7 +179,6 @@ Alert|Packet decrypt_packet(Packet packet)
       }
       SSL3_DEBUG_CRYPT_MSG("SSL.State: AEAD IV: %O.\n", iv);
 
-      int digest_size = crypt->digest_size();
       string digest = msg[<digest_size-1..];
       crypt->set_iv(iv);
       string auth_data;

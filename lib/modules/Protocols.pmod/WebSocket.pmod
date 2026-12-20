@@ -82,6 +82,12 @@ enum CLOSE_STATUS {
 
     //!
     CLOSE_UNEXPECTED,
+
+    //! The TLS handshake of a @expr{wss://@} connection failed, eg
+    //! because the server's certificate couldn't be verified
+    //! (@rfc{6455:7.4.1@}). Only given to @[Connection.onclose], never
+    //! sent in a close frame.
+    CLOSE_TLS = 1015,
 };
 
 //! WebSocket RSV extension bits.
@@ -394,6 +400,26 @@ class Connection {
     //! Extra headers when connecting to a server
     protected mapping(string:string) extra_headers;
 
+    //! The @[SSL.Context] for @expr{wss://@} connections made by
+    //! @[connect()].
+    //!
+    //! If none is set when @[connect()] is called, a context is created
+    //! that verifies the server: its certificate must be issued,
+    //! directly or through intermediate certificates, by a certificate
+    //! authority in the system's trust store (see
+    //! @[Standards.X509.load_authorities()]), and be for the host name
+    //! in the URL. A connection to a server that fails these checks
+    //! fails.
+    //!
+    //! A context set by the caller is used as it is. To connect to a
+    //! server with a certificate from another authority, set
+    //! @[SSL.Context()->trusted_issuers_cache] in such a context, and
+    //! set its @[SSL.Context()->auth_level] to
+    //! @[SSL.Constants.AUTHLEVEL_require]. A context with the default
+    //! @[SSL.Constants.AUTHLEVEL_none] does not check the server at
+    //! all.
+    SSL.Context context;
+
     protected mixed id;
 
     protected array(object) extensions;
@@ -510,6 +536,9 @@ class Connection {
     //! actual HTTP request to switch protocols to the server and once
     //! a HTTP 101 response is returned, switch the connection to
     //! WebSockets and call the @[onopen] callback.
+    //!
+    //! For @expr{wss://@} URLs the server's certificate is verified,
+    //! see @[context].
     int connect(string|Standards.URI endpoint,
                 void|mapping(string:string) extra_headers,
                 void|array extensions) {
@@ -540,8 +569,14 @@ class Connection {
         if (endpoint->scheme == "wss") {
             // If we are connecting a TLS endpoint, so let's turn our
             // connection into a TLS one.
-            SSL.Context ctx = SSL.Context();
-            stream = SSL.File(f, ctx);
+            if (!context) {
+                context = SSL.Context();
+                context->trusted_issuers_cache =
+                    Standards.X509.load_authorities(0, 1);
+                // Verify the server's certificate chain and host name.
+                context->auth_level = SSL.Constants.AUTHLEVEL_require;
+            }
+            stream = SSL.File(f, context);
             object ssl_session = stream->connect(endpoint->host,0);
             if (!ssl_session) {
                 WS_WERR(1, "Handshake failed\n");
@@ -580,7 +615,9 @@ class Connection {
     //!
     function(Frame, mixed:void) onmessage;
 
-    //! This callback will be called once the WebSocket has been closed.
+    //! This callback will be called once the WebSocket has been closed,
+    //! or when @[connect()] fails. The reason is @[CLOSE_TLS] if the TLS
+    //! handshake of a @expr{wss://@} connection failed.
     //! No more frames can be sent or will be received after the close
     //! event has been triggered.
     //! This happens either when receiving a frame initiating the close
@@ -822,9 +859,16 @@ class Connection {
     }
 
     protected void websocket_closed() {
+        CLOSE_STATUS reason = 0;
+        // A wss:// connection closed before its TLS handshake was done.
+        if ((state == CONNECTING) && stream && stream->query_connection) {
+            object conn = stream->query_connection();
+            if (!conn || (conn->state & SSL.Constants.CONNECTION_handshaking))
+                reason = CLOSE_TLS;
+        }
         if (stream) destruct(stream);
         // if this is the end of a proper close handshake, this wont do anything
-        close_event(0);
+        close_event(reason);
         WS_WERR(2, "closed\n");
     }
 
