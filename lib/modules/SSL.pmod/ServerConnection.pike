@@ -1704,7 +1704,7 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
             [string(8bit)]key_schedule->client_handshake_traffic_secret,
             transcript_hash());
         string(8bit) digest = input->read(sizeof(expected));
-        COND_FATAL(digest != expected, ALERT_unexpected_message,
+        COND_FATAL(digest != expected, decrypt_error_alert(),
                    "Key exchange failure.\n");
         add_handshake_message(raw);
         client_verify_data = digest;
@@ -1753,7 +1753,7 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
           SSL3_DEBUG_MSG("message_was_bad\n");
         if(my_digest != digest)
           SSL3_DEBUG_MSG("digests differ\n");
-        COND_FATAL(1, ALERT_unexpected_message, "Key exchange failure.\n");
+        COND_FATAL(1, decrypt_error_alert(), "Key exchange failure.\n");
       }
       add_handshake_message(raw);
       /* Second hash includes this message, the first doesn't */

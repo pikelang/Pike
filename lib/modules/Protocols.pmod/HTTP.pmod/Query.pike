@@ -306,8 +306,46 @@ protected void close_connection(int|void terminate_now)
   con->close();
 }
 
+//! The @[SSL.Context] for HTTPS connections.
+//!
+//! If none is set when the first HTTPS connection is made, a context
+//! is created that verifies the server: its certificate must be
+//! issued, directly or through intermediate certificates, by a
+//! certificate authority in the system's trust store (see
+//! @[Standards.X509.load_authorities()]), and be for the host name
+//! of the request. A connection to a server that fails these checks
+//! fails.
+//!
+//! A context set by the caller is used as it is. To connect to a
+//! server with a certificate from another authority, set
+//! @[SSL.Context()->trusted_issuers_cache] in such a context, and
+//! set its @[SSL.Context()->auth_level] to
+//! @[SSL.Constants.AUTHLEVEL_require]. A context with the default
+//! @[SSL.Constants.AUTHLEVEL_none] does not check the server at
+//! all:
+//!
+//! @code
+//!   Protocols.HTTP.Query q = Protocols.HTTP.Query();
+//!   q->context = SSL.Context();  // Accepts any server certificate.
+//!   Protocols.HTTP.get_url("https://self-signed.example/", 0, 0, q);
+//! @endcode
 SSL.Context context;
 SSL.Session ssl_session;
+
+// The host name for server name indication and the certificate
+// check: real_host without the port, if it is from a Host header.
+protected string|zero tls_server_name()
+{
+  string|zero name = real_host || host;
+  if (!name) return 0;
+  if (has_prefix(name, "[")) {
+    // IPv6 address, possibly with a port.
+    sscanf(name, "[%s]", name);
+  } else if (sizeof(name / ":") == 2) {
+    name = (name / ":")[0];
+  }
+  return name;
+}
 
 void start_tls(int|void blocking, int|void async)
 {
@@ -319,6 +357,8 @@ void start_tls(int|void blocking, int|void async)
     if(!context)
       error("Can not handle HTTPs queries, pike compiled without crypto support\n");
     context->trusted_issuers_cache = Standards.X509.load_authorities(0, 1);
+    // Verify the server's certificate chain and host name.
+    context->auth_level = SSL.Constants.AUTHLEVEL_require;
   }
 
   function read_callback = con->query_read_callback();
@@ -332,7 +372,7 @@ void start_tls(int|void blocking, int|void async)
 
   ssl->set_timeout(timeout && (float)timeout);
 
-  if (!(ssl_session = ssl->connect(real_host, ssl_session))) {
+  if (!(ssl_session = ssl->connect(tls_server_name(), ssl_session))) {
     error("HTTPS connection failed.\n");
   }
 
@@ -789,6 +829,9 @@ this_program set_callbacks(function(this_program,__unknown__...:mixed)|zero _ok,
 this_program thread_request(string server, int port, string query,
 			    void|mapping|string headers, void|string data)
 {
+   this::real_host = (mappingp(headers) && (headers->Host || headers->host)) ||
+     server;
+
    // start open the connection
 
    array(string) ips=dns_lookup(server);

@@ -150,6 +150,19 @@ Alert|Packet decrypt_packet(Packet packet)
         return alert(ALERT_fatal, ALERT_unexpected_message,
                      "SSL.State: Too short message.\n");
 
+      // RFC 5246 6.2.3.2 (and RFC 7366 for encrypt-then-MAC): In TLS
+      // 1.1 and later the record starts with the IV, which is not part
+      // of the block-ciphered data, so the padding covers only the
+      // data after it. The IV is the CBC IV for the rest of the record.
+      // A record with no data after the IV has no padding length byte.
+      if (tls_iv) {
+        if (sizeof(msg) <= tls_iv)
+          return alert(ALERT_fatal, ALERT_bad_record_mac,
+                       "SSL.State: Invalid padding.\n");
+        crypt->set_iv(msg[..tls_iv-1]);
+        msg = data = msg[tls_iv..];
+      }
+
       // crypt->unpad() performs decrypt. It returns 0 for any
       // invalid padding, including a padding length larger than the
       // record.
@@ -174,6 +187,16 @@ Alert|Packet decrypt_packet(Packet packet)
 
     case CIPHER_aead:
 
+      int digest_size = crypt->digest_size();
+
+      // A record shorter than the explicit nonce (TLS 1.2 only) and
+      // the tag fails to decrypt, and RFC 5246 6.2.3.3 and RFC 8446
+      // 5.2 require bad_record_mac for that. In TLS 1.2 it would also
+      // give a nonce shorter than AES-CCM allows.
+      if (sizeof(msg) < session->cipher_spec->explicit_iv_size + digest_size)
+        return alert(ALERT_fatal, ALERT_bad_record_mac,
+                     "SSL.State: Too short message.\n");
+
       string iv;
       if (version >= PROTOCOL_TLS_1_3) {
         // RFC 8446 5.3: the nonce is the static per-direction write
@@ -194,7 +217,6 @@ Alert|Packet decrypt_packet(Packet packet)
       }
       SSL3_DEBUG_CRYPT_MSG("SSL.State: AEAD IV: %O.\n", iv);
 
-      int digest_size = crypt->digest_size();
       string digest = msg[<digest_size-1..];
       crypt->set_iv(iv);
       string auth_data;
@@ -247,15 +269,6 @@ Alert|Packet decrypt_packet(Packet packet)
   }
 
   SSL3_DEBUG_CRYPT_MSG("SSL.State: Decrypted_packet %O\n", data);
-
-  if (tls_iv) {
-    // TLS 1.1 IV. RFC 4346 6.2.3.2:
-    // The decryption operation for all three alternatives is the same.
-    // The receiver decrypts the entire GenericBlockCipher structure and
-    // then discards the first cipher block, corresponding to the IV
-    // component.
-    data = data[tls_iv..];
-  }
 
   if (hmac_size)
   {

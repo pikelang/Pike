@@ -2636,6 +2636,28 @@ test_any_equal([[
 
 ]]) dnl Nettle.SECP192R1
 
+cond_resolv( Nettle.AES, [[
+dnl unpad() of empty data, with no data buffered by crypt(), is invalid
+dnl padding in every mode. Data that is not whole blocks is an error,
+dnl and data buffered by crypt() counts as part of the blocks.
+test_any_equal([[
+  array res = ({});
+  foreach(({ Crypto.PAD_SSL, Crypto.PAD_ISO_10126, Crypto.PAD_ANSI_X923,
+             Crypto.PAD_PKCS7, Crypto.PAD_ZERO, Crypto.PAD_TLS }), int m) {
+    array(object) b = allocate(4);
+    for (int i = 0; i < 4; i++) {
+      b[i] = Crypto.AES.Buffer();
+      b[i]->set_decrypt_key("A"*16);
+    }
+    b[2]->crypt("x"*5);
+    res += ({ ({ b[0]->unpad("", m),
+                 !!catch { b[1]->unpad("x"*5, m); },
+                 equal(b[2]->unpad("x"*11, m), b[3]->unpad("x"*16, m)) }) });
+  }
+  return res;
+]], ({ ({ 0, 1, 1 }) }) * 6)
+]])
+
 test_do( add_constant( "test_adata" ) )
 test_do( add_constant( "test_data" ) )
 test_do( add_constant( "T" ) )

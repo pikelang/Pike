@@ -544,8 +544,9 @@ protected object(Packet)|zero client_key_exchange_packet()
     ke->client_key_exchange_packet(packet_data, version);
 
   if (!premaster_secret) {
-    send_packet(alert(ALERT_fatal, ALERT_handshake_failure,
-		      "Invalid KEX.\n"));
+    send_packet(alert(ALERT_fatal,
+                      ke->failure_alert || ALERT_handshake_failure,
+                      "Invalid KEX.\n"));
     return 0;
   }
 
@@ -683,9 +684,9 @@ protected int send_certs()
 
   object(Packet)|zero key_exchange = client_key_exchange_packet();
 
-  if (key_exchange) {
-    send_packet(key_exchange);
-  }
+  // client_key_exchange_packet() has sent an alert if it failed.
+  if (!key_exchange) return -1;
+  send_packet(key_exchange);
 
   if(cert) {
     // We sent a certificate, so we should send the verification.
@@ -724,6 +725,25 @@ void new_cipher_states()
   pending_write_state += ({ res[1] });
 }
 
+
+//! RFC 5246 7.4.1.4.1: Without our signature_algorithms extension
+//! the server signs with SHA-1.
+array(int) offered_signature_algorithms()
+{
+  if (!context->extensions[EXTENSION_signature_algorithms])
+    return ({ SIGNATURE_rsa_pkcs1_sha1, HASH_sha1 | SIGNATURE_dsa,
+              HASH_sha1 | SIGNATURE_ecdsa });
+  return ::offered_signature_algorithms();
+}
+
+//! A client also requires a trusted chain whenever trusted issuers
+//! are set, so that @[AUTHLEVEL_verify] authenticates the server then
+//! too.
+protected int(0..1) require_trust()
+{
+  return ::require_trust() ||
+    (sizeof(context->trusted_issuers_cache) > 0);
+}
 
 protected int(-1..0) got_certificate_request(Buffer input)
 {
@@ -1036,10 +1056,9 @@ protected int(-1..0) got_server_hello_1_3(int server_key_share_group,
     Cipher.compute_key_share_secret(client_key_share_group,
                                     client_key_share_secret,
                                     server_key_share_key);
-  COND_FATAL(!shared_secret,
-             KEM_GROUPS[client_key_share_group] ? ALERT_illegal_parameter :
-             ALERT_decode_error,
-             "Bad key_share.\n");
+  // RFC 8446 4.2.8.2, 7.4.2: A key share that isn't a valid public
+  // value, or gives an all-zero X25519 or X448 secret.
+  COND_FATAL(!shared_secret, ALERT_illegal_parameter, "Bad key_share.\n");
   key_share_group = client_key_share_group;
 
   // NB: Certificate/CertificateVerify simply won't arrive below when
@@ -1237,7 +1256,7 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
           [string(8bit)]key_schedule->server_handshake_traffic_secret,
           transcript_hash());
       string(8bit) digest = input->read(sizeof(expected));
-      COND_FATAL(digest != expected, ALERT_unexpected_message,
+      COND_FATAL(digest != expected, decrypt_error_alert(),
                 "Digests differ.\n");
       server_verify_data = digest;
       add_handshake_message(raw);
@@ -1306,6 +1325,61 @@ int(-1..1) handle_handshake_1_3(int type, Buffer input, Stdio.Buffer raw)
       return 1;
     }
   }
+  return 0;
+}
+
+// The key exchange methods where the server must send a
+// ServerKeyExchange, and those where it may (RFC 5246 7.4.3,
+// RFC 4492 2, RFC 4279 2-4).
+protected constant KE_server_key_exchange_required = (<
+  KE_dhe_dss, KE_dhe_rsa, KE_dh_anon,
+  KE_ecdhe_rsa, KE_ecdhe_ecdsa, KE_ecdh_anon,
+  KE_dhe_psk, KE_ecdhe_psk,
+>);
+protected constant KE_server_key_exchange_allowed = (<
+  KE_dhe_dss, KE_dhe_rsa, KE_dh_anon,
+  KE_ecdhe_rsa, KE_ecdhe_ecdsa, KE_ecdh_anon,
+  KE_dhe_psk, KE_ecdhe_psk,
+  // The PSK identity hint is optional, and so is the temporary key
+  // of the export suites.
+  KE_psk, KE_rsa_psk, KE_rsa_export, KE_null,
+>);
+
+//! Check the order of the server's Certificate, ServerKeyExchange,
+//! CertificateRequest and ServerHelloDone messages.
+//!
+//! RFC 5246 7.3: They follow the ServerHello in this order, each at
+//! most once, and the ones that the cipher suite needs must be
+//! there.
+//!
+//! @returns
+//!   Returns @expr{0@} if @[type] may come next, and sends an
+//!   @[ALERT_unexpected_message] and returns @expr{-1@} otherwise.
+protected int(-1..0) check_server_message_order(int type)
+{
+  // The HANDSHAKE_* values of these messages increase in the order
+  // that they are sent.
+  COND_FATAL(type <= previous_handshake, ALERT_unexpected_message,
+             "Invalid handshake packet order.\n");
+  previous_handshake = type;
+
+  int ke_method = [int]CIPHER_SUITES[session->cipher_suite][0];
+
+  // RFC 5246 7.4.2: The server sends a Certificate in the key
+  // exchanges that use certificates, and only in those.
+  COND_FATAL((type == HANDSHAKE_certificate) && KE_Anonymous[ke_method],
+             ALERT_unexpected_message, "Unexpected server certificate.\n");
+  COND_FATAL((type > HANDSHAKE_certificate) && !KE_Anonymous[ke_method] &&
+             (certificate_state != CERT_received),
+             ALERT_unexpected_message, "Missing server certificate.\n");
+
+  COND_FATAL((type == HANDSHAKE_server_key_exchange) &&
+             !KE_server_key_exchange_allowed[ke_method],
+             ALERT_unexpected_message,
+             "Unexpected server key exchange.\n");
+  COND_FATAL((type > HANDSHAKE_server_key_exchange) && !ke &&
+             KE_server_key_exchange_required[ke_method],
+             ALERT_unexpected_message, "Missing server key exchange.\n");
   return 0;
 }
 
@@ -1678,6 +1752,11 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
       }
 
       session->identity = session_id;
+      // The rest of the server's flight is checked by
+      // check_server_message_order().
+      previous_handshake = HANDSHAKE_server_hello;
+      certificate_state = CERT_none;
+      ke = UNDEFINED;
       handshake_state = STATE_wait_for_peer;
       break;
     }
@@ -1694,6 +1773,11 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
       return handle_handshake_1_3(type, input, raw);
     }
     add_handshake_message(raw);
+    if ((< HANDSHAKE_certificate, HANDSHAKE_server_key_exchange,
+           HANDSHAKE_certificate_request,
+           HANDSHAKE_server_hello_done >)[type] &&
+        (check_server_message_order(type) < 0))
+      return -1;
     switch(type)
     {
     default:
@@ -1704,10 +1788,6 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
     case HANDSHAKE_certificate:
       {
 	SSL3_DEBUG_MSG("SSL.ClientConnection: Certificate received\n");
-
-        // we're anonymous, so no certificate is requred.
-        if(ke && ke->anonymous)
-          break;
 
         if( !handle_certificates(input) )
           return -1;
@@ -1721,10 +1801,12 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
 	if (ke) error("KE!\n");
 	ke = session->cipher_spec->ke_factory(context, session, this,
 					      client_version);
-	COND_FATAL(!ke->init_server() ||
-                   (ke->got_server_key_exchange(input, client_random,
-                                                server_random) < 0),
-                   ALERT_handshake_failure,
+        int res = ke->init_server() ?
+          ke->got_server_key_exchange(input, client_random, server_random) :
+          -1;
+        COND_FATAL(res > 0, [int(8bit)]res,
+                   "Bad ServerKeyExchange.\n");
+        COND_FATAL(res < 0, ALERT_handshake_failure,
                    "Verification of ServerKeyExchange failed.\n");
 	break;
       }
@@ -1780,7 +1862,7 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
       }
 
       COND_FATAL(my_digest != server_verify_data,
-                 ALERT_unexpected_message, "Digests differ.\n");
+                 decrypt_error_alert(), "Digests differ.\n");
 
       if (reuse) {
 	add_handshake_message(raw);

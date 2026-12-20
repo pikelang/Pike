@@ -19,6 +19,22 @@ test_any([[
   return r->public_key_equal(R);
 ]], 1)
 
+dnl An RSAPublicKey that isn't an RSA public key (RFC 8017 3.1) gives 0.
+test_any_equal([[
+  string der(Gmp.mpz|int n, Gmp.mpz|int e) {
+    return Standards.ASN1.Types.Sequence(({
+             Standards.ASN1.Types.Integer(n),
+             Standards.ASN1.Types.Integer(e) }))->get_der();
+  };
+  Gmp.mpz n = R->get_n();
+  return map(({ der(n, 65537), der(n + 1, 65537), der(-n, 65537),
+                der(n, -65537), der(n, 1), der(n, 65536), der(n, n),
+                der(1 << 64 | 1, 65537) }),
+             lambda(string s) {
+               return !!Standards.PKCS.RSA.parse_public_key(s);
+             });
+]], ({ 1, 0, 0, 0, 0, 0, 0, 0 }))
+
 test_any([[
   string s = Standards.PKCS.RSA.private_key(R);
   Crypto.RSA r = Standards.PKCS.RSA.parse_private_key(s);

@@ -715,7 +715,12 @@ test_eq( S(RSA->pkcs_sign("\0", Crypto.SHA1)), "06e10d3bffa8a8f84f0fe1425453a553
 test_eq( S(RSA->pkcs_sign(Gmp.mpz(331)->digits(256), Crypto.SHA1)), "00fd12bb2966d3059f74c3ce9da8a4430f7597dc96d137222bce32cf74cd0a05edd5eaccf92c607b75a4920444d8747de22bd04905267664dee7408c421d0056" )
 test_true( RSA->raw_verify("fl\0rpzprutt",RSA->raw_sign("fl\0rpzprutt")) )
 test_false( RSA->raw_verify("fl\0rpzputt",RSA->raw_sign("fl\0rpzprutt")) )
-test_true([[
+dnl set_public_key() refuses such keys, so Bad sets them directly.
+test_any([[
+  class Bad {
+    inherit Crypto.RSA.State;
+    this_program set(Gmp.mpz nn, Gmp.mpz ee) { n = nn; e = ee; return this; }
+  };
   string message = "Signed data";
   Gmp.mpz raw = RSA->raw_sign(message);
   string pkcs = RSA->pkcs_sign(message, Crypto.SHA1);
@@ -723,12 +728,12 @@ test_true([[
   Gmp.mpz n = RSA->get_n();
   Gmp.mpz e = RSA->get_e();
   array keys = ({ Crypto.RSA(),
-                  Crypto.RSA()->set_public_key(n, -e),
-                  Crypto.RSA()->set_public_key(n + 1, e),
-                  Crypto.RSA()->set_public_key(-n, e),
-                  Crypto.RSA()->set_public_key(n, 1),
-                  Crypto.RSA()->set_public_key(n, 4),
-                  Crypto.RSA()->set_public_key(n, n) });
+                  Bad()->set(n, -e),
+                  Bad()->set(n + 1, e),
+                  Bad()->set(-n, e),
+                  Bad()->set(n, Gmp.mpz(1)),
+                  Bad()->set(n, Gmp.mpz(4)),
+                  Bad()->set(n, n) });
   foreach (keys, object key) {
     if (key->raw_verify(message, raw) ||
         key->pkcs_verify(message, Crypto.SHA1, pkcs) ||
@@ -736,7 +741,7 @@ test_true([[
       return 0;
   }
   return 1;
-]])
+]], 1)
 test_eq( RSA->decrypt(RSA->encrypt("fl\0rpzprutt")), "fl\0rpzprutt" )
 test_eval_error( RSA->decrypt("\0" + RSA->encrypt("fl\0rpzprutt")) )
 test_eq( RSA->decrypt("\xff"*64), 0 )
@@ -824,6 +829,49 @@ test_eq( RSA->rsa_unpad(Gmp.mpz(865312297808908525818041211045691652263021981338
 dnl Same as above, but one digit to few.
 test_eq( RSA->rsa_unpad(Gmp.mpz(865312297808908525818041211045691652263021981338030239382613559009423092255830129031114825283158618114598683455296519802501297523645834139180728),2), 0 )
 test_equal(Web.decode_jwk(Web.encode_jwk(RSA, 1)), RSA)
+
+dnl set_public_key() takes only RSA public keys (RFC 8017 3.1): a
+dnl positive odd modulo, and an odd exponent between 1 and the modulo.
+dnl A refused key leaves the old one.
+test_any_equal([[
+  object r = Crypto.RSA()->set_public_key(RSA->get_n(), RSA->get_e());
+  Gmp.mpz n = RSA->get_n();
+  array res = ({});
+  foreach(({ ({ n, 65537 }), ({ n, 3 }), ({ n, n - 2 }),
+             ({ n + 1, 65537 }), ({ -n, 65537 }), ({ n, 65536 }),
+             ({ n, 1 }), ({ n, 0 }), ({ n, -65537 }), ({ n, n }),
+             ({ n, n + 2 }) }), array(Gmp.mpz|int) k) {
+    res += ({ !catch { Crypto.RSA()->set_public_key(@k); } });
+  }
+  res += ({ !catch { r->set_public_key(n + 1, 65537); },
+            r->public_key_equal(RSA) });
+  return res;
+]], ({ 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }))
+test_eq( Web.decode_jwk(([ "kty": "RSA",
+                           "n": MIME.encode_base64url((RSA->get_n() + 1)->digits(256)),
+                           "e": "AQAB" ])), UNDEFINED )
+
+dnl A key that bypasses set_public_key() doesn't verify signatures,
+dnl and refuses to encrypt.
+test_any_equal([[
+  class Bad {
+    inherit Crypto.RSA.State;
+    this_program set(Gmp.mpz nn, Gmp.mpz ee) { n = nn; e = ee; return this; }
+  };
+  string sig = RSA->pkcs_sign("m", Crypto.SHA256);
+  string psig = RSA->PSS->pkcs_sign("m", Crypto.SHA256);
+  array res = ({});
+  foreach(({ ({ RSA->get_n() + 1, RSA->get_e() }),
+             ({ RSA->get_n(), -RSA->get_e() }) }), array(Gmp.mpz) k) {
+    object b = Bad()->set(@k);
+    res += ({ b->pkcs_verify("m", Crypto.SHA256, sig),
+              b->raw_verify("m", Gmp.mpz(sig, 256)),
+              b->PSS->pkcs_verify("m", Crypto.SHA256, psig),
+              !!catch { b->encrypt("m"); },
+              !!catch { b->OAEP->encrypt("m"); } });
+  }
+  return res;
+]], ({ 0, 0, 0, 1, 1, 0, 0, 0, 1, 1 }))
 test_do( add_constant("RSA") )
 
 define(test_SCRAM, [[
@@ -2073,6 +2121,26 @@ test_true( Crypto.DH.FFDHE2432 )
 test_true( Crypto.DH.FFDHE3072 )
 test_true( Crypto.DH.FFDHE4096 )
 test_true( Crypto.DH.FFDHE8192 )
+
+dnl Key generation refuses parameters that aren't a group: q < 3 (with
+dnl q = 2 Nettle divided by zero), q not dividing p - 1, an even p, and
+dnl g outside 1 < g < p - 1.
+cond_resolv(Nettle.DH_Params, [[
+test_any_equal([[
+  array res = ({});
+  foreach(({ ({ 23, 5, 11 }), ({ 23, 5, 2 }), ({ 23, 5, 1 }),
+             ({ 23, 5, 0 }), ({ 23, 5, -5 }), ({ 23, 5, 7 }),
+             ({ 22, 5, 7 }), ({ 23, 1, 11 }), ({ 23, 22, 11 }),
+             ({ 23, 0, 11 }) }), array(int) c) {
+    object params = Crypto.DH.Parameters(23, 5, 11);
+    params->p = c[0];
+    params->g = c[1];
+    params->q = c[2];
+    res += ({ !catch { params->generate_keypair(random_string); } });
+  }
+  return res;
+]], ({ 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 }))
+]])
 
 dnl q values from draft-ietf-tls-negotiated-ff-dhe-06
 test_eq( Crypto.DH.FFDHE2048.q, Gmp.mpz(#"

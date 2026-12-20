@@ -158,6 +158,15 @@ Buffer get_signature_algorithms()
   return sign_algs;
 }
 
+//! The signature algorithms that the peer may use for its TLS 1.2
+//! signatures: the ones listed in our signature_algorithms extension
+//! (client, @rfc{5246:7.4.1.4.1@}) or CertificateRequest (server,
+//! @rfc{5246:7.4.8@}).
+array(int) offered_signature_algorithms()
+{
+  return context->get_signature_algorithms();
+}
+
 #ifdef SSL3_PROFILING
 System.Timer timer = System.Timer();
 float last_time = 0.0;
@@ -369,9 +378,28 @@ Packet certificate_verify_packet(string(8bit)|void signature_context,
   return handshake_packet(HANDSHAKE_certificate_verify, struct);
 }
 
+//! The alert for a signature or Finished message that doesn't
+//! verify: @[ALERT_decrypt_error] (@rfc{5246:7.2.2@},
+//! @rfc{8446:6.2@}), or @[ALERT_handshake_failure] in SSL 3.0, which
+//! lacks it.
+int(8bit) decrypt_error_alert()
+{
+  return (version == PROTOCOL_SSL_3_0) ?
+    ALERT_handshake_failure : ALERT_decrypt_error;
+}
+
 int(-1..0) validate_certificate_verify(Buffer input,
                                        string(8bit)|void signature_context)
 {
+  // RFC 5246 7.4.8: In TLS 1.2 the signature algorithm is one of
+  // those that we offered. (TLS 1.3 is checked below.)
+  COND_FATAL(!signature_context && (version >= PROTOCOL_TLS_1_2) &&
+             (sizeof(input) >= 2) &&
+             !has_value(offered_signature_algorithms(),
+                        (input[0] << 8) | input[1]),
+             ALERT_illegal_parameter,
+             "CertificateVerify signature algorithm not offered.\n");
+
   int(0..1) verification_ok;
 
   mixed err = catch {
@@ -413,7 +441,7 @@ int(-1..0) validate_certificate_verify(Buffer input,
   }
 #endif
   err = UNDEFINED;	// Get rid of warning.
-  COND_FATAL(!verification_ok, ALERT_unexpected_message,
+  COND_FATAL(!verification_ok, decrypt_error_alert(),
              "Validation of CertificateVerify failed.\n");
   return 0;
 }
@@ -462,6 +490,24 @@ Packet heartbleed_packet()
   return heartbeat_packet(hb_msg);
 }
 
+// Decode a certificate from the peer. A certificate that can't be
+// decoded makes decode_certificate() return 0 or throw.
+private Standards.X509.TBSCertificate|zero
+  decode_peer_certificate(string cert)
+{
+  object(Standards.X509.TBSCertificate)|zero tbs;
+  catch { tbs = Standards.X509.decode_certificate(cert); };
+  return tbs;
+}
+
+//! Whether the peer's certificate chain must lead to one of the
+//! trusted issuers (@[Context.set_trusted_issuers()]). This is the
+//! case with @[AUTHLEVEL_require].
+protected int(0..1) require_trust()
+{
+  return context->auth_level >= AUTHLEVEL_require;
+}
+
 // Verify that a certificate chain is acceptable
 private array(Standards.X509.TBSCertificate)|zero
   verify_certificate_chain(array(string) certs)
@@ -474,7 +520,11 @@ private array(Standards.X509.TBSCertificate)|zero
   // If we are not verifying the certificates, we only need to decode
   // the leaf certificate for its public key.
   if(context->auth_level == AUTHLEVEL_none)
-    return ({ Standards.X509.decode_certificate(certs[0]) });
+  {
+    object(Standards.X509.TBSCertificate)|zero leaf =
+      decode_peer_certificate(certs[0]);
+    return leaf && ({ leaf });
+  }
 
   // A lack of certificates when we reqiure and must verify the
   // certificates is probably a failure.
@@ -487,8 +537,10 @@ private array(Standards.X509.TBSCertificate)|zero
   // with client certificates.
   if(sizeof(context->authorities_cache))
   {
-    string r=Standards.X509.decode_certificate(certs[-1])->issuer
-      ->get_der();
+    object(Standards.X509.TBSCertificate)|zero top =
+      decode_peer_certificate(certs[-1]);
+    if (!top) return 0;
+    string r = top->issuer->get_der();
     int issuer_known = 0;
     foreach(context->authorities_cache, string c)
     {
@@ -512,7 +564,7 @@ private array(Standards.X509.TBSCertificate)|zero
     result = [mapping]
       Standards.X509.verify_certificate_chain(certs,
                                      context->trusted_issuers_cache,
-                                     context->auth_level >= AUTHLEVEL_require,
+                                     require_trust(),
                                      ([ "verifier_algorithms"
                                         : context->verifier_algorithms ]));
   };
@@ -561,6 +613,29 @@ OUTER: foreach (map(globs, lower_case);; string the_glob) {
   return 0;
 }
 
+// Checks the sizes of the public keys in the certificates from the
+// peer against the limits in the context, before any of them is
+// used. Only the first is used with AUTHLEVEL_none. Sends an
+// unsupported_certificate alert and returns 0 if a key is too large.
+protected int(0..1) check_peer_key_sizes(array(string(8bit)) certs)
+{
+  if (context->auth_level == AUTHLEVEL_none) certs = certs[..0];
+  foreach(certs, string(8bit) cert) {
+    object(Standards.X509.TBSCertificate)|zero tbs;
+    // Certificates that don't decode are left to
+    // verify_certificate_chain().
+    catch { tbs = Standards.X509.decode_certificate(cert); };
+    object(Crypto.Sign.State)|zero key = tbs && tbs->public_key &&
+      tbs->public_key->pkc;
+    if (key && !context->peer_key_size_ok(key)) {
+      send_packet(alert(ALERT_fatal, ALERT_unsupported_certificate,
+                        "Certificate key too large.\n"));
+      return 0;
+    }
+  }
+  return 1;
+}
+
 // Decodes certificate data. Leaves session->peer_certificate_chain
 // either 0 or with an array with 1 or more certificates. If
 // certificates are received session->peer_public_key is updated with
@@ -585,6 +660,8 @@ int(0..1) handle_certificates(Buffer packet)
                       "Unknown additional data in packet.\n"));
     return 0;
   }
+
+  if (!check_peer_key_sizes(certs)) return 0;
 
   // This array is in the reverse order of the certs array.
   array(Standards.X509.TBSCertificate)|zero decoded =
@@ -648,6 +725,8 @@ int(0..1) handle_certificates_1_3(Buffer packet)
     }
     return 1;
   }
+
+  if (!check_peer_key_sizes(certs)) return 0;
 
   array(Standards.X509.TBSCertificate)|zero decoded =
     verify_certificate_chain(certs);

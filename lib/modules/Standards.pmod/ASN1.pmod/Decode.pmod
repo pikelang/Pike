@@ -86,6 +86,17 @@ protected array(3: int) read_identifier(Stdio.Buffer data,
   return [array(3:)]({ cls, constructed, tag });
 }
 
+//! The maximum nesting depth of the data that @[der_decode()],
+//! @[simple_der_decode()] and @[secure_der_decode()] accept. The
+//! outermost object is at depth 1, and the elements of a constructed
+//! object are one level deeper than the object. Deeper data is
+//! rejected like other invalid data.
+//!
+//! The default is 64. Certificates, CMS messages and PKCS 12 files
+//! in common use nest at most about a dozen levels. To allow deeper
+//! data, set it with eg @expr{Standards.ASN1.Decode->max_depth = 100;@}.
+int(1..) max_depth = 64;
+
 //! @param data
 //!   An instance of Stdio.Buffer containing the DER encoded data.
 //!
@@ -96,6 +107,11 @@ protected array(3: int) read_identifier(Stdio.Buffer data,
 //!
 //! @param secure
 //!   Will fail if the encoded ASN.1 isn't in its canonical encoding.
+//!
+//! @param depth
+//!   The nesting depth of the enclosing object, or 0 (the default)
+//!   when decoding a top level object. Fails if the data is nested
+//!   deeper than @[max_depth].
 //!
 //! @returns
 //!   An object from @[Standards.ASN1.Types] or, either
@@ -108,8 +124,12 @@ protected array(3: int) read_identifier(Stdio.Buffer data,
 //!   other context dependence, is next to non_existant.
 .Types.Object der_decode(Stdio.Buffer data,
                          mapping(int:program(.Types.Object)) types,
-                         void|int(0..1) secure)
+                         void|int(0..1) secure,
+                         void|int(0..) depth)
 {
+  if (depth >= max_depth)
+    error("ASN.1 data nested deeper than %d levels.\n", max_depth);
+
   [int(0..3) cls, int constructed, int(0..) tag] =
     read_identifier(data, secure);
 
@@ -155,7 +175,7 @@ protected array(3: int) read_identifier(Stdio.Buffer data,
       array(.Types.Object) elements = ({ });
 
       while (sizeof(data))
-        elements += ({ der_decode(data, types, secure) });
+        elements += ({ der_decode(data, types, secure, depth + 1) });
 
       if (cls==2 && sizeof(elements)==1)
       {
@@ -180,7 +200,8 @@ protected array(3: int) read_identifier(Stdio.Buffer data,
     {
       DBG("Element %d\n", i);
       res->decode_constructed_element
-        (i, der_decode(data, res->element_types(i, types), secure));
+        (i, der_decode(data, res->element_types(i, types), secure,
+                       depth + 1));
     }
     return res;
   }
@@ -192,7 +213,15 @@ protected array(3: int) read_identifier(Stdio.Buffer data,
     object(.Types.Object) res = ([program]p)();
     res->cls = cls;
     res->tag = tag;
-    if (!res->decode_primitive((string(8bit))data, this_function,
+    // Primitive encodings of constructed types, eg Types.Sequence,
+    // decode their contents with this, one level deeper.
+    function(Stdio.Buffer, mapping(int:program(.Types.Object)):
+             .Types.Object) decoder =
+      lambda(Stdio.Buffer d, mapping(int:program(.Types.Object)) t,
+             void|int(0..1) s) {
+        return der_decode(d, t, s, depth + 1);
+      };
+    if (!res->decode_primitive((string(8bit))data, decoder,
                               types, secure) &&
         secure) {
       error("Invalid DER encoding.\n");

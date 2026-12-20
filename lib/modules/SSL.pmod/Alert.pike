@@ -26,8 +26,8 @@ protected void create(int(1..2) level, int(8bit) description,
     // offer a way to indicate a refusal to renegotiate at a "warning"
     // level). SSLv3 clients that refuse renegotiation SHOULD use a
     // fatal handshake_failure alert.
-    this::description = ALERT_handshake_failure;
-    this::level = ALERT_fatal;
+    description = ALERT_handshake_failure;
+    level = ALERT_fatal;
   }
 
   if (! ALERT_levels[level])

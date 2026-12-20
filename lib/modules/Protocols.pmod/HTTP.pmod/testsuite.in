@@ -381,4 +381,77 @@ test_any_equal([[
        ({ 404, "DELETE" }), ({ 404, "" }),
        1, 1, 404, 404 }))
 
+dnl HTTPS verifies the server's certificate and host name, unless the
+dnl caller sets a context that doesn't. One request each to a server
+dnl in a thread on 127.0.0.1, with the host name in the Host header.
+cond([[ all_constants()->thread_create && master()->resolv("SSL.File") ]], [[
+test_any_equal([[
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert(string name) {
+    return Standards.X509.make_selfsigned_certificate(key, 3600,
+      ([ "commonName": name ]));
+  };
+  string serve(Stdio.Port port, string cert) {
+    SSL.Context ctx = SSL.Context();
+    ctx->add_cert(key, ({ cert }), ({ "*" }));
+    Stdio.File f = port->accept();
+    SSL.File s = SSL.File(f, ctx);
+    s->set_blocking();
+    s->set_timeout(10.0);
+    string req;
+    if (s->accept()) catch { req = s->read(4096, 1); };
+    if (!req || !sizeof(req)) {
+      f->close();
+      return "no request";
+    }
+    s->write("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    s->close();
+    return "served";
+  };
+  array get(string cert, SSL.Context|zero ctx) {
+    Stdio.Port port = Stdio.Port();
+    port->bind(0, 0, "127.0.0.1");
+    int portno = (int)(port->query_address() / " ")[1];
+    Thread.Thread t = Thread.Thread(serve, port, cert);
+    Protocols.HTTP.Query q = Protocols.HTTP.Query();
+    q->timeout = 10;
+    if (ctx) q->context = ctx;
+    string res;
+    mixed err = catch {
+        q = Protocols.HTTP.get_url(sprintf("https://127.0.0.1:%d/", portno),
+                                   0, ([ "Host": "localhost:" + portno ]), q);
+        res = q ? q->data() : "no query";
+      };
+    if (err) res = "failed";
+    array ret = ({ res, t->wait() });
+    port->close();
+    return ret;
+  };
+  SSL.Context trusting(string cert) {
+    SSL.Context ctx = SSL.Context();
+    ctx->auth_level = SSL.Constants.AUTHLEVEL_require;
+    Standards.X509.TBSCertificate tbs = Standards.X509.decode_certificate(cert);
+    ctx->trusted_issuers_cache = ([ tbs->subject->get_der():
+                                    ({ tbs->public_key }) ]);
+    return ctx;
+  };
+  SSL.Context no_check = SSL.Context();
+  return ({
+    // Default: the self-signed certificate isn't trusted.
+    get(cert("localhost"), 0),
+    // Trusted, for the right host.
+    get(cert("localhost"), trusting(cert("localhost"))),
+    // Trusted, for another host.
+    get(cert("other.example"), trusting(cert("other.example"))),
+    // A context that doesn't check, which is left as it is.
+    get(cert("other.example"), no_check),
+    no_check->auth_level,
+  });
+]], ({ ({ "failed", "no request" }),
+       ({ "ok", "served" }),
+       ({ "failed", "no request" }),
+       ({ "ok", "served" }),
+       SSL.Constants.AUTHLEVEL_none }))
+]])
+
 END_MARKER

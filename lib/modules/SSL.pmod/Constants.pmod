@@ -1475,13 +1475,27 @@ enum AEADLimitAction {
 constant AUTHLEVEL_none		= 0;
 
 //! Don't request, but verify any certificate.
+//!
+//! The certificate chain is checked (signatures, validity periods
+//! and CA constraints), and as a client the certificate must be for
+//! the server name, if one was given. A client with trusted issuers
+//! (@[Context.set_trusted_issuers()]) also requires the chain to
+//! lead to one of them. Otherwise, and in a server, a chain that
+//! ends in any self-signed certificate is accepted. As anyone can
+//! make such a chain, this level then does not authenticate the
+//! peer. Use @[AUTHLEVEL_require] for that.
 constant AUTHLEVEL_verify       = 1;
 
 //! As a server, request a certificate, but don't require a response.
+//! A certificate that is sent is checked as with @[AUTHLEVEL_verify].
 //! This AUTHLEVEL is not relevant for clients.
 constant AUTHLEVEL_ask		= 2;
 
 //! Require other party to send a valid certificate.
+//!
+//! The certificate is checked as with @[AUTHLEVEL_verify], and the
+//! chain must also lead to one of the trusted issuers
+//! (@[Context.set_trusted_issuers()]).
 constant AUTHLEVEL_require	= 3;
 
 
