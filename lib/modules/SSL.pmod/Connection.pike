@@ -403,7 +403,11 @@ private array(Standards.X509.TBSCertificate)|zero
   };
   if( !result->verified ) return 0;
 
-  if (session->server_name && sizeof([array](result->certificates || ({})))) {
+  // NB: On a server (with a certificate requested), server_name is
+  //     the name the client asked for, which a client certificate
+  //     doesn't need to match.
+  if (session->server_name && (certificate_state != CERT_requested) &&
+      sizeof([array](result->certificates || ({})))) {
     array(Standards.X509.TBSCertificate) certs =
       [array(Standards.X509.TBSCertificate)](result->certificates);
     Standards.X509.TBSCertificate cert = certs[-1];

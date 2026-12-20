@@ -3206,6 +3206,60 @@ test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )
 
+dnl A server doesn't match a client certificate against the server
+dnl name the client asked for. A client still matches the server's
+dnl certificate against it.
+test_any_equal([[
+  Crypto.RSA.State server_key = Crypto.RSA()->generate_key(1024);
+  Crypto.RSA.State client_key = Crypto.RSA()->generate_key(1024);
+  string client_cert =
+    Standards.X509.make_selfsigned_certificate(client_key, 3600,
+                                               ([ "commonName": "client" ]));
+  class AlertContext {
+    inherit SSL.Context;
+    int fatal;
+    SSL.Alert alert_factory(SSL.Connection con, int level, int description,
+                            SSL.Constants.ProtocolVersion version,
+                            string|void message)
+    {
+      if ((level == SSL.Constants.ALERT_fatal) && !fatal)
+        fatal = description;
+      return ::alert_factory(con, level, description, version, message);
+    }
+  };
+  string run(string server_cn, string|zero server_name) {
+    AlertContext server_ctx = AlertContext();
+    server_ctx->add_cert(server_key, ({
+      Standards.X509.make_selfsigned_certificate(server_key, 3600,
+        ([ "commonName": server_cn ])) }));
+    server_ctx->auth_level = SSL.Constants.AUTHLEVEL_ask;
+    server_ctx->set_authorities(({ client_cert }));
+    AlertContext client_ctx = AlertContext();
+    client_ctx->add_cert(client_key, ({ client_cert }));
+    client_ctx->auth_level = SSL.Constants.AUTHLEVEL_verify;
+    client_ctx->max_version = SSL.Constants.PROTOCOL_TLS_1_2;
+    SSL.Connection client = SSL.ClientConnection(client_ctx, server_name);
+    SSL.Connection server = SSL.ServerConnection(server_ctx);
+    for (int i = 0; i < 20; i++) {
+      Stdio.Buffer data = Stdio.Buffer();
+      while (client->to_write(data) > 0);
+      if (sizeof(data)) server->got_data(data->read());
+      while (server->to_write(data) > 0);
+      if (!sizeof(data)) break;
+      client->got_data(data->read());
+    }
+    if (server_ctx->fatal) return sprintf("server %d", server_ctx->fatal);
+    if (client_ctx->fatal) return sprintf("client %d", client_ctx->fatal);
+    if (server->state & SSL.Constants.CONNECTION_handshaking)
+      return "handshaking";
+    return sizeof(server->session->peer_certificate_chain || ({})) ?
+      "client certificate" : "no client certificate";
+  };
+  return ({ run("*", UNDEFINED), run("server.example", "server.example"),
+            run("*", "server.example") });
+]], ({ "client certificate", "client certificate",
+       sprintf("client %d", SSL.Constants.ALERT_bad_certificate) }))
+
 test_do( add_constant("S") )
 
 dnl Handshakes where the certificates in the server's or the client's
