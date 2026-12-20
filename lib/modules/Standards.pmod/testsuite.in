@@ -1012,6 +1012,25 @@ test_any([[
   return 1;
 ]], 1)
 
+dnl A certificate nested deeper than Standards.ASN1.Decode.max_depth
+dnl is rejected like other invalid DER. Certificate, TBSCertificate,
+dnl Name, RelativeDistinguishedName and AttributeTypeAndValue take 5
+dnl levels, so a commonName of 59 or 60 levels gives 64 or 65.
+test_any_equal([[
+  Crypto.RSA rsa = Crypto.RSA();
+  rsa->generate_key(512);
+  array res = ({});
+  foreach (({ 59, 60 }), int levels) {
+    object v = Standards.ASN1.Types.Null();
+    for (int i = 1; i < levels; i++)
+      v = Standards.ASN1.Types.Sequence(({ v }));
+    string c = Standards.X509.make_selfsigned_certificate(rsa, 3600,
+                 ([ "commonName" : v ]));
+    res += ({ !!Standards.X509.decode_certificate(c) });
+  }
+  return res;
+]], ({ 1, 0 }))
+
 test_true(mappingp(Standards.X509.load_authorities()))
 
 define(test_cert, ([[

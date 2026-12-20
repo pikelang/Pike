@@ -1936,6 +1936,14 @@ o SSL.File: Propagate fatal alerts to close and write callbacks.
   to ECONNABORTED and fatal alerts received from the peer have errno
   set to ECONNRESET.
 
+o Standards.ASN1
+
+  The DER decoder now rejects data nested deeper than
+  Standards.ASN1.Decode.max_depth levels (default 64) like other
+  invalid data. Deeply nested data made the decoder recurse until the
+  interpreter aborted. Applications that need deeper data can raise
+  max_depth.
+
 o Standards.IIM
 
   IPTC values are decoded independently, preserving ISO-2022 charset
