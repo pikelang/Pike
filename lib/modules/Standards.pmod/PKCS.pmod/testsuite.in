@@ -19,6 +19,21 @@ test_any([[
   return r->public_key_equal(R);
 ]], 1)
 
+dnl An RSAPublicKey with a negative exponent, which isn't an RSA
+dnl exponent (RFC 8017 3.1), gives 0.
+test_any_equal([[
+  string der(Gmp.mpz|int n, Gmp.mpz|int e) {
+    return Standards.ASN1.Types.Sequence(({
+             Standards.ASN1.Types.Integer(n),
+             Standards.ASN1.Types.Integer(e) }))->get_der();
+  };
+  return map(({ der(R->get_n(), 65537), der(R->get_n(), -65537),
+                der(R->get_n(), -3) }),
+             lambda(string s) {
+               return !!Standards.PKCS.RSA.parse_public_key(s);
+             });
+]], ({ 1, 0, 0 }))
+
 test_any([[
   string s = Standards.PKCS.RSA.private_key(R);
   Crypto.RSA r = Standards.PKCS.RSA.parse_private_key(s);

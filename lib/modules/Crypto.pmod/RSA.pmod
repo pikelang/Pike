@@ -75,8 +75,14 @@ class State {
   //!   The RSA modulo, often called n. This value needs to be >=12.
   //! @param pub
   //!   The public RSA exponent, often called e.
+  //! @throws
+  //!   Throws an error if the modulo is shorter than 12 bytes, or if
+  //!   the exponent is negative. A refused exponent keeps the old key.
   this_program set_public_key(Gmp.mpz|int modulo, Gmp.mpz|int pub)
   {
+    // A negative exponent isn't an RSA exponent (RFC 8017 3.1).
+    if (pub < 0)
+      error("Negative public exponent.\n");
     n = Gmp.mpz(modulo);
     e = Gmp.mpz(pub);
     size = n->size(256);
@@ -424,6 +430,7 @@ class State {
   //!   Optional random function to be passed down to @[rsa_pad].
   string(8bit) encrypt(string(8bit) s, function(int:string(8bit))|void r)
   {
+    if (e < 0) error("Negative public exponent.\n");
     return rsa_pad(s, 2, r)->powm(e, n)->digits(256);
   }
 
@@ -558,6 +565,7 @@ class State {
   //!   @[rsa_pad], @[raw_sign]
   int(0..1) raw_verify(string(8bit) digest, Gmp.mpz s)
   {
+    if (e < 0) return 0;
     return s->powm(e, n) == rsa_pad(digest, 1, 0);
   }
 

@@ -153,6 +153,11 @@ START_MARKER
   test_eq(Gmp.mpz(17)->powm(12,4711),85)
   test_eq((string)Gmp.mpz(2)->powm(270,Gmp.mpz(10)->pow(39)),"428761855001222473056385648716020711424")
   test_eval_error(Gmp.mpz(2)->powm(47, 0))
+  // A negative exponent needs an inverse of the base.
+  test_eq(Gmp.mpz(3)->powm(-1, 7), 5)
+  test_eq(Gmp.mpz(3)->powm(-2, 7), 4)
+  test_eval_error(Gmp.mpz(6)->powm(-1, 9))
+  test_eval_error(Gmp.mpz(0)->powm(-1, 7))
 
   // popcpunt
   test_eq(Gmp.mpz(0)->popcount(), 0)

@@ -553,6 +553,33 @@ test_false( RSA->raw_verify("fl\0rpzputt",RSA->raw_sign("fl\0rpzprutt")) )
 test_eq( RSA->decrypt(RSA->encrypt("fl\0rpzprutt")), "fl\0rpzprutt" )
 test_eq( RSA->key_size(), 512 )
 test_true( RSA->public_key_equal(RSA) )
+
+dnl set_public_key() refuses a negative exponent, which isn't an RSA
+dnl exponent (RFC 8017 3.1), and keeps the old key.
+test_any_equal([[
+  object r = Crypto.RSA()->set_public_key(RSA->get_n(), RSA->get_e());
+  return ({ !catch { Crypto.RSA()->set_public_key(RSA->get_n(), 65537); },
+            !catch { Crypto.RSA()->set_public_key(RSA->get_n(), -65537); },
+            !catch { r->set_public_key(RSA->get_n() + 2, -3); },
+            r->public_key_equal(RSA) });
+]], ({ 1, 0, 0, 1 }))
+
+dnl A key with a negative exponent that bypasses set_public_key()
+dnl doesn't verify signatures, and refuses to encrypt. The modulo is a
+dnl multiple of 3 and the signature 3, which has no inverse.
+test_any_equal([[
+  class Bad {
+    inherit Crypto.RSA.State;
+    this_program set(Gmp.mpz nn, Gmp.mpz ee) {
+      n = nn; e = ee; size = n->size(256); return this;
+    }
+  };
+  object b = Bad()->set(3 * RSA->get_n(), Gmp.mpz(-65537));
+  string sig = sprintf("%*c", b->get_n()->size(256), 3);
+  return ({ b->pkcs_verify("m", Crypto.SHA256, sig),
+            b->raw_verify("m", Gmp.mpz(3)),
+            !!catch { b->encrypt("m"); } });
+]], ({ 0, 0, 1 }))
 test_false( RSA->public_key_equal(Crypto.RSA()->generate_key(512)) )
 
 test_do( RSA->set_random(random_string); )
@@ -1205,5 +1232,25 @@ Crypto.Password.verify("hej","$1$$");
 Crypto.Password.verify("hej","$5$$");
 Crypto.Password.verify("hej","$6$$");
 test_do( add_constant( "P" ) )
+
+dnl Key generation refuses parameters that aren't a group: q < 3 (with
+dnl q = 2 Nettle divided by zero), q not dividing p - 1, an even p, and
+dnl g outside 1 < g < p - 1.
+cond_resolv(Nettle.DH_Params, [[
+test_any_equal([[
+  array res = ({});
+  foreach(({ ({ 23, 5, 11 }), ({ 23, 5, 2 }), ({ 23, 5, 1 }),
+             ({ 23, 5, 0 }), ({ 23, 5, -5 }), ({ 23, 5, 7 }),
+             ({ 22, 5, 7 }), ({ 23, 1, 11 }), ({ 23, 22, 11 }),
+             ({ 23, 0, 11 }) }), array(int) c) {
+    object params = Crypto.DH.Parameters(23, 5, 11);
+    params->p = c[0];
+    params->g = c[1];
+    params->q = c[2];
+    res += ({ !catch { params->generate_keypair(random_string); } });
+  }
+  return res;
+]], ({ 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 }))
+]])
 
 END_MARKER

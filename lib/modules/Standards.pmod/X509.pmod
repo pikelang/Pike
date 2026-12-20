@@ -274,7 +274,9 @@ protected Verifier make_verifier(Object _keyinfo)
          (sizeof(seq)==2 && seq[1]->get_der() != Null()->get_der()) )
       return NULL("Illegal RSA ASN.1\n");
 
-    return RSAVerifier(str->value);
+    Verifier ver = RSAVerifier(str->value);
+    if(ver->pkc) return ver;
+    return NULL("make_verifier: Invalid RSA public key.\n");
   }
 
   if(seq[0]->get_der() == Identifiers.dsa_id->get_der())
