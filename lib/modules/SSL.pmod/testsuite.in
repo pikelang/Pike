@@ -3260,6 +3260,74 @@ test_any_equal([[
 ]], ({ "client certificate", "client certificate",
        sprintf("client %d", SSL.Constants.ALERT_bad_certificate) }))
 
+dnl RFC 5246 6.2.3.2: in TLS 1.1 and later a CBC record starts with
+dnl the IV, and the padding covers only the block-ciphered data after
+dnl it. A padding length that reaches into the IV is invalid padding,
+dnl also when the IV block would decrypt to matching bytes. The IV is
+dnl made so that it would, with encrypt-then-MAC and without. A
+dnl record with nothing after the IV has no padding length byte.
+test_any_equal([[
+  class FakeCon(SSL.Session session, int version) {
+    mixed alert(int level, int desc, string|void msg) { return desc; }
+  };
+  int suite = SSL.Constants.TLS_rsa_with_aes_128_cbc_sha;
+  mixed decrypt(int version, int etm, string(8bit) plaintext,
+                int last_iv_byte) {
+    SSL.Session session = SSL.Session();
+    session->cipher_spec = SSL.Cipher.lookup(suite, version, 0, 0);
+    session->master_secret = random_string(48);
+    session->encrypt_then_mac = etm;
+    string(8bit) cr = random_string(32), sr = random_string(32);
+    object con = [object(SSL.Connection)](mixed)FakeCon(session, version);
+    object state = session->new_server_states(con, cr, sr, version)[0];
+    array(string(8bit)) keys = session->generate_keys(cr, sr, version);
+    Crypto.AES.State aes = Crypto.AES();
+    aes->set_encrypt_key(keys[2]);
+    SSL.Packet p = SSL.Packet(version);
+    p->content_type = SSL.Constants.PACKET_application_data;
+    p->seq_num = 0;
+    if (!etm) {
+      p->fragment = "";
+      plaintext = state->mac->hash_packet(p)[..19] + plaintext;
+    }
+    // CBC by hand. The IV block decrypts to random bytes ending in
+    // last_iv_byte with the IV the read state starts with.
+    string(8bit) prev = keys[4], record = "";
+    if (version >= SSL.Constants.PROTOCOL_TLS_1_1) {
+      prev = aes->crypt((random_string(15) + sprintf("%c", last_iv_byte)) ^
+                        keys[4]);
+      record = prev;
+    }
+    foreach(plaintext / 16, string(8bit) block) {
+      prev = aes->crypt(block ^ prev);
+      record += prev;
+    }
+    if (etm) {
+      p->fragment = record;
+      record += state->mac->hash_packet(p)[..19];
+    }
+    p = SSL.Packet(version);
+    p->content_type = SSL.Constants.PACKET_application_data;
+    p->fragment = record;
+    mixed res = state->decrypt_packet(p);
+    return objectp(res) ? res->fragment : res;
+  };
+  array res = ({});
+  foreach(({ SSL.Constants.PROTOCOL_TLS_1_0, SSL.Constants.PROTOCOL_TLS_1_1,
+             SSL.Constants.PROTOCOL_TLS_1_2 }), int version) {
+    // An empty record with 16 bytes of padding (encrypt-then-MAC) or
+    // the MAC and 12 bytes of padding, and with all of it saying it is
+    // padding, so that one more byte would be needed. Then a record
+    // with nothing after the IV (and the MAC).
+    res += ({ decrypt(version, 1, "\17" * 16, 16),
+              decrypt(version, 1, "\20" * 16, 16),
+              decrypt(version, 0, "\13" * 12, 32),
+              decrypt(version, 0, "\40" * 32, 32),
+              decrypt(version, 1, "", 16) });
+  }
+  return res;
+]], ({ "", 20, "", 20, 10, "", 20, "", 20, 20, "", 20, "", 20, 20 }))
+
 test_do( add_constant("S") )
 
 dnl Handshakes where the certificates in the server's or the client's
