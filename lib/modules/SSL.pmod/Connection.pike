@@ -114,6 +114,10 @@ protected int(0..1) skip_undecryptable_early_data_1_3;
 //! declared @expr{max_early_data_size@} when 0-RTT is declined.
 protected int early_data_skip_budget_1_3;
 
+//! TLS 1.3 and later: set once a ChangeCipherSpec record has been
+//! received and dropped (@rfc{8446:5@}).
+protected int(0..1) got_change_cipher_spec_1_3;
+
 ProtocolVersion version;
 ProtocolVersion client_version; /* Used to check for version roll-back attacks. */
 
@@ -933,6 +937,19 @@ void set_alert_callback(function(object,int|object,string:void) callback)
 //! more data is needed to get a complete packet.
 protected object(Packet)|zero recv_packet()
 {
+  // Records that recv_record() drops are skipped in this loop, so
+  // the stack doesn't grow with the number of such records.
+  object(Packet)|int(0..1) res;
+  while (intp(res = recv_record()) && res)
+    ;
+  return [object(Packet)|zero]res;
+}
+
+//! Receives one record for @[recv_packet()]. Returns a packet, an
+//! alert, zero if more data is needed, or 1 if the record was
+//! dropped.
+protected object(Packet)|int(0..1) recv_record()
+{
   if (!packet)
     packet = Packet(version, 2048);
 
@@ -956,7 +973,15 @@ protected object(Packet)|zero recv_packet()
       // this arrives, which would otherwise fail to "decrypt" 1
       // plaintext byte and desync the read sequence number for
       // everything that follows).
-      return recv_packet();
+      // RFC 8446 5: it is only allowed during the handshake, and only
+      // with the single byte 0x01, and each side sends at most one
+      // (RFC 8446 D.4). Anything else is an unexpected_message.
+      if (!(state & CONNECTION_handshaking) || got_change_cipher_spec_1_3 ||
+          (packet->fragment != "\1"))
+        return alert(ALERT_fatal, ALERT_unexpected_message,
+                     "Unexpected ChangeCipherSpec.\n");
+      got_change_cipher_spec_1_3 = 1;
+      return 1;
     }
     if (skip_undecryptable_early_data_1_3 &&
         (packet->content_type == PACKET_application_data)) {
@@ -991,7 +1016,7 @@ protected object(Packet)|zero recv_packet()
         skip_undecryptable_early_data_1_3 = 0;
         return decrypted;
       }
-      return recv_packet();
+      return 1;
     }
     {
       object(Alert)|object(Packet) decrypted =

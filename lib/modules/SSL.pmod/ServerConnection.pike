@@ -71,6 +71,15 @@ protected Packet server_hello_packet()
   struct->add_int(version, 2); /* version */
   SSL3_DEBUG_MSG("Writing server hello, with version: %s\n",
                  fmt_version(version));
+  // RFC 8446 4.1.3: when we support TLS 1.3 but negotiate an earlier
+  // version, the random ends with "DOWNGRD" and 1 for TLS 1.2, or 0
+  // for TLS 1.1 and earlier. Not in a renegotiation, which keeps the
+  // version (RFC 8446 4.1.2).
+  if ((version < PROTOCOL_TLS_1_3) && !sizeof(client_verify_data) &&
+      has_value(context->supported_versions, PROTOCOL_TLS_1_3)) {
+    server_random = ([string(8bit)]server_random)[..23] + "DOWNGRD" +
+      ((version == PROTOCOL_TLS_1_2) ? "\1" : "\0");
+  }
   struct->add(server_random);
   struct->add_hstring(session->identity, 1);
   struct->add_int(session->cipher_suite, 2);
