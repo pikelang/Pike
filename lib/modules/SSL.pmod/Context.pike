@@ -350,6 +350,9 @@ int(0..) max_rsa_bits = 16384;
 //! The largest DSA prime, in bits, accepted in a certificate from the
 //! peer. Checked as for @[max_rsa_bits].
 //!
+//! The subgroup order q of a DSA key must also be at most 256 bits,
+//! the largest size in FIPS 186-4.
+//!
 //! Defaults to @expr{8192@}.
 //!
 //! @seealso
@@ -375,7 +378,9 @@ int(0..1) peer_key_size_ok(Crypto.Sign.State key)
   } else if (k->get_q) {
     // DSA.
     object(Gmp.mpz)|zero q = [object(Gmp.mpz)|zero]k->get_q();
-    if ((bits > max_dsa_bits) || (q && (q->size() > max_dsa_bits)))
+    // q is 160, 224 or 256 bits in FIPS 186-4, and the cost of
+    // verification grows with its size.
+    if ((bits > max_dsa_bits) || (q && (q->size() > 256)))
       return 0;
   }
   return 1;

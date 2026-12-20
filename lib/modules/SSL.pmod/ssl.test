@@ -2861,8 +2861,9 @@ mapping(string:multiset) test_short_aead_records()
 #endif
 
 // Peer key size limits. Context()->peer_key_size_ok() checks RSA and
-// DSA keys against max_rsa_bits and max_dsa_bits, and an RSA modulus
-// over 3072 bits needs an exponent of at most 64 bits.
+// DSA keys against max_rsa_bits and max_dsa_bits, an RSA modulus over
+// 3072 bits needs an exponent of at most 64 bits, and a DSA q may have
+// at most 256 bits.
 array test_peer_key_size_ok()
 {
   SSL.Context ctx = SSL.Context();
@@ -2883,11 +2884,35 @@ array test_peer_key_size_ok()
   array res = ({ ctx->max_rsa_bits, ctx->max_dsa_bits,
                  rsa(16384, 17), rsa(16385, 17), rsa(3072, 3071),
                  rsa(3073, 64), rsa(3073, 65),
-                 dsa(8192, 256), dsa(8193, 256), dsa(2048, 8193) });
+                 dsa(8192, 256), dsa(8193, 256), dsa(2048, 8193),
+                 dsa(2048, 257) });
   ctx->max_rsa_bits = 2048;
   ctx->max_dsa_bits = 2048;
   res += ({ rsa(2048, 17), rsa(2049, 17), dsa(2048, 256), dsa(2049, 256) });
   return res;
+}
+
+// A client refuses a temporary RSA key of an export suite larger than
+// 512 bits, or with an exponent not smaller than the modulus, in a
+// ServerKeyExchange.
+array test_export_rsa_key_size_limit()
+{
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  object conn = class { mixed ke; }();
+  int accepted(Gmp.mpz n, Gmp.mpz e) {
+    object ke = SSL.Cipher.KeyExchangeExportRSA(ctx, session, conn,
+                                                PROTOCOL_TLS_1_0);
+    Stdio.Buffer b = Stdio.Buffer();
+    b->add_hint(n, 2);
+    b->add_hint(e, 2);
+    return !!ke->parse_server_key_exchange(b);
+  };
+  Crypto.RSA.State k512 = Crypto.RSA()->generate_key(512);
+  Crypto.RSA.State k1024 = Crypto.RSA()->generate_key(1024);
+  return ({ accepted(k512->get_n(), k512->get_e()),
+            accepted(k1024->get_n(), k1024->get_e()),
+            accepted(k512->get_n(), k512->get_n() + 2) });
 }
 
 // A TLS 1.2 client refuses a DH group larger than max_dh_bits in a
@@ -4213,7 +4238,9 @@ int main()
                 "2f/303": (< ALERT_bad_record_mac >),
                 "3c/303": (< ALERT_bad_record_mac >) ]));
   test_equal("Peer key size limits", test_peer_key_size_ok,
-             ({ 16384, 8192, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0 }));
+             ({ 16384, 8192, 1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0 }));
+  test_equal("Export RSA key size limit", test_export_rsa_key_size_limit,
+             ({ 1, 0, 0 }));
   test_equal("DH group size limit", test_dh_group_size_limit,
              ({ 8192, 1, 1, 0, 0 }));
   test_equal("DH group minimum size", test_dh_group_min_size,

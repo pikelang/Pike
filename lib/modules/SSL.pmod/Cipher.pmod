@@ -834,9 +834,19 @@ class KeyExchangeExportRSA
     string n = input->read_hstring(2);
     string e = input->read_hstring(2);
 
+    // The temporary key of an export suite is at most 512 bits, and
+    // the public exponent is smaller than the modulus. Refuse larger
+    // keys before any computation with them.
+    Gmp.mpz modulus = Gmp.mpz(n, 256);
+    Gmp.mpz exponent = Gmp.mpz(e, 256);
+    if ((modulus->size() > 512) || (exponent >= modulus)) {
+      SSL3_DEBUG_MSG("Export RSA key larger than 512 bits.\n");
+      return 0;
+    }
+
     // Crypto.RSA throws for an invalid key.
     if (catch {
-        rsa = Crypto.RSA()->set_public_key(Gmp.mpz(n,256), Gmp.mpz(e,256));
+        rsa = Crypto.RSA()->set_public_key(modulus, exponent);
       })
       return 0;
 
