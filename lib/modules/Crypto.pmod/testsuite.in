@@ -164,6 +164,26 @@ test_any([[
   b->set_decrypt_key("A"*16);
   return b->unpad("p\354v\251y8\351]B\367\254+\350G\257""5", Crypto.PAD_TLS);
 ]], 0)
+dnl A padding length larger than the data is invalid padding, not an
+dnl error. PAD_ZERO doesn't use the length byte.
+test_any_equal([[
+  object e = Crypto.AES();
+  e->set_encrypt_key("A"*16);
+  array res = ({});
+  foreach(({ "\xff", "\x10", "\x0f" }), string last) {
+    string c = e->crypt(last * 16);
+    foreach(({ Crypto.PAD_SSL, Crypto.PAD_TLS, Crypto.PAD_ISO_10126,
+               Crypto.PAD_ANSI_X923, Crypto.PAD_PKCS7, Crypto.PAD_ZERO }),
+            int m) {
+      object b = Crypto.AES.Buffer();
+      b->set_decrypt_key("A"*16);
+      res += ({ b->unpad(c, m) });
+    }
+  }
+  return res;
+]], ({ 0, 0, 0, 0, 0, "\xff"*16,
+      0, 0, "", 0, "", "\x10"*16,
+      "", "", "\x0f", 0, "\x0f", "\x0f"*16 }))
 
 
 cond_resolv( Nettle.Yarrow, [[

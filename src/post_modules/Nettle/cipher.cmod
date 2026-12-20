@@ -918,6 +918,9 @@ PIKECLASS BufferedCipher
        *! will be verified to be correct, if possible. If not, zero is
        *! returned.
        *!
+       *! Empty data, with nothing buffered by @[crypt()], is invalid
+       *! padding in every mode.
+       *!
        *! @param method
        *! The type of padding that was applied to the original buffer.
        *! @int
@@ -935,11 +938,20 @@ PIKECLASS BufferedCipher
        */
       PIKEFUN string(0..255) unpad(string(0..255) str, void|int method) {
 	ptrdiff_t len, bytes;
-	int m = 0, i, invalid = 0, padding=0;
+        int m = 0, i, invalid = 0, padding=0, too_long = 0;
 
 	len = str->len + THIS->backlog_len;
 	if( len % THIS->block_size)
 	  Pike_error("Total data size must be integral numbers of blocks.\n");
+
+        /* Empty data holds no padding length or padding bytes, which
+         * is invalid padding in every mode.
+         */
+        if (!len) {
+          pop_n_elems(args);
+          push_int(0);
+          return;
+        }
 
 	if( method!=NULL )
 	{
@@ -959,9 +971,14 @@ PIKECLASS BufferedCipher
 	bytes = STR0(str)[len - 1];
 	if( m==PAD_SSL || m==PAD_TLS ) bytes++;
 
-	/* FIXME: Shouldn't this be supported? */
-	if (bytes > str->len)
-	  Pike_error("Invalid padding (%d > %d)\n", bytes, str->len);
+        /* A padding length larger than the data is invalid padding like
+         * any other (RFC 5246 6.2.3.2). Go on with no padding instead.
+         * PAD_ZERO doesn't use the length byte.
+         */
+        if (m != PAD_ZERO) {
+          too_long = bytes > len;
+          bytes &= (ptrdiff_t)too_long - 1;
+        }
 
 	switch( m )
 	{
@@ -979,20 +996,18 @@ PIKECLASS BufferedCipher
 	  goto do_check;
 	case PAD_PKCS7:
 	  padding = bytes;
-	do_check:
-	  /* Try to be constant time here. */
-	  invalid = 1;
-	  for(i=len-256; i<len-1; i++) {
-	    if (i < 0) i = 0;
-	    if (i == len-bytes) invalid = 0;
-	    invalid |= (STR0(str)[i] ^ padding);
-	  }
-	  /* NB: If bytes <= 1 the loop will terminate before the
-	   *     case where invalid is reset to zero is reached.
-	   */
-	  if (bytes <= 1) invalid = 0;
-	  break;
-	}
+        do_check:
+          /* Try to be constant time here. */
+          invalid = 0;
+          for(i=len-256; i<len-1; i++) {
+            if (i < 0) i = 0;
+            /* Accumulate differences only for bytes in the padding region
+             * [len-bytes, len-2], without branching on the secret `bytes`. */
+            invalid |= (STR0(str)[i] ^ padding) & -(unsigned)(i >= (len-bytes));
+          }
+          /* NB: If bytes <= 1 the loop visits no padding bytes; invalid stays 0. */
+          break;
+        }
 
 	if( m == PAD_ZERO )
 	{
@@ -1013,7 +1028,7 @@ PIKECLASS BufferedCipher
 	pop_stack();
 	push_string(make_shared_binary_string(str->str, len));
 	free_string(str);
-	if( invalid )
+        if( invalid | too_long )
 	{
 	  pop_stack();
 	  push_int(0);

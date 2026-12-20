@@ -215,6 +215,25 @@ Packet heartbleed_packet()
   return heartbeat_packet(hb_msg->pop_data());
 }
 
+//! The alert for a signature or Finished message that doesn't
+//! verify: @[ALERT_decrypt_error] (@rfc{5246:7.2.2@}), or
+//! @[ALERT_handshake_failure] in SSL 3.0, which lacks it.
+int(8bit) decrypt_error_alert()
+{
+  return (version == PROTOCOL_SSL_3_0) ?
+    ALERT_handshake_failure : ALERT_decrypt_error;
+}
+
+// Decode a certificate from the peer. A certificate that can't be
+// decoded makes decode_certificate() return 0 or throw.
+protected Standards.X509.TBSCertificate
+  decode_peer_certificate(string cert)
+{
+  Standards.X509.TBSCertificate tbs;
+  catch { tbs = Standards.X509.decode_certificate(cert); };
+  return tbs;
+}
+
 // verify that a certificate chain is acceptable
 //
 int verify_certificate_chain(array(string) certs)
@@ -238,8 +257,9 @@ int verify_certificate_chain(array(string) certs)
   // the issuer of the certificate must be one of the authorities.
   if(sizeof(context->authorities_cache))
   {
-    string r=Standards.X509.decode_certificate(certs[-1])->issuer
-      ->get_der();
+    Standards.X509.TBSCertificate top = decode_peer_certificate(certs[-1]);
+    if (!top) return 0;
+    string r = top->issuer->get_der();
     int issuer_known = 0;
     foreach(context->authorities_cache, string c)
     {
@@ -261,17 +281,23 @@ int verify_certificate_chain(array(string) certs)
   
   // next we must verify the chain to see if the chain is unbroken
 
-  mapping result =
-    Standards.X509.verify_certificate_chain(certs,
-                                            context->trusted_issuers_cache,
-					    context->require_trust,
-					    ([ "verifier_algorithms"
-                                               : context->verifier_algorithms]));
+  // A certificate that can't be decoded can make this throw.
+  mapping result;
+  if (catch {
+      result = Standards.X509.verify_certificate_chain(
+        certs, context->trusted_issuers_cache, context->require_trust,
+        ([ "verifier_algorithms" : context->verifier_algorithms ]));
+    })
+    return 0;
 
   // This data isn't actually used internally.
   session->cert_data = result;
 
+  // NB: On a server (with a certificate requested), server_name is
+  //     the name the client asked for, which a client certificate
+  //     doesn't need to match.
   if(result->verified && session->server_name &&
+     (certificate_state != CERT_requested) &&
      sizeof([array](result->certificates || ({})))) {
     array(Standards.X509.TBSCertificate) certs =
       [array(Standards.X509.TBSCertificate)](result->certificates);

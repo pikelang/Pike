@@ -250,6 +250,8 @@ constant response_codes =
       con->headers["content-length"] = "0";
       con->host = url->host;
       con->port = url->port;
+      // The TLS connection is to the server, not to the proxy.
+      con->real_host = url->host;
       con->https = 1;
       con->start_tls(1);
     }
@@ -278,7 +280,9 @@ constant response_codes =
 //!   Providing these headers will override the default. Setting
 //!   the value to 0 will remove that header from the request.
 //! @param con
-//!   Old connection object.
+//!   Old connection object. HTTPS connections verify the server's
+//!   certificate, unless @[Query.context] in @[con] is set to an
+//!   @[SSL.Context] that doesn't.
 //! @param data
 //!   Data payload to be transmitted in the request.
 //!
@@ -526,6 +530,8 @@ protected void https_proxy_connect_ok(Protocols.HTTP.Query con,
   con->headers["content-length"] = "0";
   con->host = url->host;
   con->port = url->port;
+  // The TLS connection is to the server, not to the proxy.
+  con->real_host = url->host;
   con->https = 1;
   con->start_tls(0);
 }

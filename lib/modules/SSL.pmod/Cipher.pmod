@@ -399,7 +399,11 @@ class KeyExchange(object context, object session, object connection,
   //!     @value 0
   //!       Returns zero on success.
   //!     @value -1
-  //!       Returns negative on verification failure.
+  //!       Returns negative if the parameters can't be used, which is
+  //!       answered with @[ALERT_handshake_failure].
+  //!     @value 1..
+  //!       Returns an alert to answer with, @[ALERT_decrypt_error] if
+  //!       the signature doesn't verify.
   //!   @endint
   int server_key_exchange(ADT.struct input,
 			  string client_random,
@@ -426,7 +430,9 @@ class KeyExchange(object context, object session, object connection,
     if (!verification_ok)
     {
       connection->ke = UNDEFINED;
-      return -1;
+      // RFC 5246 7.2.2: A signature that doesn't verify gets
+      // decrypt_error.
+      return temp_struct ? connection->decrypt_error_alert() : -1;
     }
     return 0;
   }
@@ -580,19 +586,28 @@ class KeyExchangeRSA
     string rest = "";
     if(version >= PROTOCOL_TLS_1_0)
       sscanf(data, "%2H%s", data, rest);
+
+    // RFC 5246 7.4.7.1: If the decryption fails, or the message is not
+    // 48 bytes long, go on with a random premaster secret instead, and
+    // always use the version from the ClientHello. Any of these errors
+    // then shows at the Finished message.
+    string invalid_premaster_secret = context->random(48);
+
+    // The ciphertext may start with zero bytes, which decrypt() wants
+    // left out.
+    int zeros;
+    while ((zeros < sizeof(data)) && !data[zeros]) zeros++;
+
     // Decrypt, even when we know data is incorrect, for time invariance.
-    premaster_secret = (temp_key || session->private_key)->decrypt(data) ||
-      "xx";
+    premaster_secret = "";
+    catch {
+      premaster_secret =
+        (temp_key || session->private_key)->decrypt(data[zeros..]) || "";
+    };
 
     SSL3_DEBUG_MSG("premaster_secret: %O\n", premaster_secret);
 
-    // We want both branches to execute in equal time (ignoring
-    // SSL3_DEBUG in the hope it is never on in production).
-    // Workaround documented in RFC 2246.
-    if ( `+( sizeof(rest),
-             (sizeof(premaster_secret) != 48),
-             (premaster_secret[0] != 3),
-             (premaster_secret[1] != (client_version & 0xff)) ))
+    if ( `+( sizeof(rest), (sizeof(premaster_secret) != 48) ))
     {
       /* To avoid the chosen ciphertext attack discovered by Daniel
        * Bleichenbacher, it is essential not to send any error
@@ -600,28 +615,21 @@ class KeyExchangeRSA
        * Finished-message (or some other invalid message) has been
        * received.
        */
-      /* Also checks for version roll-back attacks.
-       */
 #ifdef SSL3_DEBUG
       werror("SSL.ServerConnection: Invalid premaster_secret! "
 	     "A chosen ciphertext attack?\n");
-      if (premaster_secret && sizeof(premaster_secret) > 2) {
-	werror("SSL.ServerConnection: Strange version (%d.%d) detected in "
-	       "key exchange message (expected %d.%d).\n",
-	       premaster_secret[0], premaster_secret[1],
-	       client_version>>8, client_version & 0xff);
-      }
 #endif
 
-      premaster_secret = context->random(48);
+      premaster_secret = invalid_premaster_secret;
       message_was_bad = 1;
       connection->ke = UNDEFINED;
 
     } else {
-      string timing_attack_mitigation = context->random(48);
       message_was_bad = 0;
       connection->ke = this;
     }
+
+    premaster_secret = sprintf("%2c", client_version) + premaster_secret[2..];
 
     return derive_master_secret(premaster_secret, client_random, server_random,
 				version);
@@ -850,6 +858,15 @@ class KeyExchangeDHE
     SSL3_DEBUG_MSG("KE_DHE\n");
     Gmp.mpz p = input->get_bignum();
     Gmp.mpz g = input->get_bignum();
+    // The group's size is checked before any computation with it.
+    if (p->size() < context->min_dh_bits) {
+      SSL3_DEBUG_MSG("DH group smaller than %d bits.\n", context->min_dh_bits);
+      return 0;
+    }
+    if (p->size() > context->max_dh_bits) {
+      SSL3_DEBUG_MSG("DH group larger than %d bits.\n", context->max_dh_bits);
+      return 0;
+    }
     Crypto.DH.Parameters params = Crypto.DH.Parameters(p, g);
     if( !validate_dh(params, session) )
     {

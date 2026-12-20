@@ -632,6 +632,32 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
   //! Several information about code itself and about active connection too
   mapping info;
 
+#if constant(SSL.Cipher)
+  // The TLS context given to create(), or the default one.
+  protected SSL.Context tls_context;
+
+  protected SSL.Context get_tls_context()
+  {
+    if (!tls_context) {
+      tls_context = SSL.Context();
+      // Verify the server's certificate chain against the system's
+      // trusted certificate authorities, and its host name.
+      tls_context->trusted_issuers_cache =
+        Standards.X509.load_authorities();
+      tls_context->verify_certificates = 1;
+      tls_context->require_trust = 1;
+    }
+    return tls_context;
+  }
+
+  // The host name to send as server name and to check the server's
+  // certificate against.
+  protected string tls_server_name()
+  {
+    return lauth->server_name || lauth->host;
+  }
+#endif
+
 #ifndef PARSE_RFCS
   //! @decl void create()
   //! @decl void create(string|mapping(string:mixed) url)
@@ -639,18 +665,34 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
   //!
   //! Create object. The first optional argument can be used later
   //! for subsequence operations. The second one can specify
-  //! TLS context of connection. The default context only allows
-  //! 128-bit encryption methods, so you may need to provide your
-  //! own context if your LDAP server supports only export encryption.
+  //! TLS context of connection.
+  //!
+  //! The default context verifies the server: its certificate must
+  //! be issued, directly or through intermediate certificates, by a
+  //! certificate authority in the system's trust store (see
+  //! @[Standards.X509.load_authorities()]), and be for the host name
+  //! in the URL. To connect to a server with a certificate from
+  //! another authority, give a context with that authority in
+  //! @[SSL.Context()->trusted_issuers_cache] (eg with
+  //! @[SSL.Context()->set_trusted_issuers()]), and with
+  //! @[SSL.Context()->verify_certificates] and
+  //! @[SSL.Context()->require_trust] set. A plain
+  //! @expr{SSL.Context()@}, where
+  //! @[SSL.Context()->verify_certificates] is 0, does not check the
+  //! server at all.
   //!
   //! @param url
   //!  LDAP server URL on the form
   //!  @expr{"ldap://hostname/basedn?attrlist?scope?ext"@}. See RFC
   //!  2255. It can also be a mapping as returned by
   //!  @[Protocol.LDAP.parse_ldap_url].
+  //!  In a mapping, @expr{"server_name"@} may give the host name to
+  //!  verify the server's certificate against, when @expr{"host"@} is
+  //!  an address.
   //!
   //! @param context
-  //!  TLS context of connection
+  //!  TLS context of connection, for @expr{"ldaps"@} and
+  //!  @[start_tls()]. See above.
   //!
   //! @seealso
   //!  @[LDAP.client.bind], @[LDAP.client.search]
@@ -684,9 +726,7 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
       lauth += ([ "port" : lauth->scheme == "ldap" ? LDAP_DEFAULT_PORT : LDAPS_DEFAULT_PORT ]);
 
 #if constant(SSL.Cipher)
-    if(lauth->scheme == "ldaps" && !context) {
-      context = SSL.Context();
-    }
+    if (context) tls_context = context;
 #endif
 
     Stdio.File low_fd = Stdio.File();
@@ -704,10 +744,10 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
 
 #if constant(SSL.Cipher)
     if(lauth->scheme == "ldaps") {
-      SSL.File ssl_fd = SSL.File(low_fd, context);
+      SSL.File ssl_fd = SSL.File(low_fd, get_tls_context());
       ssl_fd->set_blocking();	// NB: SSL.File defaults to non-blocking mode.
       ssl_fd->set_timeout(10.0);
-      if (!ssl_fd->connect()) {
+      if (!ssl_fd->connect(tls_server_name())) {
 	ERROR("Failed to connect to LDAPS server.\n");
       }
       ::create(ssl_fd);
@@ -782,13 +822,14 @@ void reset_options()
     int result = ASN1_RESULTCODE(.ldap_privates.ldap_der_decode (readbuf));
     if(result!=0) return 0;
     // otherwise, we can try to negotiate.
-      if(!context)
-      {
-        context = SSL.Context();
-      }
     object _f = ldapfd;
-    ldapfd = SSL.File(_f, context);
-    return ldapfd->connect();
+    SSL.File ssl_fd = SSL.File(_f, context || get_tls_context());
+    // As for ldaps: wait for the handshake, so that its result is
+    // returned. SSL.File defaults to non-blocking mode.
+    ssl_fd->set_blocking();
+    ssl_fd->set_timeout(10.0);
+    ldapfd = ssl_fd;
+    return !!ssl_fd->connect(tls_server_name());
 #endif
   return 0;    
   }
@@ -797,8 +838,10 @@ void reset_options()
   //!  If the connection is already secure, this call will fail.
   //!
   //!  @param context
-  //!    an optional SSL.context object to provide to the 
-  //!    SSL/TLS connection client.
+  //!    an optional SSL.context object to provide to the
+  //!    SSL/TLS connection client. The default is the one given to
+  //!    @[create()], or one that verifies the server's certificate as
+  //!    described there.
   //!  
   //!  Returns @expr{1@} on success, @expr{0@} otherwise.
   //!

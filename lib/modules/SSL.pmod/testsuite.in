@@ -1391,12 +1391,14 @@ test_tests([[
       }
     }
 
-    // Then with accepted certs, one at a time.
+    // Then with accepted certs, one at a time. The client still has
+    // no certificate, so AUTHLEVEL_require fails.
     foreach(certs, CertificatePair cp) {
       server_ctx->set_authorities(({ cp->certs[0] }));
       foreach(({ AUTHLEVEL_none, AUTHLEVEL_ask, AUTHLEVEL_require, }),
 		 server_ctx->auth_level) {
 	string exp = client_msg;
+        if (server_ctx->auth_level == AUTHLEVEL_require) exp = UNDEFINED;
 	for (int ver = 0x300; ver <= 0x303; ver++) {
 	  int count = test_ssl_connection(0x300, ver, 0x300, 0x303,
 					  exp, server_ctx, suites);
@@ -1457,6 +1459,776 @@ dnl       error("Failed\n");
 dnl     /* How to kill the process if running on windows? */
 dnl     p->kill(15);
 dnl   ]])
+
+dnl Bad CBC padding gives bad_record_mac, like a bad MAC, whatever the
+dnl padding length byte decrypts to (RFC 5246 6.2.3.2). Random records
+dnl decrypted with random keys hit all of the cases.
+test_any_equal([[
+  class FakeCon(SSL.Session session) {
+    mixed alert(int level, int desc, string|void msg) { return desc; }
+  };
+  mapping(string:multiset) res = ([]);
+  foreach(({ SSL.Constants.TLS_rsa_with_aes_128_cbc_sha,
+             SSL.Constants.TLS_rsa_with_aes_128_cbc_sha256 }), int suite) {
+    foreach(({ SSL.Constants.PROTOCOL_TLS_1_0,
+               SSL.Constants.PROTOCOL_TLS_1_1,
+               SSL.Constants.PROTOCOL_TLS_1_2 }), int version) {
+      if ((suite == SSL.Constants.TLS_rsa_with_aes_128_cbc_sha256) &&
+          (version < SSL.Constants.PROTOCOL_TLS_1_2)) continue;
+      multiset alerts = (<>);
+      for (int i = 0; i < 200; i++) {
+        SSL.Session session = SSL.Session();
+        session->cipher_spec = SSL.Cipher.lookup(suite, version, 0, 0);
+        session->master_secret = random_string(48);
+        object con = [object(SSL.Connection)](mixed)FakeCon(session);
+        object state =
+          session->new_server_states(con, random_string(32),
+                                     random_string(32), version)[0];
+        SSL.Packet p = SSL.Packet(version);
+        p->content_type = SSL.Constants.PACKET_handshake;
+        p->fragment = random_string(64);
+        alerts[state->decrypt_packet(p)] = 1;
+      }
+      res[sprintf("%x/%x", suite, version)] = alerts;
+    }
+  }
+  return res;
+]], ([ "2f/301": (< SSL.Constants.ALERT_bad_record_mac >),
+       "2f/302": (< SSL.Constants.ALERT_bad_record_mac >),
+       "2f/303": (< SSL.Constants.ALERT_bad_record_mac >),
+       "3c/303": (< SSL.Constants.ALERT_bad_record_mac >) ]))
+
+dnl A record that doesn't decrypt after the handshake gets a fatal
+dnl alert, which is sent to the peer.
+test_any([[
+  object key = Crypto.RSA()->generate_key(1024);
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({
+    Standards.X509.make_selfsigned_certificate(key, 3600,
+                                               ([ "commonName": "*" ])) }));
+  SSL.Context client_ctx = SSL.Context();
+  object a = Stdio.File();
+  object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+  SSL.File server = SSL.File(a, server_ctx);
+  SSL.File client = SSL.File(b, client_ctx);
+  server->set_nonblocking(0, 0, 0);
+  client->set_nonblocking(0, 0, 0);
+  server->accept();
+  client->connect();
+  function handshaking = lambda(SSL.File f) {
+    object c = f->query_connection();
+    return !c || (c->state & SSL.Constants.CONNECTION_handshaking);
+  };
+  for (int i = 0; (handshaking(client) || handshaking(server)) && (i < 100);
+       i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  if (handshaking(client) || handshaking(server)) return "handshake";
+  object c = client->query_connection();
+  int version = c->version;
+  b->write(sprintf("%c%2c%2H", SSL.Constants.PACKET_application_data,
+                   version, random_string(64)));
+  for (int i = 0; !(c->state & SSL.Constants.CONNECTION_peer_fatal) &&
+         (i < 50); i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  return (c->state & SSL.Constants.CONNECTION_peer_fatal) ? "alert" :
+    "no alert";
+]], "alert")
+
+dnl The same with a blocking server, whose read() must return after
+dnl sending the alert, not wait for the peer.
+cond_begin([[all_constants()->thread_create]])
+test_any_equal([[
+  object key = Crypto.RSA()->generate_key(1024);
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({
+    Standards.X509.make_selfsigned_certificate(key, 3600,
+                                               ([ "commonName": "*" ])) }));
+  SSL.Context client_ctx = SSL.Context();
+  object a = Stdio.File();
+  object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+  a->set_blocking();
+  Thread.Thread t = Thread.Thread(lambda() {
+      SSL.File server = SSL.File(a, server_ctx);
+      server->set_blocking();
+      if (!server->accept()) return "accept failed";
+      return sprintf("read %O", server->read(4096, 1));
+    });
+  SSL.File client = SSL.File(b, client_ctx);
+  client->set_nonblocking(0, 0, 0);
+  client->connect();
+  object c = client->query_connection();
+  for (int i = 0; (c->state & SSL.Constants.CONNECTION_handshaking) &&
+         (i < 100); i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  if (c->state & SSL.Constants.CONNECTION_handshaking) return "handshake";
+  b->write(sprintf("%c%2c%2H", SSL.Constants.PACKET_application_data,
+                   c->version, random_string(64)));
+  for (int i = 0; ((t->status() == Thread.THREAD_RUNNING) ||
+                   !(c->state & SSL.Constants.CONNECTION_peer_fatal)) &&
+         (i < 50); i++) {
+    Pike.DefaultBackend(0.1);
+  }
+  array res = ({ (c->state & SSL.Constants.CONNECTION_peer_fatal) ?
+                 "alert" : "no alert",
+                 (t->status() == Thread.THREAD_RUNNING) ?
+                 "server hangs" : "server done" });
+  // Let a hanging server go on.
+  client->close();
+  b->close();
+  res += ({ t->wait() });
+  return res;
+]], ({ "alert", "server done", "read 0" }))
+cond_end // thread_create
+
+dnl A server with AUTHLEVEL_require answers an empty client Certificate
+dnl with handshake_failure (RFC 5246 7.4.6), whether it verifies
+dnl certificates or not. AUTHLEVEL_ask goes on without one.
+test_any_equal([[
+  object key = Crypto.RSA();
+  key->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "*" ]));
+  class AlertContext {
+    inherit SSL.Context;
+    int fatal;
+    SSL.Alert alert_factory(SSL.Connection con, int level, int description,
+                            SSL.Constants.ProtocolVersion version,
+                            string|void message)
+    {
+      if ((level == SSL.Constants.ALERT_fatal) && !fatal)
+        fatal = description;
+      return ::alert_factory(con, level, description, version, message);
+    }
+  };
+  string drain(object conn) {
+    string res = "";
+    while (1) {
+      string|int s = conn->to_write();
+      if (!stringp(s) || !sizeof(s)) break;
+      res += s;
+    }
+    return res;
+  };
+  array res = ({});
+  foreach(({ SSL.Constants.AUTHLEVEL_ask,
+             SSL.Constants.AUTHLEVEL_require }), int level) {
+    foreach(({ 0, 1 }), int verify) {
+      AlertContext server_ctx = AlertContext();
+      server_ctx->add_cert(key, ({ cert }));
+      server_ctx->auth_level = level;
+      server_ctx->verify_certificates = verify;
+      SSL.Context client_ctx = SSL.Context();
+      object client = SSL.ClientConnection(client_ctx);
+      object server = SSL.ServerConnection(server_ctx);
+      for (int i = 0; i < 20; i++) {
+        string data = drain(client);
+        if (sizeof(data)) server->got_data(data);
+        data = drain(server);
+        if (!sizeof(data)) break;
+        client->got_data(data);
+      }
+      res += ({ server_ctx->fatal ||
+                ((server->state & SSL.Constants.CONNECTION_handshaking) ?
+                 "handshaking" : "done") });
+    }
+  }
+  return res;
+]], ({ "done", "done", SSL.Constants.ALERT_handshake_failure,
+       SSL.Constants.ALERT_handshake_failure }))
+
+dnl The server side of the RSA key exchange follows RFC 5246 7.4.7.1:
+dnl a message that doesn't decrypt to 48 bytes gives a random
+dnl premaster secret, and the version always comes from the
+dnl ClientHello.
+test_any_equal([[
+  object rsa = Crypto.RSA();
+  rsa->generate_key(1024);
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->private_key = rsa;
+  object conn = class { mixed ke; }();
+  class KE {
+    inherit SSL.Cipher.KeyExchangeRSA;
+    string premaster_secret;
+    string derive_master_secret(string secret, string client_random,
+                                string server_random, int version)
+    {
+      premaster_secret = secret;
+      return "master secret";
+    }
+  };
+  string kex(string ciphertext) {
+    object ke = KE(ctx, session, conn, 0x0303);
+    if (catch {
+        ke->server_derive_master_secret(sprintf("%2H", ciphertext),
+                                        "", "", 0x0303);
+      }) return "error";
+    return ke->premaster_secret;
+  };
+  int k = (rsa->get_n()->size(2) + 7) / 8;
+  string r = random_string(46);
+  string good = kex(rsa->encrypt("\3\3" + r));
+  // A ciphertext that starts with a zero byte, as TLS sends it.
+  string c = "";
+  for (int i = 0; (sizeof(c) != k - 1) && (i < 10000); i++)
+    c = rsa->encrypt("\3\3" + r);
+  string zero = kex("\0" + c);
+  array res = ({ good == "\3\3" + r, zero == "\3\3" + r,
+                 kex(rsa->encrypt("\3\1" + r)) == "\3\3" + r });
+  foreach(({ kex(rsa->encrypt("\3\3" + r[1..])),
+             kex(rsa->encrypt("\3\3" + r + "x")),
+             kex(rsa->encrypt("")), kex(rsa->encrypt("x")),
+             kex(rsa->encrypt("\3\3" + r)[1..]) }), string bad) {
+    res += ({ sizeof(bad) == 48, has_prefix(bad, "\3\3"),
+              bad != "\3\3" + r });
+  }
+  return res;
+]], ({ 1 }) * 18)
+
+dnl A server doesn't match a client certificate against the server
+dnl name the client asked for. A client still matches the server's
+dnl certificate against it.
+test_any_equal([[
+  object server_key = Crypto.RSA();
+  server_key->generate_key(1024);
+  object client_key = Crypto.RSA();
+  client_key->generate_key(1024);
+  string client_cert =
+    Standards.X509.make_selfsigned_certificate(client_key, 3600,
+                                               ([ "commonName": "client" ]));
+  class AlertContext {
+    inherit SSL.Context;
+    int fatal;
+    SSL.Alert alert_factory(SSL.Connection con, int level, int description,
+                            SSL.Constants.ProtocolVersion version,
+                            string|void message)
+    {
+      if ((level == SSL.Constants.ALERT_fatal) && !fatal)
+        fatal = description;
+      return ::alert_factory(con, level, description, version, message);
+    }
+  };
+  string drain(object conn) {
+    string res = "";
+    while (1) {
+      string|int s = conn->to_write();
+      if (!stringp(s) || !sizeof(s)) break;
+      res += s;
+    }
+    return res;
+  };
+  string run(string server_cn, string server_name) {
+    AlertContext server_ctx = AlertContext();
+    server_ctx->add_cert(server_key, ({
+      Standards.X509.make_selfsigned_certificate(server_key, 3600,
+        ([ "commonName": server_cn ])) }));
+    server_ctx->auth_level = SSL.Constants.AUTHLEVEL_require;
+    server_ctx->verify_certificates = 1;
+    server_ctx->set_authorities(({ client_cert }));
+    AlertContext client_ctx = AlertContext();
+    client_ctx->add_cert(client_key, ({ client_cert }));
+    client_ctx->verify_certificates = 1;
+    object client = SSL.ClientConnection(client_ctx, server_name);
+    object server = SSL.ServerConnection(server_ctx);
+    for (int i = 0; i < 20; i++) {
+      string data = drain(client);
+      if (sizeof(data)) server->got_data(data);
+      data = drain(server);
+      if (!sizeof(data)) break;
+      client->got_data(data);
+    }
+    if (server_ctx->fatal) return sprintf("server %d", server_ctx->fatal);
+    if (client_ctx->fatal) return sprintf("client %d", client_ctx->fatal);
+    if (server->state & SSL.Constants.CONNECTION_handshaking)
+      return "handshaking";
+    return sizeof(server->session->peer_certificate_chain || ({})) ?
+      "client certificate" : "no client certificate";
+  };
+  return ({ run("*", UNDEFINED), run("server.example", "server.example"),
+            run("*", "server.example") });
+]], ({ "client certificate", "client certificate",
+       sprintf("client %d", SSL.Constants.ALERT_bad_certificate) }))
+
+dnl RFC 5246 6.2.3.2: in TLS 1.1 and later a CBC record starts with
+dnl the IV, and the padding covers only the block-ciphered data after
+dnl it. A padding length that reaches into the IV is invalid padding,
+dnl also when the IV block would decrypt to matching bytes. The IV is
+dnl made so that it would, with encrypt-then-MAC and without. A
+dnl record with nothing after the IV has no padding length byte.
+test_any_equal([[
+  class FakeCon(SSL.Session session, int version) {
+    mixed alert(int level, int desc, string|void msg) { return desc; }
+  };
+  int suite = SSL.Constants.TLS_rsa_with_aes_128_cbc_sha;
+  mixed decrypt(int version, int etm, string(8bit) plaintext,
+                int last_iv_byte) {
+    SSL.Session session = SSL.Session();
+    session->cipher_spec = SSL.Cipher.lookup(suite, version, 0, 0);
+    session->master_secret = random_string(48);
+    session->encrypt_then_mac = etm;
+    string(8bit) cr = random_string(32), sr = random_string(32);
+    object con = [object(SSL.Connection)](mixed)FakeCon(session, version);
+    object state = session->new_server_states(con, cr, sr, version)[0];
+    array(string(8bit)) keys = session->generate_keys(cr, sr, version);
+    object aes = Crypto.AES();
+    aes->set_encrypt_key(keys[2]);
+    SSL.Packet p = SSL.Packet(version);
+    p->content_type = SSL.Constants.PACKET_application_data;
+    if (!etm) {
+      p->fragment = "";
+      plaintext = state->mac->hash_packet(p, 0)[..19] + plaintext;
+    }
+    // CBC by hand. The IV block decrypts to random bytes ending in
+    // last_iv_byte with the IV the read state starts with.
+    string(8bit) prev = keys[4], record = "";
+    if (version >= SSL.Constants.PROTOCOL_TLS_1_1) {
+      prev = aes->crypt((random_string(15) + sprintf("%c", last_iv_byte)) ^
+                        keys[4]);
+      record = prev;
+    }
+    foreach(plaintext / 16, string(8bit) block) {
+      prev = aes->crypt(block ^ prev);
+      record += prev;
+    }
+    if (etm) {
+      p->fragment = record;
+      record += state->mac->hash_packet(p, 0)[..19];
+    }
+    p = SSL.Packet(version);
+    p->content_type = SSL.Constants.PACKET_application_data;
+    p->fragment = record;
+    mixed res = state->decrypt_packet(p);
+    return objectp(res) ? res->fragment : res;
+  };
+  array res = ({});
+  foreach(({ SSL.Constants.PROTOCOL_TLS_1_0, SSL.Constants.PROTOCOL_TLS_1_1,
+             SSL.Constants.PROTOCOL_TLS_1_2 }), int version) {
+    // An empty record with 16 bytes of padding (encrypt-then-MAC) or
+    // the MAC and 12 bytes of padding, and with all of it saying it is
+    // padding, so that one more byte would be needed. Then a record
+    // with nothing after the IV (and the MAC).
+    res += ({ decrypt(version, 1, "\17" * 16, 16),
+              decrypt(version, 1, "\20" * 16, 16),
+              decrypt(version, 0, "\13" * 12, 32),
+              decrypt(version, 0, "\40" * 32, 32),
+              decrypt(version, 1, "", 16) });
+  }
+  return res;
+]], ({ "", 20, "", 20, 10, "", 20, "", 20, 20, "", 20, "", 20, 20 }))
+
+dnl A certificate from the peer that can't be decoded gives a fatal
+dnl bad_certificate alert, also when only the leaf is decoded, and
+dnl with verify_certificates set.
+test_any_equal([[
+  object key = Crypto.RSA();
+  key->generate_key(1024);
+  string root = Standards.X509.make_root_certificate(key, 3600,
+    ([ "commonName" : "Root" ]));
+  string good = Standards.X509.make_site_certificate(
+    Standards.X509.decode_certificate(root), key, key, 3600,
+    ([ "commonName" : "leaf" ]));
+  array(string) bad = ({ "", "0\0", "junk", good + "\0" });
+#if constant(Crypto.ECC.Curve)
+  // An ECDSA certificate whose public key is not a point on the curve.
+  object ec = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  object s = Standards.ASN1.Decode.simple_der_decode(
+    Standards.X509.make_selfsigned_certificate(ec, 3600,
+                                               ([ "commonName": "ec" ])));
+  array(object) tbs = s[0]->elements + ({});
+  foreach(tbs; int i; object e)
+    if ((e->type_name == "SEQUENCE") && (sizeof(e) == 2) &&
+        (e[1]->type_name == "BIT STRING")) {
+      string pt = e[1]->value;
+      tbs[i] = Standards.ASN1.Types.Sequence(({ e[0],
+        Standards.ASN1.Types.BitString(pt[..0] + "\1" * (sizeof(pt) - 1)) }));
+    }
+  bad += ({ Standards.ASN1.Types.Sequence(({
+    Standards.ASN1.Types.Sequence(tbs), s[1], s[2] }))->get_der() });
+#else
+  bad += ({ "" });
+#endif
+  class AlertContext {
+    inherit SSL.Context;
+    int fatal;
+    SSL.Alert alert_factory(SSL.Connection con, int level, int description,
+                            SSL.Constants.ProtocolVersion version,
+                            string|void message)
+    {
+      if ((level == SSL.Constants.ALERT_fatal) && !fatal)
+        fatal = description;
+      return ::alert_factory(con, level, description, version, message);
+    }
+  };
+  array res = ({});
+  // ({ server, verify_certificates, set_authorities })
+  foreach(({ ({ 0, 0, 0 }), ({ 0, 1, 0 }),
+             ({ 1, 0, 0 }), ({ 1, 1, 0 }), ({ 1, 1, 1 }) }), array c) {
+    foreach(({ good }) + bad, string cert) {
+      AlertContext ctx = AlertContext();
+      ctx->verify_certificates = c[1];
+      ctx->set_trusted_issuers(({ ({ root }) }));
+      object conn;
+      if (c[0]) {
+        ctx->auth_level = SSL.Constants.AUTHLEVEL_require;
+        if (c[2]) ctx->set_authorities(({ root }));
+        conn = SSL.ServerConnection(ctx);
+        // As after a ClientHello.
+        conn->session = SSL.Session();
+        conn->certificate_state = conn->CERT_requested;
+      } else {
+        conn = SSL.ClientConnection(ctx);
+      }
+      conn->handshake_state = SSL.Constants.STATE_wait_for_peer;
+      ADT.struct certs = ADT.struct();
+      certs->put_var_string(cert, 3);
+      ADT.struct msg = ADT.struct();
+      msg->put_var_string(certs->pop_data(), 3);
+      string data = msg->pop_data();
+      string raw = sprintf("%c%3H", SSL.Constants.HANDSHAKE_certificate, data);
+      mixed err = catch {
+        int r = conn->handle_handshake(SSL.Constants.HANDSHAKE_certificate,
+                                       data, raw);
+        res += ({ (r < 0) ? ctx->fatal : "ok" });
+      };
+      if (err) res += ({ "error" });
+    }
+  }
+  return res;
+]], (({ "ok" }) + ({ SSL.Constants.ALERT_bad_certificate }) * 5) * 5)
+
+dnl Blocking accept() and connect() return 0 when the handshake fails
+dnl with a fatal alert, from either side: a server without a
+dnl certificate for the client's server name, and a client that
+dnl refuses the server's certificate.
+cond_begin([[all_constants()->thread_create]])
+test_any_equal([[
+  object key = Crypto.RSA();
+  key->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "other.example" ]));
+  array res = ({});
+  foreach(({ "ok", "server refuses", "client refuses" }), string mode) {
+    SSL.Context sctx = SSL.Context();
+    if (mode == "server refuses")
+      sctx->add_cert(key, ({ cert }));
+    else
+      sctx->add_cert(key, ({ cert }), ({ "*" }));
+    SSL.Context cctx = SSL.Context();
+    if (mode == "client refuses") {
+      cctx->verify_certificates = 1;
+      cctx->require_trust = 1;
+    }
+    Stdio.File a = Stdio.File();
+    Stdio.File b = a->pipe(Stdio.PROP_BIDIRECTIONAL);
+    Thread.Thread t = Thread.Thread(lambda() {
+        SSL.File server = SSL.File(a, sctx);
+        server->set_blocking();
+        return server->accept();
+      });
+    SSL.File client = SSL.File(b, cctx);
+    client->set_blocking();
+    int connected = !!client->connect("localhost");
+    res += ({ ({ mode, connected, t->wait() }) });
+  }
+  return res;
+]], ({ ({ "ok", 1, 1 }), ({ "server refuses", 0, 0 }),
+       ({ "client refuses", 0, 0 }) }))
+cond_end // thread_create
+
+dnl A signature or Finished message that doesn't verify gets
+dnl decrypt_error (RFC 5246 7.2.2). Result: ({ client's alert,
+dnl server's alert }).
+test_any_equal([[
+  import SSL.Constants;
+  object key = Crypto.RSA();
+  key->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "*" ]));
+  class AlertContext {
+    inherit SSL.Context;
+    int fatal;
+    SSL.Alert alert_factory(SSL.Connection con, int level, int description,
+                            ProtocolVersion version, string|void message)
+    {
+      if ((level == ALERT_fatal) && !fatal) fatal = description;
+      return ::alert_factory(con, level, description, version, message);
+    }
+  };
+  string drain(object conn) {
+    string res = "";
+    while (1) {
+      string|int s = conn->to_write();
+      if (!stringp(s) || !sizeof(s)) break;
+      res += s;
+    }
+    return res;
+  };
+  // Each of these flips the last byte of a packet.
+  class BadFinishedServer {
+    inherit SSL.ServerConnection;
+    SSL.Packet finished_packet(string(8bit) sender)
+    {
+      SSL.Packet p = ::finished_packet(sender);
+      string f = p->fragment;
+      f[-1] ^= 1;
+      p->fragment = f;
+      return p;
+    }
+  };
+  class BadSKEServer {
+    inherit SSL.ServerConnection;
+    SSL.Packet server_key_exchange_packet()
+    {
+      SSL.Packet p = ::server_key_exchange_packet();
+      string f = p->fragment;
+      f[-1] ^= 1;
+      p->fragment = f;
+      return p;
+    }
+  };
+  class BadFinishedClient {
+    inherit SSL.ClientConnection;
+    SSL.Packet finished_packet(string(8bit) sender)
+    {
+      SSL.Packet p = ::finished_packet(sender);
+      string f = p->fragment;
+      f[-1] ^= 1;
+      p->fragment = f;
+      return p;
+    }
+  };
+  class BadVerifyClient {
+    inherit SSL.ClientConnection;
+    SSL.Packet certificate_verify_packet()
+    {
+      SSL.Packet p = ::certificate_verify_packet();
+      string f = p->fragment;
+      f[-1] ^= 1;
+      p->fragment = f;
+      return p;
+    }
+  };
+  array res = ({});
+  foreach(({ ({ BadFinishedServer, SSL.ClientConnection }),
+             ({ SSL.ServerConnection, BadFinishedClient }),
+             ({ BadSKEServer, SSL.ClientConnection }),
+             ({ SSL.ServerConnection, BadVerifyClient }) }), array progs) {
+    AlertContext sctx = AlertContext();
+    AlertContext cctx = AlertContext();
+    sctx->add_cert(key, ({ cert }));
+    sctx->preferred_suites = cctx->preferred_suites =
+      ({ TLS_dhe_rsa_with_aes_128_cbc_sha });
+    if (progs[1] == BadVerifyClient) {
+      sctx->auth_level = AUTHLEVEL_ask;
+      sctx->set_authorities(({ cert }));
+      cctx->add_cert(key, ({ cert }));
+    }
+    object server = progs[0](sctx);
+    object client = progs[1](cctx);
+    for (int i = 0; i < 20; i++) {
+      string data = drain(client);
+      if (sizeof(data)) server->got_data(data);
+      data = drain(server);
+      if (!sizeof(data)) break;
+      client->got_data(data);
+    }
+    res += ({ ({ cctx->fatal, sctx->fatal }) });
+  }
+  return res;
+]], ({ ({ SSL.Constants.ALERT_decrypt_error, 0 }),
+       ({ 0, SSL.Constants.ALERT_decrypt_error }),
+       ({ SSL.Constants.ALERT_decrypt_error, 0 }),
+       ({ 0, SSL.Constants.ALERT_decrypt_error }) }))
+
+dnl The client signs its CertificateVerify with the key type of its
+dnl certificate, and in TLS 1.0 and 1.1 the server checks it against
+dnl that key type, also when the server's key, which the suite names,
+dnl is of another type (RFC 5246 7.4.8, RFC 4346 7.4.8). Result:
+dnl ({ "done" or "failed", whether the server got the client's
+dnl certificate, whether the signature has the format of the client's
+dnl key type }).
+test_any_equal([[
+  import SSL.Constants;
+#if constant(Crypto.ECC.Curve)
+  object rsa = Crypto.RSA();
+  rsa->generate_key(1024);
+  object ecdsa = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  mapping(object:string) certs = ([]);
+  foreach(({ rsa, ecdsa }), object key)
+    certs[key] = Standards.X509.make_selfsigned_certificate(key, 3600,
+      ([ "commonName": "*" ]));
+  string drain(object conn) {
+    string res = "";
+    while (1) {
+      string|int s = conn->to_write();
+      if (!stringp(s) || !sizeof(s)) break;
+      res += s;
+    }
+    return res;
+  };
+  // Keeps the CertificateVerify and what it signs.
+  class CVServer {
+    inherit SSL.ServerConnection;
+    string cv, signed;
+    int(-1..1) handle_handshake(int type, string(8bit) data,
+                                string(8bit) raw)
+    {
+      if (type == HANDSHAKE_certificate_verify) {
+        cv = data;
+        signed = handshake_messages;
+      }
+      return ::handle_handshake(type, data, raw);
+    }
+  };
+  // The format of RFC 4346 7.4.3 and RFC 5246 4.7 for the key.
+  int cv_ok(object s, object key, int version) {
+    if (!s->cv) return 0;
+    ADT.struct in = ADT.struct(s->cv);
+    if (version >= PROTOCOL_TLS_1_2) {
+      int hash = in->get_uint(1), alg = in->get_uint(1);
+      string sig = in->get_var_string(2);
+      return (alg == ((key == rsa) ? SIGNATURE_rsa : SIGNATURE_ecdsa)) &&
+        HASH_lookup[hash] && key->pkcs_verify(s->signed, HASH_lookup[hash],
+                                               sig);
+    }
+    string sig = in->get_var_string(2);
+    if (key == rsa)
+      return key->raw_verify(Crypto.MD5->hash(s->signed) +
+                             Crypto.SHA1->hash(s->signed),
+                             Gmp.mpz(sig, 256));
+    return key->pkcs_verify(s->signed, Crypto.SHA1, sig);
+  };
+  int RSA_SUITE = TLS_ecdhe_rsa_with_aes_128_cbc_sha;
+  int ECDSA_SUITE = TLS_ecdhe_ecdsa_with_aes_128_cbc_sha;
+  array res = ({});
+  foreach(({ ({ PROTOCOL_TLS_1_2, RSA_SUITE, rsa, ecdsa }),
+             ({ PROTOCOL_TLS_1_2, ECDSA_SUITE, ecdsa, rsa }),
+             ({ PROTOCOL_TLS_1_1, RSA_SUITE, rsa, ecdsa }),
+             ({ PROTOCOL_TLS_1_1, ECDSA_SUITE, ecdsa, rsa }),
+             ({ PROTOCOL_TLS_1_0, RSA_SUITE, rsa, ecdsa }),
+             ({ PROTOCOL_TLS_1_0, ECDSA_SUITE, ecdsa, rsa }),
+             // The same key types on both sides.
+             ({ PROTOCOL_TLS_1_2, RSA_SUITE, rsa, rsa }),
+             ({ PROTOCOL_TLS_1_1, ECDSA_SUITE, ecdsa, ecdsa }) }),
+          array c) {
+    [int version, int suite, object skey, object ckey] = c;
+    SSL.Context sctx = SSL.Context(), cctx = SSL.Context();
+    sctx->add_cert(skey, ({ certs[skey] }));
+    sctx->auth_level = AUTHLEVEL_ask;
+    sctx->preferred_auth_methods = ({ AUTH_rsa_sign, AUTH_ecdsa_sign });
+    sctx->set_authorities(({ certs[ckey] }));
+    cctx->add_cert(ckey, ({ certs[ckey] }));
+    sctx->preferred_suites = cctx->preferred_suites = ({ suite });
+    sctx->min_version = cctx->min_version = version;
+    sctx->max_version = cctx->max_version = version;
+    object server = CVServer(sctx);
+    object client = SSL.ClientConnection(cctx);
+    array r = ({ "threw", 0, 0 });
+    catch {
+      for (int i = 0; i < 20; i++) {
+        string data = drain(client);
+        if (sizeof(data)) server->got_data(data);
+        data = drain(server);
+        if (!sizeof(data)) break;
+        client->got_data(data);
+      }
+      r = ({ (server->state & CONNECTION_handshaking) ? "failed" : "done",
+             sizeof(server->session->peer_certificate_chain || ({})),
+             cv_ok(server, ckey, version) });
+    };
+    res += ({ r });
+  }
+  return res;
+#else
+  return ({ ({ "done", 1, 1 }) }) * 8;
+#endif
+]], ({ ({ "done", 1, 1 }) }) * 8)
+
+dnl Callbacks set with set_nonblocking() during a handshake that then
+dnl fails are installed, and the close callback is called: the client
+dnl refuses the server's certificate, or the server has no certificate
+dnl for the client's server name.
+test_any_equal([[
+  object key = Crypto.RSA();
+  key->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "other.example" ]));
+  array res = ({});
+  foreach(({ "client refuses", "server refuses" }), string mode) {
+    SSL.Context sctx = SSL.Context();
+    if (mode == "server refuses")
+      sctx->add_cert(key, ({ cert }));
+    else
+      sctx->add_cert(key, ({ cert }), ({ "*" }));
+    SSL.Context cctx = SSL.Context();
+    if (mode == "client refuses") {
+      cctx->verify_certificates = 1;
+      cctx->require_trust = 1;
+    }
+    object a = Stdio.File();
+    object b = a->pipe(Stdio.PROP_BIDIRECTIONAL|Stdio.PROP_NONBLOCK);
+    SSL.File server = SSL.File(a, sctx);
+    SSL.File client = SSL.File(b, cctx);
+    server->set_nonblocking(0, 0, 0);
+    server->accept();
+    client->set_nonblocking(0, 0, 0);
+    client->connect("localhost");
+    int closed, errno;
+    client->set_nonblocking(0, 0, lambda() {
+        closed++;
+        errno = client->errno();
+      });
+    for (int i = 0; !closed && (i < 50); i++) Pike.DefaultBackend(0.1);
+    res += ({ ({ mode, closed, errno ? "errno" : "no errno" }) });
+    catch { client->close(); };
+    catch { server->close(); };
+  }
+  return res;
+]], ({ ({ "client refuses", 1, "errno" }),
+       ({ "server refuses", 1, "errno" }) }))
+
+dnl A client refuses a DH group smaller than min_dh_bits or larger
+dnl than max_dh_bits in a ServerKeyExchange, before validate_dh().
+test_any_equal([[
+  import SSL.Constants;
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->cipher_spec =
+    SSL.Cipher.lookup(TLS_dhe_rsa_with_aes_128_cbc_sha, PROTOCOL_TLS_1_2,
+                      ctx->signature_algorithms, 512);
+  object conn = class { mixed ke; }();
+  int accepted(Gmp.mpz p) {
+    object ke = SSL.Cipher.KeyExchangeDHE(ctx, session, conn,
+                                          PROTOCOL_TLS_1_2);
+    ADT.struct b = ADT.struct();
+    b->put_bignum(p);
+    b->put_bignum(Gmp.mpz(2));
+    b->put_bignum(Gmp.mpz(2));
+    return !!ke->parse_server_key_exchange(b);
+  };
+  // The 1024-bit MODP group of RFC 2409 6.2, and a 23 for p.
+  Gmp.mpz p1024 = Gmp.mpz("FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
+                          "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
+                          "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245"
+                          "E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+                          "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381"
+                          "FFFFFFFFFFFFFFFF", 16);
+  Gmp.mpz p2048 = Crypto.DH.FFDHE2048->p;
+  Gmp.mpz p8192 = Crypto.DH.FFDHE8192->p;
+  array res = ({ ctx->min_dh_bits, ctx->max_dh_bits,
+                 accepted(Gmp.mpz(23)), accepted(p1024),
+                 accepted(p2048), accepted(p8192),
+                 // A number just over the limit; refused by its size.
+                 accepted(p8192 * 2 + 1) });
+  ctx->min_dh_bits = 1024;
+  res += ({ accepted(p1024), accepted(Gmp.mpz(23)) });
+  ctx->max_dh_bits = 2048;
+  res += ({ accepted(p8192) });
+  return res;
+]], ({ 2048, 8192, 0, 0, 1, 1, 0, 1, 0, 0 }))
 
 test_do( add_constant("S") )
 

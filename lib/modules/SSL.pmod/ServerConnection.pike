@@ -891,8 +891,8 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
 	   SSL3_DEBUG_MSG("message_was_bad\n");
 	 if(my_digest != digest)
 	   SSL3_DEBUG_MSG("digests differ\n");
-	 send_packet(alert(ALERT_fatal, ALERT_unexpected_message,
-			   "Key exchange failure.\n"));
+         send_packet(alert(ALERT_fatal, decrypt_error_alert(),
+                           "Key exchange failure.\n"));
 	 return -1;
        }
        handshake_messages += raw; /* Second hash includes this message,
@@ -1007,6 +1007,17 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
 	   while(sizeof(certs_struct))
 	     certs += ({ certs_struct->get_var_string(3) });
 
+           // RFC 5246 7.4.6: Without client certificates the server
+           // either goes on without client authentication or sends a
+           // fatal handshake_failure alert. AUTHLEVEL_require means
+           // the latter, whether verify_certificates is set or not.
+           if (!sizeof(certs) &&
+               (context->auth_level >= AUTHLEVEL_require)) {
+             send_packet(alert(ALERT_fatal, ALERT_handshake_failure,
+                               "Certificate required.\n"));
+             return -1;
+           }
+
 	   if( !verify_certificate_chain(certs) )
 	   {
 	     send_packet(alert(ALERT_fatal, ALERT_bad_certificate,
@@ -1059,11 +1070,29 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
       SSL3_DEBUG_MSG("SERVER: handshake_messages: %d bytes.\n",
 		     sizeof(handshake_messages));
       int(0..1) verification_ok;
+      // RFC 4346 7.4.8: Before TLS 1.2 the signature is made with the
+      // key of the client's certificate, whatever the type of the
+      // server's key that the suite names. (In TLS 1.2 the signature
+      // is checked with the client's key and the hash it names.)
+      Cipher.CipherSpec spec = session->cipher_spec;
+      if (version < PROTOCOL_TLS_1_2) {
+        string name = session->peer_public_key &&
+          session->peer_public_key->name();
+        int alg = (name == "RSA") ? SIGNATURE_rsa :
+          (name == "DSA") ? SIGNATURE_dsa :
+          (name && has_prefix(name, "ECDSA")) ? SIGNATURE_ecdsa : 0;
+        spec = 0;
+        if (alg) {
+          spec = Cipher.CipherSpec();
+          spec->signature_alg = [int(2bit)]alg;
+        }
+      }
       mixed err = catch {
 	  ADT.struct handshake_messages_struct = ADT.struct();
 	  handshake_messages_struct->put_fix_string(handshake_messages);
-	  verification_ok = session->cipher_spec->verify(
-	    session, "", handshake_messages_struct, input);
+          if (spec)
+            verification_ok = spec->verify(
+              session, "", handshake_messages_struct, input);
 	};
 #ifdef SSL3_DEBUG
       if (err) {
@@ -1073,8 +1102,8 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
       err = UNDEFINED;	// Get rid of warning.
       if (!verification_ok)
       {
-	send_packet(alert(ALERT_fatal, ALERT_unexpected_message,
-			  "Verification of CertificateVerify failed.\n"));
+        send_packet(alert(ALERT_fatal, decrypt_error_alert(),
+                          "Verification of CertificateVerify failed.\n"));
 	return -1;
       }
 

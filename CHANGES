@@ -24,6 +24,99 @@ o Concurrent.Future
   delay() now preserves an explicitly assigned backend throughout its
   internal callback chain, avoiding a dependency on the default backend.
 
+o Protocols.HTTP
+
+  HTTPS requests made with Protocols.HTTP.Query, and so with the
+  Protocols.HTTP functions, Protocols.HTTP.Session and Web.Crawler, now
+  verify the server by default: they fail unless the server's
+  certificate is issued by a certificate authority in the system's trust
+  store (Standards.X509.load_authorities()) and is for the requested
+  host name.
+
+  This can break requests to servers with self-signed certificates
+  or certificates from an internal authority. To get the old
+  behaviour, set Query()->context to a plain SSL.Context(), which
+  doesn't verify the server.
+
+  thread_request() now sends the server name for HTTPS, and requests
+  through a proxy send the server's name instead of the proxy's.
+
+o Protocols.LDAP
+
+  Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
+  verifies the server for ldaps:// connections and start_tls(): they
+  fail unless the server's certificate is issued by a certificate
+  authority in the system's trust store and is for the host name in
+  the URL, which is now also sent as the server name.
+
+o Protocols.WebSocket
+
+  Connection()->connect() to a wss:// URL now verifies the server: it
+  fails unless the server's certificate is issued by a certificate
+  authority in the system's trust store and is for the host name in
+  the URL.
+
+  When the TLS handshake of a wss:// connection fails, eg because the
+  server's certificate can't be verified, Connection()->onclose is now
+  called.
+
+o Nettle
+
+  The unpad() method of cipher Buffer states now returns 0 for a
+  padding length larger than the data, as for other invalid padding,
+  instead of throwing an error. PAD_ZERO no longer throws an error
+  when the last byte is larger than the data.
+
+  unpad() of empty data, with nothing buffered by crypt(), now
+  returns 0 in every padding mode.
+
+o SSL
+
+  - Invalid padding in CBC records now always gives a bad_record_mac
+    alert, as RFC 5246 6.2.3.2 requires. A padding length larger
+    than the record gave unexpected_message.
+
+  - Fatal alerts for bad records received after the handshake, eg
+    bad_record_mac, are now sent to the peer. They were queued but
+    not sent.
+
+  - A server with auth_level AUTHLEVEL_require now answers a client
+    that sends no certificate with a handshake_failure alert, as RFC
+    5246 7.4.6 allows, also when verify_certificates is not set.
+    Without verify_certificates it completed the handshake without a
+    client certificate, and with it it sent bad_certificate.
+
+  - TLS servers now handle the RSA ClientKeyExchange as RFC 5246
+    7.4.7.1 describes: a message that doesn't decrypt to 48 bytes
+    gives a random premaster secret, and the version always comes
+    from the ClientHello. A message of 0 or 1 bytes, or a ciphertext
+    starting with a zero byte, threw an error.
+
+  - A certificate from the peer that can't be decoded now gives a
+    fatal bad_certificate alert.
+
+  - Callbacks set with SSL.File()->set_nonblocking() while a handshake
+    is in progress are now installed when it fails too, so the close
+    callback is called.
+
+  - A ServerKeyExchange or CertificateVerify signature or a Finished
+    message that doesn't verify now gets a decrypt_error alert, as
+    RFC 5246 7.2.2 says (handshake_failure in SSL 3.0).
+
+  - The client's CertificateVerify is now signed with the type of the
+    client certificate's key, as RFC 5246 7.4.8 requires, also when
+    the server's key is of another type, and TLS 1.0 and 1.1 servers
+    check it against that key type.
+
+  - Clients now refuse Diffie-Hellman groups smaller than
+    SSL.Context()->min_dh_bits, 2048 by default, or larger than
+    max_dh_bits, 8192 by default.
+
+o Standards.X509
+
+  Certificates with a repeated extension (RFC 5280 4.2), or an extension
+  entry that is not a valid Extension, can no longer be decoded.
+
 o Runtime
 
   - Fixed issue where the return value for a function could get lost

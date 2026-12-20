@@ -325,6 +325,12 @@ protected int(0..0)|float backend_once(int|void nonwaiting_mode)
 	  SSL3_DEBUG_MSG ("Backend ended efter peer fatal.\n");		\
 	  break;							\
 	}								\
+        /* Nothing more to do once our own fatal alert is sent. */      \
+        if ((conn->state & CONNECTION_local_fatal) &&                   \
+            !sizeof(write_buffer)) {                                    \
+          SSL3_DEBUG_MSG ("Backend ended after local fatal.\n");        \
+          break;                                                        \
+        }                                                               \
 									\
 	action = backend_once(nwmode);					\
 									\
@@ -447,10 +453,11 @@ SSL.Session connect(string|void dest_addr, SSL.Session|void session)
     stream->set_read_callback(ssl_read_callback);
     stream->set_close_callback(ssl_close_callback);
 
-    // Wait for the handshake to finish in blocking mode.
+    // Wait for the handshake to finish in blocking mode. It has
+    // failed if either side sent a fatal alert.
     if (!nonblocking_mode) {
-      if (!direct_write()) {
-	local_errno = errno();
+      if (!direct_write() || !conn || (conn->state & CONNECTION_failing)) {
+        local_errno = errno() || System.ECONNABORTED;
 	if (stream) {
 	  stream->set_callbacks(0, 0, 0, 0, 0);
 	}
@@ -504,10 +511,11 @@ int(1bit) accept(string|void pending_data)
     stream->set_read_callback(ssl_read_callback);
     stream->set_close_callback(ssl_close_callback);
 
-    // Wait for the handshake to finish in blocking mode.
+    // Wait for the handshake to finish in blocking mode. It has
+    // failed if either side sent a fatal alert.
     if (!nonblocking_mode) {
-      if (!direct_write()) {
-	local_errno = errno();
+      if (!direct_write() || !conn || (conn->state & CONNECTION_failing)) {
+        local_errno = errno() || System.ECONNABORTED;
 	if (stream) {
 	  stream->set_callbacks(0, 0, 0, 0, 0);
 	}
@@ -1247,6 +1255,18 @@ protected void internal_poll()
   user_cb_co = UNDEFINED;
   if (!conn) return;
   SSL3_DEBUG_MSG("poll: %s\n", conn->describe_state());
+
+  // Callbacks set during the handshake are installed when it is done
+  // (see set_nonblocking()). Install them when it has failed too, so
+  // that the failure reaches the close and write callbacks.
+  if ((d_read_callback || d_write_callback || d_close_callback) &&
+      (!SSL_HANDSHAKING || (conn->state & CONNECTION_failing))) {
+    SSL3_DEBUG_MSG("poll: Handshake over, installing deferred callbacks.\n");
+    if (d_read_callback) read_callback = d_read_callback;
+    if (d_write_callback) write_callback = d_write_callback;
+    if (d_close_callback) close_callback = d_close_callback;
+    d_read_callback = d_write_callback = d_close_callback = 0;
+  }
 
   if (conn->state & CONNECTION_failing) {
     // Fatal alert received from or sent to the peer.
@@ -2086,8 +2106,12 @@ protected int ssl_read_callback (int ignored, string input)
 
       else {
 	int write_res;
-	if (stringp(data) || (data > 0) ||
-	    ((data < 0) && (conn->state & CONNECTION_handshaking))) {
+        // A fatal alert of our own, eg bad_record_mac for a record
+        // that doesn't decrypt, must be sent after the handshake too.
+        if (stringp(data) || (data > 0) ||
+            ((data < 0) && (conn->state & (CONNECTION_handshaking |
+                                           CONNECTION_local_failing |
+                                           CONNECTION_local_fatal)))) {
 #ifdef SSLFILE_DEBUG
 	  if (!stream)
 	    error ("Got zapped stream in callback.\n");

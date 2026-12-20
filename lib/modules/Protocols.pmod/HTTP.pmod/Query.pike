@@ -254,6 +254,30 @@ protected void close_connection(int|void terminate_now)
 }
 
 #if constant(SSL.Cipher)
+//! The @[SSL.Context] for HTTPS connections.
+//!
+//! If none is set when the first HTTPS connection is made, a context
+//! is created that verifies the server: its certificate must be
+//! issued, directly or through intermediate certificates, by a
+//! certificate authority in the system's trust store (see
+//! @[Standards.X509.load_authorities()]), and be for the host name
+//! of the request. A connection to a server that fails these checks
+//! fails.
+//!
+//! A context set by the caller is used as it is. To connect to a
+//! server with a certificate from another authority, set
+//! @[SSL.Context()->trusted_issuers_cache] (eg with
+//! @[SSL.Context()->set_trusted_issuers()]) in such a context, and
+//! set its @[SSL.Context()->verify_certificates] and
+//! @[SSL.Context()->require_trust]. A plain @expr{SSL.Context()@},
+//! where @[SSL.Context()->verify_certificates] is 0, does not check
+//! the server at all:
+//!
+//! @code
+//!   Protocols.HTTP.Query q = Protocols.HTTP.Query();
+//!   q->context = SSL.Context();  // Accepts any server certificate.
+//!   Protocols.HTTP.get_url("https://self-signed.example/", 0, 0, q);
+//! @endcode
 SSL.Context context;
 SSL.Session ssl_session;
 #endif
@@ -265,6 +289,11 @@ void start_tls(int|void blocking, int|void async)
   if( !context )
   {
     context = SSL.Context();
+    // Verify the server's certificate chain against the system's
+    // trusted certificate authorities, and its host name.
+    context->trusted_issuers_cache = Standards.X509.load_authorities();
+    context->verify_certificates = 1;
+    context->require_trust = 1;
   }
 
   object read_callback=con->query_read_callback();
@@ -717,6 +746,10 @@ this_program set_callbacks(function(object,mixed...:mixed) _ok,
 this_program thread_request(string server, int port, string query,
 			    void|mapping|string headers, void|string data)
 {
+   // The host name for HTTPS, as in sync_request(). server is replaced
+   // by its address below.
+   this::real_host = server;
+
    // start open the connection
 
    string server1=dns_lookup(server);
