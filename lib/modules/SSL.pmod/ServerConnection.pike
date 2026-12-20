@@ -930,7 +930,7 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
           SSL3_DEBUG_MSG("message_was_bad\n");
         if(my_digest != digest)
           SSL3_DEBUG_MSG("digests differ\n");
-        COND_FATAL(1, ALERT_unexpected_message, "Key exchange failure.\n");
+        COND_FATAL(1, decrypt_error_alert(), "Key exchange failure.\n");
       }
       add_handshake_message(raw);
       /* Second hash includes this message, the first doesn't */

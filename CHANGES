@@ -1929,6 +1929,46 @@ o SSL
   - A certificate from the peer that can't be decoded now gives a
     fatal bad_certificate alert at every auth level.
 
+  - TLS 1.2 clients now take the server's Certificate,
+    ServerKeyExchange, CertificateRequest and ServerHelloDone only in
+    the order of RFC 5246 7.3, each at most once and only when the
+    cipher suite uses them, and answer any other message with an
+    unexpected_message alert.
+
+  - TLS 1.2 clients now accept a ServerKeyExchange only when it is
+    signed with one of the signature algorithms that they offered,
+    and servers a CertificateVerify only when it is signed with one
+    of those in their CertificateRequest (RFC 5246 7.4.1.4.1,
+    7.4.8). Others get an illegal_parameter alert.
+
+  - TLS clients now end the handshake with handshake_failure when the
+    DHE or ECDHE parameters of a DHE-PSK or ECDHE-PSK
+    ServerKeyExchange can't be used, and when an ECDHE
+    ServerKeyExchange names a curve that they didn't offer.
+
+  - The client's CertificateVerify is now signed, and checked by the
+    server, with the type of the client certificate's key, as RFC
+    5246 7.4.8 requires, also when the server's key is of another
+    type.
+
+  - A ServerKeyExchange or CertificateVerify signature or a Finished
+    message that doesn't verify now gets a decrypt_error alert, as
+    RFC 5246 7.2.2 says.
+
+  - In TLS 1.2 ECDHE, clients and servers now refuse an X25519 or X448
+    public value of the wrong size with illegal_parameter
+    (RFC 8422 5.11, RFC 7748 6.1).
+
+  - In SSL 3.0, which has no no_renegotiation alert, a fatal
+    handshake_failure is now sent instead, as RFC 5746 4.5 says.
+
+  - TLS clients with AUTHLEVEL_verify now require the server's
+    certificate chain to lead to one of the trusted issuers when any
+    are set. Without trusted issuers, and in servers, AUTHLEVEL_verify
+    works as before. Clients that want a self-signed server
+    certificate accepted can leave the trusted issuers empty, or use
+    AUTHLEVEL_none and check the certificate themselves.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing

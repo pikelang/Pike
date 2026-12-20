@@ -2279,6 +2279,652 @@ test_any_equal([[
   return res;
 ]], ({ "ok", "alert", "alert", "alert", "alert" }) * 5)
 
+dnl Helpers for the TLS 1.2 handshake tests below. tls_ctx() records
+dnl the first fatal alert that its connections send. tls_handshake()
+dnl runs a client and a server in memory, made by cprog and sprog if
+dnl given. change(), if given, gets the records of the server's first
+dnl flight and returns those to send. It returns the connections, and
+dnl whether the client answered the server's first flight (sent a
+dnl ClientKeyExchange).
+test_do([[
+  class Ctx {
+    inherit SSL.Context;
+    int alert;
+    protected void create()
+    {
+      ::create();
+      max_version = SSL.Constants.PROTOCOL_TLS_1_2;
+    }
+    SSL.Alert alert_factory(object con, int(1..2) level, int(8bit) desc,
+                            SSL.Constants.ProtocolVersion version,
+                            string|void message)
+    {
+      if ((level == SSL.Constants.ALERT_fatal) && !alert) alert = desc;
+      return ::alert_factory(con, level, desc, version, message);
+    }
+  };
+  add_constant("tls_ctx", Ctx);
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]));
+  add_constant("tls_server_ctx", lambda(int suite) {
+      object ctx = Ctx();
+      ctx->add_cert(key, ({ cert }));
+      ctx->preferred_suites = ({ suite });
+      return ctx;
+    });
+  array(string) records(string d) {
+    array(string) res = ({});
+    while (sizeof(d) >= 5) {
+      int l = (d[3] << 8) | d[4];
+      res += ({ d[..4 + l] });
+      d = d[5 + l..];
+    }
+    return res;
+  };
+  add_constant("tls_handshake",
+    lambda(object cctx, object sctx, function|void change,
+           function|void cprog, function|void sprog) {
+      object c = (cprog || SSL.ClientConnection)(cctx, "localhost");
+      object s = (sprog || SSL.ServerConnection)(sctx);
+      string drain(object con) {
+        Stdio.Buffer b = Stdio.Buffer();
+        while (con->to_write(b) > 0);
+        return b->read();
+      };
+      int flight, ccs, handshakes;
+      for (int i = 0; i < 10; i++) {
+        string d = drain(c);
+        foreach(records(d), string r) {
+          if (r[0] == SSL.Constants.PACKET_change_cipher_spec) ccs = 1;
+          else if ((r[0] == SSL.Constants.PACKET_handshake) && !ccs)
+            handshakes++;
+        }
+        if (sizeof(d)) s->got_data(d);
+        d = drain(s);
+        if (!sizeof(d)) break;
+        if (change && !flight++) d = change(records(d)) * "";
+        c->got_data(d);
+      }
+      return ({ c, s, handshakes > 1 });
+    });
+]])
+
+dnl The TLS 1.2 client takes the server's Certificate,
+dnl ServerKeyExchange, CertificateRequest and ServerHelloDone only in
+dnl this order, each at most once, and only the ones that the suite
+dnl uses (RFC 5246 7.3). Any other message gets unexpected_message,
+dnl before the client answers the flight.
+test_any_equal([[
+  import SSL.Constants;
+  int DHE = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  int RSA = TLS_rsa_with_aes_128_cbc_sha;
+  // The server's first flight is ServerHello, Certificate,
+  // [ServerKeyExchange,] ServerHelloDone, one record each.
+  string hs(int type, string body) {
+    return sprintf("%c%2c%2H", PACKET_handshake, PROTOCOL_TLS_1_2,
+                   sprintf("%c%3H", type, body));
+  };
+  string cr = hs(HANDSHAKE_certificate_request, "\1\1\0\2\4\1\0\0");
+  mapping(string:function) cases = ([
+    "dhe": 0,
+    "rsa": 0,
+    "dhe-dup-cert": lambda(array r) { return r[..1] + r[1..]; },
+    "dhe-cert-after-ske": lambda(array r) {
+                            return r[..2] + r[1..1] + r[3..];
+                          },
+    "dhe-dup-ske": lambda(array r) { return r[..2] + r[2..]; },
+    "dhe-no-ske": lambda(array r) { return r[..1] + r[3..]; },
+    "dhe-no-cert": lambda(array r) { return r[..0] + r[2..]; },
+    "dhe-ske-before-cert": lambda(array r) {
+                             return r[..0] + r[2..2] + r[1..1] + r[3..];
+                           },
+    "dhe-cr-before-cert": lambda(array r) {
+                            return r[..0] + ({ cr }) + r[1..];
+                          },
+    "dhe-cr-after-done": lambda(array r) { return r + ({ cr }); },
+    "rsa-ske": lambda(array r) {
+                 return r[..1] +
+                   ({ hs(HANDSHAKE_server_key_exchange, "\0\1\1\0\1\1") }) +
+                   r[2..];
+               },
+    "rsa-no-cert": lambda(array r) { return r[..0] + r[2..]; },
+  ]);
+  mapping res = ([]);
+  foreach(cases; string name; function change) {
+    int suite = has_prefix(name, "rsa") ? RSA : DHE;
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    res[name] = "threw";
+    catch {
+      [object c, object s, int answered] =
+        tls_handshake(cctx, tls_server_ctx(suite), change);
+      res[name] = (c->state & CONNECTION_handshaking) ?
+        ({ cctx->alert, answered }) : "done";
+    };
+  }
+  return res;
+]], ([ "dhe": "done", "rsa": "done",
+       "dhe-dup-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-cert-after-ske": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-dup-ske": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-no-ske": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-no-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-ske-before-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-cr-before-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "dhe-cr-after-done": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "rsa-ske": ({ SSL.Constants.ALERT_unexpected_message, 0 }),
+       "rsa-no-cert": ({ SSL.Constants.ALERT_unexpected_message, 0 }) ]))
+
+dnl A HelloRequest after the handshake gets unexpected_message; the
+dnl client doesn't renegotiate at the server's request.
+test_any_equal([[
+  int suite = SSL.Constants.TLS_dhe_rsa_with_aes_128_cbc_sha;
+  object cctx = tls_ctx();
+  cctx->preferred_suites = ({ suite });
+  [object c, object s, int answered] =
+    tls_handshake(cctx, tls_server_ctx(suite));
+  if (c->state & SSL.Constants.CONNECTION_handshaking) return "handshake";
+  s->send_renegotiate();
+  Stdio.Buffer b = Stdio.Buffer();
+  while (s->to_write(b) > 0);
+  c->got_data(b->read());
+  return cctx->alert;
+]], SSL.Constants.ALERT_unexpected_message)
+
+dnl A TLS 1.2 client takes a ServerKeyExchange only when it is signed
+dnl with one of the signature algorithms that it offered (RFC 5246
+dnl 7.4.1.4.1), SHA-1 without the signature_algorithms extension, and
+dnl answers others with illegal_parameter.
+test_any_equal([[
+  import SSL.Constants;
+  int suite = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  class Server {
+    inherit SSL.ServerConnection;
+    int hash;
+    protected object(SSL.Packet)|zero server_key_exchange_packet()
+    {
+      if (hash) session->cipher_spec->signature_hash = hash;
+      return ::server_key_exchange_packet();
+    }
+  };
+  // Without the extension a TLS 1.2 server needs a certificate
+  // signed with SHA-1.
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]), ([]), Crypto.SHA1);
+  array res = ({});
+  // ({ hash, client signature algorithms (0: default, 1: none), version })
+  foreach(({ ({ HASH_md5, 0, 0 }),
+             ({ HASH_sha1, ({ SIGNATURE_rsa_pkcs1_sha256 }), 0 }),
+             ({ HASH_sha1, 0, 0 }),
+             ({ HASH_sha256, ({ SIGNATURE_rsa_pkcs1_sha256 }), 0 }),
+             ({ 0, 0, 0 }),
+             ({ HASH_sha256, 1, 0 }),
+             ({ 0, 1, 0 }),
+             ({ 0, 0, PROTOCOL_TLS_1_1 }) }),
+          [int h, int|array(int) algs, int version]) {
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    if (arrayp(algs)) cctx->signature_algorithms = algs;
+    else if (algs) cctx->extensions[EXTENSION_signature_algorithms] = 0;
+    if (version) cctx->max_version = version;
+    object sctx = tls_server_ctx(suite);
+    if (algs == 1) {
+      sctx = tls_ctx();
+      sctx->preferred_suites = ({ suite });
+      sctx->add_cert(key, ({ cert }));
+      sctx->min_version = PROTOCOL_TLS_1_2;
+    }
+    [object c, object s, int answered] =
+      tls_handshake(cctx, sctx, 0, 0,
+                    lambda(object ctx) {
+                      object s = Server(ctx);
+                      s->hash = h;
+                      return s;
+                    });
+    res += ({ (c->state & CONNECTION_handshaking) ? cctx->alert : "done" });
+  }
+  return res;
+]], ({ SSL.Constants.ALERT_illegal_parameter,
+      SSL.Constants.ALERT_illegal_parameter,
+      "done", "done", "done",
+      SSL.Constants.ALERT_illegal_parameter,
+      "done", "done" }))
+
+dnl A TLS 1.2 server takes a CertificateVerify only when it is signed
+dnl with one of the signature algorithms in its CertificateRequest
+dnl (RFC 5246 7.4.8), and answers others with illegal_parameter. The
+dnl client signs with one of them.
+test_any_equal([[
+  import SSL.Constants;
+  int suite = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]));
+  class Client {
+    inherit SSL.ClientConnection;
+    int hash;
+    SSL.Packet certificate_verify_packet(string(8bit)|void context)
+    {
+      if (hash) session->cipher_spec->signature_hash = hash;
+      return ::certificate_verify_packet(context);
+    }
+  };
+  array res = ({});
+  // ({ hash, server signature algorithms, version })
+  foreach(({ ({ HASH_md5, 0, 0 }),
+             ({ HASH_sha1, ({ SIGNATURE_rsa_pkcs1_sha256 }), 0 }),
+             ({ 0, ({ SIGNATURE_rsa_pkcs1_sha256 }), 0 }),
+             ({ 0, 0, 0 }),
+             ({ 0, 0, PROTOCOL_TLS_1_1 }) }),
+          [int h, array(int) algs, int version]) {
+    object sctx = tls_server_ctx(suite);
+    sctx->auth_level = AUTHLEVEL_ask;
+    sctx->set_authorities(({ cert }));
+    if (algs) sctx->signature_algorithms = algs;
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    cctx->add_cert(key, ({ cert }));
+    if (version) cctx->max_version = version;
+    [object c, object s, int answered] =
+      tls_handshake(cctx, sctx, 0,
+                    lambda(object ctx, string name) {
+                      object c = Client(ctx, name);
+                      c->hash = h;
+                      return c;
+                    });
+    res += ({ (s->state & CONNECTION_handshaking) ? sctx->alert : "done" });
+  }
+  return res;
+]], ({ SSL.Constants.ALERT_illegal_parameter,
+      SSL.Constants.ALERT_illegal_parameter,
+      "done", "done", "done" }))
+
+dnl A ServerKeyExchange with DHE or ECDHE parameters that the client
+dnl can't use gets handshake_failure, also in the PSK suites, and a
+dnl truncated one decode_error (RFC 5246 7.2.2). The client doesn't
+dnl answer the flight.
+test_any_equal([[
+  import SSL.Constants;
+  class Ctx {
+    inherit tls_ctx;
+    string(8bit) get_psk_hint() { return "hint"; }
+    string(8bit) get_psk_id(string(8bit)|void hint) { return "key id"; }
+    string(8bit)|zero get_psk(string(8bit) id)
+    {
+      return (id == "key id") ? "k" * 32 : 0;
+    }
+  };
+  // Rewrites the body of the ServerKeyExchange with f().
+  function ske(function(Stdio.Buffer:string) f) {
+    return lambda(array(string) recs) {
+      return map(recs, lambda(string r) {
+          if (r[5] != HANDSHAKE_server_key_exchange) return r;
+          string body = f(Stdio.Buffer(r[9..]));
+          return sprintf("%c%2c%2H", PACKET_handshake, PROTOCOL_TLS_1_2,
+                         sprintf("%c%3H", HANDSHAKE_server_key_exchange,
+                                 body));
+        });
+    };
+  };
+  int DHE_PSK = TLS_dhe_psk_with_aes_128_cbc_sha;
+  array cases = ({
+    ({ "dhe-psk", DHE_PSK, 0 }),
+    ({ "dhe-psk-bad-ys", DHE_PSK, ske(lambda(Stdio.Buffer b) {
+          return sprintf("%2H%2H%2H%2H", b->read_hstring(2),
+                         b->read_hstring(2), b->read_hstring(2), "\1");
+        }) }),
+    ({ "dhe-psk-truncated", DHE_PSK, ske(lambda(Stdio.Buffer b) {
+          return sprintf("%2H", b->read_hstring(2)) + "\0\5ab";
+        }) }),
+  });
+#if constant(Crypto.ECC.Curve)
+  int ECDHE_PSK = TLS_ecdhe_psk_with_aes_128_cbc_sha;
+  int ECDHE_RSA = TLS_ecdhe_rsa_with_aes_128_cbc_sha;
+  function point(string p) {
+    return ske(lambda(Stdio.Buffer b) {
+        return sprintf("%2H%s%1H", b->read_hstring(2), b->read(3), p);
+      });
+  };
+  // The client offers only secp256r1, the server answers with
+  // secp384r1.
+  function curve(int psk) {
+    return ske(lambda(Stdio.Buffer b) {
+        string hint = psk ? sprintf("%2H", b->read_hstring(2)) : "";
+        b->read(3);
+        return hint + sprintf("%c%2c", CURVETYPE_named_curve,
+                              GROUP_secp384r1) + b->read();
+      });
+  };
+  cases += ({
+    ({ "ecdhe-psk", ECDHE_PSK, 0 }),
+    ({ "ecdhe-psk-bad-point", ECDHE_PSK, point("\4" + "\0" * 64) }),
+    ({ "ecdhe-psk-other-curve", ECDHE_PSK, curve(1) }),
+    ({ "ecdhe-rsa-other-curve", ECDHE_RSA, curve(0) }),
+  });
+#endif
+  mapping res = ([]);
+  foreach(cases, [string name, int suite, function change]) {
+    object cctx = Ctx(), sctx = Ctx();
+    if (suite == TLS_ecdhe_rsa_with_aes_128_cbc_sha)
+      sctx = tls_server_ctx(suite);
+    cctx->preferred_suites = sctx->preferred_suites = ({ suite });
+    cctx->ecc_curves = ({ GROUP_secp256r1 });
+    res[name] = "threw";
+    catch {
+      [object c, object s, int answered] = tls_handshake(cctx, sctx, change);
+      res[name] = (c->state & CONNECTION_handshaking) ?
+        ({ cctx->alert, answered }) : "done";
+    };
+  }
+  return res;
+]], ([ "dhe-psk": "done",
+       "dhe-psk-bad-ys": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+       "dhe-psk-truncated": ({ SSL.Constants.ALERT_decode_error, 0 }),
+#if constant(Crypto.ECC.Curve)
+       "ecdhe-psk": "done",
+       "ecdhe-psk-bad-point": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+       "ecdhe-psk-other-curve": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+       "ecdhe-rsa-other-curve": ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+#endif
+    ]))
+
+dnl A PSK ClientKeyExchange with data after the identity gets
+dnl decode_error (RFC 5246 7.2.2).
+test_any([[
+  object ctx = class {
+      inherit SSL.Context;
+      string(8bit)|zero get_psk(string(8bit) id) { return "k" * 32; }
+    }();
+  object conn = class { mixed ke; }();
+  object ke = SSL.Cipher.KeyExchangePSK(ctx, SSL.Session(), conn,
+                                        SSL.Constants.PROTOCOL_TLS_1_2);
+  return ke->got_client_key_exchange(Stdio.Buffer("\0\6key idx"),
+                                     SSL.Constants.PROTOCOL_TLS_1_2);
+]], SSL.Constants.ALERT_decode_error)
+
+dnl The client signs its CertificateVerify with the key type of its
+dnl certificate, and the server checks it against that key type, also
+dnl when the server's key, which the suite names, is of another type
+dnl (RFC 5246 7.4.8). Result: ({ server's alert or "done", whether the
+dnl server got the client's certificate }).
+test_any_equal([[
+  import SSL.Constants;
+#if constant(Crypto.ECC.Curve)
+  object rsa = Crypto.RSA()->generate_key(1024);
+  object ecdsa = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  mapping(object:string) certs = ([]);
+  foreach(({ rsa, ecdsa }), object key)
+    certs[key] = Standards.X509.make_selfsigned_certificate(key, 3600,
+      ([ "commonName": "localhost" ]));
+  // A client that labels its signature with the suite's algorithm.
+  class SuiteLabelClient {
+    inherit SSL.ClientConnection;
+    SSL.Packet certificate_verify_packet(string(8bit)|void c)
+    {
+      session->cipher_spec->signature_alg = SIGNATURE_rsa;
+      return ::certificate_verify_packet(c);
+    }
+  };
+  int RSA_SUITE = TLS_ecdhe_rsa_with_aes_128_cbc_sha;
+  int ECDSA_SUITE = TLS_ecdhe_ecdsa_with_aes_128_cbc_sha;
+  array res = ({});
+  foreach(({ ({ PROTOCOL_TLS_1_2, RSA_SUITE, rsa, ecdsa, 0 }),
+             ({ PROTOCOL_TLS_1_2, ECDSA_SUITE, ecdsa, rsa, 0 }),
+             ({ PROTOCOL_TLS_1_1, RSA_SUITE, rsa, ecdsa, 0 }),
+             ({ PROTOCOL_TLS_1_1, ECDSA_SUITE, ecdsa, rsa, 0 }),
+             ({ PROTOCOL_TLS_1_2, RSA_SUITE, rsa, ecdsa, SuiteLabelClient }),
+          }), [int version, int suite, object skey, object ckey, program cp]) {
+    object sctx = tls_ctx(), cctx = tls_ctx();
+    sctx->add_cert(skey, ({ certs[skey] }));
+    sctx->auth_level = AUTHLEVEL_ask;
+    sctx->set_authorities(({ certs[ckey] }));
+    cctx->add_cert(ckey, ({ certs[ckey] }));
+    sctx->preferred_suites = cctx->preferred_suites = ({ suite });
+    sctx->min_version = cctx->min_version = version;
+    sctx->max_version = cctx->max_version = version;
+    array r = ({ "threw", 0 });
+    catch {
+      [object c, object s, int answered] = tls_handshake(cctx, sctx, 0, cp);
+      r = ({ (s->state & CONNECTION_handshaking) ? sctx->alert : "done",
+             !!s->session->peer_certificate_chain });
+    };
+    res += ({ r });
+  }
+  return res;
+#else
+  return ({ ({ "done", 1 }) }) * 4 +
+    ({ ({ SSL.Constants.ALERT_decrypt_error, 1 }) });
+#endif
+]], ({ ({ "done", 1 }), ({ "done", 1 }), ({ "done", 1 }), ({ "done", 1 }),
+       ({ SSL.Constants.ALERT_decrypt_error, 1 }) }))
+
+dnl A signature or Finished message that doesn't verify gets
+dnl decrypt_error (RFC 5246 7.2.2). Result: ({ client's alert,
+dnl server's alert }).
+test_any_equal([[
+  import SSL.Constants;
+  int suite = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]));
+  class BadFinishedServer {
+    inherit SSL.ServerConnection;
+    protected SSL.Packet finished_packet(string(8bit) sender)
+    {
+      SSL.Packet p = ::finished_packet(sender);
+      string(8bit) f = p->fragment;
+      f[-1] ^= 1;
+      p->fragment = f;
+      return p;
+    }
+  };
+  class BadFinishedClient {
+    inherit SSL.ClientConnection;
+    protected SSL.Packet finished_packet(string(8bit) sender)
+    {
+      SSL.Packet p = ::finished_packet(sender);
+      string(8bit) f = p->fragment;
+      f[-1] ^= 1;
+      p->fragment = f;
+      return p;
+    }
+  };
+  class BadVerifyClient {
+    inherit SSL.ClientConnection;
+    SSL.Packet certificate_verify_packet(string(8bit)|void c)
+    {
+      SSL.Packet p = ::certificate_verify_packet(c);
+      string(8bit) f = p->fragment;
+      f[-1] ^= 1;
+      p->fragment = f;
+      return p;
+    }
+  };
+  function bad_ske = lambda(array(string) recs) {
+    return map(recs, lambda(string r) {
+        if (r[5] == HANDSHAKE_server_key_exchange) r[-1] ^= 1;
+        return r;
+      });
+  };
+  array res = ({});
+  foreach(({ ({ BadFinishedServer, 0, 0 }),
+             ({ 0, BadFinishedClient, 0 }),
+             ({ 0, 0, bad_ske }),
+             ({ 0, BadVerifyClient, 0 }) }),
+          [program sprog, program cprog, function change]) {
+    object sctx = tls_server_ctx(suite);
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    if (cprog == BadVerifyClient) {
+      sctx->auth_level = AUTHLEVEL_ask;
+      sctx->set_authorities(({ cert }));
+      cctx->add_cert(key, ({ cert }));
+    }
+    tls_handshake(cctx, sctx, change, cprog, sprog);
+    res += ({ ({ cctx->alert, sctx->alert }) });
+  }
+  return res;
+]], ({ ({ SSL.Constants.ALERT_decrypt_error, 0 }),
+       ({ 0, SSL.Constants.ALERT_decrypt_error }),
+       ({ SSL.Constants.ALERT_decrypt_error, 0 }),
+       ({ 0, SSL.Constants.ALERT_decrypt_error }) }))
+
+dnl X25519 and X448 public values must have exactly the curve's size,
+dnl and an all-zero shared secret is refused (RFC 8422 5.11, RFC 7748
+dnl 6.1), with illegal_parameter, in the client (ServerKeyExchange
+dnl changed in transit, in an ECDHE-PSK suite where it isn't signed).
+test_any_equal([[
+  import SSL.Constants;
+  mapping res = ([]);
+#if constant(Crypto.ECC.Curve25519)
+  class Ctx {
+    inherit tls_ctx;
+    string(8bit) get_psk_hint() { return "hint"; }
+    string(8bit) get_psk_id(string(8bit)|void hint) { return "key id"; }
+    string(8bit)|zero get_psk(string(8bit) id)
+    {
+      return (id == "key id") ? "k" * 32 : 0;
+    }
+  };
+  int suite = TLS_ecdhe_psk_with_aes_128_cbc_sha;
+  function point(string p) {
+    return lambda(array(string) recs) {
+      return map(recs, lambda(string r) {
+          if (r[5] != HANDSHAKE_server_key_exchange) return r;
+          Stdio.Buffer b = Stdio.Buffer(r[9..]);
+          string body = sprintf("%2H%s%1H", b->read_hstring(2),
+                                b->read(3), p);
+          return sprintf("%c%2c%2H", PACKET_handshake, PROTOCOL_TLS_1_2,
+                         sprintf("%c%3H", HANDSHAKE_server_key_exchange,
+                                 body));
+        });
+    };
+  };
+  foreach(({ ({ GROUP_x25519, 32 }), ({ GROUP_x448, 56 }) }),
+          [int group, int size]) {
+    if (!ECC_CURVES[group]) continue;
+    foreach(([ "ok": 0,
+               "short": point("\x09" * (size - 1)),
+               "long": point("\x09" * (size + 1)),
+               "zero": point("\0" * size),
+               "one": point("\1" + "\0" * (size - 1)) ]);
+            string name; function change) {
+      object cctx = Ctx(), sctx = Ctx();
+      cctx->preferred_suites = sctx->preferred_suites = ({ suite });
+      cctx->ecc_curves = sctx->ecc_curves = ({ group });
+      string key = sprintf("%d-%s", group, name);
+      res[key] = "threw";
+      catch {
+        [object c, object s, int answered] =
+          tls_handshake(cctx, sctx, change);
+        res[key] = (c->state & CONNECTION_handshaking) ?
+          ({ cctx->alert, answered }) : "done";
+      };
+    }
+  }
+#endif
+  return res;
+]], ([
+#if constant(Crypto.ECC.Curve25519)
+     "29-ok": "done",
+     "29-short": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "29-long": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "29-zero": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "29-one": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+#endif
+   ]) + (SSL.Constants.ECC_CURVES[SSL.Constants.GROUP_x448] ? ([
+     "30-ok": "done",
+     "30-short": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "30-long": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "30-zero": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+     "30-one": ({ SSL.Constants.ALERT_illegal_parameter, 0 }),
+   ]) : ([])))
+
+dnl The same in the server, for the ClientKeyExchange.
+test_any_equal([[
+  import SSL.Constants;
+  array res = ({});
+#if constant(Crypto.ECC.Curve25519)
+  foreach(({ ({ GROUP_x25519, 32 }), ({ GROUP_x448, 56 }) }),
+          [int group, int size]) {
+    if (!ECC_CURVES[group]) continue;
+    foreach(({ 0, "\x09" * (size - 1), "\x09" * (size + 1), "\0" * size,
+               "\1" + "\0" * (size - 1) }), string p) {
+      SSL.Session session = SSL.Session();
+      session->cipher_spec =
+        SSL.Cipher.lookup(TLS_ecdhe_rsa_with_aes_128_cbc_sha,
+                          PROTOCOL_TLS_1_2, 0, 512);
+      session->ecc_curves = ({ group });
+      object conn = class { mixed ke; }();
+      object ke = SSL.Cipher.KeyExchangeECDHE(SSL.Context(), session, conn,
+                                              PROTOCOL_TLS_1_2);
+      ke->server_key_params();
+      if (!p) p = (ECC_CURVES[group] * ECC_CURVES[group]->new_scalar(
+                     random_string))->encode();
+      mixed r = ke->got_client_key_exchange(Stdio.Buffer(sprintf("%1H", p)),
+                                            PROTOCOL_TLS_1_2);
+      res += ({ stringp(r) ? sizeof(r) : r });
+    }
+  }
+#endif
+  return res;
+]], (SSL.Constants.ECC_CURVES[SSL.Constants.GROUP_x25519] ?
+     ({ 32 }) + ({ SSL.Constants.ALERT_illegal_parameter }) * 4 : ({})) +
+    (SSL.Constants.ECC_CURVES[SSL.Constants.GROUP_x448] ?
+     ({ 56 }) + ({ SSL.Constants.ALERT_illegal_parameter }) * 4 : ({})))
+
+dnl In SSL 3.0, which lacks it, no_renegotiation is sent as a fatal
+dnl handshake_failure (RFC 5746 4.5).
+test_equal([[
+  ({ SSL.Alert(SSL.Constants.ALERT_warning,
+               SSL.Constants.ALERT_no_renegotiation,
+               SSL.Constants.PROTOCOL_SSL_3_0)->fragment,
+     SSL.Alert(SSL.Constants.ALERT_warning,
+               SSL.Constants.ALERT_no_renegotiation,
+               SSL.Constants.PROTOCOL_TLS_1_2)->fragment })
+]], ({ sprintf("%c%c", SSL.Constants.ALERT_fatal,
+               SSL.Constants.ALERT_handshake_failure),
+       sprintf("%c%c", SSL.Constants.ALERT_warning,
+               SSL.Constants.ALERT_no_renegotiation) }))
+
+dnl With trusted issuers set, AUTHLEVEL_verify requires the server's
+dnl chain to lead to one of them. Without them it still accepts a
+dnl self-signed certificate.
+test_any_equal([[
+  import SSL.Constants;
+  int suite = TLS_dhe_rsa_with_aes_128_cbc_sha;
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string issued = Standards.X509.make_site_certificate(
+    Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+    ([ "commonName": "localhost" ]));
+  string self = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]));
+  array res = ({});
+  foreach(({ ({ self, 0 }), ({ self, 1 }), ({ issued, 1 }), ({ issued, 0 }) }),
+          [string cert, int trusted]) {
+    object sctx = tls_ctx();
+    sctx->preferred_suites = ({ suite });
+    sctx->add_cert(key, ({ cert }));
+    object cctx = tls_ctx();
+    cctx->preferred_suites = ({ suite });
+    cctx->auth_level = AUTHLEVEL_verify;
+    if (trusted) cctx->set_trusted_issuers(({ ({ ca }) }));
+    [object c, object s, int answered] = tls_handshake(cctx, sctx);
+    res += ({ (c->state & CONNECTION_handshaking) ? cctx->alert : "done" });
+  }
+  return res;
+]], ({ "done", SSL.Constants.ALERT_bad_certificate,
+      "done", SSL.Constants.ALERT_bad_certificate }))
+
+test_do( add_constant("tls_ctx") )
+test_do( add_constant("tls_server_ctx") )
+test_do( add_constant("tls_handshake") )
+
 test_do( add_constant("S") )
 
 END_MARKER

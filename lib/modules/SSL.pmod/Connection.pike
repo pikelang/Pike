@@ -113,6 +113,15 @@ Buffer get_signature_algorithms()
   return sign_algs;
 }
 
+//! The signature algorithms that the peer may use for its TLS 1.2
+//! signatures: the ones listed in our signature_algorithms extension
+//! (client, @rfc{5246:7.4.1.4.1@}) or CertificateRequest (server,
+//! @rfc{5246:7.4.8@}).
+array(int) offered_signature_algorithms()
+{
+  return context->get_signature_algorithms();
+}
+
 #ifdef SSL3_PROFILING
 System.Timer timer = System.Timer();
 float last_time = 0.0;
@@ -203,17 +212,61 @@ Packet certificate_verify_packet(string(8bit)|void signature_context)
   return handshake_packet(HANDSHAKE_certificate_verify, struct);
 }
 
+//! The alert for a signature or Finished message that doesn't
+//! verify: @[ALERT_decrypt_error] (@rfc{5246:7.2.2@},
+//! @rfc{8446:6.2@}), or @[ALERT_handshake_failure] in SSL 3.0, which
+//! lacks it.
+int(8bit) decrypt_error_alert()
+{
+  return (version == PROTOCOL_SSL_3_0) ?
+    ALERT_handshake_failure : ALERT_decrypt_error;
+}
+
+//! The signature algorithm of the key in the peer's certificate,
+//! for its TLS 1.0-1.2 CertificateVerify, or @expr{0@} if unknown.
+protected int(8bit) peer_key_signature_alg()
+{
+  object(Crypto.Sign.State)|zero key = session->peer_public_key;
+  if (!key) return 0;
+  string name = key->name();
+  if (name == "RSA") return SIGNATURE_rsa;
+  if (name == "DSA") return SIGNATURE_dsa;
+  // CipherSpec.verify() takes the EdDSA schemes for an ECDSA key type.
+  if (has_prefix(name, "ECDSA") || (name == "EdDSA")) return SIGNATURE_ecdsa;
+  return 0;
+}
+
 int(-1..0) validate_certificate_verify(Buffer input,
 				       string(8bit) signature_context)
 {
+  // RFC 5246 7.4.8, RFC 8446 4.4.3: The signature algorithm is one
+  // of those that we offered.
+  COND_FATAL((version >= PROTOCOL_TLS_1_2) && (sizeof(input) >= 2) &&
+             !has_value(offered_signature_algorithms(),
+                        (input[0] << 8) | input[1]),
+             ALERT_illegal_parameter,
+             "CertificateVerify signature algorithm not offered.\n");
+
   int(0..1) verification_ok;
   string(8bit) signed = (string(8bit))handshake_messages;
   if (version >= PROTOCOL_TLS_1_3)
     signed = signature_context + session->cipher_spec->hash->hash(signed);
 
+  // RFC 5246 7.4.8: In TLS 1.2 and earlier the signature is made
+  // with the key of the peer's certificate, whatever the type of the
+  // server's key that the suite names.
+  object(.Cipher.CipherSpec)|zero spec = session->cipher_spec;
+  if (version < PROTOCOL_TLS_1_3) {
+    int(8bit) alg = peer_key_signature_alg();
+    spec = 0;
+    if (alg) {
+      spec = .Cipher.CipherSpec();
+      spec->signature_alg = alg;
+    }
+  }
+
   mixed err = catch {
-      verification_ok = session->cipher_spec->verify(
-        session, signed, input);
+      if (spec) verification_ok = spec->verify(session, signed, input);
     };
 #ifdef SSL3_DEBUG
   if (err) {
@@ -221,7 +274,7 @@ int(-1..0) validate_certificate_verify(Buffer input,
   }
 #endif
   err = UNDEFINED;	// Get rid of warning.
-  COND_FATAL(!verification_ok, ALERT_unexpected_message,
+  COND_FATAL(!verification_ok, decrypt_error_alert(),
              "Validation of CertificateVerify failed.\n");
   return 0;
 }
@@ -280,6 +333,14 @@ private Standards.X509.TBSCertificate|zero
   return tbs;
 }
 
+//! Whether the peer's certificate chain must lead to one of the
+//! trusted issuers (@[Context.set_trusted_issuers()]). This is the
+//! case with @[AUTHLEVEL_require].
+protected int(0..1) require_trust()
+{
+  return context->auth_level >= AUTHLEVEL_require;
+}
+
 // Verify that a certificate chain is acceptable
 private array(Standards.X509.TBSCertificate)|zero
   verify_certificate_chain(array(string) certs)
@@ -336,7 +397,7 @@ private array(Standards.X509.TBSCertificate)|zero
     result = [mapping]
       Standards.X509.verify_certificate_chain(certs,
                                      context->trusted_issuers_cache,
-                                     context->auth_level >= AUTHLEVEL_require,
+                                     require_trust(),
                                      ([ "verifier_algorithms"
                                         : context->verifier_algorithms ]));
   };
