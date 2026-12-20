@@ -53,7 +53,9 @@ string private_key(Crypto.RSA rsa)
 //! @param key
 //!   RSAPublicKey provided in ASN.1 DER-encoded format
 //! @returns
-//!   @[Crypto.RSA] object
+//!   @[Crypto.RSA] object, or @expr{0@} if @[key] isn't an
+//!   RSAPublicKey or @[Crypto.RSA.State()->set_public_key()] refuses
+//!   the key.
 Crypto.RSA.State parse_public_key(string key)
 {
   Object a = Standards.ASN1.Decode.simple_der_decode(key);
@@ -65,7 +67,10 @@ Crypto.RSA.State parse_public_key(string key)
     return UNDEFINED;
 
   Crypto.RSA.State rsa = Crypto.RSA();
-  rsa->set_public_key(a->elements[0]->value, a->elements[1]->value);
+  if (catch {
+      rsa->set_public_key(a->elements[0]->value, a->elements[1]->value);
+    })
+    return UNDEFINED;
   return rsa;
 }
 

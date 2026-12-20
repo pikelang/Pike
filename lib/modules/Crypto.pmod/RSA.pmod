@@ -130,25 +130,43 @@ protected class LowState {
 		      [array(Gmp.mpz)]({ params->p, params->q, params->n }));
   }
 
+  // Checks that modulo and pub can be an RSA public key: n is a
+  // product of odd primes, and e is between 3 and n - 1 and coprime
+  // to the even lambda(n), so odd (RFC 8017 3.1).
+  protected int(0..1) valid_public_key(Gmp.mpz|zero modulo, Gmp.mpz|zero pub)
+  {
+    return modulo && pub && (modulo > 0) && ((modulo & 1) == 1) &&
+      (pub > 1) && (pub < modulo) && ((pub & 1) == 1);
+  }
+
   //! Sets the public key.
   //! @param modulo
   //!   The RSA modulo, often called n. This value needs to be >=12.
   //! @param pub
   //!   The public RSA exponent, often called e.
+  //! @throws
+  //!   Throws an error, and keeps the old key, if the modulo is
+  //!   shorter than 12 bytes, or if the key isn't an RSA public key
+  //!   as defined in @rfc{8017:3.1@}: the modulo must be positive
+  //!   and odd, and the exponent odd and between 1 and the modulo.
   this_program set_public_key(Gmp.mpz|int modulo, Gmp.mpz|int pub)
   {
-    n = Gmp.mpz(modulo);
-    e = Gmp.mpz(pub);
-    forget_nettle_key();
-    if (n->size(256) < 12)
+    Gmp.mpz new_n = Gmp.mpz(modulo);
+    Gmp.mpz new_e = Gmp.mpz(pub);
+    if (new_n->size(256) < 12)
       error( "Too small modulo.\n" );
+    if (!valid_public_key(new_n, new_e))
+      error("Invalid RSA public key.\n");
+    n = new_n;
+    e = new_e;
+    forget_nettle_key();
     return this;
   }
 
   // Check the public components before using them to verify a signature.
   protected int(0..1) valid_verification_key()
   {
-    return !!((n > 1) & n & (e >= 3) & (e < n) & e);
+    return valid_public_key(n, e);
   }
 
   //! Compares the public key of this RSA object with another RSA
@@ -458,6 +476,7 @@ class OAEPState {
 			 function(int(0..):string(8bit))|void r,
 			 string(8bit)|void label)
     {
+      if (!valid_public_key(n, e)) error("Invalid RSA public key.\n");
       if (!r) r = random;
       string(8bit)|zero em =
 	hash_alg->eme_oaep_encode(s, n->size(256),
@@ -998,6 +1017,7 @@ class PKCS1_5State
   //!   Optional random function to be passed down to @[rsa_pad].
   string(8bit) encrypt(string(8bit) s, function(int:string(8bit))|void r)
   {
+    if (!valid_public_key(n, e)) error("Invalid RSA public key.\n");
     return rsa_pad(s, 2, r)->powm(e, n)->digits(256);
   }
 

@@ -32,6 +32,12 @@ protected bool validate_dh(Crypto.DH.Parameters dh,
 			   object session,
 			   object context)
 {
+  // p must be an odd prime, and 1 < g < p - 1: 0, 1 and p - 1
+  // generate groups of at most two elements.
+  if ((dh->p < 3) || ((dh->p & 1) != 1) ||
+      (dh->g <= 1) || (dh->g >= dh->p - 1))
+    return 0;
+
   if (sizeof(session->ffdhe_groups || ({}))) {
     // Check if one of the recommended groups was selected,
     // in which case we're done.
@@ -792,14 +798,18 @@ class KeyExchangeExportRSA
     return output;
   }
 
-  Stdio.Buffer parse_server_key_exchange(Stdio.Buffer input)
+  object(Stdio.Buffer)|zero parse_server_key_exchange(Stdio.Buffer input)
   {
     SSL3_DEBUG_MSG("KE_RSA\n");
 
     string n = input->read_hstring(2);
     string e = input->read_hstring(2);
 
-    rsa = Crypto.RSA()->set_public_key(Gmp.mpz(n,256), Gmp.mpz(e,256));
+    // Crypto.RSA throws for an invalid key.
+    if (catch {
+        rsa = Crypto.RSA()->set_public_key(Gmp.mpz(n,256), Gmp.mpz(e,256));
+      })
+      return 0;
 
     Stdio.Buffer output = Stdio.Buffer();
     output->add_hstring(n, 2);
@@ -1043,6 +1053,8 @@ class KeyExchangeDHE
       SSL3_DEBUG_MSG("DH parameters not correct or not secure.\n");
       return 0;
     }
+    // Crypto.DH.Parameters() takes a g of 0 as the default 2.
+    if (params->g != Gmp.mpz(g, 256)) return 0;
 
     parameters = params;
     if (!set_other(Gmp.smpz(o,256))) {

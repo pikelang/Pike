@@ -1676,4 +1676,30 @@ oYwCQgEl0Y76aF2udd6/IP2kSHonzmWyspaD77/N1cBlkJ95ztgZQZw+EquafiCV
 -----END CERTIFICATE-----)
 ]])
 
+dnl A certificate whose RSA key isn't an RSA public key (RFC 8017 3.1),
+dnl here an even modulo and a negative exponent, doesn't decode, and
+dnl its chain doesn't verify.
+test_any_equal([[
+  class Bad {
+    inherit Crypto.RSA.State;
+    this_program set(Gmp.mpz nn, Gmp.mpz ee) { n = nn; e = ee; return this; }
+    string(8bit) pkcs_sign(string(8bit) m, Crypto.Hash h) {
+      return random_string(n->size(256));
+    }
+  };
+  object k = Crypto.RSA()->generate_key(1024);
+  array res = ({});
+  foreach(({ ({ k->get_n() + 1, k->get_e() }),
+             ({ k->get_n(), -k->get_e() }) }), array(Gmp.mpz) nk) {
+    string cert = Standards.X509.make_selfsigned_certificate(
+      Bad()->set(@nk), 3600, ([ "commonName": "bad" ]));
+    object tbs;
+    mixed err = catch { tbs = Standards.X509.decode_certificate(cert); };
+    res += ({ !!tbs,
+              Standards.X509.verify_certificate_chain(({ cert }),
+                                                      ([]), 0)->verified });
+  }
+  return res;
+]], ({ 0, 0, 0, 0 }))
+
 END_MARKER

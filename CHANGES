@@ -1701,6 +1701,13 @@ o Crypto & Nettle
     the nonce, and key generation for the public key. Signatures are
     unchanged, but signing takes about 15% longer.
 
+  - Crypto.RSA now only takes RSA public keys as defined in
+    RFC 8017 3.1: the modulo must be positive and odd, and the
+    exponent odd and between 1 and the modulo.
+
+  - Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
+    validates its parameters, to avoid killing the process with SIGFPE.
+
 o Debug.size_object()
 
   Fixed a leaked node reference when traversing a nonempty multiset.
@@ -2015,6 +2022,9 @@ o SSL
   - SSL.File()->shutdown(), and so dropping an SSL.File, no longer
     throws "File not open" when the underlying stream has been closed
     directly.
+
+  - TLS 1.2 clients now refuse Diffie-Hellman parameters with a p that
+    isn't odd, or a g outside 1 < g < p - 1, with handshake_failure.
 
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
