@@ -126,7 +126,7 @@ class ShadowedMapping(protected mapping|ShadowedMapping parent)
   protected Iterator _get_iterator()
   {
     update_joined();
-    return Iterator(joined);
+    return [object(Iterator)]get_iterator(joined);
   }
 
   protected array(mixed) _indices()
