@@ -152,8 +152,8 @@ inline int(0..1) isempty() {
 //! @fixme
 //!   This seems like the operation that @expr{`|()@} ought to do.
 this_program merge(this_program ... other) {
-  from = [object(value_type)]min(from, @other->from);
-  till = [object(value_type)]max(till, @other->till);
+  from = min(from, @other->from);
+  till = max(till, @other->till);
   return this;
 }
 

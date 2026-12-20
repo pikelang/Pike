@@ -12671,6 +12671,21 @@ test_any([[
 ]], 0)
 
 test_any([[
+  auto a = get_iterator(({ 1 }));
+  auto m = get_iterator(([ "a": 1 ]));
+  auto ms = get_iterator((< "a" >));
+  auto s = get_iterator("a");
+  zero missing;
+  mixed number_type = typeof(1) | typeof(missing);
+  mixed key_type = typeof("a") | typeof(missing);
+  mixed character_type = typeof('a') | typeof(missing);
+  return typeof(a->value()) == number_type &&
+         typeof(m->index()) == key_type && typeof(m->value()) == number_type &&
+         typeof(ms->index()) == key_type &&
+         typeof(s->value()) == character_type;
+]], 1)
+
+test_any([[
   mapping(object:int) x = ([]);
   object o = class {}();
   x[o] = 1;

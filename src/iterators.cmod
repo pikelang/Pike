@@ -477,7 +477,13 @@ PIKECLASS function_iterator
  *!   @[get_iterator]
  */
 PIKECLASS mapping_iterator
+  num_generics 2;
 {
+  /*! @decl __generic__ IndexType;
+   */
+  /*! @decl __generic__ ValueType;
+   */
+
   /* All variables *must* be before all functions! */
   CVAR int bucket;
   CVAR struct mapping *m;
@@ -486,6 +492,7 @@ PIKECLASS mapping_iterator
 
   PIKEFUN mixed _iterator_value()
     flags ID_PROTECTED;
+    rawtype tFunc(tNone, tOr(tMappingIterValueType, tZero));
     {
       if(THIS->current)
 	push_svalue(& THIS->current->val);
@@ -497,6 +504,7 @@ PIKECLASS mapping_iterator
 
   PIKEFUN mixed _iterator_index()
     flags ID_PROTECTED;
+    rawtype tFunc(tNone, tOr(tMappingIterIndexType, tZero));
     {
       if(THIS->current)
 	push_svalue(& THIS->current->ind);
@@ -507,6 +515,7 @@ PIKECLASS mapping_iterator
     }
 
   PIKEFUN mixed value()		/* Compat. */
+    rawtype tFunc(tNone, tOr(tMappingIterValueType, tZero));
     {
       if(THIS->current)
 	push_svalue(& THIS->current->val);
@@ -517,6 +526,7 @@ PIKECLASS mapping_iterator
     }
 
   PIKEFUN mixed index()		/* Compat. */
+    rawtype tFunc(tNone, tOr(tMappingIterIndexType, tZero));
     {
       if(THIS->current)
 	push_svalue(& THIS->current->ind);
@@ -591,6 +601,8 @@ PIKECLASS mapping_iterator
 
   PIKEFUN object `+(int steps)
     flags ID_PROTECTED;
+    rawtype tFunc(tInt,
+                  tMappingIter(tMappingIterIndexType, tMappingIterValueType));
   {
     struct object *o;
     struct mapping_iterator_struct *copy;
@@ -649,6 +661,7 @@ PIKECLASS mapping_iterator
 
   PIKEFUN void create(mapping map)
     flags ID_PROTECTED;
+    rawtype tFunc(tMap(tMappingIterIndexType, tMappingIterValueType), tVoid);
     {
       if(THIS->m)
 	Pike_error("Mapping iterators cannot be reused.\n");
@@ -715,12 +728,17 @@ static int offset_iterator_position(int pos, INT_TYPE steps)
  *!   @[get_iterator]
  */
 PIKECLASS array_iterator
+  num_generics 1;
 {
+  /*! @decl __generic__ ValueType;
+   */
+
   CVAR int pos;
   CVAR struct array *a;
 
   PIKEFUN mixed _iterator_value()
     flags ID_PROTECTED;
+    rawtype tFunc(tNone, tOr(tArrayIterValueType, tZero));
     {
       if(!THIS->a || THIS->pos < 0 || THIS->pos >= THIS->a->size)
       {
@@ -742,6 +760,7 @@ PIKECLASS array_iterator
     }
 
   PIKEFUN mixed value()		/* Compat. */
+    rawtype tFunc(tNone, tOr(tArrayIterValueType, tZero));
     {
       if(!THIS->a || THIS->pos < 0 || THIS->pos >= THIS->a->size)
       {
@@ -773,6 +792,7 @@ PIKECLASS array_iterator
 
   PIKEFUN object `+(int steps)
     flags ID_PROTECTED;
+    rawtype tFunc(tInt, tArrayIter(tArrayIterValueType));
   {
     struct object *o = low_clone(array_iterator_program);
     struct array_iterator_struct *copy = OBJ2_ARRAY_ITERATOR(o);
@@ -823,6 +843,7 @@ PIKECLASS array_iterator
 
   PIKEFUN void create(array a)
     flags ID_PROTECTED;
+    rawtype tFunc(tArr(tArrayIterValueType), tVoid);
     {
       if(THIS->a)
 	Pike_error("Array iterators cannot be reused.\n");
@@ -866,7 +887,11 @@ PIKECLASS array_iterator
  *!   @[get_iterator]
  */
 PIKECLASS multiset_iterator
+  num_generics 1;
 {
+  /*! @decl __generic__ IndexType;
+   */
+
   CVAR struct multiset *l;
   CVAR int lock_index;
   CVAR ptrdiff_t nodepos;
@@ -883,6 +908,7 @@ PIKECLASS multiset_iterator
 
   PIKEFUN mixed _iterator_index()
     flags ID_PROTECTED;
+    rawtype tFunc(tNone, tOr(tMultisetIterIndexType, tZero));
     {
       if (!THIS->l) Pike_error ("Iterator not initialized.\n");
       if (THIS->nodepos < 0 || msnode_is_deleted (THIS->l, THIS->nodepos))
@@ -901,6 +927,7 @@ PIKECLASS multiset_iterator
     }
 
   PIKEFUN mixed index()		/* Compat. */
+    rawtype tFunc(tNone, tOr(tMultisetIterIndexType, tZero));
     {
       if (!THIS->l) Pike_error ("Iterator not initialized.\n");
       if (THIS->nodepos < 0 || msnode_is_deleted (THIS->l, THIS->nodepos))
@@ -962,6 +989,7 @@ PIKECLASS multiset_iterator
 
   PIKEFUN object `+= (int steps)
     flags ID_PROTECTED;
+    rawtype tFunc(tInt, tMultisetIter(tMultisetIterIndexType));
     {
       if (!THIS->l) Pike_error ("Iterator not initialized.\n");
       li_step (THIS, steps);
@@ -970,6 +998,7 @@ PIKECLASS multiset_iterator
 
   PIKEFUN object `+ (int steps)
     flags ID_PROTECTED;
+    rawtype tFunc(tInt, tMultisetIter(tMultisetIterIndexType));
     {
       struct object *o;
       if (!THIS->l) Pike_error ("Iterator not initialized.\n");
@@ -980,6 +1009,7 @@ PIKECLASS multiset_iterator
 
   PIKEFUN object `- (int steps)
     flags ID_PROTECTED;
+    rawtype tFunc(tInt, tMultisetIter(tMultisetIterIndexType));
     {
       struct object *o;
       if (!THIS->l) Pike_error ("Iterator not initialized.\n");
@@ -1073,6 +1103,7 @@ PIKECLASS multiset_iterator
 
   PIKEFUN void create (multiset l)
     flags ID_PROTECTED;
+    rawtype tFunc(tSet(tMultisetIterIndexType), tVoid);
     {
       if (THIS->l) Pike_error ("Multiset iterators cannot be reused.\n");
       add_ref (THIS->l = l);
@@ -1122,12 +1153,17 @@ PIKECLASS multiset_iterator
  *!   @[get_iterator]
  */
 PIKECLASS string_iterator
+  num_generics 1;
 {
+  /*! @decl __generic__ ValueType;
+   */
+
   CVAR int pos;
   CVAR struct pike_string *s;
 
   PIKEFUN int _iterator_value()
     flags ID_PROTECTED;
+    rawtype tFunc(tNone, tOr(tAnd(tStringIterValueType, tInt), tZero));
     {
       if(!THIS->s || THIS->pos < 0 || THIS->pos >= THIS->s->len)
       {
@@ -1149,6 +1185,7 @@ PIKECLASS string_iterator
     }
 
   PIKEFUN int value()		/* Compat. */
+    rawtype tFunc(tNone, tOr(tAnd(tStringIterValueType, tInt), tZero));
     {
       if(!THIS->s || THIS->pos < 0 || THIS->pos >= THIS->s->len)
       {
@@ -1180,6 +1217,7 @@ PIKECLASS string_iterator
 
   PIKEFUN object `+(int steps)
     flags ID_PROTECTED;
+    rawtype tFunc(tInt, tStringIter(tStringIterValueType));
   {
     struct object *o = low_clone(string_iterator_program);
     struct string_iterator_struct *copy = OBJ2_STRING_ITERATOR(o);
@@ -1249,6 +1287,7 @@ PIKECLASS string_iterator
 
   PIKEFUN void create(string s)
     flags ID_PROTECTED;
+    rawtype tFunc(tNStr(tStringIterValueType), tVoid);
     {
       if(THIS->s)
 	Pike_error("String iterators cannot be reused.\n");
@@ -2112,6 +2151,8 @@ PIKECLASS string_split_iterator
  *!                              mixed ... args)
  *!
  *! Creates and returns a canonical iterator for @[data].
+ *! For arrays, mappings, multisets, strings and functions, the result type
+ *! preserves the types of the indices or values supplied by @[data].
  *!
  *! @note
  *!   @[args] are only accepted when @[data] is an object. If the
@@ -2160,11 +2201,14 @@ PIKECLASS string_split_iterator
 PIKEFUN object(Iterator) get_iterator(function|object|array|mapping|multiset|string data,
 				      mixed ... extra)
   efun;
-  rawtype tOr4(tFuncArg(tSetvar(0, tObj), tFindLFun(tVar(0), "_get_iterator")),
+  rawtype tOr7(tFuncArg(tSetvar(0, tObj), tFindLFun(tVar(0), "_get_iterator")),
                tFunc(tSetvar(0, tObjImpl_ITERATOR), tVar(0)),
                tFunc(tFunc(tNone, tSetvar(0, tMix)), tFunctionIter(tVar(0))),
-               tFunc(tOr4(tArr(tMix),tMap(tMix, tMix),tSet(tMix),tStr),
-                     tObjImpl_ITERATOR));
+               tFunc(tArr(tSetvar(0, tMix)), tArrayIter(tVar(0))),
+               tFunc(tMap(tSetvar(0, tMix), tSetvar(1, tMix)),
+                     tMappingIter(tVar(0), tVar(1))),
+               tFunc(tSet(tSetvar(0, tMix)), tMultisetIter(tVar(0))),
+               tFunc(tNStr(tSetvar(0, tInt)), tStringIter(tVar(0))));
 {
   if (extra && (TYPEOF(*data) != PIKE_T_OBJECT)) {
     SIMPLE_WRONG_NUM_ARGS_ERROR("get_iterator", 1);

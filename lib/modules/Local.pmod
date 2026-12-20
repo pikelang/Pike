@@ -40,12 +40,12 @@ protected void create()
   add_path("/usr/local/share/pike_modules");
 
   string tmp;
-  if( (tmp=[string]getenv("HOME")) || (tmp=[string]getenv("USERPROFILE")) ) {
+  if( (tmp=getenv("HOME")) || (tmp=getenv("USERPROFILE")) ) {
     tmp = (tmp[-1]=='/'?tmp:tmp+"/")+"pike_modules/";
     add_path(tmp);
   }
 
-  if(tmp = [string]getenv("PIKE_LOCAL_PATH") ) {
+  if(tmp = getenv("PIKE_LOCAL_PATH") ) {
     array to_add=reverse(tmp/":"); // preserve order
     add_path( to_add[*] );
   }

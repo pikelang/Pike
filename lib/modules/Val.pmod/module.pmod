@@ -302,7 +302,7 @@ class Timebase {
   variant protected void create(void|mapping(string:int) tm) {
   }
   variant protected void create(this_program copy) {
-    nsecs = [int]copy->nsecs;
+    nsecs = copy->nsecs;
   }
   variant protected void create(int|float sec, void|int nsec) {
     nsecs = (int)(sec * NANOSECONDS + nsec);
@@ -556,7 +556,7 @@ class TimeTZ {
     ::create(hour, min, sec, nsec);
   }
   variant protected void create(this_program copy) {
-    timezone = [int]copy->timezone;
+    timezone = copy->timezone;
     ::create(copy);
   }
 
@@ -871,7 +871,7 @@ class Date {
     create((["year":year - 1900, "mon":month - 1, "mday":day]));
   }
   variant protected void create(this_program copy) {
-    days = [int]copy->days;
+    days = copy->days;
   }
   variant protected void create(Timestamp copy) {
     days = copy->nsecs / (24 * 3600 * NANOSECONDS) - (copy->nsecs < 0);
@@ -894,7 +894,7 @@ class Date {
       if (([object]that)->is_interval) {
         ([object(this_program)]n)->days += ([object(Interval)]that)->days;
         if(([object]that)->months) {
-          mapping(string:int) t = [mapping(string:int)]n->tm();
+          mapping(string:int) t = n->tm();
           t->mon += ([object(Interval)]that)->months;
           n = this_program(t);
         }

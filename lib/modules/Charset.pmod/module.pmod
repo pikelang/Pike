@@ -1003,7 +1003,7 @@ private class ISO6937enc
   }
   string(8bit) drain()
   {
-    return [string(8bit)]encoder->drain();
+    return encoder->drain();
   }
   this_program feed(string s)
   {

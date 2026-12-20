@@ -34,7 +34,7 @@ int(0..) extract_tag(int(0..) i) { return i >> 2; }
 //! Extract ASN1 type class from a combined tag.
 //! @seealso
 //!  @[make_combined_tag]
-int(0..3) extract_cls(int(0..) i) { return [int(0..3)](i & 3); }
+int(0..3) extract_cls(int(0..) i) { return i & 3; }
 
 
 // Class definitions
@@ -104,11 +104,11 @@ class Object
 
   protected string(0..255) to_base_128(int n)
   {
-    string(0..255) ret = [string(0..127)]sprintf("%c", n&0x7f);
+    string(0..255) ret = sprintf("%c", n&0x7f);
     n >>= 7;
     while( n )
     {
-      ret = [string(0..255)]sprintf("%c", (n&0x7f) | 0x80) + ret;
+      ret = sprintf("%c", (n&0x7f) | 0x80) + ret;
       n >>= 7;
     }
     return ret;
@@ -359,7 +359,7 @@ class Integer
     if (value < 0)
     {
       Gmp.mpz n = [object(Gmp.mpz)](value +
-				   pow(256, ([object(Gmp.mpz)](- value))->
+                                   pow(256, (-value)->
 				       size(256)));
       s = n->digits(256);
       if (!(s[0] & 0x80))
@@ -553,7 +553,7 @@ class BitString
 
   protected string(0..255) get_der_content()
   {
-    return [string(0..255)]sprintf("%c%s", unused, value);
+    return sprintf("%c%s", unused, value);
   }
 
   //! Set the bitstring value as a string with @expr{"1"@} and
@@ -561,7 +561,7 @@ class BitString
   this_program set_from_ascii(string(0..255) s)
   {
     array v = array_sscanf(s, "%8b"*(sizeof(s)/8)+"%b");
-    v[-1] = v[-1]<<[int(0..7)]((-sizeof(s))%8);
+    v[-1] = v[-1] << (-sizeof(s) % 8);
     value = (string(0..255))v;
     set_length(sizeof(s));
     return this;
@@ -573,7 +573,7 @@ class BitString
     if (len)
     {
       value = value[..(len + 7)/8 - 1];
-      unused = [int(0..7)]((- len) % 8);
+      unused = -len % 8;
       value[-1] &= [int(8bit)](256-(1<<unused));
     } else {
       unused = 0;
@@ -630,7 +630,7 @@ class BitString
     int size = sizeof(value)*8-unused;
     if(!unused) return sprintf("%O(%d %O)", this_program, size, value);
     return sprintf("%O(%d %0"+size+"s)", this_program, size,
-                   ([object(Gmp.mpz)](Gmp.mpz(value, 256) >> unused))
+                   (Gmp.mpz(value, 256) >> unused)
                    ->digits(2));
   }
 
@@ -1070,12 +1070,12 @@ class UTC
       error( "Times earlier than 1950 not supported.\n" );
 
     value = sprintf("%02d%02d%02d%02d%02d%02dZ",
-                    [int](second->year_no() % 100),
-                    [int]second->month_no(),
-                    [int]second->month_day(),
-                    [int]second->hour_no(),
-                    [int]second->minute_no(),
-                    [int]second->second_no());
+                    second->year_no() % 100,
+                    second->month_no(),
+                    second->month_day(),
+                    second->hour_no(),
+                    second->minute_no(),
+                    second->second_no());
     return this;
   }
 
@@ -1090,7 +1090,7 @@ class UTC
     else
       t[0]+=2000;
 
-    return [int]Calendar.ISO_UTC.Second(@t)->unix_time();
+    return Calendar.ISO_UTC.Second(@t)->unix_time();
   }
 }
 
@@ -1117,12 +1117,12 @@ class GeneralizedTime
   variant this_program set_posix(Calendar.ISO_UTC.Second second)
   {
     value = sprintf("%04d%02d%02d%02d%02d%02dZ",
-                    [int]second->year_no(),
-                    [int]second->month_no(),
-                    [int]second->month_day(),
-                    [int]second->hour_no(),
-                    [int]second->minute_no(),
-                    [int]second->second_no());
+                    second->year_no(),
+                    second->month_no(),
+                    second->month_day(),
+                    second->hour_no(),
+                    second->minute_no(),
+                    second->second_no());
     return this;
   }
 
@@ -1132,7 +1132,7 @@ class GeneralizedTime
     if( !value || sizeof(value) < 15 )
       error("Data not GeneralizedTime date string.\n");
     array(int) t = array_sscanf(value, "%4d%2d%2d%2d%2d%2d");
-    return [int]Calendar.ISO_UTC.Second(@t)->unix_time();
+    return Calendar.ISO_UTC.Second(@t)->unix_time();
   }
 }
 

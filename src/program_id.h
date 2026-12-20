@@ -49,9 +49,27 @@
 #define tObjImpl_BACKEND		      "\003\000\000\000\000\016"
 #define   tObjIs_BACKEND		      "\003\001\000\000\000\016"
 #define     PROG_MAPPING_ITERATOR_ID				    017
+#define tObjImpl_MAPPING_ITERATOR           "\003\000\000\000\000\017"
+#define tMappingIterIndexType tGeneric(tObjImpl_MAPPING_ITERATOR, 0)
+#define tMappingIterValueType tGeneric(tObjImpl_MAPPING_ITERATOR, 1)
+#define tMappingIter(K, V) \
+  tBind(tAssign(tMappingIterIndexType, K), \
+        tBind(tAssign(tMappingIterValueType, V), tObjImpl_MAPPING_ITERATOR))
 #define     PROG_ARRAY_ITERATOR_ID				    020
+#define tObjImpl_ARRAY_ITERATOR             "\003\000\000\000\000\020"
+#define tArrayIterValueType tGeneric(tObjImpl_ARRAY_ITERATOR, 0)
+#define tArrayIter(V) \
+  tBind(tAssign(tArrayIterValueType, V), tObjImpl_ARRAY_ITERATOR)
 #define     PROG_MULTISET_ITERATOR_ID				    021
+#define tObjImpl_MULTISET_ITERATOR          "\003\000\000\000\000\021"
+#define tMultisetIterIndexType tGeneric(tObjImpl_MULTISET_ITERATOR, 0)
+#define tMultisetIter(K) \
+  tBind(tAssign(tMultisetIterIndexType, K), tObjImpl_MULTISET_ITERATOR)
 #define     PROG_STRING_ITERATOR_ID				    022
+#define tObjImpl_STRING_ITERATOR            "\003\000\000\000\000\022"
+#define tStringIterValueType tGeneric(tObjImpl_STRING_ITERATOR, 0)
+#define tStringIter(V) \
+  tBind(tAssign(tStringIterValueType, V), tObjImpl_STRING_ITERATOR)
 #define     PROG_FILE_LINE_ITERATOR_ID				    023
 #define OLD_PROG_STRING_SPLIT_ITERATOR_ID			    024
 #define     PROG_ITERATOR_ID					    025

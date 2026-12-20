@@ -732,13 +732,13 @@ int exec(string file,string ... foo)
 
     if(has_value(file,"/"))
       return exece(combine_path(getcwd(),file),foo,
-		   [mapping(string:string)]getenv());
+                   getenv());
 
-    path=[string]getenv("PATH");
+    path=getenv("PATH");
 
     foreach(path ? path/":" : ({}) , path)
       if(file_stat(path=combine_path(path,file)))
-	return exece(path, foo, [mapping(string:string)]getenv());
+        return exece(path, foo, getenv());
   }
   return 69;
 }
