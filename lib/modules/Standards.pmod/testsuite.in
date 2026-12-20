@@ -1031,6 +1031,357 @@ test_any_equal([[
   return res;
 ]], ({ 1, 0 }))
 
+dnl The outer signatureAlgorithm must match the one in the TBSCertificate.
+test_any([[
+  Crypto.RSA key = Crypto.RSA()->generate_key(1024);
+  string root = Standards.X509.make_root_certificate(key, 3600,
+    ([ "commonName" : "Root" ]));
+  object rtbs = Standards.X509.decode_certificate(root);
+  mapping auth = ([ rtbs->subject->get_der() : rtbs->public_key ]);
+  string cert(Crypto.Hash inner) {
+    object tbs = Standards.X509.make_tbs(rtbs->subject,
+      key->pkcs_signature_algorithm_id(inner),
+      Standards.PKCS.Certificate.build_distinguished_name(
+        ([ "commonName" : "leaf" ])),
+      key->pkcs_public_key(), Standards.ASN1.Types.Integer(2), 3600);
+    // The outer signatureAlgorithm is SHA-256, as is the signature.
+    return Standards.X509.sign_tbs(tbs, key, Crypto.SHA256)->get_der();
+  };
+  mapping m = Standards.X509.verify_certificate_chain(
+    ({ cert(Crypto.SHA256) }), auth, 1);
+  if (!m->verified) return m + ([ "line" : __LINE__ ]);
+  m = Standards.X509.verify_certificate_chain(
+    ({ cert(Crypto.SHA512) }), auth, 1);
+  if (m->verified || (m->error_code != Standards.X509.CERT_INVALID))
+    return m + ([ "line" : __LINE__ ]);
+  if (Standards.X509.verify_certificate(cert(Crypto.SHA512), auth))
+    return __LINE__;
+  return 1;
+]], 1)
+
+dnl Chain verification with name constraints. x509_test_cert(subject,
+dnl issuer, extensions, ca) makes a certificate, issued by the
+dnl certificate issuer, or the trusted root "Root" if it is 0.
+dnl x509_test_verify(chain) returns the error code, or -1 if the
+dnl chain verified. x509_test_nc(permitted,
+dnl excluded, critical) makes a nameConstraints extension from arrays
+dnl of GeneralName tag and value pairs. x509_test_san(names) makes a
+dnl subjectAltName extension from such pairs.
+test_do([[
+  Crypto.RSA key = Crypto.RSA()->generate_key(1024);
+  mapping ce = Standards.PKCS.Identifiers.ce_ids;
+  int serial;
+  object dn(mapping|array|object name) {
+    return objectp(name) ? name :
+      Standards.PKCS.Certificate.build_distinguished_name(name);
+  };
+  string make_cert(mapping|array|object subject, mapping|array|object issuer,
+                   array exts, int|void ca) {
+    object ku = Standards.ASN1.Types.BitString(ca ? "\6" : "\200");
+    ku->unused = ca ? 1 : 7;
+    exts = ({
+      Standards.X509.make_extension(ce->basicConstraints,
+        Standards.ASN1.Types.Sequence(
+          ca ? ({ Standards.ASN1.Types.Boolean(1) }) : ({})), 1),
+      Standards.X509.make_extension(ce->keyUsage, ku, 1),
+    }) + exts;
+    return Standards.X509.sign_key(dn(issuer), key, key, Crypto.SHA256,
+                                   dn(subject), ++serial, 3600, exts);
+  };
+  string root = make_cert(([ "commonName" : "Root" ]),
+                          ([ "commonName" : "Root" ]), ({}), 1);
+  object rtbs = Standards.X509.decode_certificate(root);
+  mapping auth = ([ rtbs->subject->get_der() : rtbs->public_key ]);
+  add_constant("x509_test_cert",
+    lambda(mapping|array|object subject, string|zero issuer,
+           array exts, int|void ca) {
+      return make_cert(subject, issuer ?
+                       Standards.X509.decode_certificate(issuer)->subject :
+                       rtbs->subject, exts, ca);
+    });
+  add_constant("x509_test_verify", lambda(array(string) chain) {
+      mapping m = Standards.X509.verify_certificate_chain(chain, auth, 1);
+      return m->verified ? -1 : m->error_code;
+    });
+  object gn(array n) {
+    if (n[0] == 4) return Standards.ASN1.Types.MetaExplicit(2, 4)(n[1]);
+    return Standards.ASN1.Decode.Primitive(2, n[0], n[1]);
+  };
+  add_constant("x509_test_nc",
+    lambda(array permitted, array excluded, int|void critical) {
+      array e = ({});
+      foreach(({ permitted, excluded }); int t; array names) {
+        if (!sizeof(names)) continue;
+        object s = Standards.ASN1.Types.Sequence(map(names,
+          lambda(array n) {
+            return Standards.ASN1.Types.Sequence(({ gn(n) }));
+          }));
+        s->cls = 2;
+        s->tag = t;
+        e += ({ s });
+      }
+      return Standards.X509.make_extension(ce->nameConstraints,
+        Standards.ASN1.Types.Sequence(e), critical);
+    });
+  add_constant("x509_test_san", lambda(array names) {
+      return Standards.X509.make_extension(ce->subjectAltName,
+        Standards.ASN1.Types.Sequence(map(names, gn)));
+    });
+]])
+
+dnl dNSName constraints.
+test_any_equal([[
+  string ca = x509_test_cert(([ "commonName" : "CA" ]), 0, ({
+    x509_test_nc(({ ({ 2, "good.example" }) }),
+                 ({ ({ 2, "bad.good.example" }) }), 1) }), 1);
+  array res = ({});
+  foreach(({ ({ "www.good.example" }), ({ "good.example" }),
+             ({ "WWW.Good.Example" }), ({ "a.b.good.example" }),
+             ({ "*.www.good.example" }), ({ "evil.example" }),
+             ({ "badgood.example" }), ({ "good.example.evil" }),
+             ({ "bad.good.example" }), ({ "x.BAD.good.example" }),
+             ({ "x.bad.good.example." }),
+             ({ "*.good.example" }), ({ "*.example" }),
+             ({ "www.good.example", "evil.example" }), ({ "" }) }),
+          array(string) names) {
+    string leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({
+      x509_test_san(map(names, lambda(string n) { return ({ 2, n }); }))
+    }));
+    res += ({ x509_test_verify(({ leaf, ca })) });
+  }
+  foreach(({ "evil.example", "*.example", "www.good.example", "leaf" }),
+          string cn) {
+    string leaf = x509_test_cert(([ "commonName" : cn ]), ca, ({}));
+    res += ({ x509_test_verify(({ leaf, ca })) });
+  }
+  return res;
+]], ({ -1, -1, -1, -1, -1 }) + ({ Standards.X509.CERT_UNAUTHORIZED_CA }) * 10 +
+    ({ Standards.X509.CERT_UNAUTHORIZED_CA }) * 2 + ({ -1, -1 }))
+
+dnl iPAddress, rfc822Name, URI and directoryName constraints.
+test_any_equal([[
+  string ip(string a) { return (string)(array(int))(a / "."); };
+  object email(string s) { return Standards.ASN1.Types.IA5String(s); };
+  function dn = Standards.PKCS.Certificate.build_distinguished_name;
+  string ca = x509_test_cert(([ "commonName" : "CA" ]), 0, ({
+    x509_test_nc(({ ({ 7, ip("10.0.0.0") + ip("255.0.0.0") }),
+                    ({ 1, ".good.example" }), ({ 6, "good.example" }),
+                    ({ 4, dn(([ "organizationName" : "Good" ])) }) }),
+                 ({ ({ 1, "root@a.good.example" }),
+                    ({ 4, dn(({ ([ "organizationName" : "Good" ]),
+                                ([ "organizationUnitName" : "Bad Unit" ]) }))
+                    }) }), 1) }), 1);
+  array res = ({});
+  foreach(({ ({ "Good", "x", ({ 7, ip("10.1.2.3") }) }),
+             ({ "Good", "x", ({ 7, ip("192.0.2.1") }) }),
+             ({ "Good", "x", ({ 7, "\40\1\15\270" + "\0" * 11 + "\1" }) }),
+             ({ "Good", "x", ({ 1, "a@b.Good.Example" }) }),
+             ({ "Good", "x", ({ 1, "a@good.example" }) }),
+             ({ "Good", "x", ({ 1, "ROOT@A.good.example" }) }),
+             ({ "Good", "x", ({ 6, "https://GOOD.example:443/x" }) }),
+             ({ "Good", "x", ({ 6, "https://good.example@evil.example/" }) }),
+             ({ "Good", "x", ({ 6, "urn:good.example" }) }),
+             ({ "Evil", "x", 0 }),
+             ({ "Good", "Bad Unit", 0 }),
+             ({ " good ", "bad   unit", 0 }) }), array c) {
+    object subject = Standards.PKCS.Certificate.build_distinguished_name(({
+      ([ "organizationName" : Standards.ASN1.Types.UTF8String(c[0]) ]),
+      ([ "organizationUnitName" : Standards.ASN1.Types.UTF8String(c[1]) ]),
+      ([ "commonName" : "leaf" ]) }));
+    string leaf = x509_test_cert(subject, ca,
+                                 c[2] ? ({ x509_test_san(({ c[2] })) }) : ({}));
+    res += ({ x509_test_verify(({ leaf, ca })) });
+  }
+  // emailAddress in the subject is checked as an rfc822Name.
+  foreach(({ "a@x.good.example", "a@evil.example" }), string e) {
+    object subject = Standards.PKCS.Certificate.build_distinguished_name(({
+      ([ "organizationName" : "Good" ]), ([ "emailAddress" : email(e) ]) }));
+    res += ({ x509_test_verify(({ x509_test_cert(subject, ca, ({})), ca })) });
+  }
+  return res;
+]], ({ -1 }) + ({ Standards.X509.CERT_UNAUTHORIZED_CA }) * 2 + ({ -1 }) +
+    ({ Standards.X509.CERT_UNAUTHORIZED_CA }) * 2 + ({ -1 }) +
+    ({ Standards.X509.CERT_UNAUTHORIZED_CA }) * 5 +
+    ({ -1, Standards.X509.CERT_UNAUTHORIZED_CA }))
+
+dnl Constraints apply through more CAs, but not to self-issued ones.
+dnl Malformed constraints and critical constraints of forms that aren't
+dnl implemented make the chain invalid.
+test_any_equal([[
+  array res = ({});
+  string ca1 = x509_test_cert(([ "commonName" : "CA1" ]), 0, ({
+    x509_test_nc(({ ({ 2, "good.example" }),
+                    ({ 4, Standards.PKCS.Certificate.build_distinguished_name(
+                          ([ "organizationName" : "Good" ])) }) }),
+                 ({}), 1) }), 1);
+  string ca2 = x509_test_cert(([ "organizationName" : "Good" ]), ca1,
+                              ({}), 1);
+  foreach(({ "a.good.example", "evil.example" }), string n) {
+    string leaf = x509_test_cert(({ ([ "organizationName" : "Good" ]),
+                                    ([ "commonName" : "leaf" ]) }),
+                                 ca2, ({ x509_test_san(({ ({ 2, n }) })) }));
+    res += ({ x509_test_verify(({ leaf, ca2, ca1 })) });
+  }
+  // Self-issued, so the subject CA1 isn't checked.
+  string ca1b = x509_test_cert(([ "commonName" : "CA1" ]), ca1, ({}), 1);
+  string leaf = x509_test_cert(({ ([ "organizationName" : "Good" ]),
+                                  ([ "commonName" : "leaf" ]) }), ca1b, ({}));
+  res += ({ x509_test_verify(({ leaf, ca1b, ca1 })) });
+  // Unimplemented forms: registeredID.
+  array other = ({ ({ 8, "\52\3\4" }), ({ 2, "good.example" }) });
+  foreach(({ 1, 0 }), int critical) {
+    string ca = x509_test_cert(([ "commonName" : "CA" ]), 0, ({
+      x509_test_nc(other, ({}), critical) }), 1);
+    foreach(({ "a.good.example", "evil.example" }), string n) {
+      string leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca,
+                                   ({ x509_test_san(({ ({ 2, n }) })) }));
+      res += ({ x509_test_verify(({ leaf, ca })) });
+    }
+  }
+  // Malformed: an empty sequence, minimum 1, a bad iPAddress mask.
+  object ext(string der) {
+    return Standards.ASN1.Types.Sequence(({
+      Standards.PKCS.Identifiers.ce_ids.nameConstraints,
+      Standards.ASN1.Types.OctetString(der) }));
+  };
+  foreach(({ "0\22\240\20" "0\16\202\fgood.example", "0\0",
+             "0\25\240\23" "0\21\202\fgood.example\200\1\1",
+             "0\16\240\f0\n\207\b\n\0\0\0\377\0\377\0" }),
+          string der) {
+    string ca = x509_test_cert(([ "commonName" : "CA" ]), 0,
+                               ({ ext(der) }), 1);
+    string leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({
+      x509_test_san(({ ({ 2, "good.example" }) })) }));
+    res += ({ x509_test_verify(({ leaf, ca })) });
+  }
+  return res;
+]], ({ -1, Standards.X509.CERT_UNAUTHORIZED_CA, -1 }) +
+    ({ Standards.X509.CERT_INVALID }) * 2 +
+    ({ -1, Standards.X509.CERT_UNAUTHORIZED_CA }) +
+    ({ -1 }) + ({ Standards.X509.CERT_INVALID }) * 3)
+
+dnl The names are not checked once the chain has failed.
+test_any([[
+  string ca = x509_test_cert(([ "commonName" : "Other" ]), 0, ({}), 1);
+  // Self-signed, and not trusted.
+  ca = x509_test_cert(([ "commonName" : "Other" ]), ca, ({
+    x509_test_nc(({ ({ 2, "good.example" }) }), ({}), 1) }), 1);
+  string leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({
+    x509_test_san(({ ({ 2, "evil.example" }) })) }));
+  return x509_test_verify(({ leaf, ca }));
+]], Standards.X509.CERT_ROOT_UNTRUSTED)
+
+dnl At most 2^16 names and subtrees are compared.
+test_any_equal([[
+  array subtrees = map(enumerate(64), lambda(int i) {
+                                          return ({ 2, i + ".good.example" });
+                                        });
+  string ca = x509_test_cert(([ "commonName" : "CA" ]), 0,
+                             ({ x509_test_nc(subtrees, ({}), 1) }), 1);
+  array res = ({});
+  foreach(({ 1024, 1025 }), int n) {
+    array sans = map(enumerate(n), lambda(int i) {
+                                     return ({ 2, i + ".0.good.example" });
+                                   });
+    string leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca,
+                                 ({ x509_test_san(sans) }));
+    res += ({ x509_test_verify(({ leaf, ca })) });
+  }
+  return res;
+]], ({ -1, Standards.X509.CERT_UNAUTHORIZED_CA }))
+
+dnl Critical extensions must be processed.
+test_any_equal([[
+  object ext(object id, object val, int critical) {
+    return Standards.X509.make_extension(id, val, critical);
+  };
+  mapping ce = Standards.PKCS.Identifiers.ce_ids;
+  object unknown = Standards.ASN1.Types.Identifier(1, 3, 6, 1, 4, 1, 99999, 1);
+  object empty = Standards.ASN1.Types.Sequence(({}));
+  array res = ({});
+  foreach(({ 0, 1 }), int critical) {
+    string leaf = x509_test_cert(([ "commonName" : "leaf" ]), 0,
+                                 ({ ext(unknown, empty, critical) }));
+    res += ({ x509_test_verify(({ leaf })) });
+    foreach(({ unknown, ce->policyConstraints }), object id) {
+      string ca = x509_test_cert(([ "commonName" : "CA" ]), 0,
+                                 ({ ext(id, empty, critical) }), 1);
+      leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({}));
+      res += ({ x509_test_verify(({ leaf, ca })) });
+    }
+  }
+  // The extensions that are processed may be critical.
+  object key_id = Standards.ASN1.Types.OctetString("x");
+  string ca = x509_test_cert(([ "commonName" : "CA" ]), 0, ({
+    x509_test_nc(({ ({ 2, "good.example" }) }), ({}), 1),
+    ext(ce->subjectKeyIdentifier, key_id, 1) }), 1);
+  string leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({
+    ext(ce->subjectAltName, Standards.ASN1.Types.Sequence(({
+          Standards.ASN1.Decode.Primitive(2, 2, "a.good.example") })), 1),
+    ext(ce->extKeyUsage, Standards.ASN1.Types.Sequence(({
+          Standards.PKCS.Identifiers.kp_ids->serverAuth })), 1),
+    ext(ce->authorityKeyIdentifier, Standards.ASN1.Types.Sequence(({
+          Standards.ASN1.Decode.Primitive(2, 0, "x") })), 1) }));
+  res += ({ x509_test_verify(({ leaf, ca })) });
+  return res;
+]], ({ -1, -1, -1 }) + ({ Standards.X509.CERT_INVALID }) * 3 + ({ -1 }))
+
+dnl A repeated extension (RFC 5280 4.2), or one that is not an
+dnl extension, makes the certificate invalid: decode_certificate()
+dnl throws, and verify_certificate_chain() refuses the chain, by
+dnl throwing or with an error code.
+test_any_equal([[
+  Crypto.RSA key = Crypto.RSA()->generate_key(1024);
+  string root = Standards.X509.make_root_certificate(key, 3600,
+    ([ "commonName" : "Root" ]));
+  object rtbs = Standards.X509.decode_certificate(root);
+  mapping auth = ([ rtbs->subject->get_der() : rtbs->public_key ]);
+  // A leaf with the extensions @[extra] after keyUsage and
+  // basicConstraints.
+  string leaf(array extra) {
+    object s = Standards.ASN1.Decode.simple_der_decode(
+      Standards.X509.make_site_certificate(rtbs, key, key, 3600,
+                                           ([ "commonName" : "leaf" ])));
+    object exts = Standards.ASN1.Types.Sequence(s[0][-1][0]->elements + extra);
+    object tbs = Standards.ASN1.Types.Sequence(s[0]->elements[..<1] +
+      ({ Standards.ASN1.Types.MetaExplicit(2, 3)(exts) }));
+    return Standards.ASN1.Types.Sequence(({ tbs, s[1],
+      Standards.ASN1.Types.BitString(key->pkcs_sign(tbs->get_der(),
+                                                    Crypto.SHA256)) }))
+      ->get_der();
+  };
+  object ext(object id, string der, object|void critical) {
+    return Standards.ASN1.Types.Sequence(({ id }) +
+      (critical ? ({ critical }) : ({})) +
+      ({ Standards.ASN1.Types.OctetString(der) }));
+  };
+  object san_id = Standards.PKCS.Identifiers.ce_ids->subjectAltName;
+  object unknown = Standards.ASN1.Types.Identifier(1, 3, 6, 1, 4, 1, 99999, 2);
+  array res = ({});
+  foreach(({ ({ ext(san_id, "0\13\202\ta.example") }),
+             ({ ext(san_id, "0\13\202\ta.example"),
+                ext(san_id, "0\13\202\tb.example") }),
+             ({ ext(unknown, "\5\0"), ext(unknown, "\5\0") }),
+             // The first one can't be decoded.
+             ({ ext(san_id, "\1"), ext(san_id, "0\13\202\ta.example") }),
+             ({ ext(unknown, "\5\0", Standards.ASN1.Types.Integer(1)) }) }),
+          array extra) {
+    string c = leaf(extra);
+    res += ({ !catch { Standards.X509.decode_certificate(c); } });
+    mixed err = catch {
+      mapping m = Standards.X509.verify_certificate_chain(({ c }), auth, 1);
+      res += ({ m->verified ? -1 : "refused" });
+    };
+    if (err) res += ({ "refused" });
+  }
+  return res;
+]], ({ 1, -1 }) + ({ 0, "refused" }) * 4)
+
+test_do(add_constant("x509_test_cert"))
+test_do(add_constant("x509_test_verify"))
+test_do(add_constant("x509_test_nc"))
+test_do(add_constant("x509_test_san"))
+
 test_true(mappingp(Standards.X509.load_authorities()))
 
 define(test_cert, ([[

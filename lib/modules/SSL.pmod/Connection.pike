@@ -270,6 +270,16 @@ Packet heartbleed_packet()
   return heartbeat_packet(hb_msg);
 }
 
+// Decode a certificate from the peer. A certificate that can't be
+// decoded makes decode_certificate() return 0 or throw.
+private Standards.X509.TBSCertificate|zero
+  decode_peer_certificate(string cert)
+{
+  object(Standards.X509.TBSCertificate)|zero tbs;
+  catch { tbs = Standards.X509.decode_certificate(cert); };
+  return tbs;
+}
+
 // Verify that a certificate chain is acceptable
 private array(Standards.X509.TBSCertificate)|zero
   verify_certificate_chain(array(string) certs)
@@ -282,7 +292,11 @@ private array(Standards.X509.TBSCertificate)|zero
   // If we are not verifying the certificates, we only need to decode
   // the leaf certificate for its public key.
   if(context->auth_level == AUTHLEVEL_none)
-    return ({ Standards.X509.decode_certificate(certs[0]) });
+  {
+    object(Standards.X509.TBSCertificate)|zero leaf =
+      decode_peer_certificate(certs[0]);
+    return leaf && ({ leaf });
+  }
 
   // A lack of certificates when we reqiure and must verify the
   // certificates is probably a failure.
@@ -295,8 +309,10 @@ private array(Standards.X509.TBSCertificate)|zero
   // with client certificates.
   if(sizeof(context->authorities_cache))
   {
-    string r=Standards.X509.decode_certificate(certs[-1])->issuer
-      ->get_der();
+    object(Standards.X509.TBSCertificate)|zero top =
+      decode_peer_certificate(certs[-1]);
+    if (!top) return 0;
+    string r = top->issuer->get_der();
     int issuer_known = 0;
     foreach(context->authorities_cache, string c)
     {
