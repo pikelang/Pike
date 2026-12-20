@@ -444,7 +444,7 @@ class TermcapDB {
   protected void create(string|void filename)
   {
     if (!filename) {
-      string tce = [string]getenv("TERMCAP");
+      string tce = getenv("TERMCAP");
       if (tce && sizeof(tce) && tce[0]=='/')
 	filename = tce;
       else if ((getenv("OSTYPE") == "msys") &&
@@ -900,7 +900,7 @@ Termcap getTerm(string|void term)
     Termcap t = defterm;
     if (!t)
     {
-      string tc = [string]getenv("TERMCAP");
+      string tc = getenv("TERMCAP");
       if (mixed err = catch {
 	t = tc && sizeof(tc) && tc[0] != '/' && Termcap(tc);
         }) {

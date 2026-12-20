@@ -67,7 +67,7 @@ string|zero get_user()
 //! various systems to determine the home directory.
 string|zero get_home()
 {
-  string home = [string]getenv("HOME");
+  string home = getenv("HOME");
   if(home) return home;
 
 #if __NT__

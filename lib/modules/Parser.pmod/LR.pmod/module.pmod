@@ -459,7 +459,7 @@ class Parser
 	if (!new_state) {
 	  known_states[kernel_hash] = new_state = Kernel();
 
-	  foreach ([array(Item)]indices(items), Item i) {
+          foreach (indices(items), Item i) {
 	    int|string lookahead;
 
 	    Item new_item = Item();
@@ -493,7 +493,7 @@ class Parser
 	/* !DEBUG */
 
 	if (items) {
-	  foreach ([array(Item)]indices(items), Item i) {
+          foreach (indices(items), Item i) {
 	    i->next_state = new_state;
 	  }
 	}
@@ -758,7 +758,7 @@ class Parser
 		 symbol_to_string(symbol));
 	  nullable[symbol] = 1;
 	  if (used_by[symbol]) {
-	    foreach ([array(Rule)]indices(used_by[symbol]), Rule r2) {
+            foreach (indices(used_by[symbol]), Rule r2) {
 	      if (!(--r2->num_nonnullables)) {
 		new_nullables->push(r2->nonterminal);
 	      }

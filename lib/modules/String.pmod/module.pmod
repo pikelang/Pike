@@ -57,7 +57,7 @@ string implode_nicely(array(string|int|float) foo, string separator="and")
   {
   case 0: return "";
   case 1: return bar[0];
-  default: return bar[..<1] * ", " + " " + [string]separator + " " + bar[-1];
+  default: return bar[..<1] * ", " + " " + separator + " " + bar[-1];
   }
 }
 
