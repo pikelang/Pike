@@ -341,6 +341,31 @@ protected int(0..1) require_trust()
   return context->auth_level >= AUTHLEVEL_require;
 }
 
+// The extended key usage that the peer's certificate needs for its
+// role: serverAuth from a server, clientAuth from a client.
+protected Standards.ASN1.Types.Identifier|zero peer_key_purpose()
+{
+  return 0;
+}
+
+// Whether the peer's certificate may be used for its role. A critical
+// extKeyUsage limits it to the purposes listed (RFC 5280 4.2.1.12),
+// so it must list peer_key_purpose() or anyExtendedKeyUsage. A
+// non-critical extKeyUsage isn't checked. certs is ordered from the
+// root to the peer's own certificate.
+private int(0..1) peer_purpose_ok(array(Standards.X509.TBSCertificate) certs)
+{
+  object(Standards.ASN1.Types.Identifier)|zero purpose = peer_key_purpose();
+  if (!sizeof(certs) || !purpose) return 1;
+  Standards.X509.TBSCertificate leaf = certs[-1];
+  Standards.ASN1.Types.Identifier eku =
+    Standards.PKCS.Identifiers.ce_ids.extKeyUsage;
+  if (!leaf->critical[eku]) return 1;
+  array(Standards.ASN1.Types.Identifier) usages =
+    leaf->ext_extKeyUsage || ({});
+  return has_value(usages, purpose) || has_value(usages, eku->append(0));
+}
+
 // Verify that a certificate chain is acceptable
 private array(Standards.X509.TBSCertificate)|zero
   verify_certificate_chain(array(string) certs)
@@ -402,6 +427,10 @@ private array(Standards.X509.TBSCertificate)|zero
                                         : context->verifier_algorithms ]));
   };
   if( !result->verified ) return 0;
+
+  if (!peer_purpose_ok([array(Standards.X509.TBSCertificate)]
+                       (result->certificates || ({}))))
+    return 0;
 
   // NB: On a server (with a certificate requested), server_name is
   //     the name the client asked for, which a client certificate

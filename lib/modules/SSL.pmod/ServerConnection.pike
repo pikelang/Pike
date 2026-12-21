@@ -12,6 +12,13 @@ inherit Connection;
 
 multiset(int) remote_extensions = (<>);
 
+// A critical extKeyUsage on the client's certificate must allow
+// clientAuth.
+protected Standards.ASN1.Types.Identifier peer_key_purpose()
+{
+  return Standards.PKCS.Identifiers.kp_ids.clientAuth;
+}
+
 protected string _sprintf(int t)
 {
   if (t == 'O') return sprintf("SSL.ServerConnection(%s)", describe_state());

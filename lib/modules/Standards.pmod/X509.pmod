@@ -2236,7 +2236,8 @@ protected multiset(Identifier) chain_extensions = (<
 //! basicConstraints, keyUsage, extKeyUsage, subjectAltName,
 //! nameConstraints, authorityKeyIdentifier and subjectKeyIdentifier
 //! is invalid (@rfc{5280:6.1.4@}). keyUsage of the leaf and
-//! extKeyUsage are left to the caller to check.
+//! extKeyUsage are left to the caller to check. The SSL module checks
+//! a critical extKeyUsage of the peer's certificate against its role.
 //!
 //! Returns a mapping with the following contents, depending
 //! on the verification of the certificate chain:
