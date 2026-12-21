@@ -110,6 +110,13 @@ mapping(Standards.ASN1.Types.Identifier:Crypto.Hash) verifier_algorithms
 //! @[File]. A value between 1 and @[Constants.PACKET_MAX_SIZE].
 int packet_max_size = PACKET_MAX_SIZE;
 
+//! The largest handshake message accepted from the peer, in bytes. A
+//! handshake message may be split over several records; one that
+//! announces a larger size is refused with an illegal_parameter alert
+//! before the rest of it is buffered. The largest messages in practice
+//! are Certificate messages with long chains. Defaults to 256 KiB.
+int(0..) max_handshake_message_size = 1 << 18;
+
 //! Lists the supported compression algorithms in order of preference.
 //!
 //! Defaults to @expr{({ COMPRESSION_null })@} due to SSL attacks that
