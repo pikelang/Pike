@@ -4003,6 +4003,8 @@ int test_xdh_server_hello_1_3()
   sctx->max_version = cctx->max_version = PROTOCOL_TLS_1_3;
   sctx->min_version = cctx->min_version = PROTOCOL_TLS_1_3;
   sctx->ecc_curves = cctx->ecc_curves = ({ GROUP_x25519 });
+  // Without this, a Pike with ML-KEM negotiates X25519MLKEM768.
+  sctx->kem_groups = cctx->kem_groups = ({});
   // extension key_share (51), 36 bytes: group x25519, a 32 byte key.
   string share = sprintf("%2c%2c%2c%2c", EXTENSION_key_share, 36,
                          GROUP_x25519, 32);
