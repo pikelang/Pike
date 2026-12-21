@@ -727,7 +727,9 @@ define(test_generic_cipher,[[
       object c = $1();
       object d = $1();
 
-      string key = test_data[$1.key_size()..$1.key_size()*2-1];
+      string key = ]] ifelse([[$2]],,
+                          [[test_data[$1.key_size()..$1.key_size()*2-1]]],
+                          [[$2]]) [[;
       c->set_encrypt_key(key);
       d->set_decrypt_key(key);
 
@@ -738,7 +740,9 @@ define(test_generic_cipher,[[
       object c = $1();
       object d = $1();
 
-      string key = test_data[$1.key_size()..$1.key_size()*2-1];
+      string key = ]] ifelse([[$2]],,
+                          [[test_data[$1.key_size()..$1.key_size()*2-1]]],
+                          [[$2]]) [[;
       c->set_encrypt_key(key);
       d->set_encrypt_key(key);
 
@@ -758,7 +762,9 @@ define(test_generic_cipher,[[
       object c = $1();
       object d = $1();
 
-      string key = test_data[$1.key_size()..$1.key_size()*2-1];
+      string key = ]] ifelse([[$2]],,
+                          [[test_data[$1.key_size()..$1.key_size()*2-1]]],
+                          [[$2]]) [[;
       c->set_decrypt_key(key);
       d->set_decrypt_key(key);
 
@@ -778,13 +784,15 @@ define(test_generic_cipher,[[
 
 dnl Test cipher modes that support partial last blocks.
 define(test_generic_cipher_autopad,[[
-  test_generic_cipher($1)
+  test_generic_cipher($1, $2)
   cond_resolv($1, [[
     test_any([[
       object c = $1();
       object d = $1();
 
-      string key = test_data[$1.key_size()..$1.key_size()*2-1];
+      string key = ]] ifelse([[$2]],,
+                          [[test_data[$1.key_size()..$1.key_size()*2-1]]],
+                          [[$2]]) [[;
       c->set_encrypt_key(key);
       d->set_decrypt_key(key);
 
@@ -1226,14 +1234,17 @@ cond_resolv( Nettle.ARCTWO, [[
 ]])
 
 // BLOWFISH
-test_generic_cipher(Crypto.Blowfish)
-test_generic_cipher(Crypto.Blowfish.ABC)
-test_generic_cipher(Crypto.Blowfish.CBC)
-test_generic_cipher(Crypto.Blowfish.IGE)
-test_generic_cipher(Crypto.Blowfish.PCBC)
-test_generic_cipher_autopad(Crypto.Blowfish.CFB)
-test_generic_cipher_autopad(Crypto.Blowfish.OFB)
-test_generic_cipher_autopad(Crypto.Blowfish.CTR)
+test_generic_cipher(Crypto.Blowfish, Crypto.Blowfish()->make_key())
+test_generic_cipher(Crypto.Blowfish.ABC, Crypto.Blowfish()->make_key())
+test_generic_cipher(Crypto.Blowfish.CBC, Crypto.Blowfish()->make_key())
+test_generic_cipher(Crypto.Blowfish.IGE, Crypto.Blowfish()->make_key())
+test_generic_cipher(Crypto.Blowfish.PCBC, Crypto.Blowfish()->make_key())
+test_generic_cipher_autopad(Crypto.Blowfish.CFB,
+                            Crypto.Blowfish()->make_key())
+test_generic_cipher_autopad(Crypto.Blowfish.OFB,
+                            Crypto.Blowfish()->make_key())
+test_generic_cipher_autopad(Crypto.Blowfish.CTR,
+                            Crypto.Blowfish()->make_key())
 cond_resolv( Nettle.BLOWFISH, [[
   test_do([[
     // Blowfish has lots of weak keys; make sure that make_key() doesn't throw errors.
