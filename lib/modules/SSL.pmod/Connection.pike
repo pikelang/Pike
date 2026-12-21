@@ -721,21 +721,37 @@ void send_packet(Packet packet, int|void priority)
 
   SSL3_DEBUG_MSG("SSL.Connection->send_packet: type %d, pri %d, %O\n",
 		 packet->content_type, priority, packet->fragment[..5]);
-  switch (priority)
-  {
-  default:
-    error( "Internal error\n" );
-  case PRI_alert:
-    alert_q->put(packet);
-    break;
-  case PRI_urgent:
-    urgent_q->put(packet);
-    break;
-  case PRI_application:
-    application_q->put(packet);
-    break;
+  // A handshake message longer than a record is sent in several
+  // records (RFC 5246 6.2.1, RFC 8446 5.1).
+  array(Packet) packets = ({ packet });
+  int max_size = (session && session->max_packet_size) || PACKET_MAX_SIZE;
+  if ((packet->content_type == PACKET_handshake) && !dtls &&
+      (sizeof(packet->fragment) > max_size)) {
+    string(8bit) data = [string(8bit)]packet->fragment;
+    packets = ({});
+    while (sizeof(data)) {
+      packets += ({ Packet(packet->protocol_version, PACKET_handshake,
+                           data[..max_size - 1]) });
+      data = data[max_size..];
+    }
   }
 
+  foreach(packets, Packet p) {
+    switch (priority)
+    {
+    default:
+      error( "Internal error\n" );
+    case PRI_alert:
+      alert_q->put(p);
+      break;
+    case PRI_urgent:
+      urgent_q->put(p);
+      break;
+    case PRI_application:
+      application_q->put(p);
+      break;
+    }
+  }
 }
 
 //! Returns the number of packets queued for writing.
@@ -1358,19 +1374,30 @@ string(8bit)|int(-1..1) got_data(string(8bit) data)
 
 	  while (sizeof(handshake_buffer) >= 4)
 	  {
+            if (!dtls) {
+              // Refuse a message announced as longer than
+              // max_handshake_message_size before buffering the rest
+              // of it.
+              int(0..) announced = (handshake_buffer[1] << 16) |
+                (handshake_buffer[2] << 8) | handshake_buffer[3];
+              COND_FATAL(announced > context->max_handshake_message_size,
+                         ALERT_illegal_parameter,
+                         "Handshake message too large.\n");
+            }
 	    Stdio.Buffer.RewindKey key = handshake_buffer->rewind_key();
 	    int type = handshake_buffer->read_int8();
 	    if (dtls) {
 	      // Strip fragmentation info.
 	      handshake_buffer->read(2 + 3 + 3);
 	    }
-	    Buffer input = Buffer(handshake_buffer->read_hbuffer(3));
-	    if(!input)
+            object(Stdio.Buffer)|zero body = handshake_buffer->read_hbuffer(3);
+            if(!body)
 	    {
-	      // Not enough data.
+              // Not enough data: wait for the rest of the message.
 	      key->rewind();
 	      break;
 	    }
+            Buffer input = Buffer(body);
 
             int(0..) len = 1+3+sizeof(input);
 	    if (dtls) len += 2 + 3 + 3;	// Fragmentation info.
