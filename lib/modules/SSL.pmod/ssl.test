@@ -3419,7 +3419,9 @@ array tls_handshake(object cctx, object sctx, function|void change,
 // Handshake messages split over several records are reassembled, a
 // message longer than a record is sent in several records, and a
 // message announced as longer than max_handshake_message_size is
-// refused (RFC 5246 6.2.1).
+// refused (RFC 5246 6.2.1, RFC 8446 5.1). In TLS 1.3, handshake data
+// after a message that changes the keys, in the same record, is
+// refused (RFC 8446 5.1).
 array test_handshake_reassembly()
 {
   int suite = TLS_dhe_rsa_with_aes_128_cbc_sha;
@@ -3459,14 +3461,64 @@ array test_handshake_reassembly()
     ([ "commonName": "localhost" ]),
     ([ oid: Standards.X509.make_extension(oid,
               Standards.ASN1.Types.OctetString("x" * 20000)) ]));
-  foreach(({ 0, 10000 }), int limit) {
-    TlsCtx sctx = TlsCtx();
-    sctx->add_cert(key, ({ big }));
-    TlsCtx cctx = TlsCtx();
-    if (limit) cctx->max_handshake_message_size = limit;
-    [object c, object s, int answered] = tls_handshake(cctx, sctx);
-    res += ({ (c->state & CONNECTION_handshaking) ? cctx->alert : "done" });
+  foreach(({ PROTOCOL_TLS_1_2, PROTOCOL_TLS_1_3 }), int version) {
+    foreach(({ 0, 10000 }), int limit) {
+      TlsCtx sctx = TlsCtx();
+      sctx->max_version = version;
+      sctx->add_cert(key, ({ big }));
+      TlsCtx cctx = TlsCtx();
+      cctx->max_version = version;
+      if (limit) cctx->max_handshake_message_size = limit;
+      [object c, object s, int answered] = tls_handshake(cctx, sctx);
+      res += ({ (c->state & CONNECTION_handshaking) ? cctx->alert : "done" });
+    }
   }
+  // TLS 1.3: two bytes of a further handshake message after the
+  // ServerHello, in its record.
+  TlsCtx sctx = TlsCtx();
+  sctx->max_version = PROTOCOL_TLS_1_3;
+  sctx->add_cert(key, ({ big }));
+  TlsCtx cctx = TlsCtx();
+  cctx->max_version = PROTOCOL_TLS_1_3;
+  [object c, object s, int answered] =
+    tls_handshake(cctx, sctx, lambda(array(string) recs) {
+        string body = recs[0][5..] + "\x08\0";
+        return ({ recs[0][..2] + sprintf("%2c", sizeof(body)) + body }) +
+          recs[1..];
+      });
+  res += ({ (c->state & CONNECTION_handshaking) ? cctx->alert : "done" });
+  // The same after the ClientHello.
+  sctx = TlsCtx();
+  sctx->max_version = PROTOCOL_TLS_1_3;
+  sctx->add_cert(key, ({ big }));
+  cctx = TlsCtx();
+  cctx->max_version = PROTOCOL_TLS_1_3;
+  c = SSL.ClientConnection(cctx, "localhost");
+  s = SSL.ServerConnection(sctx);
+  Stdio.Buffer b = Stdio.Buffer();
+  while (c->to_write(b) > 0);
+  string hello = b->read()[5..] + "\x08\0";
+  s->got_data(sprintf("%c%2c%2H", PACKET_handshake, PROTOCOL_TLS_1_0, hello));
+  res += ({ (s->state & CONNECTION_handshaking) ? sctx->alert : "done" });
+  // TLS 1.3: application data between two records of a handshake
+  // message, after the handshake.
+  sctx = TlsCtx();
+  sctx->max_version = PROTOCOL_TLS_1_3;
+  sctx->add_cert(key, ({ big }));
+  cctx = TlsCtx();
+  cctx->max_version = PROTOCOL_TLS_1_3;
+  [c, s, answered] = tls_handshake(cctx, sctx);
+  // Handshake records are sent before application data, so drain the
+  // client after each record to keep them in this order.
+  b = Stdio.Buffer();
+  foreach(({ ({ PACKET_handshake, "\x18\0" }),
+             ({ PACKET_application_data, "x" }),
+             ({ PACKET_handshake, "\0\1\0" }) }), [int type, string data]) {
+    c->send_packet(SSL.Packet(PROTOCOL_TLS_1_2, type, data));
+    while (c->to_write(b) > 0);
+  }
+  s->got_data(b->read());
+  res += ({ sctx->alert });
   return res;
 }
 
@@ -4274,9 +4326,15 @@ int main()
                 ALERT_illegal_parameter, 0,
                 1, 0 }));
 #endif
+#if constant(Crypto.ECC.Curve25519)
   test_equal("Handshake messages over several records",
              test_handshake_reassembly,
-             ({ "done", "done", "done", "done", ALERT_illegal_parameter }));
+             ({ "done", "done", "done",
+                "done", ALERT_illegal_parameter,
+                "done", ALERT_illegal_parameter,
+                ALERT_unexpected_message, ALERT_unexpected_message,
+                ALERT_unexpected_message }));
+#endif
   test_equal("sha512WithRSAEncryption certificates",
              test_sha512_certificates,
              ({ ({ SIGNATURE_rsa_pkcs1_sha512 }), 256, 256, 512, 512 }));
