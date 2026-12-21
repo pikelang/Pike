@@ -47,7 +47,7 @@ protected variant void create(ProtocolVersion version,
 protected object|zero check_size(string data, int extra)
 {
   if (sizeof(data) > (PACKET_MAX_SIZE + extra))
-    return Alert(ALERT_fatal, ALERT_record_overflow, version);
+    return Alert(ALERT_fatal, ALERT_record_overflow, protocol_version);
   marginal_size = extra;
   fragment = data;
   return 0;
