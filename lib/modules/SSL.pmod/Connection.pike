@@ -1112,8 +1112,11 @@ void send_packet(Packet packet, int|void priority)
     string(8bit) data = [string(8bit)]packet->fragment;
     packets = ({});
     while (sizeof(data)) {
-      packets += ({ Packet(packet->protocol_version, PACKET_handshake,
-                           data[..max_size - 1]) });
+      Packet p = Packet(packet->protocol_version, PACKET_handshake,
+                        data[..max_size - 1]);
+      // TLS 1.3: encrypt each part with the keys of the message.
+      p->bound_write_state = packet->bound_write_state;
+      packets += ({ p });
       data = data[max_size..];
     }
   }
@@ -1756,6 +1759,13 @@ string(8bit)|int(-1..1) got_data(string(8bit) data)
     SSL3_DEBUG_MSG("SSL.Connection: received packet of type %d\n",
                    packet->content_type);
 
+    // RFC 8446 5.1: no other records may come between the records of
+    // a handshake message.
+    COND_FATAL((version >= PROTOCOL_TLS_1_3) &&
+               (packet->content_type != PACKET_handshake) &&
+               sizeof(handshake_buffer), ALERT_unexpected_message,
+               "Record inside a handshake message.\n");
+
     switch (packet->content_type)
     {
     case PACKET_alert:
@@ -1892,6 +1902,7 @@ string(8bit)|int(-1..1) got_data(string(8bit) data)
 			   fmt_constant(type, "HANDSHAKE"),
 			   input);
 
+            object(State)|zero read_state_before = current_read_state;
 	    mixed exception = catch {
 		err = handle_handshake(type, input, raw);
 		COND_FATAL(err>=0 && sizeof(input), ALERT_record_overflow,
@@ -1909,6 +1920,13 @@ string(8bit)|int(-1..1) got_data(string(8bit) data)
 	    }
 	    if (err < 0)
 	      return err;
+            // RFC 8446 5.1: handshake messages must not span a key
+            // change, so nothing may follow a message that changed the
+            // read keys in the same record.
+            COND_FATAL((version >= PROTOCOL_TLS_1_3) &&
+                       (current_read_state != read_state_before) &&
+                       sizeof(handshake_buffer), ALERT_unexpected_message,
+                       "Handshake data spans a key change.\n");
 	    if (err > 0) {
 	      state &= ~CONNECTION_handshaking;
               if (expect_change_cipher) {
