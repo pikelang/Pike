@@ -617,8 +617,7 @@ OUTER: while (sizeof(buf) > cpos) {
 		if (sscanf(buf[cpos..f], "%x", np)) {
 		    if (np) cpos = f+np+4;
 		    else {
-			if (sscanf(buf[cpos..f+3], "%*x%*[^\r\n]%s", data)
-				== 3 && sizeof(data) == 4) break;
+                        if (search(buf, "\r\n\r\n", f) >= 0) break;
 			return;
 		    }
 		    continue OUTER;
