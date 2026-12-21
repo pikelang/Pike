@@ -306,6 +306,7 @@ test_do(add_constant("A"))
 
 test_any_equal([[
   Stdio.Port port = Stdio.Port();
+  Stdio.File chunked_peer;
   if (!port->bind(0, lambda() {
     Stdio.File peer = port->accept();
     string request = "";
@@ -323,6 +324,10 @@ test_any_equal([[
       if (target == "/truncated") {
         peer->write("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nshort");
         peer->close();
+      } else if (target == "/chunked") {
+        peer->write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                    "2\r\nok\r\n0\r\nX-Test: trailer\r\n\r\n");
+        chunked_peer = peer;
       } else {
         peer->write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n"
                     "Content-Length: %d\r\nX-Method: %s\r\n\r\n",
@@ -344,6 +349,7 @@ test_any_equal([[
     s->async_put_url(url + "/", "data"),
     s->async_delete_url(url + "/"),
     s->async_do_method_url("HEAD", url + "/"),
+    s->async_get_url(url + "/chunked"),
     s->async_get_url(url + "/truncated"),
     s->async_get_url("httpu://example.test/"),
     Protocols.HTTP.do_async_method_future("GET", url + "/"),
@@ -368,17 +374,18 @@ test_any_equal([[
     if (!failure && undefinedp(value))
       error("HTTP future did not complete.\n");
   }
-  foreach (futures[..4], object f) {
+  foreach (futures[..5], object f) {
     object r = f->get();
     result += ({ ({ r->status(), r->data() }) });
   }
-  mixed truncated = catch { futures[5]->get(); };
-  mixed invalid = catch { futures[6]->get(); };
+  mixed truncated = catch { futures[6]->get(); };
+  mixed invalid = catch { futures[7]->get(); };
+  chunked_peer->close();
   return result + ({ objectp(truncated) && !!truncated->con->errno,
-                     !!invalid, futures[7]->get()->status,
-                     futures[8]->get()->status });
+                     !!invalid, futures[8]->get()->status,
+                     futures[9]->get()->status });
 ]], ({ "GET", ({ 404, "GET" }), ({ 404, "POST" }), ({ 404, "PUT" }),
-       ({ 404, "DELETE" }), ({ 404, "" }),
+       ({ 404, "DELETE" }), ({ 404, "" }), ({ 200, "ok" }),
        1, 1, 404, 404 }))
 
 dnl HTTPS verifies the server's certificate and host name, unless the
