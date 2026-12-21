@@ -1781,6 +1781,10 @@ o Nettle
 
   Corrected CMAC state creation and update chaining.
 
+  Crypto.AES.POLY1305 (Nettle.POLY1305_AES) is available again with
+  Nettle 3.6 and later. Configure looked for a Nettle function that
+  Nettle 3.6 made internal.
+
 o NetUtils
 
   Windows interface discovery now uses Winsock address and netmask queries
