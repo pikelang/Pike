@@ -69,6 +69,13 @@ protected object(State)|zero early_data_write_state_1_3;
 //! traffic secret, set up when the ServerHello arrives.
 protected object(State)|zero handshake_write_state_1_3;
 
+// A critical extKeyUsage on the server's certificate must allow
+// serverAuth.
+protected Standards.ASN1.Types.Identifier peer_key_purpose()
+{
+  return Standards.PKCS.Identifiers.kp_ids.serverAuth;
+}
+
 protected string _sprintf(int t)
 {
   if (t == 'O') return sprintf("SSL.ClientConnection(%s)", describe_state());

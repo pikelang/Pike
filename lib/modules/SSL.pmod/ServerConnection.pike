@@ -36,6 +36,13 @@ protected int(0..1) client_offered_psk_dhe_ke;
 //! parts of that function.
 protected int certificate_signature_scheme_1_3;
 
+// A critical extKeyUsage on the client's certificate must allow
+// clientAuth.
+protected Standards.ASN1.Types.Identifier peer_key_purpose()
+{
+  return Standards.PKCS.Identifiers.kp_ids.clientAuth;
+}
+
 protected string _sprintf(int t)
 {
   if (t == 'O') return sprintf("SSL.ServerConnection(%s)", describe_state());
