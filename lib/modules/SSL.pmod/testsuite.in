@@ -3259,6 +3259,71 @@ test_any_equal([[
 ]], ({ "done", "done", "done", "done",
        SSL.Constants.ALERT_illegal_parameter }))
 
+dnl A critical extKeyUsage on the peer's certificate must allow its
+dnl role: serverAuth for a server, clientAuth for a client, or
+dnl anyExtendedKeyUsage. A non-critical one isn't checked.
+test_any_equal([[
+  import SSL.Constants;
+  object eku = Standards.PKCS.Identifiers.ce_ids.extKeyUsage;
+  mapping kp = Standards.PKCS.Identifiers.kp_ids;
+  // Leaf certificates from a CA, which the verifying side trusts.
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  string cert(object key, array|zero purposes, int critical) {
+    mapping ext = ([]);
+    if (purposes)
+      ext[eku] = Standards.X509.make_extension(eku,
+        Standards.ASN1.Types.Sequence(purposes), critical);
+    return Standards.X509.make_site_certificate(
+      Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+      ([ "commonName": "localhost" ]), ext);
+  };
+  array cases = ({
+    ({ 0, 0 }),
+    ({ ({ kp->serverAuth, kp->clientAuth }), 1 }),
+    ({ ({ kp->codeSigning }), 1 }),
+    ({ ({ kp->codeSigning }), 0 }),
+    ({ ({ eku->append(0) }), 1 }),
+    ({ ({ kp->serverAuth }), 1 }),
+  });
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State ckey = Crypto.RSA()->generate_key(1024);
+  array res = ({});
+  // The server's certificate, checked by the client.
+  foreach(cases, [array|zero purposes, int critical]) {
+    string c = cert(skey, purposes, critical);
+    object sctx = tls_ctx();
+    sctx->add_cert(skey, ({ c }));
+    object cctx = tls_ctx();
+    cctx->auth_level = AUTHLEVEL_require;
+    cctx->set_trusted_issuers(({ ({ ca }) }));
+    [object cl, object s, int answered] = tls_handshake(cctx, sctx);
+    res += ({ (cl->state & CONNECTION_handshaking) ? cctx->alert : "done" });
+  }
+  // The client's certificate, checked by the server.
+  string server_cert = cert(skey, 0, 0);
+  foreach(cases, [array|zero purposes, int critical]) {
+    string c = cert(ckey, purposes, critical);
+    object sctx = tls_ctx();
+    sctx->add_cert(skey, ({ server_cert }));
+    sctx->auth_level = AUTHLEVEL_require;
+    sctx->set_trusted_issuers(({ ({ ca }) }));
+    // The client only sends a certificate from an issuer that the
+    // CertificateRequest lists.
+    sctx->set_authorities(({ ca }));
+    object cctx = tls_ctx();
+    cctx->auth_level = AUTHLEVEL_none;
+    cctx->add_cert(ckey, ({ c }));
+    [object cl, object s, int answered] = tls_handshake(cctx, sctx);
+    res += ({ (s->state & CONNECTION_handshaking) ? sctx->alert : "done" });
+  }
+  return res;
+]], ({ "done", "done", SSL.Constants.ALERT_bad_certificate, "done", "done",
+      "done",
+      "done", "done", SSL.Constants.ALERT_bad_certificate, "done", "done",
+      SSL.Constants.ALERT_bad_certificate }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

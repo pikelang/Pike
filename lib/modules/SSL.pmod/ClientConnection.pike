@@ -14,6 +14,13 @@ inherit Connection;
 array(int)|zero client_cert_types;
 array(string(8bit))|zero client_cert_distinguished_names;
 
+// A critical extKeyUsage on the server's certificate must allow
+// serverAuth.
+protected Standards.ASN1.Types.Identifier peer_key_purpose()
+{
+  return Standards.PKCS.Identifiers.kp_ids.serverAuth;
+}
+
 protected string _sprintf(int t)
 {
   if (t == 'O') return sprintf("SSL.ClientConnection(%s)", describe_state());
