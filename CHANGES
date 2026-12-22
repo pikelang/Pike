@@ -650,6 +650,13 @@ o See also the section about Removed features and modules.
 New modules and functions
 -------------------------
 
+o predef::canonical_name() and lfun::_canonical_name
+
+  Programs can declare a private constant canonical name for serialization.
+  The efun returns the name for that program or its objects. The default
+  encoder verifies that the name resolves to the value or, for a program,
+  to its singleton object.
+
 o predef::clear_signal_mask()
 
   Allows another delivery of a signal while its Pike callback is running.

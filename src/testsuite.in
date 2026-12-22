@@ -6709,6 +6709,19 @@ test_equal(_typeof(get_iterator),
            decode_value(encode_value(_typeof(get_iterator))))
 test_equal(_typeof(min), decode_value(encode_value(_typeof(min))))
 test_equal(_typeof(indices), decode_value(encode_value(_typeof(indices))))
+test_any_equal([[
+  class Named {
+    private constant _canonical_name = "Test.Named";
+  };
+  program Plain = class {};
+  return ({ canonical_name(Named), canonical_name(Named()),
+            canonical_name(Plain) });
+]], [[({ "Test.Named", "Test.Named", 0 })]])
+test_compile_warning([[
+  class Public {
+    constant _canonical_name = "Test.Public";
+  };
+]])
 // Deeply nested type encodings and legacy values must throw, not exhaust
 // the C stack. Leave them incomplete so larger stacks still reject them,
 // and build the legacy input at runtime to avoid exhausting the compiler

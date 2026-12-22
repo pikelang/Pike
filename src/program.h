@@ -102,6 +102,7 @@ enum LFUN {
     LFUN___CREATE__,
     LFUN___GENERIC_TYPES__,
     LFUN___GENERIC_BINDINGS__,
+    LFUN__CANONICAL_NAME,
 
     /* Group 1 */
     LFUN_ADD 			= 0x10,
