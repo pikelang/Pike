@@ -2624,12 +2624,9 @@ static DECLSPEC(noreturn) void decode_error (
     ETRACE({								\
 	DECODE_WERR(".string  %ld<<%d", (long)num, what);		\
       });								\
+    if (num < 0 || num > (data->len - data->ptr) >> what)		\
+      decode_error (data, NULL, "Invalid string size.\n");		\
     sz = (ptrdiff_t) num << what;					\
-    if (sz < 0)								\
-      decode_error (data, NULL, "Illegal negative size %td.\n", sz);	\
-    if (sz > data->len - data->ptr)					\
-      decode_error (data, NULL, "Too large size %td (max is %td).\n",	\
-		    sz, data->len - data->ptr);				\
     STR=begin_wide_shared_string(num, what);				\
     memcpy(STR->str, data->data + data->ptr, sz);			\
     EDB(6, debug_dump_mem(data->ptr, data->data + data->ptr, sz));	\
@@ -2707,6 +2704,8 @@ static void low_decode_type(struct decode_data *data)
   int tmp;
   ONERROR err1;
   ONERROR err2;
+
+  check_c_stack(1024);
 
   SET_ONERROR(err1, restore_type_stack, Pike_compiler->type_stackp);
   SET_ONERROR(err2, restore_type_mark, Pike_compiler->pike_type_mark_stackp);
@@ -5346,6 +5345,8 @@ static void rec_restore_value(struct decode_data *data, char **v, ptrdiff_t *l, 
 {
   ptrdiff_t t, i;
 
+  check_c_stack(1024);
+
   i = extract_int(data,v,l);
   t = extract_int(data,v,l);
   switch(i)
@@ -5379,6 +5380,8 @@ static void rec_restore_value(struct decode_data *data, char **v, ptrdiff_t *l, 
   case TAG_ARRAY:
     if(t<0) decode_error(data, NULL,
 			 "length of array is negative.\n");
+    if(t > *l / 2) decode_error(data, NULL,
+                               "string too short for array.\n");
     check_stack(t);
     for(i=0;i<t;i++) rec_restore_value(data,v,l,no_codec);
     f_aggregate(t); /* FIXME: Unbounded stack consumption. */
@@ -5387,6 +5390,8 @@ static void rec_restore_value(struct decode_data *data, char **v, ptrdiff_t *l, 
   case TAG_MULTISET:
     if(t<0) decode_error(data, NULL,
 			 "length of multiset is negative.\n");
+    if(t > *l / 2) decode_error(data, NULL,
+                               "string too short for multiset.\n");
     check_stack(t);
     for(i=0;i<t;i++) rec_restore_value(data,v,l,no_codec);
     f_aggregate_multiset(t); /* FIXME: Unbounded stack consumption. */
@@ -5395,6 +5400,8 @@ static void rec_restore_value(struct decode_data *data, char **v, ptrdiff_t *l, 
   case TAG_MAPPING:
     if(t<0) decode_error(data, NULL,
 			 "length of mapping is negative.\n");
+    if(t > *l / 4) decode_error(data, NULL,
+                               "string too short for mapping.\n");
     check_stack(t*2);
     for(i=0;i<t;i++)
     {

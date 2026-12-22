@@ -6709,6 +6709,25 @@ test_equal(_typeof(get_iterator),
            decode_value(encode_value(_typeof(get_iterator))))
 test_equal(_typeof(min), decode_value(encode_value(_typeof(min))))
 test_equal(_typeof(indices), decode_value(encode_value(_typeof(indices))))
+// Deeply nested type encodings and legacy values must throw, not exhaust
+// the C stack. A wide string size must be checked before shifting it.
+test_any([[
+  mixed err = catch(decode_value("\266ke0)" + "\0" * 100000 +
+                                 "\b\0\0\0\1\0\0\0\1"));
+  return !!err;
+]], 1)
+test_any([[
+  mixed err = catch(decode_value("\200\201" * 1000000 + "\210\200"));
+  return !!err;
+]], 1)
+test_any([[
+  return !!catch(decode_value("\200\377")) &&
+         !!catch(decode_value("\201\377")) &&
+         !!catch(decode_value("\202\377"));
+]], 1)
+test_any([[
+  return !!catch(decode_value("\266ke06\301\377\377\377\377"));
+]], 1)
 test_any([[
   class Test {
     int f(auto value) { return 1; }
