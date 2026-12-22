@@ -527,9 +527,15 @@ static void encode_type(struct pike_type *t, struct encode_data *data)
       if (t->type & 0x8000) {
 	encode_type(t->cdr, data);
       } else if (t->type == PIKE_T_FIND_LFUN) {
-	struct svalue sval;
-	SET_SVAL(sval, PIKE_T_STRING, 0, string, (void *)t->cdr);
-	encode_value2(&sval, data, 0);
+        size_t lfun = CDR_TO_INT(t);
+        struct svalue sval;
+        if (lfun >= NUM_LFUNS || !lfun_strings[lfun]) {
+          Pike_error("Invalid lfun number in type.\n");
+        }
+        encode_type(t->car, data);
+        SET_SVAL(sval, PIKE_T_STRING, 0, string, lfun_strings[lfun]);
+        encode_value2(&sval, data, 0);
+        return;
       }
       t = t->car;
       goto one_more_type;
@@ -573,10 +579,16 @@ static void encode_type(struct pike_type *t, struct encode_data *data)
     case T_AND:
     case PIKE_T_GENERIC:
     case PIKE_T_BIND:
+    case PIKE_T_TRANSITIVE:
       encode_type(t->car, data);
       t = t->cdr;
       goto one_more_type;
 
+    case PIKE_T_AUTO:
+      /* An auto node may have no child. */
+      addchar(t->car != NULL);
+      if (!t->car) break;
+      /* FALLTHROUGH */
     case T_TYPE:
     case T_PROGRAM:
     case T_MULTISET:
@@ -2612,12 +2624,9 @@ static DECLSPEC(noreturn) void decode_error (
     ETRACE({								\
 	DECODE_WERR(".string  %ld<<%d", (long)num, what);		\
       });								\
+    if (num < 0 || num > (data->len - data->ptr) >> what)		\
+      decode_error (data, NULL, "Invalid string size.\n");		\
     sz = (ptrdiff_t) num << what;					\
-    if (sz < 0)								\
-      decode_error (data, NULL, "Illegal negative size %td.\n", sz);	\
-    if (sz > data->len - data->ptr)					\
-      decode_error (data, NULL, "Too large size %td (max is %td).\n",	\
-		    sz, data->len - data->ptr);				\
     STR=begin_wide_shared_string(num, what);				\
     memcpy(STR->str, data->data + data->ptr, sz);			\
     EDB(6, debug_dump_mem(data->ptr, data->data + data->ptr, sz));	\
@@ -2696,6 +2705,8 @@ static void low_decode_type(struct decode_data *data)
   ONERROR err1;
   ONERROR err2;
 
+  check_c_stack(1024);
+
   SET_ONERROR(err1, restore_type_stack, Pike_compiler->type_stackp);
   SET_ONERROR(err2, restore_type_mark, Pike_compiler->pike_type_mark_stackp);
 
@@ -2752,9 +2763,24 @@ static void low_decode_type(struct decode_data *data)
     case T_AND:
     case PIKE_T_GENERIC:
     case PIKE_T_BIND:
+    case PIKE_T_TRANSITIVE:
       low_decode_type(data);
       low_decode_type(data);
       push_reverse_type(tmp);
+      break;
+
+    case PIKE_T_AUTO:
+      {
+        int has_child = GETC();
+        if (has_child == 1) {
+          low_decode_type(data);
+        } else if (has_child == 0) {
+          push_finished_type(NULL);
+        } else {
+          decode_error(data, NULL, "Invalid auto type child flag.\n");
+        }
+        push_type(PIKE_T_AUTO);
+      }
       break;
 
     case T_TYPE:
@@ -2828,6 +2854,10 @@ static void low_decode_type(struct decode_data *data)
         push_reverse_type(tmp);
       } else {
         switch(tmp) {
+        case PIKE_T_GET_RETURN:
+        case PIKE_T_THRESHOLD:
+          push_type_operator(tmp, NULL);
+          break;
         case PIKE_T_FIND_LFUN:
           {
             struct pike_string *str;
@@ -2840,7 +2870,7 @@ static void low_decode_type(struct decode_data *data)
                            Pike_sp - 1);
             }
             str = Pike_sp[-1].u.string;
-            for (i = 0; i < 256; i++) {
+            for (i = 0; i < NUM_LFUNS; i++) {
               if (lfun_strings[i] == str) {
                 lfun = i;
                 break;
@@ -5355,6 +5385,8 @@ static void rec_restore_value(struct decode_data *data, char **v, ptrdiff_t *l, 
 {
   ptrdiff_t t, i;
 
+  check_c_stack(1024);
+
   i = extract_int(data,v,l);
   t = extract_int(data,v,l);
   switch(i)
@@ -5388,6 +5420,8 @@ static void rec_restore_value(struct decode_data *data, char **v, ptrdiff_t *l, 
   case TAG_ARRAY:
     if(t<0) decode_error(data, NULL,
 			 "length of array is negative.\n");
+    if(t > *l / 2) decode_error(data, NULL,
+                               "string too short for array.\n");
     check_stack(t);
     for(i=0;i<t;i++) rec_restore_value(data,v,l,no_codec);
     f_aggregate(t); /* FIXME: Unbounded stack consumption. */
@@ -5396,6 +5430,8 @@ static void rec_restore_value(struct decode_data *data, char **v, ptrdiff_t *l, 
   case TAG_MULTISET:
     if(t<0) decode_error(data, NULL,
 			 "length of multiset is negative.\n");
+    if(t > *l / 2) decode_error(data, NULL,
+                               "string too short for multiset.\n");
     check_stack(t);
     for(i=0;i<t;i++) rec_restore_value(data,v,l,no_codec);
     f_aggregate_multiset(t); /* FIXME: Unbounded stack consumption. */
@@ -5404,6 +5440,8 @@ static void rec_restore_value(struct decode_data *data, char **v, ptrdiff_t *l, 
   case TAG_MAPPING:
     if(t<0) decode_error(data, NULL,
 			 "length of mapping is negative.\n");
+    if(t > *l / 4) decode_error(data, NULL,
+                               "string too short for mapping.\n");
     check_stack(t*2);
     for(i=0;i<t;i++)
     {

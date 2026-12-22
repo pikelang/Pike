@@ -2,6 +2,7 @@
 #pragma strict_types
 
 constant inherit_list = __builtin.inherit_list;
+constant find_inherit = __builtin.find_inherit;
 constant inherit_annotations = __builtin.inherit_annotations;
 constant inherits = __builtin.program_inherits;
 constant implements = __builtin.program_implements;
