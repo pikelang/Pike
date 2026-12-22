@@ -31,34 +31,63 @@
  *!
  *! This module enables access to localization functions from within Pike.
  *!
+ *! @example
+ *!   // Use the locale from the environment.
+ *!   Locale.Gettext.setlocale(Locale.Gettext.LC_ALL, "");
+ *!
+ *!   // Look for translations in
+ *!   // /usr/share/locale/<locale>/LC_MESSAGES/myapp.mo.
+ *!   Locale.Gettext.bindtextdomain("myapp", "/usr/share/locale");
+ *!   Locale.Gettext.textdomain("myapp");
+ *!
+ *!   write(Locale.Gettext.gettext("Hello world!\n"));
+ *!
  *! @note
- *! The message conversion functions in this module do not handle
- *! Unicode strings. They only provide thin wrappers to
- *! @tt{gettext(3)@} etc, which means strings are assumed to be
- *! encoded according to the @tt{LC_*@} and @tt{LANG@} variables. See
- *! the docs for @tt{gettext(3)@} for details.
+ *!   The functions in this module do not handle Unicode strings. They
+ *!   only provide thin wrappers to @tt{gettext(3)@} etc, which means
+ *!   strings are assumed to be encoded according to the @tt{LC_*@} and
+ *!   @tt{LANG@} variables. See the docs for @tt{gettext(3)@} for
+ *!   details. An error is thrown for string arguments that are wide or
+ *!   contain NUL characters.
+ *!
+ *! @note
+ *!   When Pike starts, @[LC_CTYPE], @[LC_COLLATE] and @[LC_MESSAGES]
+ *!   are set from the environment, while the other categories are those
+ *!   of the @expr{"C"@} locale. Use @[setlocale()] to change them.
  */
 
 /******************** PUBLIC FUNCTIONS BELOW THIS LINE */
 
-/*! @decl string gettext(string msg)
- *! @decl string gettext(string msg, string domain)
- *! @decl string gettext(string msg, string domain, int category)
+/*! @decl string(1..255) gettext(string(1..255) msg)
+ *! @decl string(1..255) gettext(string(1..255) msg, string(1..255) domain)
+ *! @decl string(1..255) gettext(string(1..255) msg, string(1..255) domain, @
+ *!                              int category)
+ *!
+ *! Translate a message.
  *!
  *! @param msg
  *!   Message to be translated.
  *!
  *! @param domain
- *!   Domain from within the message should be translated.
+ *!   Domain within which the message should be translated.
  *!   Defaults to the current domain.
  *!
  *! @param category
  *!   Category from which the translation should be taken.
- *!   Defaults to @[Locale.Gettext.LC_MESSAGES].
+ *!   Defaults to @[LC_MESSAGES]. It is ignored if @[domain] is zero.
  *!
- *! Return a translated version of @[msg] within the context
- *! of the specified @[domain] and current locale. If there is no
- *! translation available, @[msg] is returned.
+ *! @returns
+ *!   Returns a translated version of @[msg] within the context
+ *!   of the specified @[domain] and current locale. If there is no
+ *!   translation available, @[msg] is returned.
+ *!
+ *! @throws
+ *!   Throws an error if @[category] is @[LC_ALL].
+ *!
+ *! @note
+ *!   The empty string is the key for the header entry of a message
+ *!   catalog, so translating @expr{""@} returns that header if there
+ *!   is a catalog for the current locale.
  *!
  *! @seealso
  *!   @[bindtextdomain], @[textdomain], @[setlocale], @[localeconv]
@@ -86,7 +115,7 @@ void f_gettext(INT32 args)
   stack_pop_n_elems_keep_top(args);
 }
 
-/*! @decl string dgettext(string domain, string msg)
+/*! @decl string(1..255) dgettext(string(1..255) domain, string(1..255) msg)
  *!
  *! Return a translated version of @[msg] within the context
  *! of the specified @[domain] and current locale. If there is
@@ -108,14 +137,18 @@ void f_dgettext(INT32 args)
   stack_pop_n_elems_keep_top(args);
 }
 
-/*! @decl string dcgettext(string domain, string msg, int category)
+/*! @decl string(1..255) dcgettext(string(1..255) domain, string(1..255) msg, @
+ *!                                int category)
  *!
  *! Return a translated version of @[msg] within the context of the
  *! specified @[domain] and current locale for the specified
- *! @[category]. Calling dcgettext with category @[Locale.Gettext.LC_MESSAGES]
- *! gives the same result as dgettext.
+ *! @[category]. Calling @[dcgettext()] with category @[LC_MESSAGES]
+ *! gives the same result as @[dgettext()].
  *!
  *! If there is no translation available, @[msg] is returned.
+ *!
+ *! @throws
+ *!   Throws an error if @[category] is @[LC_ALL].
  *!
  *! @deprecated gettext
  *!   Obsoleted by @[gettext()] in Pike 7.3.
@@ -139,28 +172,27 @@ void f_dcgettext(INT32 args)
   stack_pop_n_elems_keep_top(args);
 }
 
-/*! @decl string textdomain(void|string domain)
+/*! @decl string(1..255) textdomain(void|string(1..255) domain)
  *!
- *! The textdomain() function sets or queries the name of the
- *! current domain of the active @[LC_MESSAGES] locale category. The
- *! @[domain] argument is a string that can contain only the
- *! characters allowed in legal filenames.  It must be non-empty.
+ *! Sets or queries the current domain, i.e. the domain that
+ *! @[gettext()] uses when it isn't given one.
  *!
- *! The domain argument is the unique name of a domain on the
- *! system. If there are multiple versions of the same domain on
- *! one system, namespace collisions can be avoided by using
- *! @[bindtextdomain()]. If textdomain() is not called, a default
- *! domain is selected. The setting of domain made by the last
- *! valid call to textdomain() remains valid across subsequent
- *! calls to @[setlocale()], and @[gettext()].
+ *! The current domain remains the same across subsequent calls to
+ *! @[setlocale()] and @[gettext()]. Use @[bindtextdomain()] to select
+ *! the directory where the message catalogs of a domain are found.
+ *!
+ *! @param domain
+ *!   Name of the new current domain. It must be non-empty, and can
+ *!   contain only the characters allowed in legal filenames. If it is
+ *!   omitted or zero, the current domain is left unchanged.
  *!
  *! @returns
- *!   The normal return value from textdomain() is a string
- *!   containing the current setting of the domain. If domainname is
- *!   void, textdomain() returns a string containing the current
- *!   domain. If textdomain() was not previously called and
- *!   domainname is void, the name of the default domain is
- *!   returned.
+ *!   Returns the name of the current domain, after any change. If no
+ *!   domain has been set, this is the default domain,
+ *!   @expr{"messages"@}.
+ *!
+ *! @throws
+ *!   Throws an error if @[domain] is the empty string.
  *!
  *! @seealso
  *!   @[bindtextdomain], @[gettext], @[setlocale], @[localeconv]
@@ -177,34 +209,36 @@ void f_textdomain(INT32 args)
   push_text(returnstring);
 }
 
-/*! @decl string|zero bindtextdomain(string|void|zero domainname, @
- *!                                string|void dirname)
+/*! @decl string(1..255)|zero bindtextdomain( @
+ *!           string(1..255)|void|zero domainname, @
+ *!           string(1..255)|void dirname)
  *!
- *! Binds the path predicate for a message @[domainname] domainname to
- *! the directory name specified by @[dirname].
+ *! Sets or queries the directory where the message catalogs of a
+ *! domain are found.
  *!
- *! If @[domainname] is a non-empty string and has not been bound
- *! previously, bindtextdomain() binds @[domainname] with @[dirname].
+ *! @param domainname
+ *!   Name of the domain. If it is omitted, zero or the empty string,
+ *!   @[bindtextdomain()] takes no action and returns @expr{0@}.
  *!
- *! If @[domainname] is a non-empty string and has been bound previously,
- *! bindtextdomain() replaces the old binding with @[dirname].
- *!
- *! The @[dirname] argument can be an absolute or relative pathname
- *! being resolved when @[gettext()], @[dgettext()] or @[dcgettext()]
- *! are called.
- *!
- *! If @[domainname] is zero or an empty string, @[bindtextdomain()]
- *! returns 0.
- *!
- *! User defined domain names cannot begin with the string @expr{"SYS_"@}.
- *! Domain names beginning with this string are reserved for system use.
+ *! @param dirname
+ *!   Directory to bind @[domainname] to, replacing any previous
+ *!   binding. It can be an absolute or relative path; a relative path
+ *!   is resolved when @[gettext()], @[dgettext()] or @[dcgettext()]
+ *!   is called. If it is omitted or zero, the current binding is left
+ *!   unchanged.
  *!
  *! @returns
- *!   The return value from @[bindtextdomain()] is a string containing
- *!   @[dirname] or the directory binding associated with @[domainname] if
- *!   @[dirname] is unspecified. If no binding is found, the default locale
- *!   path is returned. If @[domainname] is unspecified or is an empty string,
- *!   @[bindtextdomain()] takes no action and returns a 0.
+ *!   Returns the directory that @[domainname] is bound to, after any
+ *!   change. If it has not been bound, the default locale path is
+ *!   returned.
+ *!
+ *! @throws
+ *!   Some versions of libintl can't query the current binding. With
+ *!   those, an error is thrown if @[dirname] is omitted or zero.
+ *!
+ *! @note
+ *!   Some systems reserve domain names that begin with
+ *!   @expr{"SYS_"@}, so avoid them in portable code.
  *!
  *! @seealso
  *!   @[textdomain], @[gettext], @[setlocale], @[localeconv]
@@ -238,21 +272,27 @@ void f_bindtextdomain(INT32 args)
     push_text(returnstring);
 }
 
-/*! @decl int setlocale(int category, string locale)
+/*! @decl int(0..1) setlocale(int category, string(1..255) locale)
  *!
- *! The setlocale() function is used to set the program's
- *! current locale. If @[locale] is "C" or "POSIX", the current
- *! locale is set to the portable locale.
+ *! Sets the program's current locale.
  *!
- *! If @[locale] is "", the locale is set to the default locale which
- *! is selected from the environment variable LANG.
+ *! @param category
+ *!   The part of the locale to set. One of @[LC_ALL], @[LC_COLLATE],
+ *!   @[LC_CTYPE], @[LC_MESSAGES], @[LC_MONETARY], @[LC_NUMERIC] and
+ *!   @[LC_TIME].
  *!
- *! The argument @[category] determines which functions are
- *! influenced by the new locale are @[LC_ALL], @[LC_COLLATE], @[LC_CTYPE],
- *! @[LC_MONETARY], @[LC_NUMERIC] and @[LC_TIME].
+ *! @param locale
+ *!   Name of the locale. @expr{"C"@} and @expr{"POSIX"@} are the
+ *!   portable locale.
+ *!
+ *!   If it is @expr{""@}, the locale is selected from the environment.
+ *!   For each category, the first of these variables that is set and
+ *!   non-empty is used: @tt{LC_ALL@}, the variable with the same name
+ *!   as the category (e.g. @tt{LC_MESSAGES@}), and @tt{LANG@}.
  *!
  *! @returns
- *!   Returns 1 if the locale setting successed, 0 for failure
+ *!   Returns @expr{1@} if the locale setting succeeded, and @expr{0@}
+ *!   on failure, in which case the locale is unchanged.
  *!
  *! @seealso
  *!   @[bindtextdomain], @[textdomain], @[gettext], @[dgettext], @[dcgettext], @[localeconv]
@@ -275,9 +315,16 @@ void f_setlocale(INT32 args)
 /*! @decl mapping localeconv()
  *!
  *! The localeconv() function returns a mapping with settings for
- *! the current locale. This mapping contains all values
+ *! the current locale. This mapping contains the values
  *! associated with the locale categories @[LC_NUMERIC] and
- *! @[LC_MONETARY].
+ *! @[LC_MONETARY], except for the digit grouping rules
+ *! (@tt{grouping@} and @tt{mon_grouping@} in @tt{localeconv(3)@}).
+ *!
+ *! A value that isn't specified by the locale is the empty string, or
+ *! for integers the C constant @tt{CHAR_MAX@} (usually @expr{127@},
+ *! but @expr{255@} on platforms where @tt{char@} is unsigned). In the
+ *! @expr{"C"@} locale this applies to everything except
+ *! @expr{"decimal_point"@}.
  *!
  *! @mapping
  *!   @member string "decimal_point"
@@ -287,7 +334,7 @@ void f_setlocale(INT32 args)
  *!   @member string "thousands_sep"
  *!     The character used to separate groups of digits to
  *!     the left of the decimal-point character in
- *! 	formatted non-monetary quantities.
+ *!     formatted non-monetary quantities.
  *!
  *!   @member string "int_curr_symbol"
  *!     The international currency symbol applicable to
@@ -322,31 +369,37 @@ void f_setlocale(INT32 args)
  *!     internationally formatted monetary quantity.
  *!
  *!   @member int "frac_digits"
- *!     The number of fractional digits (those  to  the
+ *!     The number of fractional digits (those to the
  *!     right of the decimal point) to be displayed in a
  *!     formatted monetary quantity.
  *!
- *!   @member int(0..1) "p_cs_precedes"
+ *!   @member int "p_cs_precedes"
  *!     Set to 1 or 0 if the currency_symbol respectively
  *!     precedes or succeeds the value for a non-negative
  *!     formatted monetary quantity.
  *!
- *!   @member int(0..1) "p_sep_by_space"
+ *!   @member int "p_sep_by_space"
  *!     Set to 1 or 0 if the currency_symbol respectively
  *!     is or is not separated by a space from the value
  *!     for a non-negative formatted monetary quantity.
+ *!     Set to 2 if a space instead separates the sign string
+ *!     from the currency_symbol, if they are adjacent, or
+ *!     otherwise from the value.
  *!
- *!   @member int(0..1) "n_cs_precedes"
+ *!   @member int "n_cs_precedes"
  *!     Set to 1 or 0 if the currency_symbol respectively
  *!     precedes or succeeds the value for a negative
  *!     formatted monetary quantity.
  *!
- *!   @member int(0..1) "n_sep_by_space"
+ *!   @member int "n_sep_by_space"
  *!     Set to 1 or 0 if the currency_symbol respectively
  *!     is or is not separated by a space from the value
  *!     for a negative formatted monetary quantity.
+ *!     Set to 2 if a space instead separates the sign string
+ *!     from the currency_symbol, if they are adjacent, or
+ *!     otherwise from the value.
  *!
- *!   @member int(0..4) "p_sign_posn"
+ *!   @member int "p_sign_posn"
  *!     Set to a value indicating the positioning of the
  *!     positive_sign for a non-negative formatted
  *!     monetary quantity. The value of p_sign_posn is
@@ -428,8 +481,9 @@ void f_localeconv(INT32 args)
 
 /*! @decl constant LC_COLLATE
  *!
- *! Locale category for the functions strcoll() and
- *! strxfrm() (used by pike, but not directly accessible).
+ *! Locale category for string collation, i.e. the C functions
+ *! @tt{strcoll(3)@} and @tt{strxfrm(3)@}. Pike doesn't use these, so
+ *! it doesn't affect how Pike sorts strings.
  */
 
 /*! @decl constant LC_CTYPE
@@ -440,24 +494,26 @@ void f_localeconv(INT32 args)
 
 /*! @decl constant LC_MESSAGES
  *!
- *! @fixme
- *!   Document this constant.
+ *! Locale category for message translation. This is the default
+ *! category for @[gettext()].
  */
 
 /*! @decl constant LC_MONETARY
  *!
- *! Locale category for localeconv().
+ *! Locale category for formatting of monetary quantities. See
+ *! @[localeconv()].
  */
 
 /*! @decl constant LC_NUMERIC
  *!
- *! Locale category for the decimal character.
+ *! Locale category for formatting of non-monetary quantities, such as
+ *! the decimal-point character. See @[localeconv()].
  */
 
 /*! @decl constant LC_TIME
  *!
- *! Locale category for strftime() (currently not accessible
- *! from Pike).
+ *! Locale category for formatting of dates and times. It doesn't
+ *! affect @[predef::strftime()], which always uses English names.
  */
 
 /*! @endmodule
