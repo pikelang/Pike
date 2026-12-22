@@ -6738,6 +6738,22 @@ test_any([[
   mixed signature = _typeof(Test()->f);
   return equal(signature, decode_value(encode_value(signature)));
 ]], 1)
+
+test_any([[
+  class Test {
+    inherit Serializer.Serializable;
+
+    int f(auto value) { return 1; }
+
+    int run() {
+      int called;
+      _deserialize_variable(lambda(mixed ... args) { called++; },
+                            lambda(mixed value) {}, "f", _typeof(f), 0, 0, 1);
+      return called;
+    }
+  };
+  return Test()->run();
+]], 1)
 test_eq(decode_value("\210\201"),1)
 test_eq(decode_value("\210\011\001"),-1)
 test_eq(decode_value("\206\200"),""))

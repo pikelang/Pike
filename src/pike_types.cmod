@@ -15634,6 +15634,7 @@ PMOD_EXPORT void *find_type(struct pike_type *t,
     case T_NOT:
     case T_TYPE:
     case T_PROGRAM:
+    case PIKE_T_AUTO:
       return find_type(t->car, cb);
 
     case PIKE_T_OPERATOR:
