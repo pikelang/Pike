@@ -102,6 +102,7 @@ PMOD_EXPORT void string_builder_vsprintf(struct string_builder *s,
 PMOD_EXPORT void string_builder_sprintf(struct string_builder *s,
 					const char *fmt, ...)
   ATTRIBUTE((format (printf, 2, 3)));
+PMOD_EXPORT INT64 tm_to_days(const struct tm *tm);
 PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
                                          const char *fmt,
                                          struct tm *tm);

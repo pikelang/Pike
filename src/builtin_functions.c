@@ -6569,7 +6569,8 @@ PMOD_EXPORT void f_mktime (INT32 args)
 #endif
 }
 
-/*! @decl mapping(string:int) strptime(string(1..255) data, string(1..255) format)
+/*! @decl mapping(string:int)|zero strptime(string(1..255) data, @
+ *!                                         string(1..255) format)
  *!
  *! Parse the given @[data] using the format in @[format] as a date.
  *!
@@ -6654,7 +6655,18 @@ PMOD_EXPORT void f_mktime (INT32 args)
  *!
  *!   @item %Y
  *!     The year, including century (for example, 1991).
+ *!
+ *!   @item %z
+ *!     The offset from UTC as hours and minutes, e.g. @expr{+0100@},
+ *!     @expr{+01:00@} or @expr{+01@} for one hour east of UTC, or
+ *!     @expr{Z@} for UTC. Note that the field @expr{"timezone"@} in
+ *!     the result has the opposite sign, just as for @[localtime()]
+ *!     (@expr{-3600@} in this case).
  *! @enddl
+ *!
+ *! @returns
+ *!   Returns a mapping like the one from @[localtime()], or @expr{0@}
+ *!   (zero) if @[data] doesn't match @[format].
  *!
  *! @seealso
  *!  @[localtime()], @[gmtime()], @[strftime()]
@@ -6683,34 +6695,68 @@ PMOD_EXPORT void f_strptime (INT32 args)
  */
 static void set_tm_wday_yday(struct tm *date)
 {
-  static const int month_start[12] = {
-    0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
-  };
-  INT64 year = (INT64)date->tm_year + 1900;
-  INT64 yday, days, y;
-  int mon = date->tm_mon % 12;
+  INT64 days = tm_to_days(date);
+  struct tm first = *date;  /* First day of the year. */
 
-  year += date->tm_mon / 12;
-  if (mon < 0) {
-    mon += 12;
-    year--;
-  }
+  first.tm_year += first.tm_mon / 12 - (first.tm_mon % 12 < 0);
+  first.tm_mon = 0;
+  first.tm_mday = 1;
 
-  yday = (INT64)month_start[mon] + date->tm_mday - 1;
-  if ((mon > 1) && !(year % 4) && ((year % 100) || !(year % 400))) {
-    yday++;
-  }
-
-  /* The Gregorian calendar repeats every 400 years, which is a whole
-   * number of weeks. January 1 of year 1 was a Monday.
-   */
-  y = (year - 1) % 400;
-  if (y < 0) y += 400;
-  days = 1 + y*365 + y/4 - y/100 + yday;
-
-  date->tm_yday = (int)yday;
-  date->tm_wday = (int)(((days % 7) + 7) % 7);
+  date->tm_yday = (int)(days - tm_to_days(&first));
+  /* 1970-01-01 was a Thursday. */
+  date->tm_wday = (int)(((days + 4) % 7 + 7) % 7);
 }
+
+#if defined(STRUCT_TM_HAS_GMTOFF) || defined(STRUCT_TM_HAS___TM_GMTOFF)
+#ifdef STRUCT_TM_HAS_GMTOFF
+#define TM_GMTOFF(TM)  ((TM)->tm_gmtoff)
+#define TM_ZONE(TM)  ((TM)->tm_zone)
+#else
+#define TM_GMTOFF(TM)  ((TM)->__tm_gmtoff)
+#define TM_ZONE(TM)  ((TM)->__tm_zone)
+#endif
+
+#define TM_ZONE_BUFSIZE  32
+
+/* Set the zone name from the UTC offset in date.
+ *
+ * If has_offset is zero the time is in the local timezone, and the
+ * offset is set as well.
+ *
+ * buf is used for the name if needed, and must live as long as date.
+ */
+static void set_tm_zone(struct tm *date, int has_offset,
+                        char buf[TM_ZONE_BUFSIZE])
+{
+  struct tm local = *date;
+  long offset;
+
+  /* Let the system find the local timezone at the time in question.
+   *
+   * NB: mktime(3) sets tm_wday on success.
+   */
+  local.tm_wday = -1;
+  mktime(&local);
+  if ((local.tm_wday >= 0) &&
+      (!has_offset || (TM_GMTOFF(&local) == TM_GMTOFF(date)))) {
+    TM_GMTOFF(date) = TM_GMTOFF(&local);
+    TM_ZONE(date) = TM_ZONE(&local);
+    return;
+  }
+
+  if (!has_offset) return;  /* Unknown. */
+
+  offset = TM_GMTOFF(date);
+  if (offset) {
+    unsigned long minutes = (offset < 0 ? -offset : offset) / 60;
+    snprintf(buf, TM_ZONE_BUFSIZE, "UTC%c%02lu:%02lu",
+             offset < 0 ? '-' : '+', minutes / 60, minutes % 60);
+  } else {
+    strcpy(buf, "UTC");
+  }
+  TM_ZONE(date) = buf;
+}
+#endif
 
 /*! @decl string(1..255) strftime(string(1..255) format, mapping(string:int) tm)
  *!
@@ -6916,13 +6962,18 @@ static void set_tm_wday_yday(struct tm *date)
  *!       Time zone as hour offset from UTC. (SU)
  *!
  *!     @value "%Z"
- *!       Time zone name abbreviation. Not implemented; the result is
- *!       always empty.
+ *!       Time zone name abbreviation. This is the name of the local
+ *!       timezone if @expr{"timezone"@} in @[tm] is omitted, or is the
+ *!       same as the offset of the local timezone at that time.
+ *!       Otherwise it is @expr{"UTC"@} if the offset is zero, and a
+ *!       string like @expr{"UTC+05:30"@} if not.
+ *!
+ *!       It is empty if unknown, and on systems where the C type
+ *!       @tt{struct tm@} doesn't contain the timezone.
  *!
  *!     @value "%+"
  *!       Date and time in @tt{date(1)@}-format. (TZ)
- *!       Equivalent to @expr{%a %b %e %H:%M:%S %Z %Y@}. Note that
- *!       @expr{%Z@} is currently always empty.
+ *!       Equivalent to @expr{%a %b %e %H:%M:%S %Z %Y@}.
  *!   @endstring
  *! @endsection
  *!
@@ -6944,11 +6995,18 @@ PMOD_EXPORT void f_strftime (INT32 args)
 {
     struct string_builder s;
     struct tm date;
+#ifdef TM_ZONE_BUFSIZE
+    char zone_buf[TM_ZONE_BUFSIZE];
+#endif
 
     check_all_args("strftime", args, BIT_STRING, BIT_MAPPING, 0);
 
     get_tm("strftime", args = unwind_tm(), &date);
     set_tm_wday_yday(&date);
+#ifdef TM_ZONE_BUFSIZE
+    /* NB: The timezone is the last of the arguments from unwind_tm(). */
+    set_tm_zone(&date, SUBTYPEOF(Pike_sp[-1]) == NUMBER_NUMBER, zone_buf);
+#endif
     pop_n_elems(args);
     if ((TYPEOF(Pike_sp[-1]) != PIKE_T_STRING) ||
         Pike_sp[-1].u.string->size_shift) {
@@ -11156,9 +11214,9 @@ void init_builtin_efuns(void)
 		     tOr(tVoid,tInt) tOr(tVoid,tInt),tInt),
 	       tFunc(tOr(tObj, tMap(tStr, tInt)),tInt)),OPT_TRY_OPTIMIZE);
 
-  /* function(string, string:mapping(string:int)) */
+  /* function(string, string:mapping(string:int)|zero) */
   ADD_EFUN("strptime", f_strptime,
-           tFunc(tStr tStr, tMap(tStr, tInt)), OPT_TRY_OPTIMIZE);
+           tFunc(tStr tStr, tOr(tMap(tStr, tInt), tZero)), OPT_TRY_OPTIMIZE);
 
   /* function(string,mapping(string:int):string) */
   ADD_EFUN("strftime", f_strftime,

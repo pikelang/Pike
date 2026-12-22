@@ -16736,6 +16736,129 @@ ifefun(strftime,
           "2000-12-31 53 52 52 2000 00")
 ]])
 
+ifefun(strftime,
+[[
+  dnl The zone name used to always be empty.
+  test_eq(System.TM(1798000000)->strftime("%Z"), "UTC")
+  test_true(has_value(({ "UTC", tzname()[0] }), strftime("%Z", gmtime(1798000000))))
+  test_any([[
+    // One time in winter and one in summer.
+    foreach(({ 1798000000, 1782000000 }), int t) {
+      System.TM tm = System.TM();
+      tm->localtime(t);
+      mapping m = localtime(t);
+      string expected = tm->zone + strftime(" %z", m);
+      foreach(({ m, m - ([ "timezone":0 ]) }), mapping mm) {
+        string got = strftime("%Z %z", mm);
+        if (got != expected)
+          return sprintf("%d: got %O, expected %O", t, got, expected);
+      }
+    }
+    return 0;
+  ]], 0)
+  dnl Offsets that no local timezone has.
+  test_eq(strftime("%Z", gmtime(1798000000) + ([ "timezone":-19020 ])), "UTC+05:17")
+  test_eq(strftime("%Z", gmtime(1798000000) + ([ "timezone":19020 ])), "UTC-05:17")
+  dnl The %s format used to change the zone to the local timezone.
+  test_equal(System.TM(1798000000)->strftime("%s %Z")/" ", ({ System.TM(1798000000)->strftime("%s"), "UTC" }))
+]])
+
+ifefun(strftime,
+[[
+  dnl NB: Most of these can only fail if the local timezone isn't UTC.
+  dnl The %s format used to assume that the time was local.
+  test_any([[
+    for (int t = -86400*365*60; t < 86400*365*120; t += 86400*13 + 3601) {
+      foreach(({ gmtime(t), gmtime(t + 19020) + ([ "timezone":-19020 ]) }), mapping m)
+        if (strftime("%s", m) != (string)t)
+          return sprintf("%d: got %s for %O", t, strftime("%s", m), m);
+      if (System.TM(t)->strftime("%s") != (string)t)
+        return sprintf("%d: got %s for TM", t, System.TM(t)->strftime("%s"));
+    }
+    return 0;
+  ]], 0)
+  test_any([[ mapping m = localtime(1782907200); return strftime("%s", m); ]], "1782907200")
+  test_eq(strftime("%s", gmtime(0) + ([ "mon":12 ])), "31536000")
+  dnl System.TM used to format modified times without updating them.
+  test_any([[
+    System.TM tm = System.TM(1782907200);
+    tm->mday = 2;
+    return tm->strftime("%a %F %T %z %Z %s");
+  ]], "Thu 2026-07-02 12:00:00 +0000 UTC 1782993600")
+  test_any([[
+    object tm = System.TM(1782907200);  // Untyped, as 40 is out of range.
+    tm->mday = 40;
+    return tm->strftime("%a %F %T %z %Z %s");
+  ]], "Sun 2026-08-09 12:00:00 +0000 UTC 1786276800")
+  dnl System.TM used to convert UTC times to local time.
+  test_eq(System.TM(2026, 6, 1, 12, 0, 0, "UTC")->strftime("%a %F %T %z %Z %s"),
+          "Wed 2026-07-01 12:00:00 +0000 UTC 1782907200")
+  test_eq(System.TM(2026, 6, 1, 12, 0, 0, "UTC")->hour, 12)
+  test_eq(System.TM(2026, 6, 1, 12, 0, 0, "UTC")->gmtoff, 0)
+]])
+
+ifefun(strptime,
+[[
+  dnl The sign of %z used to be inverted.
+  test_eq(strptime("2026-07-01 12:00 +0100", "%Y-%m-%d %H:%M %z")->timezone, -3600)
+  test_eq(strptime("2026-07-01 12:00 -0330", "%Y-%m-%d %H:%M %z")->timezone, 12600)
+  test_eq(mktime(strptime("2026-07-01 12:00 +0530", "%Y-%m-%d %H:%M %z")), 1782887400)
+  test_eq(mktime(strptime("2026-07-01 12:00 +0000", "%Y-%m-%d %H:%M %z")), 1782907200)
+  test_any([[
+    // Round trip.
+    string fmt = "%Y-%m-%d %H:%M:%S %z";
+    foreach(({ 0, 19800, -20700, 12600, 36000 }), int tz) {
+      mapping m = gmtime(1782907200 - tz) + ([ "timezone":tz ]);
+      int t = mktime(strptime(strftime(fmt, m), fmt));
+      if (t != 1782907200) return ({ tz, t });
+    }
+    return 0;
+  ]], 0)
+]])
+
+ifefun(strptime,
+[[
+  dnl Different forms of %z.
+  test_eq(strptime("+0530", "%z")->timezone, -19800)
+  test_eq(strptime("+05:30", "%z")->timezone, -19800)
+  test_eq(strptime("-05:30", "%z")->timezone, 19800)
+  test_eq(strptime("+05", "%z")->timezone, -18000)
+  test_eq(strptime("Z", "%z")->timezone, 0)
+  test_eq(strptime("+05:30 2026", "%z %Y")->year, 126)
+  test_eq(strptime("Z2026", "%z%Y")->year, 126)
+  test_eq(strptime("+05:x", "%z:x")->timezone, -18000)
+  test_any([[
+    foreach(({ "+5", "+0560", "+05:60", "x", "+" }), string z)
+      if (mixed res = strptime(z, "%z")) return ({ z, res });
+    return 0;
+  ]], 0)
+  dnl Used to be a compilation error, as the type lacked zero.
+  test_eq(strptime("x", "%z"), 0)
+  dnl System.TM used to ignore %z.
+  test_any([[
+    foreach(({ "+0100", "+01:00", "+01" }), string z) {
+      System.TM tm = System.TM();
+      if (!tm->strptime("%Y-%m-%dT%H:%M:%S%z", "2026-07-01T00:30:00" + z))
+        return "Failed to parse " + z;
+      string res = tm->strftime("%a %F %T %z %Z %s");
+      if (res != "Tue 2026-06-30 23:30:00 +0000 UTC 1782862200")
+        return z + ": " + res;
+    }
+    return 0;
+  ]], 0)
+  test_any([[
+    System.TM tm = System.TM();
+    tm->localtime(0);
+    tm->strptime("%Y-%m-%dT%H:%M:%S%z", "2026-07-01T00:30:00+01:00");
+    return tm->unix_time() == 1782862200 && tm->hour == localtime(1782862200)->hour;
+  ]], 1)
+  test_any([[
+    System.TM tm = System.TM();
+    tm->strptime("%Y-%m-%dT%H:%M:%S", "2026-07-01T00:30:00");
+    return tm->strftime("%F %T %z %Z %s");
+  ]], "2026-07-01 00:30:00 +0000 UTC 1782865800")
+]])
+
 ifefun(mktime,
 [[
   test_eq(mktime (0, 0, 0, -200, -6, 101, 0, 0), 945043200);

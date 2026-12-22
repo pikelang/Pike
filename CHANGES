@@ -83,6 +83,38 @@ o Gmp.mpf
   Reject integer object exponents that do not fit in a signed C long
   instead of silently truncating them.
 
+o strftime() and strptime()
+
+  - strftime() now calculates the weekday and the day of the year from
+    the date. They used to always be Sunday and 001, which also made the
+    week numbers wrong.
+
+  - The strftime() formats %U, %V, %W, %g and %G now follow POSIX and
+    ISO 8601.
+
+  - The strftime() format %Z now gives the name of the timezone, instead
+    of always being empty, and %+ ends with the year instead of the
+    century.
+
+  - The strftime() format %s now respects the timezone of the time,
+    instead of assuming that it is local, and %z gives the local offset
+    if the mapping doesn't contain a timezone.
+
+  - Fixed a crash in strftime() when the month is out of range. The
+    name of such a month is now "?".
+
+  - The strptime() format %z now also supports the forms +hh:mm, +hh
+    and Z. See also Incompatible changes below.
+
+o System.TM
+
+  - UTC times are no longer converted to the local time when they are
+    modified, or created from separate fields.
+
+  - strftime() now takes modifications of the object into account.
+
+  - strptime() now supports %z.
+
 o Runtime
 
 o Operator functions
@@ -90,6 +122,18 @@ o Operator functions
 
 Incompatible changes
 --------------------
+
+o strptime()
+
+  - The sign of the timezone field was inverted for the format %z. It is
+    now the same as for localtime(), i.e. negative east of UTC. Code that
+    compensates for the old sign needs to be updated.
+
+  - The format %z now requires at least two digits, and two digits are
+    hours. They used to be minutes.
+
+  - The return type now includes zero, which is returned on failure. This
+    may cause new warnings with strict types.
 
 
 New modules and functions
