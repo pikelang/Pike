@@ -5187,6 +5187,33 @@ test_any_equal([[
  return Program.inherit_list(D);
 ]],[[ ({ A,B,C }) ]])
 
+test_any([[
+  class A {};
+  class B { inherit A; };
+  class C { inherit B; };
+  class Other {};
+  object c = C();
+  object b = Program.find_inherit(c, B);
+  object a = Program.find_inherit(b, A);
+  return Program.find_inherit(C, C) == 0 &&
+         Program.find_inherit(C, B) == 1 &&
+         Program.find_inherit(C, A) == 2 &&
+         Program.find_inherit(C, Other) == -1 &&
+         object_program(b) == B &&
+         object_program(a) == A &&
+         Program.find_inherit(b, C) == 0 &&
+         Program.find_inherit(c, Other) == 0;
+]], 1)
+
+test_do([[
+#pragma strict_types
+  class Base { int marker() { return 1; } };
+  class Derived { inherit Base; };
+  object(Base)|zero inherited = Program.find_inherit(Derived(), Base);
+  if (!inherited || inherited->marker() != 1)
+    error("find_inherit returned the wrong subtype.\n");
+]])
+
 test_any_equal([[
  class A {};
  class B { inherit A; };

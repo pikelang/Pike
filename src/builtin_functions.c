@@ -10303,6 +10303,63 @@ PMOD_EXPORT void f_inherit_list(INT32 args)
   f_aggregate(q);
 }
 
+/*! @decl object|zero find_inherit(object o, program ip)
+ *! @decl int(-1..) find_inherit(program p, program ip)
+ *!
+ *! Find an inherited program in an object or program.
+ *!
+ *! @param o
+ *!   Object to find the inherit in.
+ *! @param p
+ *!   Program to find the inherit in.
+ *! @param ip
+ *!   Inherited program to search for.
+ *!
+ *! @returns
+ *!   The first form returns @expr{0@} (zero) on not found
+ *!   and a subtyped object when found.
+ *!   The second form returns @expr{-1@} on not found and
+ *!   the inherit number when found.
+ *!   The shallowest matching inherit is selected. A program matches
+ *!   itself at inherit number @expr{0@}.
+ */
+static void f_find_inherit(INT32 args)
+{
+  struct svalue *value;
+  struct program *p;
+  struct program *ip;
+  struct object *o = NULL;
+  ptrdiff_t inh = -1;
+
+  check_all_args("find_inherit", args,
+                 BIT_OBJECT | BIT_PROGRAM, BIT_PROGRAM, 0);
+
+  value = Pike_sp - args;
+  ip = program_from_svalue(Pike_sp - 1);
+  if (TYPEOF(*value) == T_OBJECT) {
+    o = value->u.object;
+    p = o->prog;
+    if (p) {
+      int subtype = SUBTYPEOF(*value);
+      inh = find_inherited_prog(p->inherits[subtype].prog, ip);
+      if (inh >= 0) inh += subtype;
+    }
+  } else {
+    p = program_from_svalue(value);
+    inh = find_inherited_prog(p, ip);
+  }
+
+  if (o && inh >= 0) {
+    add_ref(o);
+    pop_n_elems(args);
+    push_object(o);
+    SET_SVAL_SUBTYPE(Pike_sp[-1], inh);
+  } else {
+    pop_n_elems(args);
+    push_int64(o ? 0 : inh);
+  }
+}
+
 /*! @endmodule
  */
 
@@ -11109,6 +11166,13 @@ void init_builtin_efuns(void)
 
   ADD_FUNCTION2("inherit_list", f_inherit_list,
 		tFunc(tOr(tObj,tPrg(tObj)),tArr(tPrg(tObj))), 0,
+                OPT_TRY_OPTIMIZE);
+
+  ADD_FUNCTION2("find_inherit", f_find_inherit,
+                tOr(tFunc(tObj tSetvar(0, tPrg(tObj)),
+                          tOr(tGetReturn(tVar(0)), tZero)),
+                    tFunc(tPrg(tObj) tPrg(tObj),
+                          tOr(tInt_1, tIntPos))), 0,
                 OPT_TRY_OPTIMIZE);
 
   ADD_FUNCTION2("inherit_annotations", f_inherit_annotations,
