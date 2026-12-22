@@ -233,9 +233,18 @@ do_dump: {
               break do_dump;
 	    }
 
-	  Stdio.write_file(fakeroot(outfile)+".o",s);
-	  ok = 1;
-	  if(!quiet) logmsg("Dumped.\n");
+          string output = fakeroot(outfile)+".o";
+          int written;
+          mixed write_error = catch { written = Stdio.write_file(output, s); };
+          if (write_error || written != sizeof(s)) {
+            rm(output);
+            logmsg("Failed to write dump of %O: %s\n", file,
+                   write_error ? describe_error(write_error) :
+                                 "short write");
+          } else {
+            ok = 1;
+            if(!quiet) logmsg("Dumped.\n");
+          }
 	}
 
 	else if(!quiet)
@@ -277,7 +286,7 @@ do_dump: {
 
   if (report_failed && !ok)
     write ("Dumping failed for %s\n", file);
-  return 1;
+  return ok;
 }
 
 constant help = #"Dumps pike files into object files.
@@ -324,11 +333,48 @@ void setup_logging(void|string file) {
 int pos;
 array files;
 int result;
+mapping(string:int) failed_groups = ([]);
+
+string dump_group(string file)
+{
+  array(string) parts = replace(file, "\\", "/") / "/";
+  int pos = search(parts, "modules");
+  if (pos >= 0 && pos + 1 < sizeof(parts))
+    return parts[..pos+1] * "/";
+  return file;
+}
+
+string dump_output_file(string file)
+{
+  if (!target_dir) return file;
+#ifdef __NT__
+  file = replace(file, "\\", "/");
+#endif
+  return combine_path(target_dir, ((file / "/") - ({""}))[-1]);
+}
+
+void remove_dump(string file, string outfile)
+{
+  Stdio.Stat st = file_stat(fakeroot(file));
+  if (!st) return;
+  if (st->isdir && recursive) {
+    foreach(get_dir(fakeroot(file)) || ({}), string subfile) {
+      string child = combine_path(file, subfile);
+      if (has_suffix(subfile, ".pike") || has_suffix(subfile, ".pmod") ||
+          Stdio.is_dir(fakeroot(child)))
+        remove_dump(child, combine_path(outfile, subfile));
+    }
+  } else if (st->isreg) {
+    rm(fakeroot(outfile) + ".o");
+  }
+}
 
 void dump_files() {
 
   if(pos>=sizeof(files)) {
-    if (update_stamp)
+    if (result)
+      foreach(files, string file) remove_dump(file, dump_output_file(file));
+    else if (update_stamp)
       Stdio.write_file (update_stamp, version());
     exit(result);
   }
@@ -343,17 +389,29 @@ void dump_files() {
   if(progress_bar)
     progress_bar->update(1);
 
-  string outfile = file;
-  if (target_dir) {
-#ifdef __NT__
-    outfile = replace (outfile, "\\", "/");
-#endif
-    outfile = combine_path (target_dir, ((outfile / "/") - ({""}))[-1]);
+  string group = nt_install ? dump_group(file) : "";
+  if (nt_install && failed_groups[group]) {
+    call_out(dump_files, 0);
+    return;
   }
 
-  if (!dumpit(file, outfile) && !nt_install) {
-    result = 1;
-    pos = sizeof(files); // exit
+  string outfile = dump_output_file(file);
+
+  int ok;
+  mixed err = catch { ok = dumpit(file, outfile); };
+  if (err)
+    logmsg_long("Dumping of %O failed:\n%s", file,
+                describe_backtrace(err));
+  if (err || !ok) {
+    if (nt_install) {
+      failed_groups[group] = 1;
+      foreach(files, string other)
+        if (dump_group(other) == group)
+          remove_dump(other, dump_output_file(other));
+    } else {
+      result = 1;
+      pos = sizeof(files); // exit
+    }
   }
 
 #if constant(alarm)
