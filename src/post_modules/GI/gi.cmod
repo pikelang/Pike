@@ -4589,6 +4589,19 @@ PIKECLASS Repository
     }
 #endif
 
+    ref_push_string(name);
+    add_constant(MK_STRING("__GI_NAMESPACE__"), Pike_sp-1, 0);
+    pop_stack();
+
+    push_text("GI.repository.");
+    push_text(g_irepository_get_version(repository, (gchar *)STR0(name)));
+    push_text(".");
+    ref_push_string(name);
+    f_add(4);
+    add_constant(lfun_strings[LFUN__CANONICAL_NAME], Pike_sp-1,
+                 ID_PRIVATE|ID_PROTECTED);
+    pop_stack();
+
     push_text("__GI_API_VERSION_");
     /* Add symbol containing the version string for the namespace.
      *

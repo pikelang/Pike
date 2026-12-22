@@ -3,6 +3,18 @@ cond_begin([[ master()->resolv("GI.get_default_repository") ]])
 dnl pkgsrc can install GI without the separate GLib introspection typelibs.
 cond_begin([[ GI.get_default_repository()->enumerate_versions("GLib") ]])
 
+dnl Generated namespace objects and programs need stable names in dumps.
+test_any([[
+  object ns = GI.repository.GLib;
+  program prog = object_program(ns);
+  string name = "GI.repository." + ns->__GI_API_VERSION__ + ".GLib";
+  return master()->resolv(name) == ns &&
+         canonical_name(ns) == name &&
+         canonical_name(prog) == name &&
+         decode_value(encode_value(ns)) == ns &&
+         decode_value(encode_value(prog)) == prog;
+]], 1)
+
 dnl Obtain and iterate the context without its introspected accessor functions.
 test_any_equal([[
   object context = GI.get_default_main_context();
