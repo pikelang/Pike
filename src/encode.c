@@ -527,9 +527,15 @@ static void encode_type(struct pike_type *t, struct encode_data *data)
       if (t->type & 0x8000) {
 	encode_type(t->cdr, data);
       } else if (t->type == PIKE_T_FIND_LFUN) {
-	struct svalue sval;
-	SET_SVAL(sval, PIKE_T_STRING, 0, string, (void *)t->cdr);
-	encode_value2(&sval, data, 0);
+        size_t lfun = CDR_TO_INT(t);
+        struct svalue sval;
+        if (lfun >= NUM_LFUNS || !lfun_strings[lfun]) {
+          Pike_error("Invalid lfun number in type.\n");
+        }
+        encode_type(t->car, data);
+        SET_SVAL(sval, PIKE_T_STRING, 0, string, lfun_strings[lfun]);
+        encode_value2(&sval, data, 0);
+        return;
       }
       t = t->car;
       goto one_more_type;
@@ -573,10 +579,16 @@ static void encode_type(struct pike_type *t, struct encode_data *data)
     case T_AND:
     case PIKE_T_GENERIC:
     case PIKE_T_BIND:
+    case PIKE_T_TRANSITIVE:
       encode_type(t->car, data);
       t = t->cdr;
       goto one_more_type;
 
+    case PIKE_T_AUTO:
+      /* An auto node may have no child. */
+      addchar(t->car != NULL);
+      if (!t->car) break;
+      /* FALLTHROUGH */
     case T_TYPE:
     case T_PROGRAM:
     case T_MULTISET:
@@ -2752,9 +2764,24 @@ static void low_decode_type(struct decode_data *data)
     case T_AND:
     case PIKE_T_GENERIC:
     case PIKE_T_BIND:
+    case PIKE_T_TRANSITIVE:
       low_decode_type(data);
       low_decode_type(data);
       push_reverse_type(tmp);
+      break;
+
+    case PIKE_T_AUTO:
+      {
+        int has_child = GETC();
+        if (has_child == 1) {
+          low_decode_type(data);
+        } else if (has_child == 0) {
+          push_finished_type(NULL);
+        } else {
+          decode_error(data, NULL, "Invalid auto type child flag.\n");
+        }
+        push_type(PIKE_T_AUTO);
+      }
       break;
 
     case T_TYPE:
@@ -2828,6 +2855,10 @@ static void low_decode_type(struct decode_data *data)
         push_reverse_type(tmp);
       } else {
         switch(tmp) {
+        case PIKE_T_GET_RETURN:
+        case PIKE_T_THRESHOLD:
+          push_type_operator(tmp, NULL);
+          break;
         case PIKE_T_FIND_LFUN:
           {
             struct pike_string *str;
@@ -2840,7 +2871,7 @@ static void low_decode_type(struct decode_data *data)
                            Pike_sp - 1);
             }
             str = Pike_sp[-1].u.string;
-            for (i = 0; i < 256; i++) {
+            for (i = 0; i < NUM_LFUNS; i++) {
               if (lfun_strings[i] == str) {
                 lfun = i;
                 break;
