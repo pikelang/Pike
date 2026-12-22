@@ -1784,6 +1784,38 @@ static const char *internal_strftime_long_months[2][12 + 1] =
 static const char *internal_strptime_ampm[2 + 1] =
   { "AM", "PM", NULL };
 
+static int days_in_year(int year)
+{
+  return (!(year % 4) && ((year % 100) || !(year % 400))) ? 366 : 365;
+}
+
+/* Returns the ISO 8601 week number [1,53] of the week containing the
+ * day, and sets *year to the year that the week belongs to.
+ *
+ * Uses tm_year, tm_yday and tm_wday.
+ */
+static int iso_week(const struct tm *tm, int *year)
+{
+  /* Weeks start on Monday, and belong to the year of their Thursday. */
+  int thursday = tm->tm_yday - (tm->tm_wday + 6) % 7 + 3;
+
+  *year = tm->tm_year + 1900;
+  if (thursday < 0) {
+    (*year)--;
+    thursday += days_in_year(*year);
+  } else if (thursday >= days_in_year(*year)) {
+    thursday -= days_in_year(*year);
+    (*year)++;
+  }
+  return thursday / 7 + 1;
+}
+
+/* Returns names[i], or "?" (like glibc) if i is out of range. */
+static const char *strftime_name(const char *const *names, int i, int num)
+{
+  return ((i >= 0) && (i < num)) ? names[i] : "?";
+}
+
 PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
                                          const char *fmt,
                                          struct tm *tm)
@@ -1837,10 +1869,13 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
           continue;
 
         case 'E': /* Locale dependent alternative form (glibc-style). */
+          /* FIXME: Not implemented; alt_form is never used. This also
+           *        applies to the alternative format for '#' above. */
           alt_form = 1;
           continue;
 
         case 'O': /* Use alternative numeric symbols. */
+          /* FIXME: Not implemented; alt_num is never used. */
           alt_num = 1;
           continue;
 
@@ -1849,24 +1884,28 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
            */
 
         case 'a': /* Abbreviated weekday name. */
-          string_builder_strcat(s, internal_strftime_weekdays[upper_case]
-                                [tm->tm_wday]);
+          string_builder_strcat(s, strftime_name(internal_strftime_weekdays
+                                                 [upper_case],
+                                                 tm->tm_wday, 7));
           break;
 
         case 'A': /* Weekday name. */
-          string_builder_strcat(s, internal_strftime_long_weekdays[upper_case]
-                                [tm->tm_wday]);
+          string_builder_strcat(s, strftime_name(internal_strftime_long_weekdays
+                                                 [upper_case],
+                                                 tm->tm_wday, 7));
           break;
 
         case 'b': /* Abbreviated month name. */
         case 'h': /* Abbreviated month name (Single Unix Specification). */
-          string_builder_strcat(s, internal_strftime_months[upper_case]
-                                [tm->tm_mon]);
+          string_builder_strcat(s, strftime_name(internal_strftime_months
+                                                 [upper_case],
+                                                 tm->tm_mon, 12));
           break;
 
         case 'B': /* Month name. */
-          string_builder_strcat(s, internal_strftime_long_months[upper_case]
-                                [tm->tm_mon]);
+          string_builder_strcat(s, strftime_name(internal_strftime_long_months
+                                                 [upper_case],
+                                                 tm->tm_mon, 12));
           break;
 
         case 'c': /* Date and time as per locale. */
@@ -1899,36 +1938,18 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
 
         case 'g': /* Short year for the ISO 8601 week containing the day. */
           {
-            int wday = (tm->tm_wday + 1) % 7;	/* ISO 8601 weekday number. */
-            if ((wday - tm->tm_yday) >= 4) {
-              /* The day belongs to the last week of the previous year. */
-              string_builder_sprintf(s, prefix?"%02d":"%d",
-                                     (99 + tm->tm_year) % 100);
-            } else if ((tm->tm_mon == 11) && ((tm->tm_mday - wday) >= 29)) {
-              /* The day belongs to the first week of the next year. */
-              string_builder_sprintf(s, prefix?"%02d":"%d",
-                                     (1 + tm->tm_year) % 100);
-            } else {
-              string_builder_sprintf(s, prefix?"%02d":"%d", tm->tm_year % 100);
-            }
+            int year;
+            iso_week(tm, &year);
+            string_builder_sprintf(s, prefix?"%02d":"%d",
+                                   ((year % 100) + 100) % 100);
           }
           break;
 
         case 'G': /* Year for the ISO 8601 week containing the day. */
           {
-            int wday = (tm->tm_wday + 1) % 7;	/* ISO 8601 weekday number. */
-            if ((wday - tm->tm_yday) >= 4) {
-              /* The day belongs to the last week of the previous year. */
-              string_builder_sprintf(s, prefix?"%04d":"%d",
-                                     1899 + tm->tm_year);
-            } else if ((tm->tm_mon == 11) && ((tm->tm_mday - wday) >= 29)) {
-              /* The day belongs to the first week of the next year. */
-              string_builder_sprintf(s, prefix?"%04d":"%d",
-                                     1901 + tm->tm_year);
-            } else {
-              string_builder_sprintf(s, prefix?"%04d":"%d",
-                                     1900 + tm->tm_year);
-            }
+            int year;
+            iso_week(tm, &year);
+            string_builder_sprintf(s, prefix?"%04d":"%d", year);
           }
           break;
 
@@ -2005,40 +2026,14 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
         case 'U': /* Week number of current year [0,53]; 0-prefix,
                    * Sunday is first day of week. */
           string_builder_sprintf(s, prefix?"%02d":"%d",
-                                 1 + (tm->tm_yday - tm->tm_wday) / 7);
+                                 (tm->tm_yday + 7 - tm->tm_wday) / 7);
           break;
 
         case 'V': /* ISO week number of the year as a decimal number [01,53];
                    * 0-prefix. */
           {
-            int wday = 1 + (tm->tm_wday + 6) % 7;	/* ISO wday. */
-            int weekno = (10 + tm->tm_yday - tm->tm_wday) / 7;
-            if (!weekno || (weekno == 53)) {
-              int y = tm->tm_year + 1900;
-              int p;
-
-              if (!weekno) {
-                /* Last week of previous year. */
-                y--;
-              }
-
-              p = (y + y/4 - y/100 + y/400) % 7;
-              if (p == 4) {
-                weekno = 53;
-              } else {
-                y--;
-                p = (y + y/4 - y/100 + y/400) % 7;
-                if (p == 3) {
-                  weekno = 53;
-                } else if (weekno) {
-                  /* First week of next year. */
-                  weekno = 1;
-                } else {
-                  weekno = 52;
-                }
-              }
-            }
-            string_builder_sprintf(s, prefix?"%02d":"%d", weekno);
+            int year;
+            string_builder_sprintf(s, prefix?"%02d":"%d", iso_week(tm, &year));
           }
           break;
 
@@ -2049,7 +2044,7 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
         case 'W': /* Week number of year as a decimal number [00,53],
                    * with Monday as the first day of week 1; 0-prefix. */
           string_builder_sprintf(s, prefix?"%02d":"%d",
-                                 ((tm->tm_yday + (5 + tm->tm_wday) % 7) / 7));
+                                 (tm->tm_yday + 7 - (tm->tm_wday + 6) % 7) / 7);
           break;
 
         case 'x': /* Date in locale preferred format. */
@@ -2098,11 +2093,12 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
 
         case 'Z': /* Timezone name of abbreviation, or no bytes if
                    * no timezone information exists. */
-          /* FIXME: Consider generating UTC+offset strings. */
+          /* FIXME: Not implemented; always generates the empty string.
+           *        Consider generating UTC+offset strings. */
           break;
 
         case '+': /* Date and time in date(1) format. */
-          string_builder_strftime(s, upper_case?"%^x %T %^Z %C":"%x %T %Z %C",
+          string_builder_strftime(s, upper_case?"%^x %T %^Z %Y":"%x %T %Z %Y",
                                   tm);
           break;
 

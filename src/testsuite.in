@@ -16668,6 +16668,74 @@ cond([[all_constants()->mktime && (Pike.get_runtime_info()->time_size > 32)]],
 	     return 0;]], 0)
 ]])
 
+ifefun(strftime,
+[[
+  dnl The weekday and day of year used to always be Sunday and 001.
+  test_eq(strftime("%a %A %w %u %j", gmtime(1798000000)), "Wed Wednesday 3 3 357")
+  test_eq(strftime("%c", gmtime(1798000000)), "Wed Dec 23 04:26:40 2026")
+  test_eq(strftime("%a %j", gmtime(0)), "Thu 001")
+  dnl Leap days, and the day after February in leap and other years.
+  test_eq(strftime("%a %j", gmtime(951782400)), "Tue 060")
+  test_eq(strftime("%a %j", gmtime(951868800)), "Wed 061")
+  test_eq(strftime("%a %j", gmtime(1772323200)), "Sun 060")
+  test_eq(strftime("%a %j", gmtime(1735603200)), "Tue 366")
+  dnl They are calculated from the date, so they may be missing or stale.
+  test_eq(strftime("%a %j", gmtime(1798000000) - ([ "wday":0, "yday":0 ])), "Wed 357")
+  test_eq(strftime("%a %j", gmtime(1798000000) + ([ "mday":24 ])), "Thu 358")
+  test_any([[
+    // Compare with the values from gmtime().
+    for (int t = -86400*365*60; t < 86400*365*120; t += 86400*13 + 3601) {
+      mapping m = gmtime(t);
+      string expected = sprintf("%d %03d", m->wday, m->yday + 1);
+      string got = strftime("%w %j", m);
+      if (got != expected)
+        return sprintf("%d: got %s, expected %s", t, got, expected);
+    }
+    return 0;
+  ]], 0)
+]])
+
+ifefun(strftime,
+[[
+  dnl These used to end with the century. Compare with the expanded
+  dnl formats, as the result depends on %Z.
+  test_eq(strftime("%+", gmtime(1798000000)),
+          strftime("%a %b %e %H:%M:%S %Z %Y", gmtime(1798000000)))
+  test_eq(strftime("%^+", gmtime(1798000000)),
+          strftime("%^a %^b %e %H:%M:%S %^Z %Y", gmtime(1798000000)))
+  dnl An invalid month used to read outside of the month name tables.
+  test_eq(strftime("%b %B %h %^b", gmtime(0) + ([ "mon":12 ])), "? ? ? ?")
+  test_eq(strftime("%b %B %h %^B", gmtime(0) + ([ "mon":-1 ])), "? ? ? ?")
+  test_eq(strftime("%b %B", gmtime(0) + ([ "mon":1000000 ])), "? ?")
+  test_eq(strftime("%b %B", gmtime(0) + ([ "mon":-1000000 ])), "? ?")
+  test_eq(strftime("%b %B", gmtime(0) + ([ "mon":11 ])), "Dec December")
+  dnl Week numbers, and the year of the ISO 8601 week.
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1797984000)),
+          "2026-12-23 51 51 52 2026 26")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1767225600)),
+          "2026-01-01 00 00 01 2026 26")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1704067200)),
+          "2024-01-01 00 01 01 2024 24")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1672531200)),
+          "2023-01-01 01 00 52 2022 22")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1609459200)),
+          "2021-01-01 00 00 53 2020 20")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1609632000)),
+          "2021-01-03 01 00 53 2020 20")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1609718400)),
+          "2021-01-04 01 01 01 2021 21")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1609372800)),
+          "2020-12-31 52 52 53 2020 20")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1735430400)),
+          "2024-12-29 52 52 52 2024 24")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(1735516800)),
+          "2024-12-30 52 53 01 2025 25")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(946684800)),
+          "2000-01-01 00 00 52 1999 99")
+  test_eq(strftime("%F %U %W %V %G %g", gmtime(978220800)),
+          "2000-12-31 53 52 52 2000 00")
+]])
+
 ifefun(mktime,
 [[
   test_eq(mktime (0, 0, 0, -200, -6, 101, 0, 0), 945043200);

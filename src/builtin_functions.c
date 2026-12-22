@@ -6676,6 +6676,42 @@ PMOD_EXPORT void f_strptime (INT32 args)
       push_int(0);
 }
 
+/* Set tm_wday and tm_yday from tm_year, tm_mon and tm_mday.
+ *
+ * NB: Does not use mktime(3) or timegm(3), as they also change the
+ *     other fields, and mktime(3) depends on the local timezone.
+ */
+static void set_tm_wday_yday(struct tm *date)
+{
+  static const int month_start[12] = {
+    0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
+  };
+  INT64 year = (INT64)date->tm_year + 1900;
+  INT64 yday, days, y;
+  int mon = date->tm_mon % 12;
+
+  year += date->tm_mon / 12;
+  if (mon < 0) {
+    mon += 12;
+    year--;
+  }
+
+  yday = (INT64)month_start[mon] + date->tm_mday - 1;
+  if ((mon > 1) && !(year % 4) && ((year % 100) || !(year % 400))) {
+    yday++;
+  }
+
+  /* The Gregorian calendar repeats every 400 years, which is a whole
+   * number of weeks. January 1 of year 1 was a Monday.
+   */
+  y = (year - 1) % 400;
+  if (y < 0) y += 400;
+  days = 1 + y*365 + y/4 - y/100 + yday;
+
+  date->tm_yday = (int)yday;
+  date->tm_wday = (int)(((days % 7) + 7) % 7);
+}
+
 /*! @decl string(1..255) strftime(string(1..255) format, mapping(string:int) tm)
  *!
  *! Convert a timestamp mapping into a string.
@@ -6690,6 +6726,9 @@ PMOD_EXPORT void f_strptime (INT32 args)
  *! @param tm
  *!   Timestamp mapping to format. See @[localtime()] for a description
  *!   of the fields.
+ *!   The fields @expr{"wday"@} and @expr{"yday"@} are ignored; the
+ *!   weekday and the day of the year are calculated from the date.
+ *!   The month name is @expr{"?"@} if @expr{"mon"@} is out of range.
  *!
  *! @section Escaped characters:
  *!   @string
@@ -6707,7 +6746,8 @@ PMOD_EXPORT void f_strptime (INT32 args)
  *! @section Modifiers:
  *!   @string
  *!     @value "%#"
- *!       Modifier: Inhibit 0-padding and use alternative format. (MS)
+ *!       Modifier: Inhibit 0-padding. (MS)
+ *!       The alternative formats are not implemented.
  *!
  *!     @value "%!"
  *!       Modifier: Inhibit 0-padding. (Roxen)
@@ -6716,10 +6756,12 @@ PMOD_EXPORT void f_strptime (INT32 args)
  *!       Modifier: Inhibit 0-padding. (GNU)
  *!
  *!     @value "%E"
- *!       Modifier: Use alternative format, see below. (SU)
+ *!       Modifier: Use alternative format. (SU)
+ *!       Not implemented; it is accepted, but has no effect.
  *!
  *!     @value "%O"
- *!       Modifier: Use alternative format, see below. (SU)
+ *!       Modifier: Use alternative numeric symbols. (SU)
+ *!       Not implemented; it is accepted, but has no effect.
  *!
  *!     @value "%^"
  *!       Modifier: Upper-case strings. (GNU)
@@ -6732,19 +6774,19 @@ PMOD_EXPORT void f_strptime (INT32 args)
  *! @section Formats:
  *!   @string
  *!     @value "%a"
- *!       The abbreviated weekday name according to the current locale
+ *!       The abbreviated weekday name in English, e.g. @expr{"Mon"@}.
  *!
  *!     @value "%A"
- *!       The full weekday name according to the current locale.
+ *!       The full weekday name in English, e.g. @expr{"Monday"@}.
  *!
  *!     @value "%b"
- *!       The abbreviated month name according to the current locale.
+ *!       The abbreviated month name in English, e.g. @expr{"Jan"@}.
  *!
  *!     @value "%B"
- *!       The full month name according to the current locale.
+ *!       The full month name in English, e.g. @expr{"January"@}.
  *!
  *!     @value "%c"
- *!       The preferred date and time representation for the current locale.
+ *!       The date and time. Equivalent to @expr{%a %b %e %H:%M:%S %Y@}.
  *!
  *!     @value "%C"
  *!       The century number (year/100) as a 2-digit integer (range 00 to 99).
@@ -6806,19 +6848,19 @@ PMOD_EXPORT void f_strptime (INT32 args)
  *!
  *!     @value "%p"
  *!       Either @expr{"AM"@} or @expr{"PM"@} according to the given time
- *!       value, or the corresponding strings for the current locale.
+ *!       value.
  *!       Noon is treated as @expr{"PM"@} and midnight as @expr{"AM"@}.
  *!
  *!     @value "%P"
- *!       Like @expr{%p@} but in lowercase: @expr{"am"@} or @expr{"pm"@}
- *!       or a corresponding string for the current locale. (GNU)
+ *!       Like @expr{%p@} but in lowercase: @expr{"am"@} or @expr{"pm"@}.
+ *!       (GNU)
  *!
  *!     @value "%q"
  *!       Quarter number (Roxen-style).
  *!
  *!     @value "%r"
- *!       The time in a.m. or p.m. notation. In the POSIX locale this is
- *!       equivalent to @expr{%I:%M:%S %p@}. (SU)
+ *!       The time in a.m. or p.m. notation. Equivalent to
+ *!       @expr{%I:%M:%S %p@}. (SU)
  *!
  *!     @value "%R"
  *!       The time in 24-hour notation (@expr{%H:%M@}).
@@ -6858,10 +6900,11 @@ PMOD_EXPORT void f_strptime (INT32 args)
  *!       with Monday as the first day of week 1.
  *!
  *!     @value "%x"
- *!       Date in locale preferred format.
+ *!       The date. Equivalent to @expr{%a %b %e@}. Note that this does
+ *!       not include the year.
  *!
  *!     @value "%X"
- *!       Time in locale preferred format.
+ *!       The time and year. Equivalent to @expr{%H:%M:%S %Y@}.
  *!
  *!     @value "%y"
  *!       Year with two digits (range 00 to 99).
@@ -6873,12 +6916,18 @@ PMOD_EXPORT void f_strptime (INT32 args)
  *!       Time zone as hour offset from UTC. (SU)
  *!
  *!     @value "%Z"
- *!       Time zone name abbreviation, or empty if unknown.
+ *!       Time zone name abbreviation. Not implemented; the result is
+ *!       always empty.
  *!
  *!     @value "%+"
  *!       Date and time in @tt{date(1)@}-format. (TZ)
+ *!       Equivalent to @expr{%a %b %e %H:%M:%S %Z %Y@}. Note that
+ *!       @expr{%Z@} is currently always empty.
  *!   @endstring
  *! @endsection
+ *!
+ *! @note
+ *!   The result does not depend on the current locale.
  *!
  *! @note
  *!   Support for the @tt{"%+"@} format was added during the beta phase
@@ -6889,8 +6938,7 @@ PMOD_EXPORT void f_strptime (INT32 args)
  *!   characters or the @tt{NUL@} character.
  *!
  *! @seealso
- *!   @[ctime()], @[gmtime()], @[localtime()], @[mktime()], @[strptime()],
- *!   @[Locale.Gettext.setlocale()]
+ *!   @[ctime()], @[gmtime()], @[localtime()], @[mktime()], @[strptime()]
  */
 PMOD_EXPORT void f_strftime (INT32 args)
 {
@@ -6900,6 +6948,7 @@ PMOD_EXPORT void f_strftime (INT32 args)
     check_all_args("strftime", args, BIT_STRING, BIT_MAPPING, 0);
 
     get_tm("strftime", args = unwind_tm(), &date);
+    set_tm_wday_yday(&date);
     pop_n_elems(args);
     if ((TYPEOF(Pike_sp[-1]) != PIKE_T_STRING) ||
         Pike_sp[-1].u.string->size_shift) {

@@ -136,8 +136,7 @@ PIKECLASS TM
      *! See @[predef::strftime()] for details.
      *!
      *! @seealso
-     *!  @[strptime()], @[predef::strftime()], @[predef::strptime()],
-     *!  @[Locale.Gettext.setlocale()]
+     *!  @[strptime()], @[predef::strftime()], @[predef::strptime()]
      */
     PIKEFUN string(1..255) strftime(string(1..255) format)
     {
