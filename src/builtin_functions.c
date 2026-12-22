@@ -4316,10 +4316,14 @@ PMOD_EXPORT void f_canonical_name(INT32 args)
     SIMPLE_WRONG_NUM_ARGS_ERROR("canonical_name", 1);
 
   if ((TYPEOF(Pike_sp[-1]) != PIKE_T_OBJECT) &&
-      (TYPEOF(Pike_sp[-1]) != PIKE_T_PROGRAM))
+      (TYPEOF(Pike_sp[-1]) != PIKE_T_PROGRAM) &&
+      (TYPEOF(Pike_sp[-1]) != PIKE_T_FUNCTION))
     SIMPLE_ARG_TYPE_ERROR("canonical_name", 1, "object|program");
 
   p = program_from_svalue(Pike_sp - 1);
+  if ((TYPEOF(Pike_sp[-1]) == PIKE_T_FUNCTION) && !p)
+    SIMPLE_ARG_TYPE_ERROR("canonical_name", 1, "object|program");
+
   if (p && ((index = FIND_LFUN(p, LFUN__CANONICAL_NAME)) >= 0)) {
     ref = PTR_FROM_INT(p, index);
     if (!ref->inherit_offset && (ref->id_flags & ID_PRIVATE)) {

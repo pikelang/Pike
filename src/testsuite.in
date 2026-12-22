@@ -6717,6 +6717,12 @@ test_any_equal([[
   return ({ canonical_name(Named), canonical_name(Named()),
             canonical_name(Plain) });
 ]], [[({ "Test.Named", "Test.Named", 0 })]])
+// Some program values are represented by PIKE_T_FUNCTION.
+test_any([[
+  return programp(Standards.X509.TBSCertificate) &&
+         !canonical_name(Standards.X509.TBSCertificate) &&
+         !!catch(canonical_name((mixed)(lambda() {})));
+]], 1)
 test_compile_warning([[
   class Public {
     constant _canonical_name = "Test.Public";
