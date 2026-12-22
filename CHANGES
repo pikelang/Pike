@@ -83,6 +83,12 @@ o Gmp.mpf
   Reject integer object exponents that do not fit in a signed C long
   instead of silently truncating them.
 
+o Locale.Gettext
+
+  gettext() now respects the category also when the domain is zero. The
+  types of the functions are more exact, which may cause new warnings
+  with strict types.
+
 o strftime() and strptime()
 
   - strftime() now calculates the weekday and the day of the year from
@@ -158,6 +164,12 @@ o SSL
 
 Deprecated symbols and modules
 ------------------------------
+
+o Locale.Gettext.dgettext() and Locale.Gettext.dcgettext()
+
+  These have been documented as deprecated since Pike 7.3, and now also
+  cause compiler warnings. Use Locale.Gettext.gettext() instead. Note
+  that it takes the message before the domain.
 
 
 Removed features and modules

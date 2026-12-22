@@ -59,9 +59,10 @@
 /******************** PUBLIC FUNCTIONS BELOW THIS LINE */
 
 /*! @decl string(1..255) gettext(string(1..255) msg)
- *! @decl string(1..255) gettext(string(1..255) msg, string(1..255) domain)
- *! @decl string(1..255) gettext(string(1..255) msg, string(1..255) domain, @
- *!                              int category)
+ *! @decl string(1..255) gettext(string(1..255) msg, @
+ *!                              string(1..255)|zero domain)
+ *! @decl string(1..255) gettext(string(1..255) msg, @
+ *!                              string(1..255)|zero domain, int category)
  *!
  *! Translate a message.
  *!
@@ -70,11 +71,11 @@
  *!
  *! @param domain
  *!   Domain within which the message should be translated.
- *!   Defaults to the current domain.
+ *!   Defaults to the current domain, which is also used if it is zero.
  *!
  *! @param category
  *!   Category from which the translation should be taken.
- *!   Defaults to @[LC_MESSAGES]. It is ignored if @[domain] is zero.
+ *!   Defaults to @[LC_MESSAGES].
  *!
  *! @returns
  *!   Returns a translated version of @[msg] within the context
@@ -95,22 +96,22 @@
 void f_gettext(INT32 args)
 {
   const char *domain = NULL, *msg;
-  int cat = 0;
+  int cat = 0, has_cat;
 
   get_all_args(NULL, args, "%c.%C%D", &msg, &domain, &cat);
 
-  if ((cat == LC_ALL) && (args > 2)) {
-    SIMPLE_ARG_ERROR("gettext", 3, "The category must not be LC_ALL.\n");
+  /* NB: LC_ALL and other categories may be zero. */
+  has_cat = (args > 2) && (SUBTYPEOF(Pike_sp[2-args]) == NUMBER_NUMBER);
+
+  if (has_cat && (cat == LC_ALL)) {
+    SIMPLE_ARG_ERROR("gettext", 3, "The category must not be LC_ALL.");
   }
 
-  if (domain) {
-    if (args > 2 && SUBTYPEOF(Pike_sp[2-args]) == NUMBER_NUMBER)
-      push_text(dcgettext(domain, msg, cat));
-    else
-      push_text(dgettext(domain, msg));
-  }
+  /* NB: A NULL domain is the current domain. */
+  if (has_cat)
+    push_text(dcgettext(domain, msg, cat));
   else
-    push_text(gettext(msg));
+    push_text(dgettext(domain, msg));
 
   stack_pop_n_elems_keep_top(args);
 }
@@ -164,7 +165,7 @@ void f_dcgettext(INT32 args)
   get_all_args(NULL, args, "%c%c%d", &domain, &msg, &category);
 
   if ((category == LC_ALL) && (args > 2)) {
-    SIMPLE_ARG_ERROR("dcgettext", 3, "The category must not be LC_ALL.\n");
+    SIMPLE_ARG_ERROR("dcgettext", 3, "The category must not be LC_ALL.");
   }
 
   push_text(dcgettext(domain, msg, category));
@@ -172,7 +173,7 @@ void f_dcgettext(INT32 args)
   stack_pop_n_elems_keep_top(args);
 }
 
-/*! @decl string(1..255) textdomain(void|string(1..255) domain)
+/*! @decl string(1..255) textdomain(void|zero|string(1..255) domain)
  *!
  *! Sets or queries the current domain, i.e. the domain that
  *! @[gettext()] uses when it isn't given one.
@@ -211,7 +212,7 @@ void f_textdomain(INT32 args)
 
 /*! @decl string(1..255)|zero bindtextdomain( @
  *!           string(1..255)|void|zero domainname, @
- *!           string(1..255)|void dirname)
+ *!           string(1..255)|void|zero dirname)
  *!
  *! Sets or queries the directory where the message catalogs of a
  *! domain are found.
@@ -312,7 +313,7 @@ void f_setlocale(INT32 args)
     push_int(1);
 }
 
-/*! @decl mapping localeconv()
+/*! @decl mapping(string:string(8bit)|int) localeconv()
  *!
  *! The localeconv() function returns a mapping with settings for
  *! the current locale. This mapping contains the values
@@ -522,27 +523,36 @@ void f_localeconv(INT32 args)
 /*! @endmodule
  */
 
+/* string(1..255) */
+#define tStrNoNul       tNStr("\010\000\000\000\001\000\000\000\377")
+
 PIKE_MODULE_INIT
 {
-
-/* function(void:string) */
-
+  /* NB: The string arguments may not contain NUL, but are declared as
+   *     string(8bit) since that is the type of most encoded strings.
+   */
   ADD_FUNCTION("gettext", f_gettext,
-	       tFunc(tStr tOr(tStr,tVoid) tOr(tInt,tVoid),tStr),
-	       OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION("setlocale", f_setlocale, tFunc(tInt tStr,tInt),
-	       OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION("dgettext", f_dgettext, tFunc(tStr tStr,tStr),
-	       OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION("dcgettext", f_dcgettext, tFunc(tStr tStr tInt,tStr),
-	       OPT_EXTERNAL_DEPEND);
+               tFunc(tStr8 tOr3(tStr8, tVoid, tZero) tOr(tInt, tVoid),
+                     tStrNoNul),
+               OPT_EXTERNAL_DEPEND);
+  ADD_FUNCTION("setlocale", f_setlocale, tFunc(tInt tStr8, tInt01),
+               OPT_EXTERNAL_DEPEND);
+  ADD_FUNCTION("dgettext", f_dgettext,
+               tDeprecated(tFunc(tStr8 tStr8, tStrNoNul)),
+               OPT_EXTERNAL_DEPEND);
+  ADD_FUNCTION("dcgettext", f_dcgettext,
+               tDeprecated(tFunc(tStr8 tStr8 tInt, tStrNoNul)),
+               OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("bindtextdomain", f_bindtextdomain,
-               tFunc(tOr3(tStr,tVoid,tZero) tOr(tStr,tVoid), tOr(tStr,tZero)),
-	       OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION("textdomain", f_textdomain, tFunc(tOr(tStr, tVoid),tStr),
-	       OPT_EXTERNAL_DEPEND);
-  ADD_FUNCTION("localeconv", f_localeconv, tFunc(tVoid, tMapping),
-	       OPT_EXTERNAL_DEPEND);
+               tFunc(tOr3(tStr8, tVoid, tZero) tOr3(tStr8, tVoid, tZero),
+                     tOr(tStrNoNul, tZero)),
+               OPT_EXTERNAL_DEPEND);
+  ADD_FUNCTION("textdomain", f_textdomain,
+               tFunc(tOr3(tStr8, tVoid, tZero), tStrNoNul),
+               OPT_EXTERNAL_DEPEND);
+  ADD_FUNCTION("localeconv", f_localeconv,
+               tFunc(tNone, tMap(tStr7, tOr(tStr8, tInt))),
+               OPT_EXTERNAL_DEPEND);
 
   add_integer_constant("LC_ALL", LC_ALL, 0);
   add_integer_constant("LC_COLLATE", LC_COLLATE, 0);
