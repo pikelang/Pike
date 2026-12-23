@@ -351,6 +351,7 @@ struct svalue
 #define tStr0 tLStr(tZero, tUnknown)
 #define tStr7 tNStr(tInt7bit)
 #define tStr8 tNStr(tInt8bit)
+#define tStr8NoNul tNStr(tInt8bitNoNul)
 #define tStr16 tNStr(tInt16bit)
 #define tStr32 "\006"
 #define tLStr(LEN, VAL) "\355" LEN VAL
@@ -380,6 +381,7 @@ struct svalue
 #define tInt09 "\010\000\000\000\000\000\000\000\011"
 #define tInt7bit "\010\000\000\000\000\000\000\000\177"
 #define tInt8bit "\010\000\000\000\000\000\000\000\377"
+#define tInt8bitNoNul "\010\000\000\000\001\000\000\000\377"
 #define tInt16bit "\010\000\000\000\000\000\000\377\377"
 #define tIntPos "\010\000\000\000\000\177\377\377\377"
 #define tIntNeg "\010\200\000\000\000\000\000\000\000"

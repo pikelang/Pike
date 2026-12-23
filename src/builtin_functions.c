@@ -11275,9 +11275,9 @@ void init_builtin_efuns(void)
   ADD_EFUN("strptime", f_strptime,
            tFunc(tStr tStr, tOr(tMap(tStr, tInt), tZero)), OPT_TRY_OPTIMIZE);
 
-  /* function(string,mapping(string:int):string) */
+  /* function(string,mapping(string:int):string(1..255)) */
   ADD_EFUN("strftime", f_strftime,
-           tFunc(tStr tMap(tStr,tInt), tStr), OPT_TRY_OPTIMIZE);
+           tFunc(tStr tMap(tStr,tInt), tStr8NoNul), OPT_TRY_OPTIMIZE);
 
   /* function(:void) */
   ADD_EFUN("_verify_internals",f__verify_internals,

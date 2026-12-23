@@ -523,9 +523,6 @@ void f_localeconv(INT32 args)
 /*! @endmodule
  */
 
-/* string(1..255) */
-#define tStrNoNul       tNStr("\010\000\000\000\001\000\000\000\377")
-
 PIKE_MODULE_INIT
 {
   /* NB: The string arguments may not contain NUL, but are declared as
@@ -533,22 +530,22 @@ PIKE_MODULE_INIT
    */
   ADD_FUNCTION("gettext", f_gettext,
                tFunc(tStr8 tOr3(tStr8, tVoid, tZero) tOr(tInt, tVoid),
-                     tStrNoNul),
+                     tStr8NoNul),
                OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("setlocale", f_setlocale, tFunc(tInt tStr8, tInt01),
                OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("dgettext", f_dgettext,
-               tDeprecated(tFunc(tStr8 tStr8, tStrNoNul)),
+               tDeprecated(tFunc(tStr8 tStr8, tStr8NoNul)),
                OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("dcgettext", f_dcgettext,
-               tDeprecated(tFunc(tStr8 tStr8 tInt, tStrNoNul)),
+               tDeprecated(tFunc(tStr8 tStr8 tInt, tStr8NoNul)),
                OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("bindtextdomain", f_bindtextdomain,
                tFunc(tOr3(tStr8, tVoid, tZero) tOr3(tStr8, tVoid, tZero),
-                     tOr(tStrNoNul, tZero)),
+                     tOr(tStr8NoNul, tZero)),
                OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("textdomain", f_textdomain,
-               tFunc(tOr3(tStr8, tVoid, tZero), tStrNoNul),
+               tFunc(tOr3(tStr8, tVoid, tZero), tStr8NoNul),
                OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION("localeconv", f_localeconv,
                tFunc(tNone, tMap(tStr7, tOr(tStr8, tInt))),
