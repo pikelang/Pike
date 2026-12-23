@@ -1803,6 +1803,11 @@ o Gmp
   exact Gmp.mpq object if possible, instead of always giving a float.
   With MPFR, raising it to a Gmp.mpf object gives a Gmp.mpf object.
 
+  Comparisons with a bignum to the left also work like for native
+  integers. Gmp.mpq and Gmp.mpf objects used to be converted to integers,
+  so (1<<70) == Gmp.mpq((1<<71)+1, 2) was true, `==() in other objects
+  wasn't called, and comparing with infinity or NaN caused errors.
+
   The return type of probably_prime_p() now includes 2.
 
   Strings with several signs, e.g. "--5", now cause an error.

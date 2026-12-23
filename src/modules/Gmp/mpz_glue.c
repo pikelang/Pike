@@ -349,7 +349,8 @@ PMOD_EXPORT void ulongest_to_svalue_no_free(struct svalue *sv, UINT64 i)
  *! behave like the operators for native integers: If the other operand is
  *! an object that implements the corresponding reverse operator, e.g.
  *! @[lfun::``-()], that function is called. In particular the result is
- *! a @[Gmp.mpq] object if the other operand is one.
+ *! a @[Gmp.mpq] object if the other operand is one. The same goes for
+ *! comparisons, which thus don't convert the other operand to an integer.
  *! @endclass
  */
 
@@ -1933,13 +1934,73 @@ static void mpzmod_compl(INT32 args)
   PUSH_REDUCED(o);
 }
 
-#define CMPEQU(name,errmsg_name,cmp,default)              \
+/* Bignums must behave like native integers in comparisons too, i.e.
+ * compare floats without converting them to integers, and let other
+ * objects handle the comparison if they can. Gmp.mpz objects on the other
+ * hand convert the argument to an integer.
+ *
+ * lfun is the reverse comparison, i.e. LFUN_GT for `<.
+ *
+ * Returns 1 if the comparison has been handled, in which case the
+ * arguments have been replaced with the result.
+ */
+static int bignum_call_rcmp(INT32 args, int lfun)
+{
+  DECLARE_THIS();
+  struct svalue *arg = sp-args;
+
+  if (THIS_PROGRAM != bignum_program) return 0;
+
+  if (TYPEOF(*arg) == T_FLOAT)
+  {
+    double val = (double)arg->u.float_number;
+    int res = 0;
+
+    /* NB: mpz_cmp_d() supports infinity, but not NaN. */
+    if (!PIKE_ISNAN(val))
+    {
+      int cmp = mpz_cmp_d(THIS, val);
+      res = (lfun == LFUN_GT) ? cmp < 0 : (lfun == LFUN_LT) ? cmp > 0 : !cmp;
+    }
+    pop_n_elems(args);
+    push_int(res);
+    return 1;
+  }
+
+  if (TYPEOF(*arg) == T_OBJECT)
+  {
+    struct object *o = arg->u.object;
+    struct inherit *inh;
+    int fun;
+
+    if (!o->prog || IS_MPZ_OBJ(o)) return 0;
+    inh = o->prog->inherits + SUBTYPEOF(*arg);
+    if ((fun = FIND_LFUN(inh->prog, lfun)) == -1) return 0;
+
+    ref_push_object(THIS_OBJECT);
+    apply_low(o, fun + inh->identifier_level, 1);
+
+    /* NB: Keep UNDEFINED, which means that the values can't be compared. */
+    if (!UNSAFE_IS_ZERO(sp-1))
+    {
+      pop_stack();
+      push_int(1);
+    }
+    stack_pop_n_elems_keep_top(args);
+    return 1;
+  }
+
+  return 0;
+}
+
+#define CMPEQU(name,errmsg_name,cmp,default,LFUN)         \
 static void name(INT32 args)                              \
 {                                                         \
   DECLARE_THIS();                                         \
   INT32 i;                                                \
   MP_INT *arg;                                            \
   if(!args) SIMPLE_WRONG_NUM_ARGS_ERROR (errmsg_name, 1); \
+  if (bignum_call_rcmp(args, LFUN)) return;               \
   if (!(arg = get_mpz(sp-args, 0, NULL, 0, 0)))		  \
     default;                                              \
   else                                                    \
@@ -1960,9 +2021,10 @@ static void name(INT32 args)                              \
  *!   comparison throws an error.
  *!
  *! @note
- *!   @[with] is converted to an integer before the comparison.
+ *!   @[with] is converted to an integer before the comparison, unless
+ *!   this object is a @[bignum], i.e. an ordinary integer.
  */
-CMPEQU(mpzmod_gt, "`>", >, RET_UNDEFINED)
+CMPEQU(mpzmod_gt, "`>", >, RET_UNDEFINED, LFUN_LT)
 
 /*! @decl protected int(0..1) `<(mixed with)
  *!
@@ -1974,9 +2036,10 @@ CMPEQU(mpzmod_gt, "`>", >, RET_UNDEFINED)
  *!   comparison throws an error.
  *!
  *! @note
- *!   @[with] is converted to an integer before the comparison.
+ *!   @[with] is converted to an integer before the comparison, unless
+ *!   this object is a @[bignum], i.e. an ordinary integer.
  */
-CMPEQU(mpzmod_lt, "`<", <, RET_UNDEFINED)
+CMPEQU(mpzmod_lt, "`<", <, RET_UNDEFINED, LFUN_GT)
 
 /*! @decl protected int(0..1) `==(mixed with)
  *!
@@ -1985,9 +2048,10 @@ CMPEQU(mpzmod_lt, "`<", <, RET_UNDEFINED)
  *!
  *! @note
  *!   @[with] is converted to an integer before the comparison, so
- *!   @expr{Gmp.mpz(1) == 1.5@} is true.
+ *!   @expr{Gmp.mpz(1) == 1.5@} is true. That isn't done if this object is
+ *!   a @[bignum], i.e. an ordinary integer.
  */
-CMPEQU(mpzmod_eq, "`==", ==, RET_UNDEFINED)
+CMPEQU(mpzmod_eq, "`==", ==, RET_UNDEFINED, LFUN_EQ)
 
 /*! @decl int(0..2) probably_prime_p(void|int(1..) count)
  *!
