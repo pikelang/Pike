@@ -95,6 +95,25 @@ cond_resolv(Random.Deterministic, [[
   test_eq(Gmp.mpz(4711)->size(256), 2)
   test_eq(Gmp.mpz(4711)->size(-256), 2)
   test_eval_error(Gmp.mpz(4711)->size(100))
+  test_eq(Gmp.mpz(0)->size(), 1)
+  test_eq(Gmp.mpz(0)->size(10), 1)
+  test_eq(Gmp.mpz(-5)->size(), 3)
+  test_eq(Gmp.mpz(999)->size(10), 3)
+  test_eq(Gmp.mpz(1000)->size(10), 4)
+  test_eq(Gmp.mpz(-999)->size(10), 3)
+  test_eq(Gmp.mpz(8)->size(3), 2)
+  test_eq((1<<70)->size(10), 22)
+  test_any([[
+    // The size must be the same as the number of digits.
+    foreach (({ 2, 3, 7, 8, 10, 16, 36, 37, 62 }), int base)
+      foreach (({ 1, 2, 5, 13, 40, 200 }), int exp)
+        foreach (({ -1, 0, 1 }), int diff) {
+          Gmp.mpz val = Gmp.mpz(base)->pow(exp) + diff;
+          if (val->size(base) != sizeof(val->digits(base)))
+            return sprintf("base %d, exp %d, diff %d", base, exp, diff);
+        }
+    return 0;
+  ]], 0)
 
   // cast
   test_eq((int)Gmp.mpz(17),17)
@@ -182,6 +201,21 @@ cond_resolv(Random.Deterministic, [[
   test_eval_error(Gmp.mpz(-3)["``**"](0))
   test_eq(Gmp.mpz(2)["``**"](Gmp.mpq(3, 2)), Gmp.mpz(1))
   test_eq(Gmp.mpz(2)["``**"](Gmp.mpf(1.5)), Gmp.mpz(1))
+
+  // NaN and infinity
+  test_eq(Gmp.mpz(Math.nan), 0)
+  test_eval_error(Gmp.mpz(5) + Math.nan)
+  test_eval_error(Gmp.mpz(5) - Math.inf)
+  test_eval_error(Gmp.mpz(5) % Math.nan)
+  test_eval_error(Gmp.mpz(5) & Math.nan)
+  test_eval_error(Gmp.mpz(5) >> Math.inf)
+  test_eval_error(Gmp.mpz(5) << Math.inf)
+  test_eval_error(Math.nan >> Gmp.mpz(5))
+  test_eval_error(Gmp.mpz(5)->gcd(Math.nan))
+  test_eval_error(Gmp.mpz(5)->invert(Math.nan))
+  test_eval_error(Gmp.mpz(5)->powm(Math.nan, 3))
+  test_eval_error(Gmp.mpz(5)->hamdist(Math.inf))
+  test_eq(Gmp.mpz(0) == Math.nan, 0)
 
   // powm
   test_eq(Gmp.mpz(17)->powm(12,4711),85)
@@ -382,6 +416,25 @@ cond_begin([[ master()->resolv("Gmp.mpq") ]])
   test_false(Gmp.mpq(0))
   test_true(Gmp.mpq(1))
 
+
+  test_eval_error(Gmp.mpq(1, 0))
+  test_eval_error(Gmp.mpq(0, 0))
+  test_eval_error(Gmp.mpq(1, Gmp.mpz(0)))
+  test_eval_error(Gmp.mpq(Math.nan))
+  test_eval_error(Gmp.mpq(Math.inf))
+  test_eval_error(Gmp.mpq(-Math.inf))
+  test_eval_error(Gmp.mpq(1, 2) + Math.nan)
+  test_eval_error(Gmp.mpq(1, 2) < Math.nan)
+  test_eq(Gmp.mpq(0) == Math.nan, 0)
+  test_eval_error(Gmp.mpq(0) ** (-1))
+  test_eval_error(Gmp.mpq(0) ** Gmp.mpq(-1, 2))
+  test_eval_error(0 ** Gmp.mpq(-1, 2))
+  test_eq(Gmp.mpq(0) ** 0, 1)
+  test_eq(Gmp.mpq(-8) ** Gmp.mpq(1, 3), -2)
+  test_eq(Gmp.mpq(9, 4) ** Gmp.mpq(1, 2), Gmp.mpq(3, 2))
+  test_eq(Gmp.mpq(-2, 3) ** Gmp.mpq(2, 1), Gmp.mpq(4, 9))
+  test_true(Float.isnan(Gmp.mpq(-1, 4) ** Gmp.mpq(1, 2)))
+  test_true(floatp(Gmp.mpq(1, 2) ** Gmp.mpq(1, 2)))
 cond_end // Gmp.mpq
 
   cond([[ master()->resolv("Gmp.mpq") ]],
@@ -442,6 +495,55 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
     ]], Gmp.mpf(0.125))
   ]])
 
+
+  test_eq(Gmp.mpf(1.5) + 1, 2.5)
+  test_eq(Gmp.mpf(1.5) + Gmp.mpz(1), 2.5)
+  test_any([[ object a = Gmp.mpf(1.5, 10); a += 1; return a; ]], 2.5)
+  test_any([[
+    object a = Gmp.mpf(1.5, 10), b = a;
+    a += Gmp.mpf(1, 200);
+    return a == 2.5 && b == 1.5;
+  ]], 1)
+  test_eq(Gmp.mpf(1.5)->set_precision(200), 1.5)
+  test_eq(Gmp.mpf(1.5, 200)->set_precision(10), 1.5)
+
+  // NaN, infinity and division by zero must never crash.
+  test_eq(Gmp.mpf(0) == Math.nan, 0)
+  test_eq(Gmp.mpf(1) == Math.nan, 0)
+  test_eq(Gmp.mpf(1) == Math.inf, 0)
+  test_eval_error(Gmp.mpf(1) / 0.0)
+
+  cond_begin([[ Gmp["MPF_IS_IEEE"] ]])
+    test_eq(sprintf("%O", Gmp.mpf(Math.nan)), "Gmp.mpf(nan)")
+    test_eq((string)Gmp.mpf(Math.inf), "inf")
+    test_eq((string)Gmp.mpf(-Math.inf), "-inf")
+    test_eq(Gmp.mpf((string)Gmp.mpf(-Math.inf)), -Math.inf)
+    test_eq(Gmp.mpf(Math.nan) == 1, 0)
+    test_eq(Gmp.mpf(Math.nan) == -1, 0)
+    test_eq(Gmp.mpf(Math.nan) == Gmp.mpf(Math.nan), 0)
+    test_eq(Gmp.mpz(0) == Gmp.mpf(Math.nan), 0)
+    test_eq(Gmp.mpq(0) == Gmp.mpf(Math.nan), 0)
+    test_eq(Gmp.mpf(Math.nan) < 1, 0)
+    test_eq(Gmp.mpf(Math.nan) > -1, 0)
+    test_eq(!Gmp.mpf(Math.nan), 0)
+    test_eq((string)(Gmp.mpf(1) / Gmp.mpf(Math.nan)), "nan")
+    test_eq((string)(1 / Gmp.mpf(Math.nan)), "nan")
+    test_eq((string)(Gmp.mpf(0) ** (-1)), "inf")
+    test_eval_error(Gmp.mpz(5) + Gmp.mpf(Math.nan))
+    test_eval_error(Gmp.mpq(Gmp.mpf(Math.inf)))
+    test_eq(2 ** Gmp.mpf(3), 8)
+    test_eq(2.5 ** Gmp.mpf(2), 6.25)
+    test_eq((2 ** Gmp.mpf(3, 100))->get_precision(), 100)
+  cond_end // MPF_IS_IEEE
+
+  cond_begin([[ !Gmp["MPF_IS_IEEE"] ]])
+    test_eval_error(Gmp.mpf(Math.nan))
+    test_eval_error(Gmp.mpf(Math.inf))
+    test_eval_error(Gmp.mpf(1) + Math.nan)
+    test_eval_error(Gmp.mpf(1) < Math.nan)
+    test_eval_error(Gmp.mpf(0) ** (-1))
+    test_eval_error(2 ** Gmp.mpf(3))
+  cond_end // !MPF_IS_IEEE
 cond_end // Gmp.mpf
 
   define([[mpx_test_cmp]],[[
