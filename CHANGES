@@ -131,6 +131,8 @@ o Gmp.mpz
   is now rounded toward negative infinity, like all other integer
   division. It used to be rounded toward zero.
 
+  The return type of probably_prime_p() now includes 2.
+
   Strings with several signs, e.g. "--5", now cause an error.
 
   size() now returns the exact number of digits for all bases. The
