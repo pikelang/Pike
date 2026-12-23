@@ -67,6 +67,9 @@ o Compiler
     This restores array append optimizations and avoids replacing simple
     array allocation with expensive recursive copies of constants.
 
+  - Division by a constant zero, e.g. 7/0, no longer crashes the compiler
+    after the error has been reported.
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic

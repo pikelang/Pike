@@ -902,6 +902,10 @@ static inline int argument(int offset);
 static inline int argument2(int offset);
 static inline unsigned int check_local_var_flag(int var, int flag);
 
+/* Error from a peep.in rule. Reporting it may compile other code, and thus
+ * call asm_opt() recursively, so that isn't done until asm_opt() is done. */
+static const char *deferred_error = NULL;
+
 #include "peep_engine.c"
 
 #ifndef PEEP_STACK_SIZE
@@ -1246,6 +1250,12 @@ static int asm_opt(void)
     }
   }
 #endif
+
+  if (deferred_error) {
+    const char *msg = deferred_error;
+    deferred_error = NULL;
+    my_yyerror("%s", msg);
+  }
 
   return relabel;
 }
