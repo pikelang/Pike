@@ -83,6 +83,12 @@ o Gmp.mpf
   Reject integer object exponents that do not fit in a signed C long
   instead of silently truncating them.
 
+o Gmp.mpz
+
+  Division of bignums and Gmp.mpz objects with a negative native integer
+  is now rounded toward negative infinity, like all other integer
+  division. It used to be rounded toward zero.
+
 o Locale.Gettext
 
   gettext() now respects the category also when the domain is zero. The
