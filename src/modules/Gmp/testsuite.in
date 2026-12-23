@@ -599,6 +599,18 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_eq(Gmp.mpf(-0x9abcdef, 64) == -0x123456709abcdef, 0)
   test_eq(Gmp.mpf(1, 64) + 0x123456789abcdef, 0x123456789abcdf0)
 
+  // Bignums must behave like native integers.
+  test_eq((1<<70) - Gmp.mpq(1, 2), Gmp.mpq((1<<71) - 1, 2))
+  test_eq(-(1<<70) - Gmp.mpq(1, 2), Gmp.mpq(-(1<<71) - 1, 2))
+  test_eq((1<<70) - Gmp.mpq(1, 2) + Gmp.mpq(1, 2), 1<<70)
+  test_eq((1<<70) - Gmp.mpf(0.5, 100), Gmp.mpq((1<<71) - 1, 2))
+  test_eq((1<<70) - Gmp.mpz(1), (1<<70) - 1)
+  test_eq(predef::`-(1<<70, 1, Gmp.mpq(1, 2), 1), Gmp.mpq((1<<71) - 5, 2))
+  test_any([[
+    class A { protected string ``-(mixed x) { return "a" + x; } };
+    return (1<<70) - A();
+  ]], "a1180591620717411303424")
+
   // Conversion to mpq is exact.
   test_eq(Gmp.mpq(Gmp.mpf(0)), 0)
   test_eq(Gmp.mpq(Gmp.mpf(0.5)), Gmp.mpq(1, 2))

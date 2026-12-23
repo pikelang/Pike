@@ -131,6 +131,11 @@ o Gmp.mpz
   is now rounded toward negative infinity, like all other integer
   division. It used to be rounded toward zero.
 
+  Subtracting an object from a bignum now works like for native integers,
+  i.e. ``-() is called in the object if it exists. The fraction used to
+  be lost for Gmp.mpq and Gmp.mpf objects, and other objects caused
+  errors.
+
   The return type of probably_prime_p() now includes 2.
 
   Strings with several signs, e.g. "--5", now cause an error.

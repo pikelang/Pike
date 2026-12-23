@@ -1403,16 +1403,53 @@ static void mpzmod_gcd(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl protected Gmp.mpz `-(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+/*! @decl protected Gmp.mpz|Gmp.mpq|Gmp.mpf `-(int|float|Gmp.mpz|Gmp.mpq| @
+ *!                                             Gmp.mpf ... x)
  *!
  *! Subtraction. All the arguments are subtracted from this value. Without
  *! arguments the negated value is returned.
+ *!
+ *! If this object is a @[bignum], i.e. an ordinary integer, subtracting a
+ *! @[Gmp.mpq] or @[Gmp.mpf] object gives an object of that type. A
+ *! @[Gmp.mpz] object converts them to integers.
  */
 static void mpzmod_sub(INT32 args)
 {
   DECLARE_THIS();
   INT32 e;
   struct object *res;
+
+  if (THIS_PROGRAM == bignum_program)
+  {
+    /* Behave like native integers, i.e. let other objects handle the
+     * subtraction if they can. Compare with BINFUN2. */
+    for (e = 0; e<args; e++)
+    {
+      struct object *o;
+      struct program *p;
+      int fun;
+
+      if (TYPEOF(sp[e-args]) != T_OBJECT) continue;
+      o = sp[e-args].u.object;
+      if (!o->prog) continue;
+      p = o->prog->inherits[SUBTYPEOF(sp[e-args])].prog;
+      if (p == bignum_program) continue;
+      if ((fun = FIND_LFUN(p, LFUN_RSUBTRACT)) == -1) continue;
+
+      /* Insert this object before the arguments. */
+      memmove(sp+1-args, sp-args, args * sizeof(struct svalue));
+      sp++;
+      args++;
+      SET_SVAL(sp[-args], T_OBJECT, 0, object, THIS_OBJECT);
+      add_ref(THIS_OBJECT);
+      if (args == 2)
+        low_rop(o, fun, 1, args);
+      else
+        /* Subtracts the arguments one at a time. */
+        f_minus(args);
+      return;
+    }
+  }
 
   if (args)
     for (e = 0; e<args; e++)
