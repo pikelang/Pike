@@ -1792,6 +1792,11 @@ o Gmp
   on AMD64. Conversion of signed double-width products now propagates the
   borrow between words and avoids signed negation overflow.
 
+  Subtracting an object from a bignum now works like for native integers,
+  i.e. ``-() is called in the object if it exists. The fraction used to
+  be lost for Gmp.mpq and Gmp.mpf objects, and other objects caused
+  errors.
+
   The return type of probably_prime_p() now includes 2.
 
   Strings with several signs, e.g. "--5", now cause an error.
