@@ -132,7 +132,9 @@ struct object *compilation_environment = NULL;
  *
  * At the end of a first pass, unlink_current_supporter() pops the unit and
  * queues it if necessary. The supplier subsequently calls call_dependants()
- * after its own first pass. That removes each waiting entry, invokes fun,
+ * after its own first pass. Until then, each waiting entry retains its
+ * depends_on back link, even when the supplier is no longer active.
+ * call_dependants() removes each waiting entry, invokes fun,
  * and releases the list's reference to the compiler object. For source
  * compilation, fun is call_delayed_pass2(); decoding supplies its own callback.
  * No dependency link itself owns a reference to the supplier: its active
@@ -336,8 +338,8 @@ void init_supporter(struct Supporter *s,
 
 /* Pop the current first pass. Return nonzero if its remaining work was
  * deferred, in which case the supplier's list takes a reference to self.
- * Back links from our own waiting dependants are cleared because we are no
- * longer an active supplier; their list entries remain for call_dependants().
+ * Keep the back links from our own waiting dependants until call_dependants()
+ * removes them, since compilation can recurse before that happens.
  */
 int unlink_current_supporter(struct Supporter *c)
 {
@@ -348,18 +350,6 @@ int unlink_current_supporter(struct Supporter *c)
 #endif
   debug_malloc_touch(c);
   verify_supporters();
-  if (c->dependants) {
-    struct Supporter *s;
-    for (s = c->dependants; s; s = s->next_dependant) {
-#ifdef PIKE_DEBUG
-      if (s->depends_on != c) Pike_fatal("Dependant does not depend on us.\n");
-#endif
-      /* NB: depends_on may only contain supporters that are
-       *     on the current supporter list.
-       */
-      s->depends_on = NULL;
-    }
-  }
   if(c->depends_on)
   {
 #ifdef PIKE_DEBUG
