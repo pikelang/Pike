@@ -57,6 +57,11 @@ o Image.XPM
 
 o Compiler
 
+  Division of a positive integer with a negative one is now rounded
+  toward negative infinity also in native code on AMD64, e.g. 7/-2 is
+  -4. It used to be rounded toward zero, except in constant expressions
+  and when `/() was called as a function.
+
   Malformed class declarations now report a syntax error instead of
   crashing the compiler.
 
