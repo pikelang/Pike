@@ -6,6 +6,7 @@
 
 #include "module.h"
 #include "gmp_machine.h"
+#include "pike_float.h"
 
 #include "my_gmp.h"
 
@@ -34,6 +35,21 @@ DECLARATIONS
 
 #ifndef CHAR_BITS
 #define CHAR_BITS 8
+#endif
+
+#ifdef USE_MPFR
+/* mpf_set_prec() is mapped to mpfr_set_prec(), which sets the value to NaN. */
+#define CHANGE_PREC(X, PREC)    mpfr_prec_round((X), (PREC), GMP_RNDN)
+/* NB: mpf_sgn() is zero for NaN. */
+#define MPF_IS_ZERO(X)          mpfr_zero_p(X)
+/* NB: mpf_cmp() is zero if any of the operands is NaN. */
+#define MPF_IS_NAN(X)           mpfr_nan_p(X)
+#else
+#define CHANGE_PREC(X, PREC)    mpf_set_prec((X), (PREC))
+#define MPF_IS_ZERO(X)          (!mpf_sgn(X))
+#define MPF_IS_NAN(X)           0
+/* GMP raises SIGFPE for these values. */
+#define UNSUPPORTED_FLOAT(X)    (PIKE_ISNAN(X) || PIKE_ISINF(X))
 #endif
 
 /*! @module Gmp
@@ -70,7 +86,7 @@ DECLARATIONS
  *! limb of the mantissa. But applications shouldn't be concerned by
  *! such details.
  *!
- *! The mantissa in stored in binary, as might be imagined from the
+ *! The mantissa is stored in binary, as might be imagined from the
  *! fact precisions are expressed in bits. One consequence of this is
  *! that decimal fractions like 0.1 cannot be represented exactly. The
  *! same is true of plain IEEE double floats. This makes both highly
@@ -89,8 +105,25 @@ DECLARATIONS
  *! different word size.
  *!
  *! @note
- *!   This class will use mpfr if available, in which case the precision
- *!   will be exact and IEEE rules will be followed.
+ *!   This class will use MPFR if available, in which case the precision
+ *!   will be exact and IEEE rules will be followed. This includes that
+ *!   there are special values for infinity and not-a-number, and that
+ *!   results are rounded to the nearest value rather than truncated. The
+ *!   constant @[MPF_IS_IEEE] can be used to check for this.
+ *!
+ *!   The mathematical functions and constants, such as @[sqrt()],
+ *!   @[log()], @[sin()] and @[pi], are only available with MPFR. They
+ *!   don't throw errors; the result is not-a-number for values that a
+ *!   function isn't defined for, and infinity at its poles.
+ *!
+ *! All functions and operators accept integers, floats and @[Gmp.mpz],
+ *! @[Gmp.mpq] and @[Gmp.mpf] objects as numeric arguments. An error is
+ *! thrown for arguments of any other type, and without MPFR also for
+ *! @expr{float@} arguments that are NaN or infinite. The precision of the
+ *! result of an operator is the highest precision of the operands.
+ *!
+ *! @seealso
+ *!   @[mpz], @[mpq]
  */
 
 /*  id PROG_GMP_MPF_ID; */
@@ -104,6 +137,11 @@ PIKECLASS mpf
     {
       case T_FLOAT:
 	{
+#ifndef USE_MPFR
+          if (UNSUPPORTED_FLOAT(s->u.float_number))
+            Pike_error("NaN and infinity are not supported without "
+                       "the mpfr library.\n");
+#endif
 	  mpf_set_d(tmp, (double) s->u.float_number);
 	  break;
 	}
@@ -146,10 +184,45 @@ PIKECLASS mpf
     }
   }
 
-  /* FIXME: */
-  /*! @decl protected void create(void|int|string|float|object x, @
-   *!                          void|int(0..) precision)
-   *! @decl protected void create(string x, int(0..) precision, int(2..36) base)
+  /*! @decl protected void create()
+   *! @decl protected void create(string|int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x, @
+   *!                             void|int(0..65536) precision)
+   *! @decl protected void create(string x, int(0..65536) precision, @
+   *!                             int(2..36) base)
+   *!
+   *! Create and initialize a @[Gmp.mpf] object.
+   *!
+   *! @param x
+   *!   Initial value. If no value is specified, the object will be
+   *!   initialized to zero. The value is adjusted to the precision of the
+   *!   object.
+   *!
+   *!   A string may contain a sign, a decimal point and an exponent, e.g.
+   *!   @expr{"-1.5e10"@}. As @expr{"e"@} is a digit in bases above 10,
+   *!   @expr{"@@"@} is used to mark the exponent there.
+   *!
+   *! @param precision
+   *!   The precision in bits. At least 2 bits are used, and without MPFR it
+   *!   is rounded up to a whole number of limbs. The default precision is 53
+   *!   bits with MPFR and typically 64 bits without it.
+   *!
+   *! @param base
+   *!   Base the string @[x] is specified in. The default is base 10. With
+   *!   MPFR the prefixes @expr{"0x"@} and @expr{"0b"@} are also
+   *!   recognized when no base is given.
+   *!
+   *! @throws
+   *!   An error is thrown if @[precision] is negative or larger than 65536,
+   *!   if @[base] isn't in the range 2 to 36, if a base is given and @[x]
+   *!   isn't a string, or if @[x] is a wide string. Without MPFR, an error
+   *!   is also thrown if @[x] is a @expr{float@} that is NaN or infinite.
+   *!
+   *! @note
+   *!   No error is thrown for strings that aren't valid numbers. The value of
+   *!   the object shouldn't be relied upon in that case.
+   *!
+   *! @seealso
+   *!   @[set_precision()], @[get_string()]
    */
   PIKEFUN void create(void|string|int|float|object x, void|int UNUSED,
 		      void|int UNUSED)
@@ -200,6 +273,11 @@ PIKECLASS mpf
   }
 
   /*! @decl protected int __hash()
+   *!
+   *! Calculate a hash of the value.
+   *!
+   *! @seealso
+   *!   @[hash_value()]
    */
   PIKEFUN int __hash()
     flags ID_PROTECTED;
@@ -217,7 +295,13 @@ PIKECLASS mpf
       }
     }
 
-  /*! @decl int|object get_int()
+  /*! @decl int get_int()
+   *!
+   *! Returns the value as an integer. It is rounded toward negative infinity
+   *! with MPFR, and truncated toward zero without it.
+   *!
+   *! @seealso
+   *!   @[get_float()]
    */
   PIKEFUN int|object get_int()
     {
@@ -229,24 +313,58 @@ PIKECLASS mpf
 
   /*! @decl float get_float()
    *! Returns the value of the object as a float.
+   *!
+   *! @seealso
+   *!   @[get_int()]
    */
   PIKEFUN float get_float()
     {
       RETURN (FLOAT_TYPE) mpf_get_d(THISMPF);
     }
 
-  /*! @decl string get_string()
+  /*! @decl string(7bit) get_string()
+   *!
+   *! Returns the value as a decimal number with all significant digits.
+   *!
+   *! There is no digit before the decimal point if the integer part is zero,
+   *! e.g. @expr{".5"@}. An exponent is added if the value is very small, or
+   *! if it has more digits before the decimal point than there are
+   *! significant digits, e.g. @expr{"1.5e-10"@}.
+   *!
+   *! With MPFR the special values are returned as @expr{"nan"@},
+   *! @expr{"inf"@} and @expr{"-inf"@}.
+   *!
+   *! @note
+   *!   The number of digits differs depending on whether MPFR is used.
    */
   PIKEFUN string get_string()
     {
       /* Hmm, maybe I should have used a string builder instead? */
       mp_exp_t expptr;
-      char *tmp=mpf_get_str(0, &expptr, 10, 0, THISMPF);
-      ptrdiff_t len = strlen(tmp);
-      struct pike_string *ret=begin_shared_string(len + 32);
-      char *out = (char *)STR0(ret);
-      char *outbase=out;
-      char *in=tmp;
+      char *tmp;
+      ptrdiff_t len;
+      struct pike_string *ret;
+      char *out, *outbase, *in;
+
+#ifdef USE_MPFR
+      if (mpfr_nan_p(THISMPF)) {
+        push_static_text("nan");
+        return;
+      }
+      if (mpfr_inf_p(THISMPF)) {
+        if (mpf_sgn(THISMPF) < 0)
+          push_static_text("-inf");
+        else
+          push_static_text("inf");
+        return;
+      }
+#endif
+
+      tmp = mpf_get_str(0, &expptr, 10, 0, THISMPF);
+      len = strlen(tmp);
+      ret = begin_shared_string(len + 32);
+      out = outbase = (char *)STR0(ret);
+      in = tmp;
       if(in[0]=='-')
       {
 	*(out++)=*(in++);
@@ -291,7 +409,29 @@ PIKECLASS mpf
       RETURN end_and_resize_shared_string(ret, out - outbase);
     }
 
-  /*! @decl protected string|zero _sprintf(int c, mapping flags)
+  /*! @decl protected string|zero _sprintf(int c, mapping(string:mixed) flags)
+   *!
+   *! Used by @[sprintf()] to format the value.
+   *!
+   *! @param c
+   *!   The conversion character:
+   *!   @int
+   *!     @value 'f'
+   *!     @value 'e'
+   *!     @value 'E'
+   *!     @value 'g'
+   *!       The same string as from @[get_string()]. The precision is
+   *!       ignored.
+   *!     @value 'O'
+   *!       The same number on the form @expr{Gmp.mpf(1.5)@}.
+   *!   @endint
+   *!
+   *! @param flags
+   *!   Not used.
+   *!
+   *! @returns
+   *!   Returns the formatted string, or @[UNDEFINED] for any other
+   *!   conversion character.
    */
   PIKEFUN string|zero _sprintf(int c, mapping UNUSED)
     flags ID_PROTECTED;
@@ -345,7 +485,11 @@ PIKECLASS mpf
 
   /*! @decl protected string|int|float cast(string to)
    *! Casts to @expr{"string"@}, @expr{"int"@} or @expr{"float"@}.
-   *! Returns @[UNDEFINED] for any other requested type.
+   *! Returns @[UNDEFINED] for any other requested type, in which case
+   *! the cast throws an error.
+   *!
+   *! @seealso
+   *!   @[get_string()], @[get_int()], @[get_float()]
    */
   PIKEFUN string|int|float cast(string s)
     flags ID_PROTECTED;
@@ -424,6 +568,13 @@ PIKECLASS mpf
 	  break;
 
 	case T_FLOAT:
+#ifndef USE_MPFR
+          if (UNSUPPORTED_FLOAT(s->u.float_number)) {
+            MPF_ERROR("NaN and infinity are not supported without "
+                      "the mpfr library.\n");
+            return 0;
+          }
+#endif
 	  prec=sizeof(s->u.float_number)*CHAR_BITS;
 	  break;
       }
@@ -475,7 +626,9 @@ PIKECLASS mpf
       }
     }
 
-  /*! @decl protected Gmp.mpf `+(int|float|object ... a)
+  /*! @decl protected Gmp.mpf `+(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Addition. Returns the sum of this number and all the arguments.
    */
   PIKEFUN mpf `+(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -489,7 +642,9 @@ PIKECLASS mpf
       RETURN res;
     }
 
-  /*! @decl protected Gmp.mpf ``+(int|float|object ... a)
+  /*! @decl protected Gmp.mpf ``+(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Reverse addition. Same as @[`+()].
    */
   PIKEFUN mpf ``+(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -505,7 +660,11 @@ PIKECLASS mpf
       RETURN res;
     }
 
-  /*! @decl protected Gmp.mpf `+=(int|float|object ... a)
+  /*! @decl protected Gmp.mpf `+=(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Adds all the arguments to this object, which is modified in place and
+   *! returned. Its precision is increased if any of the arguments has a
+   *! higher precision.
    */
   PIKEFUN mpf `+=(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -514,17 +673,24 @@ PIKECLASS mpf
     prec=add_convert_args(args);
     /* NB: mpfr_prec_t is signed and mp_bitcnt_t is unsigned. */
     if(prec > (unsigned long int)mpf_get_prec(THISMPF))
-      mpf_set_prec(THISMPF, prec);
+      CHANGE_PREC(THISMPF, prec);
 
     add_args(THISMPF, args);
 
     REF_RETURN fp->current_object;
   }
 
-  /*! @decl Gmp.mpf set_precision(int(0..) prec)
+  /*! @decl Gmp.mpf set_precision(int(0..65536) prec)
    *! Sets the precision of the current object to be at
-   *! least @[prec] bits. The precision is limited to 64Kb.
+   *! least @[prec] bits. The value is adjusted to the new precision. The precision is limited to 65536 bits, and at
+   *! least 2 bits are used.
    *! The current object will be returned.
+   *!
+   *! @throws
+   *!   An error is thrown if @[prec] is negative or larger than 65536.
+   *!
+   *! @seealso
+   *!   @[get_precision()]
    */
   PIKEFUN mpf set_precision(int(0..) prec)
     {
@@ -534,12 +700,15 @@ PIKECLASS mpf
 	Pike_error("Precision must be less than or equal to 0x10000.\n");
       }
       if (prec < 2) prec = 2;
-      mpf_set_prec(THISMPF, prec);
+      CHANGE_PREC(THISMPF, prec);
       REF_RETURN fp->current_object;
     }
 
   /*! @decl int(0..) get_precision()
    *! Returns the current precision, in bits.
+   *!
+   *! @seealso
+   *!   @[set_precision()]
    */
   PIKEFUN int get_precision() {
     RETURN mpf_get_prec(THISMPF);
@@ -558,7 +727,10 @@ PIKECLASS mpf
       }
     }
 
-  /*! @decl protected Gmp.mpf `*(int|float|object ... a)
+  /*! @decl protected Gmp.mpf `*(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Multiplication. Returns the product of this number and all the
+   *! arguments.
    */
   PIKEFUN mpf `*(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -571,7 +743,9 @@ PIKECLASS mpf
       RETURN res;
     }
 
-  /*! @decl protected Gmp.mpf ``*(int|float|object ... a)
+  /*! @decl protected Gmp.mpf ``*(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Reverse multiplication. Same as @[`*()].
    */
   PIKEFUN mpf ``*(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -599,7 +773,10 @@ PIKECLASS mpf
       }
     }
 
-  /*! @decl protected Gmp.mpf `-(int|float|object ... a)
+  /*! @decl protected Gmp.mpf `-(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Subtraction. All the arguments are subtracted from this number.
+   *! Without arguments the negated number is returned.
    */
   PIKEFUN mpf `-(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -619,7 +796,9 @@ PIKECLASS mpf
       RETURN res;
     }
 
-  /*! @decl protected Gmp.mpf ``-(int|float|object sv)
+  /*! @decl protected Gmp.mpf ``-(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf sv)
+   *!
+   *! Reverse subtraction, i.e. subtracts this number from @[sv].
    */
   PIKEFUN mpf ``-(int|float|object sv)
     flags ID_PROTECTED;
@@ -632,7 +811,12 @@ PIKECLASS mpf
       RETURN res;
     }
 
-  /*! @decl protected Gmp.mpf `/(int|float|object ... a)
+  /*! @decl protected Gmp.mpf `/(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Division. This number is divided with all the arguments.
+   *!
+   *! @throws
+   *!   An error is thrown if any of the arguments is zero, also with MPFR.
    */
   PIKEFUN mpf `/(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -648,7 +832,7 @@ PIKECLASS mpf
 	{
 	  MP_FLT *a=get_mpf(sp+e-args, 1, prec);
 	  tmp=mpf_get_prec(a);
-	  if(!mpf_sgn(a))
+          if(MPF_IS_ZERO(a))
 	    SIMPLE_DIVISION_BY_ZERO_ERROR ("`/");
 	}else{
 	  tmp=sizeof(sp[e-args].u.integer)*CHAR_BITS;
@@ -674,14 +858,19 @@ PIKECLASS mpf
     }
 
   /* Working here */
-  /*! @decl protected Gmp.mpf ``/(int|float|object sv)
+  /*! @decl protected Gmp.mpf ``/(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf sv)
+   *!
+   *! Reverse division, i.e. divides @[sv] with this number.
+   *!
+   *! @throws
+   *!   An error is thrown if this number is zero, also with MPFR.
    */
   PIKEFUN mpf ``/(int|float|object sv)
     flags ID_PROTECTED;
     {
       MP_FLT *a;
       struct object *res = NULL;
-      if(!mpf_sgn(THISMPF))
+      if(MPF_IS_ZERO(THISMPF))
 	SIMPLE_DIVISION_BY_ZERO_ERROR ("``/");
 
       a=get_mpf(sv,1,0);
@@ -699,8 +888,9 @@ PIKECLASS mpf
    */
 
 
-  /* defined as -1-x */
   /*! @decl protected Gmp.mpf `~()
+   *!
+   *! Defined as @expr{-1-x@}.
    */
   PIKEFUN mpf `~()
     flags ID_PROTECTED;
@@ -719,6 +909,12 @@ PIKECLASS mpf
        mpf_cmp_ui(THISMPF, q->u.integer) OP 0)
 
   /*! @decl protected int(0..1) `>(mixed q)
+   *!
+   *! Returns @expr{1@} if this number is greater than @[q], and @expr{0@}
+   *! otherwise.
+   *!
+   *! @throws
+   *!   An error is thrown if @[q] isn't a number.
    */
   PIKEFUN int(0..1) `>(mixed q)
     flags ID_PROTECTED;
@@ -727,6 +923,12 @@ PIKECLASS mpf
     }
 
   /*! @decl protected int(0..1) `<(mixed q)
+   *!
+   *! Returns @expr{1@} if this number is less than @[q], and @expr{0@}
+   *! otherwise.
+   *!
+   *! @throws
+   *!   An error is thrown if @[q] isn't a number.
    */
   PIKEFUN int(0..1) `<(mixed q)
     flags ID_PROTECTED;
@@ -736,19 +938,28 @@ PIKECLASS mpf
 
 
   /*! @decl protected int(0..1) `==(mixed q)
+   *!
+   *! Returns @expr{1@} if this number is equal to @[q], and @expr{0@}
+   *! otherwise. Values that aren't numbers are never equal to it, and
+   *! not-a-number isn't equal to anything.
    */
   PIKEFUN int(0..1) `==(mixed q)
     flags ID_PROTECTED;
   {
     MP_FLT *arg;
+    if (MPF_IS_NAN(THISMPF))
+      RETURN 0;
     /* FIXME: We need separate TOOBIGTEST for *_si and *_ui */
     if(TYPEOF(*q) == T_INT && TOOBIGTEST(0))
       RETURN mpf_cmp_si(THISMPF, q->u.integer) == 0;
     arg=get_mpf(q, 0, 0);
-    RETURN (arg && !mpf_cmp(THISMPF, arg));
+    RETURN (arg && !MPF_IS_NAN(arg) && !mpf_cmp(THISMPF, arg));
   }
 
-  /*! @decl int sgn()
+  /*! @decl int(-1..1) sgn()
+   *!
+   *! Returns the sign of the number, i.e. @expr{1@} for positive numbers,
+   *! @expr{0@} for zero and @expr{-1@} for negative numbers.
    */
   PIKEFUN int sgn()
     {
@@ -756,11 +967,13 @@ PIKECLASS mpf
     }
 
   /*! @decl protected int(0..1) `!()
+   *!
+   *! Returns @expr{1@} if the value is zero, and @expr{0@} otherwise.
    */
   PIKEFUN int `!()
     flags ID_PROTECTED;
     {
-      RETURN !mpf_sgn(THISMPF);
+      RETURN MPF_IS_ZERO(THISMPF);
     }
 
 #ifdef USE_MPFR
@@ -784,58 +997,130 @@ PIKECLASS mpf
     RETURN res;							\
   }
 
-  /*! @decl mpf pow(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf exp)
+  /*! @decl Gmp.mpf sqrt()
    *!
-   *! Returns this number raised to the power of @[exp].
+   *! Returns the square root. The result is not-a-number for negative
+   *! numbers.
    *!
-   *! If Pike was compiled with mpfr support, @[exp] may be any
-   *! @expr{int@}, @expr{float@}, @[Gmp.mpz], @[Gmp.mpq] or @[Gmp.mpf]
-   *! value, including fractional and negative exponents.
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
    *!
-   *! Without mpfr support, @[exp] must have an integer value: an
-   *! @expr{int@}, a @[Gmp.mpz], or an integer-valued @expr{float@}
-   *! (a @[Gmp.mpq] or @[Gmp.mpf] exponent is not supported in this
-   *! case). Negative integer exponents are supported. Integer object
-   *! exponents must fit in a signed C @tt{long@}.
-   */
-
-  /*! @decl mpf sqrt()
+   *! @seealso
+   *!   @[sqr()], @[pow()]
    */
   UNARY_OP(sqrt);
 
-  /*! @decl mpf sqr()
+  /*! @decl Gmp.mpf sqr()
+   *!
+   *! Returns the square, i.e. the number multiplied with itself.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[sqrt()], @[pow()]
    */
   UNARY_OP(sqr);
 
-  /*! @decl mpf log()
+  /*! @decl Gmp.mpf log()
+   *!
+   *! Returns the natural logarithm. The result is not-a-number for
+   *! negative numbers, and negative infinity for zero.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[exp()]
    */
   UNARY_OP(log);
 
-  /*! @decl mpf log2()
+  /*! @decl Gmp.mpf log2()
+   *!
+   *! Returns the base 2 logarithm. The result is not-a-number for
+   *! negative numbers, and negative infinity for zero.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[exp2()]
    */
   UNARY_OP(log2);
 
-  /*! @decl mpf log10()
+  /*! @decl Gmp.mpf log10()
+   *!
+   *! Returns the base 10 logarithm. The result is not-a-number for
+   *! negative numbers, and negative infinity for zero.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[exp10()]
    */
   UNARY_OP(log10);
 
-  /*! @decl mpf exp()
+  /*! @decl Gmp.mpf exp()
+   *!
+   *! Returns the natural exponential, i.e. @expr{e@} raised to the power of
+   *! this number.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[log()]
    */
   UNARY_OP(exp);
 
-  /*! @decl mpf exp2()
+  /*! @decl Gmp.mpf exp2()
+   *!
+   *! Returns 2 raised to the power of this number.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[log2()]
    */
   UNARY_OP(exp2);
 
-  /*! @decl mpf exp10()
+  /*! @decl Gmp.mpf exp10()
+   *!
+   *! Returns 10 raised to the power of this number.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[log10()]
    */
   UNARY_OP(exp10);
 
-  /*! @decl mpf rint()
+  /*! @decl Gmp.mpf rint()
+   *!
+   *! Returns the number rounded to the nearest integer. Numbers halfway
+   *! between two integers are rounded to the even one.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[round()], @[trunc()], @[ceil()], @[floor()]
    */
   UNARY_OP(rint);
 
-  /*! @decl mpf round()
+  /*! @decl Gmp.mpf round()
+   *!
+   *! Returns the number rounded to the nearest integer. Numbers halfway
+   *! between two integers are rounded away from zero.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[rint()], @[trunc()], @[ceil()], @[floor()]
    */
   PIKEFUN mpf round()
   {
@@ -845,7 +1130,15 @@ PIKECLASS mpf
     RETURN res;
   }
 
-  /*! @decl mpf trunc()
+  /*! @decl Gmp.mpf trunc()
+   *!
+   *! Returns the number rounded to an integer toward zero.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[frac()], @[round()], @[ceil()], @[floor()]
    */
   PIKEFUN mpf trunc()
   {
@@ -855,7 +1148,15 @@ PIKECLASS mpf
     RETURN res;
   }
 
-  /*! @decl mpf ceil()
+  /*! @decl Gmp.mpf ceil()
+   *!
+   *! Returns the number rounded up to an integer.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[floor()], @[round()], @[trunc()]
    */
   PIKEFUN mpf ceil()
   {
@@ -865,7 +1166,15 @@ PIKECLASS mpf
     RETURN res;
   }
 
-  /*! @decl mpf floor()
+  /*! @decl Gmp.mpf floor()
+   *!
+   *! Returns the number rounded down to an integer.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[ceil()], @[round()], @[trunc()]
    */
   PIKEFUN mpf floor()
   {
@@ -875,31 +1184,254 @@ PIKECLASS mpf
     RETURN res;
   }
 
-  /*! @decl mpf frac()
+  /*! @decl Gmp.mpf frac()
+   *!
+   *! Returns the fractional part, with the same sign as the number.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[trunc()]
    */
   UNARY_OP(frac);
 
+  /*! @decl Gmp.mpf atanh()
+   *!
+   *! Returns the inverse hyperbolic tangent. The result is not-a-number for
+   *! numbers outside the range -1 to 1, and infinity at its ends.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[tanh()]
+   */
   UNARY_OP(atanh);
+
+  /*! @decl Gmp.mpf acosh()
+   *!
+   *! Returns the inverse hyperbolic cosine. The result is not-a-number for
+   *! numbers less than 1.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[cosh()]
+   */
   UNARY_OP(acosh);
+
+  /*! @decl Gmp.mpf asinh()
+   *!
+   *! Returns the inverse hyperbolic sine.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[sinh()]
+   */
   UNARY_OP(asinh);
+
+  /*! @decl Gmp.mpf cosh()
+   *!
+   *! Returns the hyperbolic cosine.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[acosh()]
+   */
   UNARY_OP(cosh);
+
+  /*! @decl Gmp.mpf sinh()
+   *!
+   *! Returns the hyperbolic sine.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[asinh()]
+   */
   UNARY_OP(sinh);
+
+  /*! @decl Gmp.mpf tanh()
+   *!
+   *! Returns the hyperbolic tangent.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[atanh()]
+   */
   UNARY_OP(tanh);
+
+  /*! @decl Gmp.mpf sech()
+   *!
+   *! Returns the hyperbolic secant. It is the inverted value of
+   *! @[cosh()].
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[cosh()]
+   */
   UNARY_OP(sech);
+
+  /*! @decl Gmp.mpf csch()
+   *!
+   *! Returns the hyperbolic cosecant. It is the inverted value of
+   *! @[sinh()].
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[sinh()]
+   */
   UNARY_OP(csch);
+
+  /*! @decl Gmp.mpf coth()
+   *!
+   *! Returns the hyperbolic cotangent. It is the inverted value of
+   *! @[tanh()].
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[tanh()]
+   */
   UNARY_OP(coth);
 
+  /*! @decl Gmp.mpf acos()
+   *!
+   *! Returns the arc cosine in radians, in the range @expr{0@} to
+   *! @expr{pi@}. The result is not-a-number for numbers outside the range
+   *! -1 to 1.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[cos()]
+   */
   UNARY_OP(acos);
+
+  /*! @decl Gmp.mpf asin()
+   *!
+   *! Returns the arc sine in radians, in the range @expr{-pi/2@} to
+   *! @expr{pi/2@}. The result is not-a-number for numbers outside the range
+   *! -1 to 1.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[sin()]
+   */
   UNARY_OP(asin);
+
+  /*! @decl Gmp.mpf atan()
+   *!
+   *! Returns the arc tangent in radians, in the range @expr{-pi/2@} to
+   *! @expr{pi/2@}.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[tan()]
+   */
   UNARY_OP(atan);
+
+  /*! @decl Gmp.mpf sin()
+   *!
+   *! Returns the sine of the number, which is an angle in radians.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[asin()]
+   */
   UNARY_OP(sin);
+
+  /*! @decl Gmp.mpf cos()
+   *!
+   *! Returns the cosine of the number, which is an angle in radians.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[acos()]
+   */
   UNARY_OP(cos);
+
+  /*! @decl Gmp.mpf tan()
+   *!
+   *! Returns the tangent of the number, which is an angle in radians.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[atan()]
+   */
   UNARY_OP(tan);
+
+  /*! @decl Gmp.mpf sec()
+   *!
+   *! Returns the secant of the number, which is an angle in radians.
+   *! It is the inverted value of @[cos()].
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[cos()]
+   */
   UNARY_OP(sec);
+
+  /*! @decl Gmp.mpf csc()
+   *!
+   *! Returns the cosecant of the number, which is an angle in radians.
+   *! It is the inverted value of @[sin()].
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[sin()]
+   */
   UNARY_OP(csc);
+
+  /*! @decl Gmp.mpf cot()
+   *!
+   *! Returns the cotangent of the number, which is an angle in radians.
+   *! It is the inverted value of @[tan()].
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
+   *!
+   *! @seealso
+   *!   @[tan()]
+   */
   UNARY_OP(cot);
 
-  /*! @decl mpf pi
+  /*! @decl Gmp.mpf pi
+   *!
+   *! The constant pi, 3.14159..., with the same precision as this object.
+   *! The value of the object isn't used.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
    */
   PIKEFUN mpf `pi()
   {
@@ -909,7 +1441,13 @@ PIKECLASS mpf
     RETURN res;
   }
 
-  /*! @decl mpf ln2
+  /*! @decl Gmp.mpf ln2
+   *!
+   *! The natural logarithm of 2, 0.69314..., with the same
+   *! precision as this object. The value of the object isn't used.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
    */
   PIKEFUN mpf `ln2()
   {
@@ -919,7 +1457,13 @@ PIKECLASS mpf
     RETURN res;
   }
 
-  /*! @decl mpf euler
+  /*! @decl Gmp.mpf euler
+   *!
+   *! The Euler-Mascheroni constant, 0.57721..., with the same
+   *! precision as this object. The value of the object isn't used.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
    */
   PIKEFUN mpf `euler()
   {
@@ -929,7 +1473,13 @@ PIKECLASS mpf
     RETURN res;
   }
 
-  /*! @decl mpf catalan
+  /*! @decl Gmp.mpf catalan
+   *!
+   *! Catalan's constant, 0.91596..., with the same precision as this object.
+   *! The value of the object isn't used.
+   *!
+   *! @note
+   *!   Only available if Pike was compiled with MPFR support.
    */
   PIKEFUN mpf `catalan()
   {
@@ -941,6 +1491,27 @@ PIKECLASS mpf
 #endif /* USE_MPFR */
 
 
+  /*! @decl Gmp.mpf pow(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf exp)
+   *! @decl Gmp.mpf `**(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf exp)
+   *!
+   *! Returns this number raised to the power of @[exp].
+   *!
+   *! If Pike was compiled with MPFR support, @[exp] may be any
+   *! @expr{int@}, @expr{float@}, @[Gmp.mpz], @[Gmp.mpq] or @[Gmp.mpf]
+   *! value, including fractional and negative exponents.
+   *!
+   *! Without MPFR support, @[exp] must have an integer value: an
+   *! @expr{int@}, a @[Gmp.mpz], or an integer-valued @expr{float@}
+   *! (a @[Gmp.mpq] or @[Gmp.mpf] exponent is not supported in this
+   *! case). Negative integer exponents are supported. Integer object
+   *! exponents must fit in a signed C @tt{long@}.
+   *!
+   *! @throws
+   *!   Without MPFR support, an error is thrown if @[exp] is of an
+   *!   unsupported type, has a fraction or is out of range, or if zero is
+   *!   raised to a negative exponent. With MPFR support the result is
+   *!   infinity in the latter case.
+   */
   PIKEFUN mpf pow(int|float|object arg)
   {
     struct object *res = NULL;
@@ -996,6 +1567,12 @@ PIKECLASS mpf
 
     if( ai < 0 )
     {
+      /* GMP raises SIGFPE for division by zero. */
+      if( MPF_IS_ZERO(THISMPF) )
+      {
+        free_object(res);
+        SIMPLE_DIVISION_BY_ZERO_ERROR ("pow");
+      }
       mpf_pow_ui( a, THISMPF, 0UL - (unsigned long)ai );
       mpf_ui_div( a, 1, a );
     }
@@ -1010,15 +1587,23 @@ PIKECLASS mpf
       f_mpf_pow(args);
   }
 
+  /*! @decl Gmp.mpf ``**(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+   *!
+   *! Returns @[x] raised to the power of this number.
+   *!
+   *! @throws
+   *!   An error is thrown if Pike was compiled without MPFR support, as
+   *!   @[Gmp.mpf] exponents aren't supported in that case.
+   *!
+   *! @seealso
+   *!   @[pow()]
+   */
   PIKEFUN mpf ``**(int|float|object arg)
   {
-    struct object *res;
-    MP_FLT *a = get_mpf(arg,1,0);
-    res = get_mpf_with_prec(mpf_get_prec(THISMPF));
-    /* a->pow(this); */
+    get_mpf(arg,1,0);
+    /* arg->pow(this); */
     ref_push_object(Pike_fp->current_object);
-    apply(res, "`**", 1 );
-    free_object(res);
+    apply_lfun(arg->u.object, LFUN_POW, 1);
   }
 
 
@@ -1042,6 +1627,12 @@ PIKECLASS mpf
 }
 
 /*! @endclass
+ */
+
+/*! @decl constant int(1..1) MPF_IS_IEEE
+ *!
+ *! Constant indicating that @[mpf] is implemented with MPFR, and thus
+ *! follows the IEEE rules. It is missing if that isn't the case.
  */
 
 /*! @endmodule

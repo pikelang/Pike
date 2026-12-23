@@ -327,7 +327,7 @@ PMOD_EXPORT void ulongest_to_svalue_no_free(struct svalue *sv, UINT64 i)
  *! operating on signed integers, rational numbers, and floating point
  *! numbers. There is no practical limit to the precision except the
  *! ones implied by the available memory in the machine GMP runs on.
- *! @url{http://www.swox.com/gmp/@}
+ *! @url{https://gmplib.org/@}
  */
 
 /*! @class bignum
@@ -354,6 +354,16 @@ PMOD_EXPORT void ulongest_to_svalue_no_free(struct svalue *sv, UINT64 i)
  *! available "in" normal integers. For instance, to calculate the
  *! greatest common divisor between @expr{51@} and @expr{85@}, you can
  *! do @expr{51->gcd(85)@}.
+ *!
+ *! Unless otherwise noted, all functions and operators accept integers,
+ *! floats and @[Gmp.mpz], @[Gmp.mpq] and @[Gmp.mpf] objects as numeric
+ *! arguments. They are converted to integers in the same way as in
+ *! @[create()], i.e. any fraction is discarded before the calculation.
+ *! An error is thrown for arguments of any other type, and for NaN and
+ *! infinite values.
+ *!
+ *! @seealso
+ *!   @[bignum], @[smpz], @[mpq], @[mpf]
  */
 
 void get_mpz_from_digits(MP_INT *tmp,
@@ -416,6 +426,10 @@ void get_mpz_from_digits(MP_INT *tmp,
   }
 }
 
+/* Returns 0 if the value can't be converted. This is always the case for
+ * NaN and infinity. Other unsupported values cause an error if
+ * throw_error is set.
+ */
 int get_new_mpz(MP_INT *tmp, struct svalue *s,
 		int throw_error, const char *arg_func, int arg, int args)
 {
@@ -452,6 +466,9 @@ int get_new_mpz(MP_INT *tmp, struct svalue *s,
 
     if(s->u.object->prog == mpf_program)
     {
+#ifdef USE_MPFR
+      if (!mpfr_number_p(OBTOMPF(s->u.object))) return 0;
+#endif
       mpz_set_f(tmp, OBTOMPF(s->u.object));
       break;
     }
@@ -520,7 +537,10 @@ PMOD_EXPORT struct object *create_double_bignum( INT_TYPE low, INT_TYPE high )
   return res;
 }
 
-/* Converts an svalue, located on the stack, to an mpz object */
+/* Converts an svalue, located on the stack, to an mpz object.
+ *
+ * Never returns NULL if throw_error is set.
+ */
 MP_INT *debug_get_mpz(struct svalue *s,
 		      int throw_error, const char *arg_func, int arg, int args)
 {
@@ -536,14 +556,17 @@ MP_INT *debug_get_mpz(struct svalue *s,
   else {
     UNSET_ONERROR (uwp);
     free_object (o);
+    if (throw_error)
+      SIMPLE_ARG_ERROR (arg_func, arg, "Cannot convert NaN or infinity "
+                        "to an integer.");
     return NULL;
   }
 }
 
-/*! @decl void create()
- *! @decl void create(string|int|float|object value)
- *! @decl void create(string value, @
- *!                   int(2..62)|int(256..256)|int(-256..-256) base)
+/*! @decl protected void create()
+ *! @decl protected void create(string|int|float|object value)
+ *! @decl protected void create(string value, @
+ *!                             int(2..62)|int(256..256)|int(-256..-256) base)
  *!
  *!   Create and initialize a @[Gmp.mpz] object.
  *!
@@ -551,30 +574,59 @@ MP_INT *debug_get_mpz(struct svalue *s,
  *!   Initial value. If no value is specified, the object will be initialized
  *!   to zero.
  *!
+ *!   A @expr{float@} or @[Gmp.mpq] value is truncated toward zero. So is a
+ *!   @[Gmp.mpf] value, except that it is rounded toward negative infinity
+ *!   if Pike was compiled with MPFR support. NaN and infinite values give
+ *!   zero.
+ *!
  *! @param base
- *!   Base the value is specified in. The default base is base 10. The
- *!   base can be either a value in the range @tt{[2..36]@}
- *!   (inclusive), in which case the numbers are taken from the ASCII
- *!   range @tt{0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ@}
- *!   (case-insensitive), in the range @tt{[37..62]@} (inclusive), in
- *!   which case the ASCII range will be case sensitive, or either of
- *!   the values @expr{256@} or @expr{-256@}, in which case @[value]
- *!   is taken to be the unsigned binary representation in network
- *!   byte order or reversed byte order respectively.
+ *!   Base the value is specified in. The base can be either a value in
+ *!   the range @tt{[2..36]@} (inclusive), in which case the digits are
+ *!   taken from the ASCII range
+ *!   @tt{0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ@} (case-insensitive), in
+ *!   the range @tt{[37..62]@} (inclusive), in which case the upper case
+ *!   letters have the values 10 to 35 and the lower case letters the
+ *!   values 36 to 61, or either of the values @expr{256@} or
+ *!   @expr{-256@}, in which case @[value] is taken to be the unsigned
+ *!   binary representation in network byte order or reversed byte order
+ *!   respectively.
  *!
  *!   Values in base @tt{[2..62]@} can be prefixed with @expr{"+"@} or
- *!   @expr{"-"@}. If no base is given, values prefixed with
- *!   @expr{"0b"@} or @expr{"0B"@} will be interpreted as binary.
- *!   Values prefixed with @expr{"0x"@} or @expr{"0X"@} will be
- *!   interpreted as hexadecimal. Values prefixed with @expr{"0"@}
- *!   will be interpreted as octal.
+ *!   @expr{"-"@}, and white space in them is ignored.
+ *!
+ *!   If no base is given, it is selected by the prefix of the value
+ *!   (after any sign):
+ *!   @string
+ *!     @value "0b"
+ *!     @value "0B"
+ *!       Binary.
+ *!     @value "0x"
+ *!     @value "0X"
+ *!       Hexadecimal.
+ *!     @value "0"
+ *!       Octal.
+ *!   @endstring
+ *!   Values without any of these prefixes are decimal.
+ *!
+ *! @throws
+ *!   An error is thrown if @[value] is a string that is empty, wide or
+ *!   contains characters that aren't digits in the selected base, if
+ *!   @[value] is an object that isn't a number, or if @[base] is invalid.
  *!
  *! @note
  *!   Leading zeroes in @[value] are not significant when a base is
  *!   explicitly given. In particular leading NUL characters are not
  *!   preserved in the base 256 modes.
  *!
- *!   Before GMP 5.0 only bases 2-36 and 256 were supported.
+ *! @note
+ *!   If @[value] is marked as secure (see @[String.secure()]) the memory
+ *!   used by the object is cleared when the object is destructed.
+ *!
+ *! @note
+ *!   Before GMP 5.0 the bases 37 to 62 were not supported.
+ *!
+ *! @seealso
+ *!   @[digits()]
  */
 static void mpzmod_create(INT32 args)
 {
@@ -616,7 +668,7 @@ static void mpzmod_create(INT32 args)
   pop_n_elems(args);
 }
 
-/*! @decl int __hash()
+/*! @decl protected int __hash()
  *!
  *!   Calculate a hash of the value.
  *!
@@ -701,8 +753,13 @@ struct pike_string *low_get_mpz_digits(MP_INT *mpz, int base)
   return s;
 }
 
-/*! @decl string encode_json()
- *!  Casts the object to a string.
+/*! @decl string(7bit) encode_json()
+ *!
+ *! Returns the value as a decimal string, which is also its JSON
+ *! representation. Any arguments are ignored.
+ *!
+ *! @seealso
+ *!   @[Standards.JSON.encode()]
  */
 static void mpzmod_encode_json(INT32 args)
 {
@@ -711,17 +768,29 @@ static void mpzmod_encode_json(INT32 args)
   push_string(low_get_mpz_digits(THIS, 10));
 }
 
-/*! @decl string digits(void|int(2..62)|int(256..256)|int(-256..-256) base)
+/*! @decl string(8bit) digits(void|int(2..62)|int(256..256)| @
+ *!                            int(-256..-256) base)
  *!
  *! Convert this mpz object to a string. If a @[base] is given the
  *! number will be represented in that base. Valid bases are 2-62 and
  *! @expr{256@} and @expr{-256@}. The default base is 10.
  *!
+ *! Lower case letters are used for the digits above 9 in the bases 11 to
+ *! 36. The bases 37 to 62 use the upper case letters for the values 10 to
+ *! 35, and the lower case letters for the values 36 to 61. The bases
+ *! @expr{256@} and @expr{-256@} give the binary representation in network
+ *! byte order and reversed byte order respectively.
+ *!
+ *! @throws
+ *!   An error is thrown if @[base] is invalid, or if the value is
+ *!   negative and @[base] is @expr{256@} or @expr{-256@}.
+ *!
  *! @note
  *!   The bases 37 to 62 are not available when compiled with GMP
  *!   earlier than version 5.
+ *!
  *! @seealso
- *!   @[cast]
+ *!   @[create()], @[size()], @[cast()]
  */
 static void mpzmod_digits(INT32 args)
 {
@@ -746,7 +815,46 @@ static void mpzmod_digits(INT32 args)
   push_string(s);
 }
 
-/*! @decl string _sprintf(int ind, mapping opt)
+/*! @decl protected string|zero _sprintf(int c, mapping(string:mixed) flags)
+ *!
+ *! Used by @[sprintf()] to format the value.
+ *!
+ *! @param c
+ *!   The conversion character:
+ *!   @int
+ *!     @value 'd'
+ *!     @value 'u'
+ *!       Signed decimal integer.
+ *!     @value 'x'
+ *!     @value 'X'
+ *!       Hexadecimal integer with lower or upper case letters.
+ *!     @value 'o'
+ *!       Octal integer.
+ *!     @value 'b'
+ *!       Binary integer.
+ *!     @value 'c'
+ *!       Without a width, the character with this value. Otherwise a string
+ *!       with the binary representation, in two's complement, padded or cut
+ *!       to the width. It is in network byte order, or in reversed byte
+ *!       order with the @expr{"-"@} flag.
+ *!     @value 'O'
+ *!       The decimal value, on the form @expr{Gmp.mpz(4711)@} if this is
+ *!       a @[Gmp.mpz] object.
+ *!     @value 't'
+ *!       The string @expr{"object"@}, or @expr{"int"@} for @[bignum].
+ *!   @endint
+ *!   If a precision is given for @expr{'x'@}, @expr{'X'@}, @expr{'o'@} or
+ *!   @expr{'b'@}, only that number of the least significant digits is
+ *!   used, and negative numbers are given in two's complement.
+ *!
+ *! @returns
+ *!   Returns the formatted string, or @[UNDEFINED] for any other
+ *!   conversion character.
+ *!
+ *! @throws
+ *!   An error is thrown if the fields @expr{"precision"@},
+ *!   @expr{"width"@} or @expr{"flag_left"@} in @[flags] have values that
+ *!   aren't integers.
  */
 static void mpzmod__sprintf(INT32 args)
 {
@@ -929,7 +1037,10 @@ static void mpzmod__sprintf(INT32 args)
     push_undefined();
 }
 
-/* protected int(0..1) _is_type(string type)
+/*! @decl protected int(0..1) _is_type(string type)
+ *!
+ *! Returns @expr{1@} if @[type] is @expr{"int"@}, and @expr{0@}
+ *! otherwise. This makes @[intp()] return true for the object.
  */
 static void mpzmod__is_type(INT32 UNUSED(args))
 {
@@ -939,10 +1050,20 @@ static void mpzmod__is_type(INT32 UNUSED(args))
     push_int( is_int );
 }
 
-/*! @decl int(0..) size(void|int base)
+/*! @decl int(1..) size(void|int(2..62)|int(256..256)|int(-256..-256) base)
  *!
- *! Return how long this mpz would be represented in the specified
- *! @[base]. The default base is 2.
+ *! Return how many digits are needed to represent this mpz in the
+ *! specified @[base]. The default base is 2, i.e. the number of bits is
+ *! returned. The number of bytes is returned for the bases @expr{256@}
+ *! and @expr{-256@}.
+ *!
+ *! The sign is not counted. The size of zero is 1.
+ *!
+ *! @throws
+ *!   An error is thrown if @[base] is invalid.
+ *!
+ *! @seealso
+ *!   @[digits()]
  */
 static void mpzmod_size(INT32 args)
 {
@@ -966,13 +1087,37 @@ static void mpzmod_size(INT32 args)
   if (base == 256 || base == -256)
     push_int((mpz_sizeinbase(THIS, 2) + 7) / 8);
   else
-    push_int(mpz_sizeinbase(THIS, base));
+  {
+    size_t size = mpz_sizeinbase(THIS, base);
+
+    if ((base & (base - 1)) && (size > 1))
+    {
+      /* mpz_sizeinbase() is only exact for bases that are a power of
+       * two. For other bases the result may be one too large. */
+      mpz_t limit;
+      mpz_init(limit);
+      mpz_ui_pow_ui(limit, base, size - 1);
+      if (mpz_cmpabs(THIS, limit) < 0)
+        size--;
+      mpz_clear(limit);
+    }
+    push_int(size);
+  }
 }
 
-/*! @decl string|int|float cast(string type)
+/*! @decl protected string|int|float cast(string type)
  *!
- *! Cast this mpz object to another type. Allowed types are string,
- *! int and float.
+ *! Cast this mpz object to another type. Allowed types are
+ *! @expr{"string"@}, @expr{"int"@} and @expr{"float"@}. Casting to string
+ *! gives the decimal representation. Casting to float gives the value
+ *! truncated toward zero to the precision of the float.
+ *!
+ *! @returns
+ *!   Returns @[UNDEFINED] for any other type, in which case the cast
+ *!   throws an error.
+ *!
+ *! @seealso
+ *!   @[digits()]
  */
 static void mpzmod_cast(INT32 args)
 {
@@ -1138,6 +1283,15 @@ static void PIKE_CONCAT(name,_rhs)(INT32 args)				\
 
 #define STRINGCONV(X) X
 
+/*! @decl protected Gmp.mpz|float|string `+=(int|float|Gmp.mpz|Gmp.mpq| @
+ *!                                              Gmp.mpf|string x)
+ *!
+ *! Adds @[x] to this object, which is modified in place.
+ *!
+ *! If this object is a @[bignum], @[x] may also be a string, and a
+ *! @expr{float@} or string @[x] is handled like in @[`+()], leaving the
+ *! object unmodified.
+ */
 static void mpzmod_add_eq(INT32 args)
 {
   DECLARE_THIS();
@@ -1175,25 +1329,46 @@ static void mpzmod_add_eq(INT32 args)
   PUSH_REDUCED(THIS_OBJECT);
 }
 
-/*! @decl Gmp.mpz `+(int|float|Gmp.mpz x)
- */
-/*! @decl Gmp.mpz ``+(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz|float|string `+(int|float|Gmp.mpz|Gmp.mpq| @
+ *!                                             Gmp.mpf|string ... x)
+ *! @decl protected Gmp.mpz|float|string ``+(int|float|Gmp.mpz|Gmp.mpq| @
+ *!                                              Gmp.mpf|string ... x)
+ *!
+ *! Addition.
+ *!
+ *! If this object is a @[bignum], i.e. an ordinary integer, adding a
+ *! @expr{float@} gives a @expr{float@} and adding a string concatenates
+ *! the decimal representation and the string. A @[Gmp.mpz] object
+ *! converts floats to integers, and doesn't accept strings.
+ *!
+ *! @note
+ *!   Since the arguments are converted to integers,
+ *!   @expr{Gmp.mpz(1) + 1.5@} is @expr{2@}.
  */
 BINFUN2(mpzmod_add, "+", mpz_add, +, f_add, ADD)
 
 #undef STRINGCONV
 #define STRINGCONV(X)
 
-/*! @decl Gmp.mpz `*(int|float|Gmp.mpz x)
- */
-/*! @decl Gmp.mpz ``*(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz|float `*(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *! @decl protected Gmp.mpz|float ``*(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *!
+ *! Multiplication.
+ *!
+ *! If this object is a @[bignum], i.e. an ordinary integer, multiplying
+ *! with a @expr{float@} gives a @expr{float@}. A @[Gmp.mpz] object
+ *! converts floats to integers.
  */
 BINFUN2(mpzmod_mul, "*", mpz_mul, *, f_multiply, MULTIPLY)
 
-/*! @decl Gmp.mpz gcd(object|int|float|string ... args)
+/*! @decl Gmp.mpz gcd(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... args)
  *!
  *! Return the greatest common divisor between this mpz object and
- *! all the arguments.
+ *! all the arguments. The result is never negative if there are any
+ *! arguments. Without arguments the value of this object is returned.
+ *!
+ *! @seealso
+ *!   @[gcdext()], @[gcdext2()]
  */
 static void mpzmod_gcd(INT32 args)
 {
@@ -1215,7 +1390,10 @@ static void mpzmod_gcd(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz `-(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz `-(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *!
+ *! Subtraction. All the arguments are subtracted from this value. Without
+ *! arguments the negated value is returned.
  */
 static void mpzmod_sub(INT32 args)
 {
@@ -1242,7 +1420,9 @@ static void mpzmod_sub(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz ``-(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz ``-(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Reverse subtraction, i.e. subtracts this value from @[x].
  */
 static void mpzmod_rsub(INT32 args)
 {
@@ -1259,7 +1439,20 @@ static void mpzmod_rsub(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz `/(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz|Gmp.mpq|Gmp.mpf|float @
+ *!   `/(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Division.
+ *!
+ *! The result is an integer, rounded toward negative infinity, if @[x] is
+ *! an integer. If @[x] is a @expr{float@}, @[Gmp.mpq] or @[Gmp.mpf] the
+ *! result has the same type as @[x].
+ *!
+ *! @throws
+ *!   An error is thrown if @[x] is zero, unless it is a @expr{float@}.
+ *!
+ *! @seealso
+ *!   @[`%()]
  */
 static void mpzmod_div(INT32 args)
 {
@@ -1341,7 +1534,15 @@ static void mpzmod_div(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz ``/(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz|float ``/(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Reverse division, i.e. divides @[x] with this value.
+ *!
+ *! The result is a @expr{float@} if @[x] is a @expr{float@}. Otherwise
+ *! it is an integer, rounded toward negative infinity.
+ *!
+ *! @throws
+ *!   An error is thrown if this value is zero.
  */
 static void mpzmod_rdiv(INT32 args)
 {
@@ -1370,7 +1571,16 @@ static void mpzmod_rdiv(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz `%(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz `%(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Modulo. The result has the same sign as @[x], or is zero.
+ *!
+ *! @throws
+ *!   An error is thrown if @[x] is zero after the conversion to an
+ *!   integer.
+ *!
+ *! @seealso
+ *!   @[`/()]
  */
 static void mpzmod_mod(INT32 args)
 {
@@ -1391,7 +1601,13 @@ static void mpzmod_mod(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz ``%(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz ``%(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Reverse modulo, i.e. @[x] modulo this value. The result has the same
+ *! sign as this value, or is zero.
+ *!
+ *! @throws
+ *!   An error is thrown if this value is zero.
  */
 static void mpzmod_rmod(INT32 args)
 {
@@ -1413,12 +1629,12 @@ static void mpzmod_rmod(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl array(Gmp.mpz) gcdext(int|float|Gmp.mpz x)
+/*! @decl array(Gmp.mpz) gcdext(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
  *!
  *! Compute the greatest common divisor between this mpz object and
  *! @[x]. An array @expr{({g,s,t})@} is returned where @expr{g@} is
  *! the greatest common divisor, and @expr{s@} and @expr{t@} are the
- *! coefficients that satisfies
+ *! coefficients that satisfy
  *!
  *! @code
  *!                this * s + @[x] * t = g
@@ -1448,7 +1664,7 @@ static void mpzmod_gcdext(INT32 args)
   f_aggregate(3);
 }
 
-/*! @decl array(Gmp.mpz) gcdext2(int|float|Gmp.mpz x)
+/*! @decl array(Gmp.mpz) gcdext2(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
  *!
  *! Compute the greatest common divisor between this mpz object and
  *! @[x]. An array @expr{({g,s})@} is returned where @expr{g@} is the
@@ -1484,13 +1700,18 @@ static void mpzmod_gcdext2(INT32 args)
   f_aggregate(2);
 }
 
-/*! @decl Gmp.mpz invert(int|float|Gmp.mpz x)
+/*! @decl Gmp.mpz invert(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
  *!
- *! Return the inverse of this mpz value modulo @[x]. The returned
- *! value satisfies @expr{0 <= result < x@}.
+ *! Return the inverse of this mpz value modulo @[x]. The returned value is
+ *! in the range from @expr{0@} up to, but not including, the absolute
+ *! value of @[x].
  *!
  *! @throws
- *!   An error is thrown if no inverse exists.
+ *!   An error is thrown if @[x] is zero or if no inverse exists, i.e. if
+ *!   this value and @[x] have a common factor.
+ *!
+ *! @seealso
+ *!   @[powm()], @[gcdext()]
  */
 static void mpzmod_invert(INT32 args)
 {
@@ -1519,9 +1740,13 @@ static void mpzmod_invert(INT32 args)
  *! Return the factorial of this mpz object.
  *!
  *! @throws
- *!   Since factorials grow very quickly, only small integers are
- *!   supported. An error is thrown if the value in this mpz object is
- *!   too large.
+ *!   An error is thrown if the value is negative or doesn't fit in an
+ *!   unsigned C @tt{long@}.
+ *!
+ *! @note
+ *!   Factorials grow very quickly, so there may be too little memory for
+ *!   the result long before that limit is reached. Pike is then
+ *!   terminated, as GMP can't recover from memory shortage.
  */
 static void mpzmod_fac(INT32 args)
 {
@@ -1537,7 +1762,7 @@ static void mpzmod_fac(INT32 args)
   PUSH_REDUCED (res);
 }
 
-/*! @decl Gmp.mpz bin(int k)
+/*! @decl Gmp.mpz bin(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf k)
  *!
  *! Return the binomial coefficient @expr{n@} over @[k], where
  *! @expr{n@} is the value of this mpz object. Negative values of
@@ -1550,8 +1775,8 @@ static void mpzmod_fac(INT32 args)
  *! (See Knuth volume 1, section 1.2.6 part G.)
  *!
  *! @throws
- *!   The @[k] value can't be arbitrarily large. An error is thrown if
- *!   it's too large.
+ *!   An error is thrown if @[k] is negative or doesn't fit in an unsigned
+ *!   C @tt{long@}.
  */
 static void mpzmod_bin(INT32 args)
 {
@@ -1591,19 +1816,33 @@ static void name(INT32 args)				\
   PUSH_REDUCED(res);					\
 }
 
-/*! @decl Gmp.mpz `&(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz `&(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *! @decl protected Gmp.mpz ``&(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *!
+ *! Bitwise and. Negative numbers are treated as being in two's
+ *! complement, with an infinite number of leading ones.
  */
 BINFUN(mpzmod_and, "`&", mpz_and)
 
-/*! @decl Gmp.mpz `|(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz `|(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *! @decl protected Gmp.mpz ``|(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *!
+ *! Bitwise or. Negative numbers are treated as being in two's
+ *! complement, with an infinite number of leading ones.
  */
 BINFUN(mpzmod_or, "`|", mpz_ior)
 
-/*! @decl Gmp.mpz `^(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz `^(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *! @decl protected Gmp.mpz ``^(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
+ *!
+ *! Bitwise exclusive or. Negative numbers are treated as being in two's
+ *! complement, with an infinite number of leading ones.
  */
 BINFUN(mpzmod_xor, "`^", mpz_xor)
 
-/*! @decl Gmp.mpz `~()
+/*! @decl protected Gmp.mpz `~()
+ *!
+ *! Bitwise complement, i.e. @expr{-1 - this@}.
  */
 static void mpzmod_compl(INT32 args)
 {
@@ -1633,29 +1872,66 @@ static void name(INT32 args)                              \
 
 #define RET_UNDEFINED do{push_undefined();return;}while(0)
 
-/*! @decl int(0..1) `>(mixed with)
+/*! @decl protected int(0..1) `>(mixed with)
+ *!
+ *! Returns @expr{1@} if this value is greater than @[with], and @expr{0@}
+ *! otherwise.
+ *!
+ *! @note
+ *!   Returns @[UNDEFINED] if @[with] isn't a number, in which case the
+ *!   comparison throws an error.
+ *!
+ *! @note
+ *!   @[with] is converted to an integer before the comparison.
  */
 CMPEQU(mpzmod_gt, "`>", >, RET_UNDEFINED)
 
-/*! @decl int(0..1) `<(mixed with)
+/*! @decl protected int(0..1) `<(mixed with)
+ *!
+ *! Returns @expr{1@} if this value is less than @[with], and @expr{0@}
+ *! otherwise.
+ *!
+ *! @note
+ *!   Returns @[UNDEFINED] if @[with] isn't a number, in which case the
+ *!   comparison throws an error.
+ *!
+ *! @note
+ *!   @[with] is converted to an integer before the comparison.
  */
 CMPEQU(mpzmod_lt, "`<", <, RET_UNDEFINED)
 
-/*! @decl int(0..1) `==(mixed with)
+/*! @decl protected int(0..1) `==(mixed with)
+ *!
+ *! Returns @expr{1@} if this value is equal to @[with], and @expr{0@}
+ *! otherwise. Values that aren't numbers are never equal to it.
+ *!
+ *! @note
+ *!   @[with] is converted to an integer before the comparison, so
+ *!   @expr{Gmp.mpz(1) == 1.5@} is true.
  */
 CMPEQU(mpzmod_eq, "`==", ==, RET_UNDEFINED)
 
-/*! @decl int(0..2) probably_prime_p(void|int count)
+/*! @decl int(0..2) probably_prime_p(void|int(1..) count)
  *!
  *! Return 2 if this mpz object is a prime, 1 if it probably is a
  *! prime, and 0 if it definitely is not a prime. Testing values below
- *! 1000000 will only return 2 or 0.
+ *! 1000000 will only return 2 or 0. The sign of the value is ignored.
  *!
  *! @param count
- *!   The prime number testing is using Donald Knuth's probabilistic
- *!   primality test. The chance for a false positive is
- *!   pow(0.25,count). Default value is 25 and resonable values are
- *!   between 15 and 50.
+ *!   Sets how thorough the test is. The default value is 25 and
+ *!   reasonable values are between 15 and 50.
+ *!
+ *!   Before GMP 6.2 @[count] is the number of Miller-Rabin tests (see
+ *!   Knuth volume 2, section 4.5.4, algorithm P) that are made. The
+ *!   chance for a false positive is less than
+ *!   @expr{pow(0.25,count)@}. Later versions make a Baillie-PSW test,
+ *!   followed by @expr{count-24@} Miller-Rabin tests.
+ *!
+ *! @throws
+ *!   An error is thrown if @[count] is less than 1.
+ *!
+ *! @seealso
+ *!   @[next_prime()], @[small_factor()]
  */
 static void mpzmod_probably_prime_p(INT32 args)
 {
@@ -1699,7 +1975,25 @@ static unsigned long mpz_small_factor(mpz_t n, int limit)
   return 0;
 }
 
-/*! @decl int small_factor(void|int(1..) limit)
+/*! @decl int(0..) small_factor(void|int(1..) limit)
+ *!
+ *! Look for a small prime factor of this value by trial division.
+ *!
+ *! @param limit
+ *!   The number of primes to try, starting from 2. At most the first
+ *!   1024 primes, i.e. up to 8161, are tried. That is also the default.
+ *!
+ *! @returns
+ *!   Returns the smallest prime factor found, or @expr{0@} if there is
+ *!   none. Primes larger than the square root of the value aren't tried,
+ *!   so @expr{0@} is returned for positive primes. @expr{0@} is also
+ *!   returned for the values 0 and 1.
+ *!
+ *! @throws
+ *!   An error is thrown if @[limit] is less than 1.
+ *!
+ *! @seealso
+ *!   @[probably_prime_p()]
  */
 static void mpzmod_small_factor(INT32 args)
 {
@@ -1722,11 +2016,16 @@ static void mpzmod_small_factor(INT32 args)
 
 /*! @decl Gmp.mpz next_prime()
  *!
- *! Returns the next higher prime for positive numbers and the next
- *! lower for negative.
+ *! Returns the smallest prime that is larger than this value. In
+ *! particular 2 is returned for all values below 2, including negative
+ *! ones.
  *!
- *! The prime number testing is using Donald Knuth's probabilistic
- *! primality test. The chance for a false positive is pow(0.25,25).
+ *! @note
+ *!   A probabilistic primality test is used, so there is an extremely
+ *!   small chance that the returned value is a composite number.
+ *!
+ *! @seealso
+ *!   @[probably_prime_p()]
  */
 static void mpzmod_next_prime(INT32 args)
 {
@@ -1741,10 +2040,10 @@ static void mpzmod_next_prime(INT32 args)
   PUSH_REDUCED(o);
 }
 
-/*! @decl int sgn()
+/*! @decl int(-1..1) sgn()
  *!
  *! Return the sign of the integer, i.e. @expr{1@} for positive
- *! numbers and @expr{-1@} for negative numbers.
+ *! numbers, @expr{0@} for zero and @expr{-1@} for negative numbers.
  */
 static void mpzmod_sgn(INT32 args)
 {
@@ -1754,9 +2053,16 @@ static void mpzmod_sgn(INT32 args)
 }
 
 /*! @decl Gmp.mpz sqrt()
+ *! @decl Gmp.mpz _sqrt()
  *!
  *! Return the truncated integer part of the square root of this
- *! mpz object.
+ *! mpz object. @[_sqrt()] is the function called by @[predef::sqrt()].
+ *!
+ *! @throws
+ *!   An error is thrown if the value is negative.
+ *!
+ *! @seealso
+ *!   @[sqrtrem()]
  */
 static void mpzmod_sqrt(INT32 args)
 {
@@ -1772,6 +2078,25 @@ static void mpzmod_sqrt(INT32 args)
 }
 
 /*! @decl array(Gmp.mpz) sqrtrem()
+ *!
+ *! Compute the square root and the remainder.
+ *!
+ *! @returns
+ *!   @array
+ *!     @elem Gmp.mpz 0
+ *!       The truncated integer part of the square root, i.e. the same
+ *!       value as from @[sqrt()].
+ *!     @elem Gmp.mpz 1
+ *!       The remainder, i.e. the difference between this value and the
+ *!       square of the first element. It is zero if this value is a
+ *!       perfect square.
+ *!   @endarray
+ *!
+ *! @throws
+ *!   An error is thrown if the value is negative.
+ *!
+ *! @seealso
+ *!   @[sqrt()]
  */
 static void mpzmod_sqrtrem(INT32 args)
 {
@@ -1789,7 +2114,13 @@ static void mpzmod_sqrtrem(INT32 args)
   f_aggregate(2);
 }
 
-/*! @decl Gmp.mpz `<<(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz `<<(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Shift this value @[x] bits to the left.
+ *!
+ *! @throws
+ *!   An error is thrown if @[x] is negative, or if it doesn't fit in an
+ *!   unsigned C @tt{long@} and this value isn't zero.
  */
 static void mpzmod_lsh(INT32 args)
 {
@@ -1832,7 +2163,14 @@ static void mpzmod_lsh(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz `>>(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz `>>(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Shift this value @[x] bits to the right. The result is rounded toward
+ *! negative infinity, so negative numbers never become larger than
+ *! @expr{-1@}.
+ *!
+ *! @throws
+ *!   An error is thrown if @[x] is negative.
  */
 static void mpzmod_rsh(INT32 args)
 {
@@ -1878,7 +2216,13 @@ static void mpzmod_rsh(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz ``<<(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz ``<<(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Shift @[x] to the left by the number of bits given by this value.
+ *!
+ *! @throws
+ *!   An error is thrown if this value is negative, or if it doesn't fit in
+ *!   an unsigned C @tt{long@} and @[x] isn't zero.
  */
 static void mpzmod_rlsh(INT32 args)
 {
@@ -1911,7 +2255,13 @@ static void mpzmod_rlsh(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz ``>>(int|float|Gmp.mpz x)
+/*! @decl protected Gmp.mpz ``>>(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *!
+ *! Shift @[x] to the right by the number of bits given by this value. The
+ *! result is rounded toward negative infinity.
+ *!
+ *! @throws
+ *!   An error is thrown if this value is negative.
  */
 static void mpzmod_rrsh(INT32 args)
 {
@@ -1938,8 +2288,8 @@ static void mpzmod_rrsh(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl Gmp.mpz powm(int|string|float|Gmp.mpz exp,@
- *!                    int|string|float|Gmp.mpz mod)
+/*! @decl Gmp.mpz powm(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf exp, @
+ *!                    int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf mod)
  *!
  *! Return this value raised to @[exp] modulo the absolute value of @[mod].
  *! The modulus can be even or composite. For a negative exponent, raise
@@ -1986,8 +2336,7 @@ static void mpzmod_powm(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl int|Gmp.mpz|Gmp.mpq|float ``**(int|float|Gmp.mpz|Gmp.mpq| @
- *!                                       Gmp.mpf x)
+/*! @decl int|Gmp.mpz|Gmp.mpq|float ``**(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
  *!
  *! Return @[x] raised to the value of this object. The case when zero is
  *! raised to zero yields one. A @expr{float@} base gives a @expr{float@}
@@ -1999,8 +2348,16 @@ static void mpzmod_powm(INT32 args)
  *! integer bases @expr{-1@}, @expr{0@} and @expr{1@} can return an ordinary
  *! @expr{int@}.
  *!
+ *! @throws
+ *!   An error is thrown if an integer zero is raised to a negative value,
+ *!   or if the result would be larger than about 1 GB.
+ *!
+ *! @note
+ *!   The @expr{**@} operator uses the @expr{`**()@} function in @[x], if
+ *!   it is a @[Gmp.mpq] or @[Gmp.mpf] object, rather than this function.
+ *!
  *! @seealso
- *!   @[pow]
+ *!   @[pow()]
  */
 static void mpzmod_rpow(INT32 args)
 {
@@ -2052,16 +2409,21 @@ static void mpzmod_rpow(INT32 args)
 }
 
 /*! @decl Gmp.mpz|Gmp.mpq|float pow(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *! @decl Gmp.mpz|Gmp.mpq|float `**(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
  *!
  *! Return this mpz object raised to @[x]. The case when zero is
  *! raised to zero yields one. If @[x] is a negative integer and this
  *! object isn't @expr{-1@} or @expr{1@}, a @[Gmp.mpq] object is
- *! returned (dividing by zero throws an error, as usual).
+ *! returned.
  *! If @[x] is a @expr{float@}, @[Gmp.mpq] or @[Gmp.mpf], a @expr{float@}
  *! is returned.
  *!
+ *! @throws
+ *!   An error is thrown if zero is raised to a negative integer, or if
+ *!   the result would be larger than about 1 GB.
+ *!
  *! @seealso
- *!   @[powm]
+ *!   @[powm()]
  */
 static void mpzmod_pow(INT32 args)
 {
@@ -2175,7 +2537,9 @@ static void mpzmod_pow(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl int(0..1) `!()
+/*! @decl protected int(0..1) `!()
+ *!
+ *! Returns @expr{1@} if the value is zero, and @expr{0@} otherwise.
  */
 static void mpzmod_not(INT32 args)
 {
@@ -2184,10 +2548,13 @@ static void mpzmod_not(INT32 args)
   push_int(!mpz_sgn(THIS));
 }
 
-/*! @decl int popcount()
+/*! @decl int(-1..) popcount()
  *! For values >= 0, returns the population count (the number of set bits).
- *! For negative values (who have an infinite number of leading ones in a
+ *! For negative values (which have an infinite number of leading ones in a
  *! binary representation), -1 is returned.
+ *!
+ *! @seealso
+ *!   @[hamdist()]
  */
 static void mpzmod_popcount(INT32 args)
 {
@@ -2201,8 +2568,14 @@ static void mpzmod_popcount(INT32 args)
 #endif
 }
 
-/*! @decl int hamdist(int x)
- *! Calculates the hamming distance between this number and @[x].
+/*! @decl int(-1..) hamdist(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *! Calculates the hamming distance between this number and @[x], i.e. the
+ *! number of bits that differ. If one of the numbers is negative and the
+ *! other isn't, the number of differing bits is infinite and -1 is
+ *! returned.
+ *!
+ *! @seealso
+ *!   @[popcount()]
  */
 static void mpzmod_hamdist(INT32 args)
 {
@@ -2221,7 +2594,18 @@ static void mpzmod_hamdist(INT32 args)
  *!
  *! Returns a random value in the range @expr{[0, this)@}. If this
  *! object is less than or equal to zero, @expr{0@} (zero) is
- *! returned instead.
+ *! returned instead. This function is called by @[predef::random()].
+ *!
+ *! @param random_string
+ *!   Function that returns a random string of the requested length.
+ *!
+ *! @param random
+ *!   Not used.
+ *!
+ *! @throws
+ *!   An error is thrown if @[random_string] isn't a function, if it
+ *!   returns anything else than an 8-bit string of the requested length,
+ *!   or if it repeatedly fails to give a value in the range.
  */
 static void mpzmod_random(INT32 args)
 {
@@ -2343,7 +2727,12 @@ static void mpzmod_random(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl string(0..255) _encode()
+/*! @decl string(7bit) _encode()
+ *!
+ *! Returns the value as a string in base 36. Used by @[encode_value()].
+ *!
+ *! @seealso
+ *!   @[_decode()]
  */
 static void mpzmod__encode(INT32 args)
 {
@@ -2355,7 +2744,13 @@ static void mpzmod__encode(INT32 args)
   mpzmod_digits(1);
 }
 
-/*! @decl void _decode(string(0..255))
+/*! @decl void _decode(string(8bit) data)
+ *!
+ *! Sets the value from a string returned by @[_encode()]. Used by
+ *! @[decode_value()].
+ *!
+ *! @throws
+ *!   An error is thrown if @[data] isn't a valid number in base 36.
  */
 static void mpzmod__decode(INT32 args)
 {
@@ -2366,11 +2761,23 @@ static void mpzmod__decode(INT32 args)
   mpzmod_create(args+1);
 }
 
+/*! @decl int _size_object()
+ *!
+ *! Returns the number of bytes of memory used for the number. Used by
+ *! @[size_object()].
+ */
+
 /*! @endclass
  */
 
-/*! @decl Gmp.mpz fac(int x)
+/*! @decl Gmp.mpz fac(int(0..) x)
  *! Returns the factorial of @[x] (@[x]!).
+ *!
+ *! @throws
+ *!   An error is thrown if @[x] is negative or isn't a native integer.
+ *!
+ *! @seealso
+ *!   @[mpz.fac()]
  */
 static void gmp_fac(INT32 args)
 {
@@ -2594,8 +3001,12 @@ PIKE_MODULE_INIT
   pike_init_mpf_module();
   pike_init_smpz_module();
 
-  /*! @decl constant version
+  /*! @decl constant string version
    *! The version of the current GMP library, e.g. @expr{"6.1.0"@}.
+   *!
+   *! @note
+   *!   On Windows this constant is missing if the version can't be
+   *!   looked up in the GMP library.
    */
 #ifdef __NT__
   /* NB: <gmp.h> lacks sufficient export declarations to export
