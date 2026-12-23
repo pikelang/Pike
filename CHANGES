@@ -1744,6 +1744,11 @@ o Gdbm
 
 o Gmp
 
+  Gmp.mpq now assigns letters their correct values when created from a
+  string in a base above 10, e.g. "0xff" is 255 instead of 85. The
+  prefix "0X" is supported. Characters that aren't digits in the base
+  cause an error, e.g. "1e3", which used to give 143.
+
   Division of bignums and Gmp.mpz objects with a negative native integer
   is now rounded toward negative infinity, like all other integer
   division. It used to be rounded toward zero.
