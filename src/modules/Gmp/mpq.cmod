@@ -292,7 +292,7 @@ PIKECLASS mpq
 #define get_mpq debug_get_mpq
 #endif
 
-  /*! @decl Gmp.mpq|float ``**(int|float x)
+  /*! @decl Gmp.mpq|float ``**(int|float|Gmp.mpz x)
    *!
    *! Returns @[x] raised to the power of this number.
    *!
@@ -303,11 +303,11 @@ PIKECLASS mpq
    *! @throws
    *!   An error is thrown if @[x] is zero and this number is negative.
    */
-  PIKEFUN float|mpq|int ``**(int|float exponent)
+  PIKEFUN float|mpq|int ``**(int|float|object exponent)
   {
       double x;
-      /* does not support expoent being object,
-         `** should have been used in that case. */
+      /* The only objects that are expected here are bignums and Gmp.mpz
+         objects. `** in the object is used for others. */
       if( TYPEOF(*exponent) == PIKE_T_FLOAT )
       {
           if( (double)(long)exponent->u.float_number == exponent->u.float_number )
@@ -317,7 +317,7 @@ PIKECLASS mpq
           }
       }
 
-      if( TYPEOF(*exponent) == PIKE_T_INT )
+      if( TYPEOF(*exponent) != PIKE_T_FLOAT )
       {
           // int ** mpq counted as int ** float not int ** int.
           // promote to mpq or float.

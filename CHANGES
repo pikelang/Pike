@@ -1792,10 +1792,16 @@ o Gmp
   on AMD64. Conversion of signed double-width products now propagates the
   borrow between words and avoids signed negation overflow.
 
-  Subtracting an object from a bignum now works like for native integers,
-  i.e. ``-() is called in the object if it exists. The fraction used to
-  be lost for Gmp.mpq and Gmp.mpf objects, and other objects caused
-  errors.
+  Binary operators with a bignum to the left and another object to the
+  right now work like for native integers, i.e. the reverse operator,
+  e.g. ``-(), is called in the object if it exists. This was already the
+  case for + and *. The fraction used to be lost for Gmp.mpq and Gmp.mpf
+  objects with some operators, and other objects caused errors. Note
+  that the result for Gmp.mpz objects now is a Gmp.mpz object.
+
+  As a consequence, a bignum raised to a Gmp.mpq object now gives an
+  exact Gmp.mpq object if possible, instead of always giving a float.
+  With MPFR, raising it to a Gmp.mpf object gives a Gmp.mpf object.
 
   The return type of probably_prime_p() now includes 2.
 

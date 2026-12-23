@@ -604,10 +604,48 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_eq((1<<70) - Gmp.mpf(0.5, 100), Gmp.mpq((1<<71) - 1, 2))
   test_eq((1<<70) - Gmp.mpz(1), (1<<70) - 1)
   test_eq(predef::`-(1<<70, 1, Gmp.mpq(1, 2), 1), Gmp.mpq((1<<71) - 5, 2))
-  test_any([[
-    class A { protected string ``-(mixed x) { return "a" + x; } };
-    return (1<<70) - A();
-  ]], "a1180591620717411303424")
+  test_eq((1<<70) % Gmp.mpq(5, 2), Gmp.mpq(3, 2))
+  test_eq(-(1<<70) % Gmp.mpq(5, 2), Gmp.mpq(-3, 2))
+  test_eq((1<<70) / Gmp.mpq(3, 2), Gmp.mpq(1<<71, 3))
+  test_eq((1<<70) ** Gmp.mpq(1, 2), 1<<35)
+  test_eq((1<<70) ** Gmp.mpz(2), 1<<140)
+  test_eq((int)((1<<70) ** Gmp.mpf(0.5)), 1<<35)
+  test_eq((1<<70) ** Gmp.mpq(-2), Gmp.mpq(1, 1<<140))
+  test_eq((1<<70) ** Gmp.mpq(1, 3), pow(2.0, 70/3.0))
+  test_eq((-(1<<69)) ** Gmp.mpq(1, 3), -(1<<23))
+  test_eq((1<<70)->pow(Gmp.mpq(1, 2)), 34359738368.0)
+  test_eq((1<<70) & Gmp.mpz(1<<70), 1<<70)
+  test_eq((1<<70) | Gmp.mpz(1), (1<<70) + 1)
+  test_eq((1<<70) ^ Gmp.mpz(1), (1<<70) + 1)
+  test_eq((1<<70) << Gmp.mpz(1), 1<<71)
+  test_eq((1<<70) >> Gmp.mpz(1), 1<<69)
+  test_eq(predef::`|(1<<70, 1, Gmp.mpz(2), 4), (1<<70) + 7)
+  test_eq(predef::`&((1<<70) + 7, 7, Gmp.mpz(6), 3), 2)
+  test_eq(predef::`^(1<<70, 1, Gmp.mpz(2), 4), (1<<70) + 7)
+  test_any_equal([[
+    class A {
+      protected string ``+(mixed x) { return "+" + x; }
+      protected string ``-(mixed x) { return "-" + x; }
+      protected string ``*(mixed x) { return "*" + x; }
+      protected string ``/(mixed x) { return "/" + x; }
+      protected string ``%(mixed x) { return "%" + x; }
+      protected mixed ``**(mixed x) { return "**" + x; }
+      protected string ``&(mixed x) { return "&" + x; }
+      protected string ``|(mixed x) { return "|" + x; }
+      protected string ``^(mixed x) { return "^" + x; }
+      protected string ``<<(mixed x) { return "<<" + x; }
+      protected string ``>>(mixed x) { return ">>" + x; }
+    };
+    object a = A();
+    array res = ({});
+    foreach(({ 7, 1<<70 }), int i)
+      res += ({ map(({ i + a, i - a, i * a, i / a, i % a, i ** a, i & a,
+                   i | a, i ^ a, i << a, i >> a }),
+                    `-, (string)i) });
+    return equal(@res) && res[0];
+  ]], ({ "+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>" }))
+  test_eval_error((1<<70) / class {}())
+  test_eval_error((1<<70) & class {}())
 
   // Conversion to mpq is exact.
   test_eq(Gmp.mpq(Gmp.mpf(0)), 0)
