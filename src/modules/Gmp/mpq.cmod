@@ -177,27 +177,13 @@ PIKECLASS mpq
     {
       case T_FLOAT:
 	{
-	  double t;
-	  int y;
           if (PIKE_ISNAN(s->u.float_number) || PIKE_ISINF(s->u.float_number)) {
             if (throw_error)
               SIMPLE_ARG_ERROR (arg_func, arg, "Cannot convert NaN or "
                                 "infinity to Gmp.mpq.");
             return 0;
           }
-	  t=frexp((double) s->u.float_number, &y);
-
-	  t*=pow(2.0,48.0);
-	  y-=48;
-
-	  mpz_set_d(mpq_numref(tmp), t);
-	  mpz_set_ui(mpq_denref(tmp), 1);
-	  if(y>0)
-	    mpz_mul_2exp(mpq_numref(tmp),mpq_numref(tmp),y);
-	  else if(y<0)
-	    mpz_mul_2exp(mpq_denref(tmp),mpq_denref(tmp),-y);
-
-	  mpq_canonicalize(tmp);
+          mpq_set_d(tmp, (double) s->u.float_number);
 	  break;
 	}
 
@@ -221,41 +207,33 @@ PIKECLASS mpq
 
         if(s->u.object->prog == mpf_program)
         {
+#ifndef USE_MPFR
+          mpq_set_f(tmp, OBTOMPF(s->u.object));
+#else
           MP_INT z;
           long exponent;
-#ifndef USE_MPFR
-          // Acces mpf internals directly.
-          // NOTE: Hacky! Must not free z "correctly"
-          exponent = OBTOMPF(s->u.object)->_mp_exp*sizeof(mp_limb_t)*8;
-          z._mp_size = OBTOMPF(s->u.object)->_mp_size;
-          z._mp_d = OBTOMPF(s->u.object)->_mp_d;
 
-	  /* NB: For simplicity we assume that we won't have values with more
-	   *     than GMP_NUMB_BITS * 0x7ffffff (typically 8 or 16 GB) bits.
-	   *
-	   * Further: As we don't perform any destructive operations on
-	   *          the z below, the field will probably not be used.
-	   */
-	  z._mp_alloc = abs((INT32)z._mp_size);
-#else
           if (!mpfr_number_p(OBTOMPF(s->u.object))) {
             if (throw_error)
               SIMPLE_ARG_ERROR (arg_func, arg, "Cannot convert NaN or "
                                 "infinity to Gmp.mpq.");
             return 0;
           }
+          if (mpfr_zero_p(OBTOMPF(s->u.object))) {
+            /* mpfr_get_z_2exp() returns the smallest possible exponent,
+             * which would give a huge temporary denominator. */
+            mpq_set_si(tmp, 0, 1);
+            break;
+          }
           mpz_init(&z);
           exponent = mpfr_get_z_2exp(&z, OBTOMPF(s->u.object) );
-#endif
           mpz_set( mpq_numref(tmp), &z);
           mpz_set_ui(mpq_denref(tmp),1);
           if( exponent < 0 )
               mpz_mul_2exp(mpq_denref(tmp),mpq_denref(tmp),-exponent);
           else if( exponent > 0 )
               mpz_mul_2exp(mpq_numref(tmp),mpq_numref(tmp),exponent);
-	  mpq_canonicalize(tmp);
-
-#ifdef USE_MPFR
+          mpq_canonicalize(tmp);
           mpz_clear(&z);
 #endif
           break;
@@ -488,8 +466,9 @@ float_fallback:
    *!   @expr{"+"@} or @expr{"-"@}. Exponents and quotients aren't
    *!   supported.
    *!
-   *!   @[Gmp.mpf] values are converted exactly. At most the 48 most
-   *!   significant bits of a @expr{float@} are used.
+   *!   @expr{float@} and @[Gmp.mpf] values are converted exactly. Note
+   *!   that e.g. @expr{0.1@} isn't exactly 1/10 as a @expr{float@}. Use
+   *!   the string @expr{"0.1"@} to get that value.
    *!
    *! @param numerator
    *! @param denominator
@@ -1242,7 +1221,7 @@ float_fallback:
     MP_INT tmp_int;
     MP_RAT *res;
     for(e=0;e<args;e++)
-      if (!mpq_sgn(get_mpq(sp+e-args, 1, "`%", e, args)))
+      if (!mpq_sgn(get_mpq(sp+e-args, 1, "`%", e + 1, args)))
         SIMPLE_DIVISION_BY_ZERO_ERROR ("`%");
 
     _res = fast_clone_object(mpq_program);
