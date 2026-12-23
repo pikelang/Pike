@@ -147,6 +147,16 @@ PIKECLASS mpf
 	}
 
       case T_INT:
+#ifdef BIG_PIKE_INT
+        if (!FITS_LONG(s->u.integer)) {
+          mpz_t tmp_int;
+          mpz_init(tmp_int);
+          get_new_mpz(tmp_int, s, 1, "create", 1, 1);
+          mpf_set_z(tmp, tmp_int);
+          mpz_clear(tmp_int);
+          break;
+        }
+#endif
         mpf_set_si(tmp, (signed long int) s->u.integer);
         break;
 
@@ -305,12 +315,19 @@ PIKECLASS mpf
    *! Returns the value as an integer. It is rounded toward negative infinity
    *! with MPFR, and truncated toward zero without it.
    *!
+   *! @throws
+   *!   An error is thrown if the value is NaN or infinite.
+   *!
    *! @seealso
    *!   @[get_float()]
    */
   PIKEFUN int|object get_int()
     {
       struct object * ret;
+#ifdef USE_MPFR
+      if (!mpfr_number_p(THISMPF))
+        Pike_error("Can't cast infinites or NaN to int.\n");
+#endif
       ref_push_object(fp->current_object);
       ret=clone_object(bignum_program, 1);
       mpzmod_reduce(ret);
@@ -955,7 +972,7 @@ PIKECLASS mpf
     if (MPF_IS_NAN(THISMPF))
       RETURN 0;
     /* FIXME: We need separate TOOBIGTEST for *_si and *_ui */
-    if(TYPEOF(*q) == T_INT && TOOBIGTEST(0))
+    if(TYPEOF(*q) == T_INT && TOOBIGTEST(0) && FITS_LONG(q->u.integer))
       RETURN mpf_cmp_si(THISMPF, q->u.integer) == 0;
     arg=get_mpf(q, 0, 0);
     RETURN (arg && !MPF_IS_NAN(arg) && !mpf_cmp(THISMPF, arg));
@@ -1531,6 +1548,8 @@ PIKECLASS mpf
     switch( TYPEOF(*arg) )
     {
       case PIKE_T_INT:
+        if (!FITS_LONG(arg->u.integer))
+          Pike_error("Exponent is out of range without the mpfr library.\n");
         ai = arg->u.integer;
         break;
 
