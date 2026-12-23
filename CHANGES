@@ -83,6 +83,22 @@ o Gmp.mpf
   Reject integer object exponents that do not fit in a signed C long
   instead of silently truncating them.
 
+  With MPFR:
+
+  - set_precision() and += now keep the value when the precision is
+    changed. It used to become NaN, e.g. for Gmp.mpf(1.5)+1.
+
+  - Fixed exponentiation with a Gmp.mpf object as the exponent and
+    another type as the base, which always gave NaN.
+
+  - NaN is no longer equal to all numbers, and division by NaN gives NaN
+    instead of a division by zero error.
+
+  - NaN and infinity are now formatted as "nan", "inf" and "-inf".
+
+  Without MPFR, NaN, infinity and zero raised to a negative number now
+  cause errors instead of crashes.
+
 o Gmp.mpq
 
   Letters are now given the correct values when an object is created from
@@ -90,11 +106,22 @@ o Gmp.mpq
   prefix "0X" is supported. Characters that aren't digits in the base
   cause an error, e.g. "1e3", which used to give 143.
 
+  Zero denominators, NaN, infinity and zero raised to a negative number
+  now cause errors instead of crashes. Even roots of negative numbers
+  give NaN instead of a crash.
+
 o Gmp.mpz
 
   Division of bignums and Gmp.mpz objects with a negative native integer
   is now rounded toward negative infinity, like all other integer
   division. It used to be rounded toward zero.
+
+  size() now returns the exact number of digits for all bases. The
+  result could be one too large for bases that aren't a power of two.
+
+  Calculations with NaN or infinity now cause errors instead of crashes.
+  This includes Gmp.mpf objects with these values, which used to be
+  treated as zero.
 
 o Locale.Gettext
 
