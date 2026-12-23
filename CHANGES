@@ -86,6 +86,9 @@ o Gmp.mpf
   Strings that aren't valid numbers now cause an error. They used to
   give zero, or with MPFR the value of the valid part.
 
+  Fixed truncation of native integers that don't fit in a C long, e.g.
+  on 64-bit Windows.
+
   With MPFR:
 
   - set_precision() and += now keep the value when the precision is
@@ -98,6 +101,9 @@ o Gmp.mpf
     instead of a division by zero error.
 
   - NaN and infinity are now formatted as "nan", "inf" and "-inf".
+
+  - Casting NaN or infinity to int now causes an error, like it does for
+    floats. It used to give zero.
 
   Without MPFR, NaN, infinity and zero raised to a negative number now
   cause errors instead of crashes.

@@ -588,6 +588,14 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_eval_error(Gmp.mpf("1\0"))
   test_eval_error(Gmp.mpf("8", 64, 8))
 
+  // Large native integers
+  test_eq((int)Gmp.mpf(0x123456789abcdef, 64), 0x123456789abcdef)
+  test_eq((int)Gmp.mpf(-0x123456789abcdef, 64), -0x123456789abcdef)
+  test_eq((int)Gmp.mpf(Int.NATIVE_MIN, 64), Int.NATIVE_MIN)
+  test_eq(Gmp.mpf(-0x123456789abcdef, 64) == -0x123456789abcdef, 1)
+  test_eq(Gmp.mpf(-0x9abcdef, 64) == -0x123456709abcdef, 0)
+  test_eq(Gmp.mpf(1, 64) + 0x123456789abcdef, 0x123456789abcdf0)
+
   // Conversion to mpq is exact.
   test_eq(Gmp.mpq(Gmp.mpf(0)), 0)
   test_eq(Gmp.mpq(Gmp.mpf(0.5)), Gmp.mpq(1, 2))
@@ -625,6 +633,8 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
     test_eq(2 ** Gmp.mpf(3), 8)
     test_eq(2.5 ** Gmp.mpf(2), 6.25)
     test_eq((2 ** Gmp.mpf(3, 100))->get_precision(), 100)
+    test_eval_error((int)Gmp.mpf(Math.nan))
+    test_eval_error(Gmp.mpf(-Math.inf)->get_int())
   cond_end // MPF_IS_IEEE
 
   cond_begin([[ !Gmp["MPF_IS_IEEE"] ]])
