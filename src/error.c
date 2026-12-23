@@ -309,6 +309,15 @@ PMOD_EXPORT void va_make_error (const char *fmt, va_list args)
   f_aggregate(2);
 }
 
+static void print_error_without_recovery(const char *fmt, va_list args)
+{
+  fputs("No error recovery context!\n", stderr);
+  if (strchr(fmt, '%'))
+    safe_pike_vfprintf(stderr, fmt, args);
+  else
+    fputs(fmt, stderr);
+}
+
 /* coverity[+kill] */
 PMOD_EXPORT void DECLSPEC(noreturn) va_error(const char *fmt, va_list args)
   ATTRIBUTE((noreturn))
@@ -329,12 +338,18 @@ PMOD_EXPORT void DECLSPEC(noreturn) va_error(const char *fmt, va_list args)
     /* FIXME: Why not use Pike_fatal() here? */
 #ifdef PIKE_DEBUG
     if (d_flag) {
-      fprintf(stderr,"No error recovery context!\n%s", fmt);
+#ifdef HAVE_VA_COPY
+      va_list copy;
+      va_copy(copy, args);
+      print_error_without_recovery(fmt, copy);
+      va_end(copy);
+#else
+      fprintf(stderr, "No error recovery context!\n%s", fmt);
+#endif
       dump_backlog();
     }
 #endif
-
-    fprintf(stderr,"No error recovery context!\n%s", fmt);
+    print_error_without_recovery(fmt, args);
     exit(99);
   }
 
