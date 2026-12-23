@@ -646,6 +646,46 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
                     `-, (string)i) });
     return equal(@res) && res[0];
   ]], ({ "+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>" }))
+  test_any_equal([[
+    // Returns the results of ==, <, >, <= and >= in both directions.
+    string cmp(mixed a, mixed b) {
+      return sprintf("%d%d%d%d%d %d%d%d%d%d",
+                     a == b, a < b, a > b, a <= b, a >= b,
+                     b == a, b < a, b > a, b <= a, b >= a);
+    };
+    int i = 1<<70;
+    return ({
+      cmp(i, Gmp.mpq(2*i + 1, 2)), cmp(i, Gmp.mpq(2*i - 1, 2)),
+      cmp(-i, Gmp.mpq(-2*i - 1, 2)), cmp(i, Gmp.mpq(i)),
+      cmp(i, Gmp.mpf(i, 200) + 0.5), cmp(i, Gmp.mpf(i, 200) - 0.5),
+      cmp(i, Gmp.mpf(i)), cmp(i + 1, Gmp.mpf(i)),
+      cmp(i, Gmp.mpz(i)), cmp(i, Gmp.mpz(i + 1)),
+      cmp(i, Math.inf), cmp(i, -Math.inf), cmp(i, Math.nan),
+      cmp(i, 1.5), cmp(-i, 1.5),
+    });
+  ]], [[ ({
+    "01010 00101", "00101 01010",
+    "00101 01010", "10011 10011",
+    "01010 00101", "00101 01010",
+    "10011 10011", "00101 01010",
+    "10011 10011", "01010 00101",
+    "01010 00101", "00101 01010", "00000 00000",
+    "00101 01010", "01010 00101",
+  }) ]])
+  test_any_equal([[
+    class A {
+      protected int(0..1) `==(mixed x) { return x > 0; }
+      protected int(0..1) `<(mixed x) { return x > 0; }
+      protected int(0..1) `>(mixed x) { return x < 0; }
+    };
+    object a = A();
+    return map(({ 7, 1<<70, -7, -(1<<70) }),
+               lambda(int i) { return ({ i == a, i < a, i > a }); });
+  ]], [[ ({ ({ 1, 0, 1 }), ({ 1, 0, 1 }), ({ 0, 1, 0 }), ({ 0, 1, 0 }) }) ]])
+  test_false((1<<70) == class {}())
+  test_false((1<<70) == "x")
+  test_eval_error((1<<70) < class {}())
+  test_eval_error((1<<70) < "x")
   test_eval_error((1<<70) / class {}())
   test_eval_error((1<<70) & class {}())
 
