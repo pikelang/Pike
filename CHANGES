@@ -1792,6 +1792,8 @@ o Gmp
   on AMD64. Conversion of signed double-width products now propagates the
   borrow between words and avoids signed negation overflow.
 
+  The return type of probably_prime_p() now includes 2.
+
   Strings with several signs, e.g. "--5", now cause an error.
 
   size() now returns the exact number of digits for all bases. The

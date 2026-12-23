@@ -279,6 +279,9 @@ cond_resolv(Random.Deterministic, [[
   test_false(Gmp.mpz("100000000000000000")->probably_prime_p(), 0)
   test_false(Gmp.mpz("100000000000000000")->probably_prime_p(10), 0)
 
+  test_eq(Gmp.mpz(7)->probably_prime_p(), 2)
+  test_eq(sprintf("%O", typeof(Gmp.mpz(7)->probably_prime_p())), "int(0..2)")
+
   // binops
   test_eq(Gmp.mpz("17") == "foo", 0)
   test_eq(Gmp.mpz("17") != "foo", 1)

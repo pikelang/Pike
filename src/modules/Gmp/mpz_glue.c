@@ -2915,7 +2915,7 @@ PMOD_EXPORT void pike_mp_free (void *ptr, size_t UNUSED(size))
   ADD_FUNCTION("size", mpzmod_size,tFunc(tOr(tVoid,tInt),tInt1Plus), 0);\
 									\
   ADD_FUNCTION("probably_prime_p",mpzmod_probably_prime_p,		\
-               tFunc(tOr(tVoid,tIntPos),tInt01),0);                     \
+               tFunc(tOr(tVoid,tIntPos),tInt02),0);                     \
   ADD_FUNCTION("small_factor", mpzmod_small_factor,			\
 	       tFunc(tOr(tInt,tVoid),tInt), 0);				\
   ADD_FUNCTION("next_prime", mpzmod_next_prime,				\

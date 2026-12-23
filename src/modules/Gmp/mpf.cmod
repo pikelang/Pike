@@ -1558,7 +1558,7 @@ PIKECLASS mpf
           ai = (long)arg->u.float_number;
         else
           Pike_error("Non-integer exponents are not "
-                     "supported without the mpfr libray\n");
+                     "supported without the mpfr library\n");
         break;
 
       case PIKE_T_OBJECT:
@@ -1572,7 +1572,7 @@ PIKECLASS mpf
         else
         {
           Pike_error("Non-integer exponents are not "
-                     "supported without the mpfr libray\n");
+                     "supported without the mpfr library\n");
         }
         /* todo: mpq, mpf */
 
