@@ -499,9 +499,8 @@ array(Switch|Breakable) make_switches(array(Rule) data)
 	  i++;
 	}
 	if (fcode[0] == '"') {
-	  buf->add_line(" "*ind+"my_yyerror(",
-			({ fcode, @map(args,treat)[*]+"" }) * ", ",
-			");");
+          if (sizeof(args)) err("Arguments to errors aren't supported.\n");
+          buf->add_line(" "*ind+"deferred_error = "+fcode+";");
 	  continue;
 	}
 	ops += ({ ({ sizeof(args)+1+", ", fcode+", ",

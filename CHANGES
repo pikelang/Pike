@@ -1664,6 +1664,9 @@ o Compiler
     Signed-minimum immediates are emitted without overflowing negation;
     subtraction uses its C fallback when sign flipping is unrepresentable.
 
+  - Division by a constant zero, e.g. 7/0, no longer crashes the compiler
+    after the error has been reported.
+
   - Under some circumstances the compiler would insert erroneous
     F_ESCAPE_CATCH opcodes. This could cause very strange
     runtime errors.
