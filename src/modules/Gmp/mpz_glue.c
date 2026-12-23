@@ -344,6 +344,12 @@ PMOD_EXPORT void ulongest_to_svalue_no_free(struct svalue *sv, UINT64 i)
  *! greatest common divisor between @expr{51@} and @expr{85@}, you can
  *! do @expr{51->gcd(85)@}. In other words, all the functions in
  *! @[Gmp.mpz] are also available here.
+ *!
+ *! The binary operators differ from the ones in @[Gmp.mpz] in that they
+ *! behave like the operators for native integers: If the other operand is
+ *! an object that implements the corresponding reverse operator, e.g.
+ *! @[lfun::``-()], that function is called. In particular the result is
+ *! a @[Gmp.mpq] object if the other operand is one.
  *! @endclass
  */
 
@@ -1173,6 +1179,53 @@ double double_from_sval(struct svalue *s)
   UNREACHABLE();
 }
 
+/* Bignums must behave like native integers, i.e. let other objects handle
+ * binary operators if they implement the reverse operator lfun. Gmp.mpz
+ * objects on the other hand convert the arguments to integers. See also
+ * BINFUN2, which has its own implementation.
+ *
+ * f_op is the function for the operator. It is only needed for operators
+ * where the lfun may get more than one argument.
+ *
+ * Returns 1 if the operator has been handled, in which case the arguments
+ * have been replaced with the result.
+ */
+static int bignum_call_rop(INT32 args, int lfun, void (*f_op)(INT32))
+{
+  DECLARE_THIS();
+  INT32 e;
+
+  if (THIS_PROGRAM != bignum_program) return 0;
+
+  for (e = 0; e<args; e++)
+  {
+    struct object *o;
+    struct program *p;
+    int fun;
+
+    if (TYPEOF(sp[e-args]) != T_OBJECT) continue;
+    o = sp[e-args].u.object;
+    if (!o->prog) continue;
+    p = o->prog->inherits[SUBTYPEOF(sp[e-args])].prog;
+    if (p == bignum_program) continue;
+    if ((fun = FIND_LFUN(p, lfun)) == -1) continue;
+
+    /* Insert this object before the arguments. */
+    memmove(sp+1-args, sp-args, args * sizeof(struct svalue));
+    sp++;
+    args++;
+    SET_SVAL(sp[-args], T_OBJECT, 0, object, THIS_OBJECT);
+    add_ref(THIS_OBJECT);
+    if (args == 2)
+      low_rop(o, fun, 1, args);
+    else
+      /* Handles the arguments one at a time. */
+      f_op(args);
+    return 1;
+  }
+  return 0;
+}
+
 #define BINFUN2(name, errmsg_op, fun, OP, f_op, LFUN)			\
 static void name(INT32 args)						\
 {									\
@@ -1419,37 +1472,7 @@ static void mpzmod_sub(INT32 args)
   INT32 e;
   struct object *res;
 
-  if (THIS_PROGRAM == bignum_program)
-  {
-    /* Behave like native integers, i.e. let other objects handle the
-     * subtraction if they can. Compare with BINFUN2. */
-    for (e = 0; e<args; e++)
-    {
-      struct object *o;
-      struct program *p;
-      int fun;
-
-      if (TYPEOF(sp[e-args]) != T_OBJECT) continue;
-      o = sp[e-args].u.object;
-      if (!o->prog) continue;
-      p = o->prog->inherits[SUBTYPEOF(sp[e-args])].prog;
-      if (p == bignum_program) continue;
-      if ((fun = FIND_LFUN(p, LFUN_RSUBTRACT)) == -1) continue;
-
-      /* Insert this object before the arguments. */
-      memmove(sp+1-args, sp-args, args * sizeof(struct svalue));
-      sp++;
-      args++;
-      SET_SVAL(sp[-args], T_OBJECT, 0, object, THIS_OBJECT);
-      add_ref(THIS_OBJECT);
-      if (args == 2)
-        low_rop(o, fun, 1, args);
-      else
-        /* Subtracts the arguments one at a time. */
-        f_minus(args);
-      return;
-    }
-  }
+  if (bignum_call_rop(args, LFUN_RSUBTRACT, f_minus)) return;
 
   if (args)
     for (e = 0; e<args; e++)
@@ -1511,6 +1534,8 @@ static void mpzmod_div(INT32 args)
 
   if(args!=1)
     SIMPLE_WRONG_NUM_ARGS_ERROR ("`/", 1);
+
+  if (bignum_call_rop(args, LFUN_RDIVIDE, NULL)) return;
 
   res = fast_clone_object(THIS_PROGRAM);
   mpz_set(OBTOMPZ(res), THIS);
@@ -1618,9 +1643,12 @@ static void mpzmod_rdiv(INT32 args)
   PUSH_REDUCED(res);
 }
 
-/*! @decl protected Gmp.mpz `%(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+/*! @decl protected Gmp.mpz|Gmp.mpq `%(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
  *!
  *! Modulo. The result has the same sign as @[x], or is zero.
+ *!
+ *! If this object is a @[bignum], i.e. an ordinary integer, and @[x] is a
+ *! @[Gmp.mpq] object, the result is the same as from @[Gmp.mpq.``%()].
  *!
  *! @throws
  *!   An error is thrown if @[x] is zero after the conversion to an
@@ -1636,6 +1664,8 @@ static void mpzmod_mod(INT32 args)
 
   if(args!=1)
     SIMPLE_WRONG_NUM_ARGS_ERROR ("`%", 1);
+
+  if (bignum_call_rop(args, LFUN_RMOD, NULL)) return;
 
   if (!mpz_sgn(get_mpz(sp-1, 1, "`%", 1, 1)))
       SIMPLE_DIVISION_BY_ZERO_ERROR ("`%");
@@ -1846,12 +1876,13 @@ static void mpzmod_bin(INT32 args)
   PUSH_REDUCED(res);
 }
 
-#define BINFUN(name, errmsg_name, fun)			\
+#define BINFUN(name, errmsg_name, fun, f_op, LFUN)      \
 static void name(INT32 args)				\
 {							\
   DECLARE_THIS();                                       \
   INT32 e;						\
   struct object *res;					\
+  if (bignum_call_rop(args, LFUN, f_op)) return;        \
   for(e=0; e<args; e++)					\
     get_mpz(sp+e-args, 1, errmsg_name, e + 1, args);	\
   res = fast_clone_object(THIS_PROGRAM);		\
@@ -1869,7 +1900,7 @@ static void name(INT32 args)				\
  *! Bitwise and. Negative numbers are treated as being in two's
  *! complement, with an infinite number of leading ones.
  */
-BINFUN(mpzmod_and, "`&", mpz_and)
+BINFUN(mpzmod_and, "`&", mpz_and, f_and, LFUN_RAND)
 
 /*! @decl protected Gmp.mpz `|(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
  *! @decl protected Gmp.mpz ``|(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
@@ -1877,7 +1908,7 @@ BINFUN(mpzmod_and, "`&", mpz_and)
  *! Bitwise or. Negative numbers are treated as being in two's
  *! complement, with an infinite number of leading ones.
  */
-BINFUN(mpzmod_or, "`|", mpz_ior)
+BINFUN(mpzmod_or, "`|", mpz_ior, f_or, LFUN_ROR)
 
 /*! @decl protected Gmp.mpz `^(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
  *! @decl protected Gmp.mpz ``^(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... x)
@@ -1885,7 +1916,7 @@ BINFUN(mpzmod_or, "`|", mpz_ior)
  *! Bitwise exclusive or. Negative numbers are treated as being in two's
  *! complement, with an infinite number of leading ones.
  */
-BINFUN(mpzmod_xor, "`^", mpz_xor)
+BINFUN(mpzmod_xor, "`^", mpz_xor, f_xor, LFUN_RXOR)
 
 /*! @decl protected Gmp.mpz `~()
  *!
@@ -2178,6 +2209,8 @@ static void mpzmod_lsh(INT32 args)
   if (args != 1)
     SIMPLE_WRONG_NUM_ARGS_ERROR ("`<<", 1);
 
+  if (bignum_call_rop(args, LFUN_RLSH, NULL)) return;
+
   if(TYPEOF(sp[-1]) == T_INT) {
     if(sp[-1].u.integer < 0)
       SIMPLE_ARG_ERROR ("`<<", 1, "Got negative shift count.");
@@ -2226,6 +2259,8 @@ static void mpzmod_rsh(INT32 args)
 
   if (args != 1)
     SIMPLE_WRONG_NUM_ARGS_ERROR ("`>>", 1);
+
+  if (bignum_call_rop(args, LFUN_RRSH, NULL)) return;
 
   if(TYPEOF(sp[-1]) == T_INT)
   {
@@ -2456,7 +2491,8 @@ static void mpzmod_rpow(INT32 args)
 }
 
 /*! @decl Gmp.mpz|Gmp.mpq|float pow(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
- *! @decl Gmp.mpz|Gmp.mpq|float `**(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
+ *! @decl Gmp.mpz|Gmp.mpq|Gmp.mpf|float @
+ *!   `**(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
  *!
  *! Return this mpz object raised to @[x]. The case when zero is
  *! raised to zero yields one. If @[x] is a negative integer and this
@@ -2464,6 +2500,11 @@ static void mpzmod_rpow(INT32 args)
  *! returned.
  *! If @[x] is a @expr{float@}, @[Gmp.mpq] or @[Gmp.mpf], a @expr{float@}
  *! is returned.
+ *!
+ *! If this object is a @[bignum], i.e. an ordinary integer, the @expr{**@}
+ *! operator gives the same result as @[Gmp.mpq.``**()] if @[x] is a
+ *! @[Gmp.mpq] object. With MPFR support the result is a @[Gmp.mpf] object
+ *! if @[x] is one.
  *!
  *! @throws
  *!   An error is thrown if zero is raised to a negative integer, or if
@@ -2582,6 +2623,23 @@ static void mpzmod_pow(INT32 args)
   mpz_pow_ui(OBTOMPZ(res), THIS, exponent);
   pop_n_elems(args);
   PUSH_REDUCED(res);
+}
+
+/* `**(). Differs from pow() only for bignums. */
+static void mpzmod_pow_op(INT32 args)
+{
+  if (args != 1)
+    SIMPLE_WRONG_NUM_ARGS_ERROR ("`**", 1);
+
+#ifndef USE_MPFR
+  /* Gmp.mpf objects aren't supported as exponents without MPFR. Let
+   * mpzmod_pow() convert them to floats. */
+  if ((TYPEOF(sp[-1]) != T_OBJECT) ||
+      (sp[-1].u.object->prog != mpf_program))
+#endif
+  if (bignum_call_rop(args, LFUN_RPOW, NULL)) return;
+
+  mpzmod_pow(args);
 }
 
 /*! @decl protected int(0..1) `!()
@@ -2971,7 +3029,7 @@ PMOD_EXPORT void pike_mp_free (void *ptr, size_t UNUSED(size))
   ADD_FUNCTION("sqrtrem",mpzmod_sqrtrem,tFunc(tNone,tArr(tMpz_ret)),0); \
   ADD_FUNCTION("powm",mpzmod_powm,tFunc(tMpz_arg tMpz_arg,tMpz_ret),0);	\
   ADD_FUNCTION("pow", mpzmod_pow,tMpz_pow_type, 0);                  \
-  ADD_FUNCTION("`**", mpzmod_pow,tMpz_pow_type, 0);                  \
+  ADD_FUNCTION("`**", mpzmod_pow_op,tMpz_pow_type, 0);               \
   ADD_FUNCTION("``**", mpzmod_rpow,tMpz_rpow_type, 0);               \
 									\
   ADD_FUNCTION("popcount", mpzmod_popcount,tFunc(tVoid,tInt), 0);	\
