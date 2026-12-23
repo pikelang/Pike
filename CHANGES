@@ -1744,10 +1744,30 @@ o Gdbm
 
 o Gmp
 
+  With MPFR:
+
+  - Gmp.mpf set_precision() and += now keep the value when the precision is
+    changed. It used to become NaN, e.g. for Gmp.mpf(1.5)+1.
+
+  - Fixed exponentiation with a Gmp.mpf object as the exponent and
+    another type as the base, which always gave NaN.
+
+  - NaN is no longer equal to all numbers, and division by NaN gives NaN
+    instead of a division by zero error.
+
+  - NaN and infinity are now formatted as "nan", "inf" and "-inf".
+
+  Without MPFR, NaN, infinity and zero raised to a negative number now
+  cause errors instead of crashes.
+
   Gmp.mpq now assigns letters their correct values when created from a
   string in a base above 10, e.g. "0xff" is 255 instead of 85. The
   prefix "0X" is supported. Characters that aren't digits in the base
   cause an error, e.g. "1e3", which used to give 143.
+
+  Zero denominators, NaN, infinity and zero raised to a negative number
+  now cause errors instead of crashes. Even roots of negative numbers
+  give NaN instead of a crash.
 
   Division of bignums and Gmp.mpz objects with a negative native integer
   is now rounded toward negative infinity, like all other integer
@@ -1756,6 +1776,13 @@ o Gmp
   Fixed incorrect bignum results for overflowing negative integer products
   on AMD64. Conversion of signed double-width products now propagates the
   borrow between words and avoids signed negation overflow.
+
+  size() now returns the exact number of digits for all bases. The
+  result could be one too large for bases that aren't a power of two.
+
+  Calculations with NaN or infinity now cause errors instead of crashes.
+  This includes Gmp.mpf objects with these values, which used to be
+  treated as zero.
 
 o Graphics.Graph
 
