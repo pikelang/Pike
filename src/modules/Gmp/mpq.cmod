@@ -104,6 +104,7 @@ PIKECLASS mpq
                 break;
 
               case 'x':
+              case 'X':
                 offset+=2;
                 base=16;
                 break;
@@ -115,7 +116,7 @@ PIKECLASS mpq
       if(!base) base=10;
 
       mpq_set_ui(tmp, 0, 1);
-      while(str[offset])
+      while(offset < digits->len)
       {
         int x=255;
         if(str[offset] == '.')
@@ -130,11 +131,11 @@ PIKECLASS mpq
         if(str[offset] >= '0' && str[offset] <= '9')
           x=str[offset]-'0';
         else if(str[offset] >='a' && str[offset] <= 'z')
-          x=str[offset]-'a';
+          x=str[offset]-'a'+10;
         else if(str[offset] >='A' && str[offset] <= 'Z')
-          x=str[offset]-'A';
+          x=str[offset]-'A'+10;
 
-        if(x > base)
+        if(x >= base)
           Pike_error("Invalid digits, cannot convert to mpq.\n");
 
         mpz_mul_ui(mpq_numref(tmp),
@@ -508,6 +509,7 @@ float_fallback:
    *!     @value "0B"
    *!       Binary.
    *!     @value "0x"
+   *!     @value "0X"
    *!       Hexadecimal.
    *!     @value "00"
    *!       Octal.
