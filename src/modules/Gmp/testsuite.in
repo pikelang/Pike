@@ -225,9 +225,9 @@ cond_resolv(Random.Deterministic, [[
 
   // NaN and infinity
   test_eq(Gmp.mpz(Math.nan), 0)
-  test_eval_error(Gmp.mpz(5) + Math.nan)
-  test_eval_error(Gmp.mpz(5) - Math.inf)
-  test_eval_error(Gmp.mpz(5) % Math.nan)
+  test_true(Float.isnan(Gmp.mpz(5) + Math.nan))
+  test_eq(Gmp.mpz(5) - Math.inf, -Math.inf)
+  test_true(Float.isnan(Gmp.mpz(5) % Math.nan))
   test_eval_error(Gmp.mpz(5) & Math.nan)
   test_eval_error(Gmp.mpz(5) >> Math.inf)
   test_eval_error(Gmp.mpz(5) << Math.inf)
@@ -288,6 +288,7 @@ cond_resolv(Random.Deterministic, [[
   test_eq(Gmp.mpz("17") == 17, 1)
   test_eval_error(Gmp.mpz("17") < "foo")
 
+  // Arguments: a, operator, b, result, result when a or b is a float.
   define([[test_binop]],[[
     test_eq(Gmp.mpz($1) $2 $3, $4)
     test_eq(Gmp.mpz($1) $2 $3.0, $5)
@@ -297,20 +298,20 @@ cond_resolv(Random.Deterministic, [[
     test_eq($1 $2 $3,Gmp.mpz($4))
   ]])
 
-  test_binop(99,+,1,100,100)
-  test_binop(100,*,10,1000,1000)
+  test_binop(99,+,1,100,100.0)
+  test_binop(100,*,10,1000,1000.0)
   test_binop(100,/,4,25,25.0)
   test_binop(100,/,-4,-25,-25.0)
   test_binop(103,/,4,25,25.75)
   dnl test_binop(103,/,-4,-25,-25.75)
   test_binop(10,<<,1,20,20)
   test_binop(10,>>,1,5,5)
-  test_binop(66,+,11,77,77)
-  test_binop(66,-,11,55,55)
+  test_binop(66,+,11,77,77.0)
+  test_binop(66,-,11,55,55.0)
   test_binop(17,|,7,23,23)
   test_binop(17,&,18,16,16)
   test_binop(17,^,15,30,30)
-  test_binop(103,%,18,13,13)
+  test_binop(103,%,18,13,13.0)
 
   test_eval_error(Gmp.mpz(17) + 18 + "19")
   test_eval_error(Gmp.mpz(17) - 18 - "19")
@@ -508,7 +509,7 @@ cond_end // Gmp.mpq
   cond([[ master()->resolv("Gmp.mpq") ]],
   [[
     test_eq(Gmp.mpq(234,99)*Gmp.mpz(1000000000000000000000),Gmp.mpq(26000000000000000000000,11))
-    test_eq(Gmp.mpz(1000000000000000000000)*Gmp.mpq(234,99),Gmp.mpz(2000000000000000000000))
+    test_eq(Gmp.mpz(1000000000000000000000)*Gmp.mpq(234,99),Gmp.mpq(26000000000000000000000,11))
     test_eq(Gmp.mpq(234,99)*1000000000000000000000,Gmp.mpq(26000000000000000000000,11))
     test_eq(1000000000000000000000*Gmp.mpq(234,99),Gmp.mpq(26000000000000000000000,11))
   ]])
@@ -596,6 +597,73 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_eq(Gmp.mpf(-0x123456789abcdef, 64) == -0x123456789abcdef, 1)
   test_eq(Gmp.mpf(-0x9abcdef, 64) == -0x123456709abcdef, 0)
   test_eq(Gmp.mpf(1, 64) + 0x123456789abcdef, 0x123456789abcdf0)
+
+  // Gmp.mpz keeps fractions, like ordinary integers do.
+  test_eq(Gmp.mpz(1) + 1.5, 2.5)
+  test_eq(1.5 + Gmp.mpz(1), 2.5)
+  test_eq(Gmp.mpz(1) - 1.5, -0.5)
+  test_eq(1.5 - Gmp.mpz(1), 0.5)
+  test_eq(Gmp.mpz(3) * 1.5, 4.5)
+  test_eq(1.5 * Gmp.mpz(3), 4.5)
+  test_eq(Gmp.mpz(3) / 1.5, 2.0)
+  test_eq(Gmp.mpz(7) % 2.5, 2.0)
+  test_eq(Gmp.mpz(-7) % 2.5, 0.5)
+  test_eq(-7.5 % Gmp.mpz(2), 0.5)
+  test_eval_error(return Gmp.mpz(7) % 0.0)
+  test_eq(Gmp.mpz(1) + Gmp.mpq(3, 2), Gmp.mpq(5, 2))
+  test_eq(Gmp.mpz(1) - Gmp.mpq(3, 2), Gmp.mpq(-1, 2))
+  test_eq(Gmp.mpz(3) * Gmp.mpq(3, 2), Gmp.mpq(9, 2))
+  test_eq(Gmp.mpz(7) % Gmp.mpq(5, 2), 2)
+  test_eq(Gmp.mpz(1) + Gmp.mpf(1.5), 2.5)
+  test_eq(Gmp.mpz(1) - Gmp.mpf(1.5), -0.5)
+  test_eq(Gmp.mpz(3) * Gmp.mpf(1.5), 4.5)
+  test_eq(Gmp.smpz(1) + 1.5, 2.5)
+  test_any([[ class A { inherit Gmp.mpz; }; return A(1) + Gmp.mpq(3, 2); ]],
+           Gmp.mpq(5, 2))
+  test_any([[ class A { inherit Gmp.mpz; }; return A(1) + Gmp.mpf(1.5); ]], 2.5)
+  test_any([[ object z = Gmp.mpz(1); return object_program(z + 2); ]], Gmp.mpz)
+  test_eval_error([[ mixed x = "x"; return Gmp.mpz(1) + x; ]])
+
+  // Several arguments
+  test_eq(predef::`+(Gmp.mpz(1), 1, 2.5), 4.5)
+  test_eq(predef::`+(Gmp.mpz(1), 2.5, Gmp.mpq(1, 2)), 4)
+  test_eq(predef::`*(Gmp.mpz(3), 2, 2.5), 15.0)
+  test_eq(predef::`-(Gmp.mpz(10), 1, 2.5), 6.5)
+  test_any([[ int i = 1<<70; return predef::`+(i, 1<<69, 0.5); ]],
+           (1<<70) + (float)(1<<69))
+  test_any([[ int i = 1<<70; return predef::`*(i, 2, 2.5); ]], 5.0 * (1<<70))
+
+  // += must be able to change the type.
+  test_any([[ mixed a = Gmp.mpz(1); a += 2.5; return a; ]], 3.5)
+  test_any([[ mixed a = Gmp.mpz(1); a += Gmp.mpq(1, 2); return a; ]],
+           Gmp.mpq(3, 2))
+  test_any([[ mixed a = pow(2, 70); a += 2.5e21; return a; ]],
+           (float)(1<<70) + 2.5e21)
+  test_any([[ mixed a = pow(2, 70); a += "x"; return a; ]],
+           "1180591620717411303424x")
+  test_any([[ mixed a = pow(2, 70); a += Gmp.mpq(1, 2); return a; ]],
+           Gmp.mpq((1<<71) + 1, 2))
+  test_any([[ mixed a = pow(2, 70); a += -a + 5; return a; ]], 5)
+
+  // Comparisons
+  test_false(Gmp.mpz(2) == 2.5)
+  test_false(2.5 == Gmp.mpz(2))
+  test_true(Gmp.mpz(2) == 2.0)
+  test_true(Gmp.mpz(2) < 2.5)
+  test_false(Gmp.mpz(2) >= 2.5)
+  test_true(Gmp.mpz(-2) > -2.5)
+  test_false(Gmp.mpz(2) == Gmp.mpq(5, 2))
+  test_true(Gmp.mpz(2) < Gmp.mpq(5, 2))
+  test_false(Gmp.mpz(2) == Gmp.mpf(2.5))
+  test_true(Gmp.mpz(2) < Gmp.mpf(2.5))
+  test_true(Gmp.mpz(2) < Math.inf)
+  test_false(Gmp.mpz(2) < Math.nan)
+  test_false(Gmp.mpz(2) == Math.nan)
+  test_false(Gmp.mpz(2) == "2")
+
+  // Must not be compilation errors.
+  test_any([[ Gmp.mpz z = Gmp.mpz(3); float f = z * 1.5; f += z + 1.5;
+              Gmp.mpz q = z * 2 - 1; return f + q; ]], 14.0)
 
   // Bignums must behave like native integers.
   test_eq((1<<70) - Gmp.mpq(1, 2), Gmp.mpq((1<<71) - 1, 2))
@@ -719,7 +787,7 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
     test_eq((string)(Gmp.mpf(1) / Gmp.mpf(Math.nan)), "nan")
     test_eq((string)(1 / Gmp.mpf(Math.nan)), "nan")
     test_eq((string)(Gmp.mpf(0) ** (-1)), "inf")
-    test_eval_error(Gmp.mpz(5) + Gmp.mpf(Math.nan))
+    test_eq((string)(Gmp.mpz(5) + Gmp.mpf(Math.nan)), "nan")
     test_eval_error(Gmp.mpq(Gmp.mpf(Math.inf)))
     test_eq(2 ** Gmp.mpf(3), 8)
     test_eq(2.5 ** Gmp.mpf(2), 6.25)

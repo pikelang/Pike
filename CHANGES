@@ -1808,6 +1808,18 @@ o Gmp
   so (1<<70) == Gmp.mpq((1<<71)+1, 2) was true, `==() in other objects
   wasn't called, and comparing with infinity or NaN caused errors.
 
+  Gmp.mpz objects no longer convert floats, Gmp.mpq and Gmp.mpf objects
+  to integers in arithmetic and comparisons, but behave like ordinary
+  integers. I.e. Gmp.mpz(1) + 1.5 is now 2.5 instead of 2, and
+  Gmp.mpz(2) == 2.5 is false. Use an explicit cast to get the old result.
+
+  += with a float, string, Gmp.mpq or Gmp.mpf to the right now works for
+  bignums. The variable was often left unmodified. `+=() has been removed,
+  since it can't change the type of the value.
+
+  `+() and `*() with a bignum followed by several arguments, of which
+  one is a float, used the first argument instead of the later ones.
+
   The return type of probably_prime_p() now includes 2.
 
   Strings with several signs, e.g. "--5", now cause an error.
