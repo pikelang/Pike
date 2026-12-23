@@ -1744,6 +1744,10 @@ o Gdbm
 
 o Gmp
 
+  Division of bignums and Gmp.mpz objects with a negative native integer
+  is now rounded toward negative infinity, like all other integer
+  division. It used to be rounded toward zero.
+
   Fixed incorrect bignum results for overflowing negative integer products
   on AMD64. Conversion of signed double-width products now propagates the
   borrow between words and avoids signed negation overflow.

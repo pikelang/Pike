@@ -1490,22 +1490,19 @@ static void mpzmod_div(INT32 args)
         negate = 1;
       }
 #ifdef BIG_PIKE_INT
-      if ( (unsigned long int)i == (unsigned INT_TYPE)i)
-      {
-        mpz_fdiv_q_ui(OBTOMPZ(res), OBTOMPZ(res), (unsigned long int)i);
-      }
-      else
+      if ( (unsigned long int)i != (unsigned INT_TYPE)i)
       {
         MP_INT *tmp=get_mpz(sp-1,1,"`/",1,1);
         mpz_fdiv_q(OBTOMPZ(res), OBTOMPZ(res), tmp);
-        /* will this leak? there is no simple way of poking at the
-           references to tmp */
+        break;
       }
-#else
-      mpz_fdiv_q_ui(OBTOMPZ(res), OBTOMPZ(res), i);
 #endif
       if (negate) {
+        /* floor(a/-b) == -ceil(a/b) */
+        mpz_cdiv_q_ui(OBTOMPZ(res), OBTOMPZ(res), (unsigned long int)i);
         mpz_neg(OBTOMPZ(res), OBTOMPZ(res));
+      } else {
+        mpz_fdiv_q_ui(OBTOMPZ(res), OBTOMPZ(res), (unsigned long int)i);
       }
     }
     break;

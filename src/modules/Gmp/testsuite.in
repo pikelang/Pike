@@ -202,6 +202,27 @@ cond_resolv(Random.Deterministic, [[
   test_eq(Gmp.mpz(2)["``**"](Gmp.mpq(3, 2)), Gmp.mpz(1))
   test_eq(Gmp.mpz(2)["``**"](Gmp.mpf(1.5)), Gmp.mpz(1))
 
+  // Division rounds toward negative infinity, and agrees with modulo.
+  test_eq(Gmp.mpz(7) / -2, -4)
+  test_eq(Gmp.mpz(-7) / -2, 3)
+  test_eq(Gmp.mpz(8) / -2, -4)
+  test_eq(((1<<70) + 1) / -2, -(1<<69) - 1)
+  test_any([[
+    foreach (({ 0, 1, 7, 8, 1<<62, 1<<63, 1<<64, (1<<70) + 1 }), int a)
+      foreach (({ 1, 2, 3, 7, 0x7fffffff, 0x80000000, 0xffffffff,
+                  1<<62, 1<<63, 1<<64 }), int b)
+        foreach (({ ({ a, b }), ({ -a, b }), ({ a, -b }), ({ -a, -b }) }),
+                 [int x, int y]) {
+          int r = x - (x/y)*y;
+          if (r != x%y || (r && ((r < 0) != (y < 0))) || abs(r) >= abs(y))
+            return sprintf("%d / %d", x, y);
+          if ((Gmp.mpz(x)/y != x/y) || (Gmp.mpz(x)/Gmp.mpz(y) != x/y) ||
+              (x/Gmp.mpz(y) != x/y) || (Gmp.mpz(x)%y != x%y))
+            return sprintf("mpz %d / %d", x, y);
+        }
+    return 0;
+  ]], 0)
+
   // NaN and infinity
   test_eq(Gmp.mpz(Math.nan), 0)
   test_eval_error(Gmp.mpz(5) + Math.nan)
