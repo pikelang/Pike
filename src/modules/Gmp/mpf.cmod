@@ -214,12 +214,9 @@ PIKECLASS mpf
    *! @throws
    *!   An error is thrown if @[precision] is negative or larger than 65536,
    *!   if @[base] isn't in the range 2 to 36, if a base is given and @[x]
-   *!   isn't a string, or if @[x] is a wide string. Without MPFR, an error
+   *!   isn't a string, or if @[x] is a string that is wide or isn't a
+   *!   valid number. Without MPFR, an error
    *!   is also thrown if @[x] is a @expr{float@} that is NaN or infinite.
-   *!
-   *! @note
-   *!   No error is thrown for strings that aren't valid numbers. The value of
-   *!   the object shouldn't be relied upon in that case.
    *!
    *! @seealso
    *!   @[set_precision()], @[get_string()]
@@ -262,7 +259,15 @@ PIKECLASS mpf
 	{
 	  if(x->u.string->size_shift)
 	    Pike_error("First argument to Gmp.mpf must not be a wide string.\n");
-	  mpf_set_str(THISMPF, (char *)STR0(x->u.string), base);
+          {
+            char *str = (char *)STR0(x->u.string);
+
+            /* GMP doesn't support a leading plus. */
+            if (str[0] == '+' && str[1] != '-' && str[1] != '+') str++;
+            if ((strlen(x->u.string->str) != (size_t)x->u.string->len) ||
+                mpf_set_str(THISMPF, str, base))
+              Pike_error("Invalid number, cannot convert to Gmp.mpf.\n");
+          }
 	}else{
 	  get_new_mpf(THISMPF, sp-args);
 	}

@@ -1744,6 +1744,9 @@ o Gdbm
 
 o Gmp
 
+  Strings that aren't valid numbers now cause an error. They used to
+  give zero, or with MPFR the value of the valid part.
+
   With MPFR:
 
   - Gmp.mpf set_precision() and += now keep the value when the precision is
@@ -1769,6 +1772,8 @@ o Gmp
   now cause errors instead of crashes. Even roots of negative numbers
   give NaN instead of a crash.
 
+  Strings without digits, e.g. "" and ".", now cause an error.
+
   Conversion from floats is now exact. Only 48 bits used to be kept, so
   (float)Gmp.mpq(0.1) was not equal to 0.1. Conversion from Gmp.mpf gave
   the wrong value without MPFR.
@@ -1780,6 +1785,8 @@ o Gmp
   Fixed incorrect bignum results for overflowing negative integer products
   on AMD64. Conversion of signed double-width products now propagates the
   borrow between words and avoids signed negation overflow.
+
+  Strings with several signs, e.g. "--5", now cause an error.
 
   size() now returns the exact number of digits for all bases. The
   result could be one too large for bases that aren't a power of two.

@@ -26,6 +26,8 @@
 #include "gc.h"
 #include "constants.h"
 
+#include <ctype.h>
+
 #if GMP_NUMB_BITS != SIZEOF_MP_LIMB_T * CHAR_BIT
 #error Cannot cope with GMP using nail bits.
 #endif
@@ -404,6 +406,17 @@ void get_mpz_from_digits(MP_INT *tmp,
 	}
       }
 #endif
+    }
+
+    if (offset)
+    {
+      /* mpz_set_str() skips white space and accepts a minus sign, but we
+       * may already have found the sign. */
+      ptrdiff_t i = offset;
+      while (i < digits->len && isspace(((unsigned char *)digits->str)[i]))
+        i++;
+      if (i < digits->len && digits->str[i] == '-')
+        Pike_error("Invalid digits, cannot convert to Gmp.mpz.\n");
     }
 
     if (mpz_set_str(tmp, digits->str + offset, base))

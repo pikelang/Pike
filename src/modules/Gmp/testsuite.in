@@ -238,6 +238,14 @@ cond_resolv(Random.Deterministic, [[
   test_eval_error(Gmp.mpz(5)->hamdist(Math.inf))
   test_eq(Gmp.mpz(0) == Math.nan, 0)
 
+  // Invalid signs
+  test_eval_error(Gmp.mpz("--5"))
+  test_eval_error(Gmp.mpz("+-5"))
+  test_eval_error(Gmp.mpz("- -5"))
+  test_eval_error(Gmp.mpz("--5", 10))
+  test_eval_error(Gmp.mpz("++5"))
+  test_eq(Gmp.mpz("-5", 10), -5)
+
   // powm
   test_eq(Gmp.mpz(17)->powm(12,4711),85)
   test_eq(Gmp.mpz(3)->powm(Gmp.mpz(-2), 11), 5)
@@ -454,6 +462,14 @@ cond_begin([[ master()->resolv("Gmp.mpq") ]])
   test_eval_error(Gmp.mpq("0b2"))
   test_eval_error(Gmp.mpq("1\0z"))
 
+  test_eval_error(Gmp.mpq(""))
+  test_eval_error(Gmp.mpq("."))
+  test_eval_error(Gmp.mpq("-"))
+  test_eval_error(Gmp.mpq("0x"))
+  test_eq(Gmp.mpq(".5"), Gmp.mpq(1, 2))
+  test_eq(Gmp.mpq("5."), 5)
+  test_eq(Gmp.mpq("0"), 0)
+
   // Conversion from floats is exact.
   test_eq((float)Gmp.mpq(0.1), 0.1)
   test_eq((float)Gmp.mpq(-3.141592653589793), -3.141592653589793)
@@ -555,6 +571,20 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   ]], 1)
   test_eq(Gmp.mpf(1.5)->set_precision(200), 1.5)
   test_eq(Gmp.mpf(1.5, 200)->set_precision(10), 1.5)
+
+  // Strings
+  test_eq(Gmp.mpf("+1.5"), 1.5)
+  test_eq(Gmp.mpf("-1.5e1"), -15)
+  test_eq(Gmp.mpf("0"), 0)
+  test_eq(Gmp.mpf("1.8", 64, 16), 1.5)
+  test_eval_error(Gmp.mpf(""))
+  test_eval_error(Gmp.mpf("abc"))
+  test_eval_error(Gmp.mpf("1.5x"))
+  test_eval_error(Gmp.mpf("1/2"))
+  test_eval_error(Gmp.mpf("+-1"))
+  test_eval_error(Gmp.mpf("--1"))
+  test_eval_error(Gmp.mpf("1\0"))
+  test_eval_error(Gmp.mpf("8", 64, 8))
 
   // Conversion to mpq is exact.
   test_eq(Gmp.mpq(Gmp.mpf(0)), 0)
