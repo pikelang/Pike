@@ -1821,6 +1821,11 @@ o Odbc
 
 o Operator functions
 
+  Division of a positive integer with a negative one is now rounded
+  toward negative infinity also in native code on AMD64, e.g. 7/-2 is
+  -4. It used to be rounded toward zero, except in constant expressions
+  and when `/() was called as a function.
+
   - Calling operator functions with more than two arguments will now
     work correctly for objects, where previously only the first two
     objects where added.

@@ -11527,6 +11527,23 @@ test_eq(-12/3,-4)
 test_eq(-13/3,-5)
 test_eq(-14/3,-5)
 test_eq(-15/3,-5)
+dnl Computed at runtime, as constant expressions don't use the opcodes.
+test_any([[int a = 7; return a/-2;]], -4)
+test_any([[int a = 7, b = -2; return a/b;]], -4)
+test_any([[int a = -7, b = -2; return a/b;]], 3)
+test_any([[int a = 8, b = -2; return a/b;]], -4)
+test_any([[int a = 0, b = -2; return a/b;]], 0)
+test_any([[int a = 1, b = Int.NATIVE_MIN; return a/b;]], -1)
+test_any([[int a = Int.NATIVE_MIN, b = -1; return a/b;]], -Int.NATIVE_MIN)
+test_any([[int a = Int.NATIVE_MAX, b = -1; return a/b;]], -Int.NATIVE_MAX)
+test_any([[
+  foreach (({ -9, -8, -1, 0, 1, 7, 8, 9 }), int a)
+    foreach (({ -4, -3, -2, -1, 1, 2, 3, 4 }), int b)
+      if ((a/b)*b + a%b != a || a/b != predef::`/(a, b) ||
+          a%b != predef::`%(a, b))
+        return sprintf("%d/%d", a, b);
+  return 0;
+]], 0)
 test_eval_error(return 15/0)
 test_eq(12.0/3.0,4.0)
 test_eq(14.0/4.0,3.5)
