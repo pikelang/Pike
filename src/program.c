@@ -144,6 +144,7 @@ const char *const lfun_names[]  = {
   "__create__",
   "__generic_types__",
   "__generic_bindings__",
+  "_canonical_name",
   0,
 
   "`+",
@@ -241,6 +242,7 @@ static const char *const raw_lfun_types[] = {
   tFuncV(tNone, tUnknown, tVoid),		/* "__create__", */
   tArr(tType(tMix)),				/* "__generic_types__", */
   tArr(tType(tMix)),				/* "__generic_bindings__", */
+  tStr,					/* "_canonical_name", */
   0,
 
   tFunc(tUnknown, tMix),			/* "`+", */
@@ -7451,6 +7453,13 @@ PMOD_EXPORT int add_typed_constant(struct pike_string *name,
   }
 #endif
 
+  if (name == lfun_strings[LFUN__CANONICAL_NAME]) {
+    if (flags & ID_PRIVATE)
+      flags |= ID_USED;
+    else if (Pike_compiler->compiler_pass == COMPILER_PASS_LAST)
+      yywarning("Lfun constant %pS needs to be private.", name);
+  }
+
   n = isidentifier(name);
 
   if(
@@ -8805,8 +8814,9 @@ PMOD_EXPORT int low_find_lfun(struct program *p, enum LFUN lfun)
 #endif
 
   if ((lfun == LFUN___GENERIC_TYPES__) ||
-      (lfun == LFUN___GENERIC_BINDINGS__)) {
-    /* These need to be private to get the correct behavior. */
+      (lfun == LFUN___GENERIC_BINDINGS__) ||
+      (lfun == LFUN__CANONICAL_NAME)) {
+    /* These metadata lfuns may be private. */
     visibility |= SEE_PRIVATE;
   }
 

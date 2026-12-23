@@ -59,10 +59,9 @@ struct Supporter
    * this becomes a back pointer for the dependants linked list
    * below.
    *
-   * NOTE: NOT reference-counted (the reference is held via the
-   *       current_supporters list. This means that it MUST be
-   *       set to NULL when the depended on supporter is unlinked
-   *       from the current_supporters list.
+   * The link does not own a reference to the supplier. Its active call
+   * keeps it alive until call_dependants() clears the links as it drains
+   * the list. A waiter that is freed earlier unlinks itself.
    */
 
   struct Supporter *dependants, *next_dependant;

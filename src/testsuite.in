@@ -7010,15 +7010,37 @@ test_equal(_typeof(get_iterator),
            decode_value(encode_value(_typeof(get_iterator))))
 test_equal(_typeof(min), decode_value(encode_value(_typeof(min))))
 test_equal(_typeof(indices), decode_value(encode_value(_typeof(indices))))
-// Deeply nested type encodings and legacy values must throw, not exhaust
-// the C stack. A wide string size must be checked before shifting it.
+test_any_equal([[
+  class Named {
+    private constant _canonical_name = "Test.Named";
+  };
+  program Plain = class {};
+  return ({ canonical_name(Named), canonical_name(Named()),
+            canonical_name(Plain) });
+]], [[({ "Test.Named", "Test.Named", 0 })]])
+// Some program values are represented by PIKE_T_FUNCTION.
 test_any([[
-  mixed err = catch(decode_value("\266ke0)" + "\0" * 100000 +
-                                 "\b\0\0\0\1\0\0\0\1"));
+  return programp(Standards.X509.TBSCertificate) &&
+         !canonical_name(Standards.X509.TBSCertificate) &&
+         !!catch(canonical_name((mixed)(lambda() {})));
+]], 1)
+test_compile_warning([[
+  class Public {
+    constant _canonical_name = "Test.Public";
+  };
+]])
+// Deeply nested type encodings and legacy values must throw, not exhaust
+// the C stack. Leave them incomplete so larger stacks still reject them,
+// and build the legacy input at runtime to avoid exhausting the compiler
+// stack. A wide string size must be checked before shifting it.
+test_any([[
+  mixed err = catch(decode_value("\266ke0)" + "\0" * 100000));
   return !!err;
 ]], 1)
 test_any([[
-  mixed err = catch(decode_value("\200\201" * 1000000 + "\210\200"));
+  string nested = "\200\201";
+  for (int i = 0; i < 20; i++) nested += nested;
+  mixed err = catch(decode_value(nested));
   return !!err;
 ]], 1)
 test_any([[
@@ -7035,6 +7057,22 @@ test_any([[
   };
   mixed signature = _typeof(Test()->f);
   return equal(signature, decode_value(encode_value(signature)));
+]], 1)
+
+test_any([[
+  class Test {
+    inherit Serializer.Serializable;
+
+    int f(auto value) { return 1; }
+
+    int run() {
+      int called;
+      _deserialize_variable(lambda(mixed ... args) { called++; },
+                            lambda(mixed value) {}, "f", _typeof(f), 0, 0, 1);
+      return called;
+    }
+  };
+  return Test()->run();
 ]], 1)
 test_eq(decode_value("\210\201"),1)
 test_eq(decode_value("\210\011\001"),-1)

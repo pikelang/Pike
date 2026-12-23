@@ -2292,8 +2292,8 @@ class InstallHandler(mapping vars, string prefix) {
     rm("dumpmodule.log");
 
     foreach(to_dump, string mod)
-      if (file_stat(mod+".o"))
-	rm(mod+".o");
+      if (file_stat(fakeroot(mod)+".o"))
+        rm(fakeroot(mod)+".o");
 
     array cmd=({ fakeroot(pike) });
 
@@ -2323,37 +2323,60 @@ class InstallHandler(mapping vars, string prefix) {
 #endif
 	    (verbose ? "--verbose" : "--quiet")});
 
-    // Dump 25 modules at a time as to not confuse systems with
-    // very short memory for application arguments.
+    // Dump files from each top-level module together. A partial set of
+    // dumps in one module can decode but behave differently from its source.
+    mapping(string:array(string)) groups = ([]);
+    array(string) group_order = ({});
+    foreach(to_dump, string mod) {
+      string group = mod;
+      if (has_prefix(mod, lib_prefix + "/")) {
+        array(string) parts = mod[sizeof(lib_prefix)+1..] / "/";
+        int pos = search(parts, "modules");
+        if (pos >= 0 && pos + 1 < sizeof(parts))
+          group = combine_path(lib_prefix, parts[..pos+1] * "/");
+      }
+      if (!has_index(groups, group)) {
+        groups[group] = ({});
+        group_order += ({ group });
+      }
+      groups[group] += ({ mod });
+    }
 
+    // Limit argument count on systems with short command-line limits.
     int offset = 1;
-  dumploop:
-    foreach(to_dump/25.0, array delta_dump)
-    {
-      mixed err = catch {
-	  object p=
-	    Process.create_process(cmd +
-				   ( istty() ?
-				     ({
-				       sprintf("--progress-bar=%d,%d",
-					       offset, sizeof(to_dump))
-				     }) : ({}) ) +
-				   delta_dump, options);
-	  int retcode=p->wait();
-	  if (retcode) {
-	    error_msg("Dumping of some modules failed (not fatal) (0x%:08x):\n"
-		      "%{  %O\n%}",
-		      retcode, delta_dump);
-	    break dumploop;
-	  }
-	};
-      if (err) {
-	error_msg ("Failed to spawn module dumper (not fatal):\n"
-		   "%s\n", describe_backtrace(err));
-	break;
+    foreach(group_order, string group) {
+      array(string) group_files = groups[group];
+      int dump_failed;
+      int start_offset = offset;
+    dumploop:
+      foreach(group_files/25.0, array delta_dump) {
+        mixed err = catch {
+          object p = Process.create_process(cmd +
+            (istty() ? ({ sprintf("--progress-bar=%d,%d",
+                                   offset, sizeof(to_dump)) }) : ({})) +
+            delta_dump, options);
+          int retcode = p->wait();
+          if (retcode) {
+            error_msg("Dumping of some modules failed (not fatal) "
+                      "(0x%:08x):\n%{  %O\n%}", retcode, delta_dump);
+            dump_failed = 1;
+            break dumploop;
+          }
+        };
+        if (err) {
+          error_msg("Failed to spawn module dumper (not fatal):\n%s\n",
+                    describe_backtrace(err));
+          dump_failed = 1;
+          break;
+        }
+        offset += sizeof(delta_dump);
       }
 
-      offset += sizeof(delta_dump);
+      if (dump_failed) {
+        foreach(group_files, string mod) rm(fakeroot(mod) + ".o");
+        error_msg("Discarded partial dumps for %s.\n", group);
+      }
+      offset = start_offset + sizeof(group_files);
     }
 
     if(progress_bar)

@@ -123,7 +123,7 @@ struct object *compilation_environment = NULL;
  *             outermost active supplier whose declarations we require.
  *   Delayed:  the supplier's dependants list owns the waiting compiler;
  *             next_dependant links entries, and depends_on is a back link
- *             while the supplier remains on the active stack.
+ *             until call_dependants() removes the entry.
  *
  * For declaration waits, only the outermost prerequisite is retained. Its
  * first pass ends after those of intervening units, so waiting there covers
@@ -469,8 +469,8 @@ void init_supporter(struct Supporter *s,
 /* Pop the current first pass. Return nonzero if its remaining work was
  * deferred. A declaration-wait list takes a reference to self; final-pass
  * waits retain another reference until their callbacks have run or failed.
- * Back links from our own waiting dependants are cleared because we are no
- * longer an active supplier; their list entries remain for call_dependants().
+ * Keep back links from our waiting dependants until call_dependants()
+ * removes them, since compilation can recurse before that happens.
  */
 int unlink_current_supporter(struct Supporter *c)
 {
@@ -481,18 +481,6 @@ int unlink_current_supporter(struct Supporter *c)
 #endif
   debug_malloc_touch(c);
   verify_supporters();
-  if (c->dependants) {
-    struct Supporter *s;
-    for (s = c->dependants; s; s = s->next_dependant) {
-#ifdef PIKE_DEBUG
-      if (s->depends_on != c) Pike_fatal("Dependant does not depend on us.\n");
-#endif
-      /* NB: depends_on may only contain supporters that are
-       *     on the current supporter list.
-       */
-      s->depends_on = NULL;
-    }
-  }
   c->declarations_pending = !!c->depends_on;
   if (c->finish_dependencies) {
     c->waiting_for_finish = 1;

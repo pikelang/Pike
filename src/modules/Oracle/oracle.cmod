@@ -916,7 +916,7 @@ OCIError *get_global_error_handle(void)
       add_integer_constant("is_oracle_null", 1, 0);
     }
 
-    PIKEFUN void create(string|int type)
+    PIKEFUN void create(string|int|float|object type)
       flags ID_PROTECTED;
     {
       assign_svalue(& THIS_DBNULL->type, type);

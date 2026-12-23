@@ -4309,6 +4309,60 @@ PMOD_EXPORT void f_object_program(INT32 args)
   push_int(0);
 }
 
+/*! @decl string|zero canonical_name(object|program value)
+ *!
+ *!   Return the canonical name declared by @expr{value@}'s program as a
+ *!   @expr{private constant string _canonical_name@}. The name is intended
+ *!   to resolve to that object or program in the current master. For a
+ *!   program it may instead resolve to its singleton instance.
+ *!
+ *!   Returns @expr{0@} if there is no private constant. Inherited constants
+ *!   do not name a derived program. A nonprivate declaration causes a compiler
+ *!   warning and is ignored by this function.
+ */
+PMOD_EXPORT void f_canonical_name(INT32 args)
+{
+  struct program *p;
+  struct reference *ref;
+  struct identifier *id;
+  struct svalue *value;
+  struct pike_string *name;
+  int index;
+
+  if (args != 1)
+    SIMPLE_WRONG_NUM_ARGS_ERROR("canonical_name", 1);
+
+  if ((TYPEOF(Pike_sp[-1]) != PIKE_T_OBJECT) &&
+      (TYPEOF(Pike_sp[-1]) != PIKE_T_PROGRAM) &&
+      (TYPEOF(Pike_sp[-1]) != PIKE_T_FUNCTION))
+    SIMPLE_ARG_TYPE_ERROR("canonical_name", 1, "object|program");
+
+  p = program_from_svalue(Pike_sp - 1);
+  if ((TYPEOF(Pike_sp[-1]) == PIKE_T_FUNCTION) && !p)
+    SIMPLE_ARG_TYPE_ERROR("canonical_name", 1, "object|program");
+
+  if (p && ((index = FIND_LFUN(p, LFUN__CANONICAL_NAME)) >= 0)) {
+    ref = PTR_FROM_INT(p, index);
+    if (!ref->inherit_offset && (ref->id_flags & ID_PRIVATE)) {
+      id = ID_FROM_PTR(p, ref);
+      if (IDENTIFIER_IS_CONSTANT(id->identifier_flags) &&
+          (id->func.const_info.offset >= 0)) {
+        value = &p->constants[id->func.const_info.offset].sval;
+        if (TYPEOF(*value) == PIKE_T_STRING) {
+          name = value->u.string;
+          add_ref(name);
+          pop_n_elems(args);
+          push_string(name);
+          return;
+        }
+      }
+    }
+  }
+
+  pop_n_elems(args);
+  push_int(0);
+}
+
 node *fix_object_program_type(node *n)
 {
   /* Fix the type for a common case:
@@ -10945,6 +10999,9 @@ void init_builtin_efuns(void)
 	    tOr(tFunc(tSetvar(0, tObj), tPrg(tVar(0))),
 		tFunc(tNot(tObj), tZero)),
 	    OPT_TRY_OPTIMIZE, fix_object_program_type, 0);
+
+  ADD_EFUN("canonical_name", f_canonical_name,
+           tFunc(tOr(tObj,tPrg(tObj)), tOr(tStr,tZero)), 0);
 
   /* function(mixed:int) */
   ADD_EFUN("objectp", f_objectp,tFunc(tMix,tInt01),0);

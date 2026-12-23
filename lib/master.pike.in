@@ -6266,6 +6266,17 @@ class Encoder
     if (string id = rev_constants[what]) ENC_RETURN (id);
     if (string id = rev_static_modules[what]) ENC_RETURN (id);
 
+    if (objectp(what) || programp(what)) {
+      if (string name = canonical_name(what)) {
+        mixed resolved;
+        if (!catch(resolved = resolv(name))) {
+          if (string|array ref = compare_resolved(name, what, resolved,
+                                                  module_object))
+            ENC_RETURN(ref);
+        }
+      }
+    }
+
     if (objectp (what)) {
 
       if (string id = rev_static_modules[object_program (what)]) {
