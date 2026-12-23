@@ -83,6 +83,9 @@ o Gmp.mpf
   Reject integer object exponents that do not fit in a signed C long
   instead of silently truncating them.
 
+  Strings that aren't valid numbers now cause an error. They used to
+  give zero, or with MPFR the value of the valid part.
+
   With MPFR:
 
   - set_precision() and += now keep the value when the precision is
@@ -110,6 +113,8 @@ o Gmp.mpq
   now cause errors instead of crashes. Even roots of negative numbers
   give NaN instead of a crash.
 
+  Strings without digits, e.g. "" and ".", now cause an error.
+
   Conversion from floats is now exact. Only 48 bits used to be kept, so
   (float)Gmp.mpq(0.1) was not equal to 0.1. Conversion from Gmp.mpf gave
   the wrong value without MPFR.
@@ -119,6 +124,8 @@ o Gmp.mpz
   Division of bignums and Gmp.mpz objects with a negative native integer
   is now rounded toward negative infinity, like all other integer
   division. It used to be rounded toward zero.
+
+  Strings with several signs, e.g. "--5", now cause an error.
 
   size() now returns the exact number of digits for all bases. The
   result could be one too large for bases that aren't a power of two.

@@ -73,6 +73,7 @@ PIKECLASS mpq
       int offset = 0;
       int neg = 0;
       int dotfound = 0;
+      int digitfound = 0;
 
       if(digits->len > 1)
       {
@@ -150,8 +151,12 @@ PIKECLASS mpq
         mpz_add_ui(mpq_numref(tmp),
                    mpq_numref(tmp),
                    x);
+        digitfound = 1;
         offset++;
       }
+
+      if(!digitfound)
+        Pike_error("Invalid digits, cannot convert to mpq.\n");
 
       if(dotfound)
         mpq_canonicalize(tmp);
@@ -500,8 +505,8 @@ float_fallback:
    *!   An error is thrown if
    *!   @ul
    *!     @item
-   *!       the string is wide or contains characters that aren't digits in
-   *!       the selected base,
+   *!       the string is wide, has no digits or contains characters that
+   *!       aren't digits in the selected base,
    *!     @item
    *!       @[base] is invalid,
    *!     @item
