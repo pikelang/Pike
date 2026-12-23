@@ -110,6 +110,10 @@ o Gmp.mpq
   now cause errors instead of crashes. Even roots of negative numbers
   give NaN instead of a crash.
 
+  Conversion from floats is now exact. Only 48 bits used to be kept, so
+  (float)Gmp.mpq(0.1) was not equal to 0.1. Conversion from Gmp.mpf gave
+  the wrong value without MPFR.
+
 o Gmp.mpz
 
   Division of bignums and Gmp.mpz objects with a negative native integer

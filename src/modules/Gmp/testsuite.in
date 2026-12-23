@@ -454,6 +454,18 @@ cond_begin([[ master()->resolv("Gmp.mpq") ]])
   test_eval_error(Gmp.mpq("0b2"))
   test_eval_error(Gmp.mpq("1\0z"))
 
+  // Conversion from floats is exact.
+  test_eq((float)Gmp.mpq(0.1), 0.1)
+  test_eq((float)Gmp.mpq(-3.141592653589793), -3.141592653589793)
+  test_eq(Gmp.mpq(0.0), 0)
+  test_eq(Gmp.mpq(0.375), Gmp.mpq(3, 8))
+  test_eq(Gmp.mpq(1e300)->den(), 1)
+  test_any([[
+    mixed arg = ({});
+    mixed err = catch { return Gmp.mpq(1, 2) % arg; };
+    return has_prefix(describe_error(err), "Bad argument 1 ");
+  ]], 1)
+
   test_eval_error(Gmp.mpq(1, 0))
   test_eval_error(Gmp.mpq(0, 0))
   test_eval_error(Gmp.mpq(1, Gmp.mpz(0)))
@@ -545,6 +557,16 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   ]], 1)
   test_eq(Gmp.mpf(1.5)->set_precision(200), 1.5)
   test_eq(Gmp.mpf(1.5, 200)->set_precision(10), 1.5)
+
+  // Conversion to mpq is exact.
+  test_eq(Gmp.mpq(Gmp.mpf(0)), 0)
+  test_eq(Gmp.mpq(Gmp.mpf(0.5)), Gmp.mpq(1, 2))
+  test_eq(Gmp.mpq(Gmp.mpf(-1.5)), Gmp.mpq(-3, 2))
+  test_eq(Gmp.mpq(Gmp.mpf(1024)), 1024)
+  test_eq(Gmp.mpq(Gmp.mpf((1<<200) + 1, 300)), (1<<200) + 1)
+  test_eq(Gmp.mpq(Gmp.mpf(1, 300) / (1<<200)), Gmp.mpq(1, 1<<200))
+  test_eq(Gmp.mpq(1, 2) + Gmp.mpf(1), Gmp.mpq(3, 2))
+  test_eq(Gmp.mpq(9, 4) ** Gmp.mpf(0.5), Gmp.mpq(3, 2))
 
   // NaN, infinity and division by zero must never crash.
   test_eq(Gmp.mpf(0) == Math.nan, 0)
