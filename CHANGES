@@ -876,6 +876,10 @@ o System
 
   Added set_file_atime() and set_file_mtime() as per documentation.
 
+  On Windows, getrlimit("stack") and getrlimits() report the calling
+  thread's stack reservation. The runtime uses the stack bounds for
+  its main-thread stack overflow check.
+
 o Thread.THREAD_SUPPORTS_IO_INTERRUPTS
 
   Recognition constant for thread implementations that can wake a thread

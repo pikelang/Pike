@@ -2941,15 +2941,17 @@ static void f_system_nanosleep(INT32 args)
 #endif
 #endif
 
-#ifdef SETRLIMIT_SYNTAX_BSD43
-#define PIKE_RLIM_T int
-#endif
-
-#ifdef SETRLIMIT_SYNTAX_STANDARD
-#define PIKE_RLIM_T rlim_t
-#endif
-
 #ifdef HAVE_GETRLIMIT
+typedef struct rlimit pike_rlimit;
+#elif defined(HAVE_WINDOWS_H)
+#define RLIMIT_STACK 0
+typedef struct {
+  size_t rlim_cur;
+  size_t rlim_max;
+} pike_rlimit;
+#endif
+
+#if defined(HAVE_GETRLIMIT) || defined(HAVE_WINDOWS_H)
 static const struct {
     const char *name;
     const int lim;
@@ -3015,12 +3017,24 @@ int get_limit_id( const char *limit )
    return -1;
 }
 
-int get_one_limit( const char *limit, struct rlimit *rl )
+int get_one_limit( const char *limit, pike_rlimit *rl )
 {
    int lim = get_limit_id( limit );
    if( lim < 0 )
        return -2;
+#ifdef HAVE_GETRLIMIT
    return getrlimit( lim, rl );
+#else
+   {
+     char *low, *high;
+     if (!pike_get_thread_stack_limits(&low, &high)) {
+       errno = EINVAL;
+       return -1;
+     }
+     rl->rlim_cur = rl->rlim_max = high - low;
+     return 0;
+   }
+#endif
 }
 
 /*! @decl array(int) getrlimit(string resource)
@@ -3036,6 +3050,8 @@ int get_one_limit( const char *limit, struct rlimit *rl )
  *!     The maximum size of the process's data segment.
  *!   @value "stack"
  *!     The maximum size of process stack, in bytes.
+ *!     On Windows, both limits are the stack reservation in bytes for
+ *!     the calling thread.
  *!   @value "core"
  *!
  *!   @value "rss"
@@ -3071,7 +3087,7 @@ int get_one_limit( const char *limit, struct rlimit *rl )
  */
 static void f_getrlimit(INT32 args)
 {
-   struct rlimit rl;
+   pike_rlimit rl;
    int res=-1;
    if (args!=1)
       SIMPLE_WRONG_NUM_ARGS_ERROR("getrlimit",1);
@@ -3081,8 +3097,8 @@ static void f_getrlimit(INT32 args)
    if( res == -2 )
    {
 /* no such resource on this system */
-      rl.rlim_cur=(PIKE_RLIM_T)0;
-      rl.rlim_max=(PIKE_RLIM_T)0;
+      rl.rlim_cur=0;
+      rl.rlim_max=0;
       res=0;
    }
 
@@ -3097,14 +3113,14 @@ static void f_getrlimit(INT32 args)
       push_int(-1);
    else
 #endif
-      push_int64( (INT_TYPE)rl.rlim_cur );
+      push_int64( (INT64)rl.rlim_cur );
 
 #ifdef RLIM_INFINITY
    if (rl.rlim_max==(rlim_t)RLIM_INFINITY)
       push_int(-1);
    else
 #endif
-      push_int64( (INT_TYPE)rl.rlim_max );
+      push_int64( (INT64)rl.rlim_max );
 
    f_aggregate(2);
 }
@@ -4048,7 +4064,7 @@ PIKE_MODULE_INIT
                 0, OPT_SIDE_EFFECT);
 #endif
 
-#ifdef HAVE_GETRLIMIT
+#if defined(HAVE_GETRLIMIT) || defined(HAVE_WINDOWS_H)
   ADD_FUNCTION2("getrlimit", f_getrlimit, tFunc(tString, tArr(tInt)),
                 0, OPT_EXTERNAL_DEPEND);
   ADD_FUNCTION2("getrlimits", f_getrlimits,
