@@ -16449,31 +16449,12 @@ test_equal(mkmultiset(indices(class{constant a="a"; constant b="b";}())),
 // - load_module
 
 // - localtime
-cond([[all_constants()->localtime && (Pike.get_runtime_info()->time_size > 32)]],
+ifefun(localtime,
 [[
   test_true(mappingp(localtime(0)))
   test_eq(localtime(1<<31)->year, 138)
   test_eq(localtime(1<<32)->year, 206)
   test_eq(localtime(1<<33)->year, 342)
-  test_equal(sort(indices(localtime(0))),({
-     "hour",
-     "isdst",
-     "mday",
-     "min",
-     "mon",
-     "sec",
-     "timezone",
-     "wday",
-     "yday",
-     "year"
-  }))
-  test_do([[int t = -1; catch(localtime(t));]])
-]])
-cond([[all_constants()->localtime && (Pike.get_runtime_info()->time_size == 32)]],
-[[
-  test_true(mappingp(localtime(0)))
-  test_eval_error([[return localtime(1<<31)->year]])
-  test_eq(localtime((1<<31)-1)->year, 138)
   test_equal(sort(indices(localtime(0))),({
      "hour",
      "isdst",
@@ -16723,7 +16704,7 @@ ifefun(mktime,
 	     return 0;]], 0)
 ]])
 
-cond([[all_constants()->mktime && (Pike.get_runtime_info()->time_size > 32)]],
+ifefun(mktime,
 [[
   test_any([[foreach(({-1<<33,-1<<32,
                        1<<31,(1<<31)+1,1<<32,1<<33,(-1<<31)-1,
@@ -16756,7 +16737,8 @@ ifefun(strftime,
   test_eq(strftime("%a %j", gmtime(1798000000) + ([ "mday":24 ])), "Thu 358")
   test_any([[
     // Compare with the values from gmtime().
-    for (int t = -86400*365*60; t < 86400*365*120; t += 86400*13 + 3601) {
+    for (int t = -86400*365*120; t < 86400*365*140;
+         t += 86400*13 + 3601) {
       mapping m = gmtime(t);
       string expected = sprintf("%d %03d", m->wday, m->yday + 1);
       string got = strftime("%w %j", m);
@@ -16840,7 +16822,8 @@ ifefun(strftime,
   dnl NB: Most of these can only fail if the local timezone isn't UTC.
   dnl The %s format used to assume that the time was local.
   test_any([[
-    for (int t = -86400*365*60; t < 86400*365*120; t += 86400*13 + 3601) {
+    for (int t = -86400*365*120; t < 86400*365*140;
+         t += 86400*13 + 3601) {
       foreach(({ gmtime(t), gmtime(t + 19020) + ([ "timezone":-19020 ]) }), mapping m)
         if (strftime("%s", m) != (string)t)
           return sprintf("%d: got %s for %O", t, strftime("%s", m), m);
@@ -16959,12 +16942,46 @@ ifefun(mktime,
   return mktime(32, 38, 9, 15, 9, 102, 0, 0);
   ]], 1034674712)
 ]])
-cond([[all_constants()->mktime && (Pike.get_runtime_info()->time_size > 32)]],
+ifefun(mktime,
 [[
   test_any( [[
   // Mon, 26 Dec 1791, Charles Babbage's birthday
   return mktime((["year":-109,"mon":11,"mday":26,"timezone":0]));
   ]], -5617641600)
+]])
+
+ifefun(strftime,
+[[
+  test_eq(strftime("%F %a %j", gmtime(-2203848000)), "1900-03-01 Thu 060")
+  test_eq(strftime("%F %a %j", gmtime(4107585600)), "2100-03-01 Mon 060")
+  test_eq(strftime("%F %a %j", gmtime(13574606400)), "2400-02-29 Tue 060")
+  test_eq(mktime(gmtime(4107585600) + ([ "timezone":-20700, "isdst":1 ])),
+          4107564900)
+  test_eq(mktime(gmtime(-11670955200) + ([ "timezone":12600 ])),
+          -11670942600)
+  test_any([[
+    foreach (({ -5359521600, -(1<<31)-1, -(1<<31), (1<<31)-1, 1<<31,
+                4102444800, 4107585600, 13574606400 }), int timestamp) {
+      mapping date = localtime(timestamp);
+      mapping local_date = date - ([ "timezone":0 ]);
+      System.TM tm = System.TM();
+      if (!tm->localtime(timestamp) || tm->unix_time() != timestamp ||
+          tm->gmtoff != -date->timezone ||
+          mktime(local_date) != timestamp ||
+          strftime("%s %z", local_date) != tm->strftime("%s %z"))
+        return ({ timestamp, date, tm->unix_time() });
+      // Recompute unix_time from the stored local calendar fields.
+      tm->mday = tm->mday;
+      if (tm->unix_time() != timestamp) return ({ timestamp, tm->unix_time() });
+    }
+    return 0;
+  ]], 0)
+  test_any([[
+    System.TM tm = System.TM(0);
+    if (!tm->strptime("%F %T %z", "2100-03-01 17:45:00 +0545"))
+      return 0;
+    return tm->unix_time();
+  ]], 4107585600)
 ]])
 
 // - multisetp

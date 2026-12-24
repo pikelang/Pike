@@ -6055,6 +6055,109 @@ static void f_tzname(INT32 args)
   f_aggregate(2);
 }
 
+static int native_time_fits(INT64 timestamp)
+{
+  return timestamp >= MIN_TIME_T && timestamp <= MAX_TIME_T;
+}
+
+static INT64 year_start(int year)
+{
+  struct tm date;
+  memset(&date, 0, sizeof(date));
+  date.tm_year = year;
+  date.tm_mday = 1;
+  return tm_to_days(&date);
+}
+
+/* Set the calendar fields without disturbing timezone information in tm. */
+static int gregorian_time(INT64 timestamp, struct tm *tm)
+{
+  INT64 day = timestamp / 86400;
+  int seconds = timestamp % 86400;
+  INT64 epoch = year_start(100); /* 2000-01-01. */
+  INT64 cycles, year;
+  int cycle_day, weekday, lo = 100, hi = 500;
+  struct tm date;
+
+  if (seconds < 0) {
+    --day;
+    seconds += 86400;
+  }
+  weekday = (day + 4) % 7;
+  cycles = (day - epoch) / 146097;
+  cycle_day = (day - epoch) % 146097;
+  if (cycle_day < 0) {
+    --cycles;
+    cycle_day += 146097;
+  }
+  day = epoch + cycle_day;
+
+  /* Find the year within a single Gregorian cycle. */
+  while (hi - lo > 1) {
+    int mid = (lo + hi) / 2;
+    if (year_start(mid) <= day)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  year = lo + cycles * 400;
+  if (year < INT_MIN || year > INT_MAX) return 0;
+
+  memset(&date, 0, sizeof(date));
+  date.tm_year = lo;
+  date.tm_mday = 1;
+  while (date.tm_mon < 11) {
+    ++date.tm_mon;
+    if (tm_to_days(&date) > day) {
+      --date.tm_mon;
+      break;
+    }
+  }
+
+  tm->tm_year = year;
+  tm->tm_mon = date.tm_mon;
+  tm->tm_mday = day - tm_to_days(&date) + 1;
+  tm->tm_yday = day - year_start(lo);
+  tm->tm_wday = weekday < 0 ? weekday + 7 : weekday;
+  tm->tm_hour = seconds / 3600;
+  tm->tm_min = seconds / 60 % 60;
+  tm->tm_sec = seconds % 60;
+  return 1;
+}
+
+/* Return the difference between the starts of equivalent calendar years.
+ * Use INT64 for the year arithmetic since tm_year may be at an int limit.
+ */
+static int calendar_shift(int year, int representative, INT64 *shift)
+{
+  INT64 civil_year = (INT64)year + 1900;
+  int leap = !(civil_year % 4) &&
+    (civil_year % 100 || !(civil_year % 400));
+  INT64 first = year_start(representative);
+  INT64 days = year_start(year) - first;
+
+  if (days % 7 ||
+      year_start(representative + 1) - first != 365 + leap)
+    return 0;
+  *shift = days * 86400;
+  return 1;
+}
+
+/* Start with the first and last complete years on signed 32-bit time_t.
+ * Search inward to find the earliest or latest usable matching calendar.
+ * The early search also reaches years that work on CRTs without negatives.
+ */
+static int next_calendar(int year, int *candidate, INT64 *shift)
+{
+  int step = year < 70 ? 1 : -1;
+  if (!*candidate) *candidate = step > 0 ? 1 : 138;
+  for (*candidate += step;
+       step > 0 ? *candidate <= 98 : *candidate >= 110;
+       *candidate += step)
+    if (calendar_shift(year, *candidate, shift)) return 1;
+  return 0;
+}
+
 /*! @decl mapping(string:int) gmtime(int timestamp)
  *!
  *!   Convert seconds since 00:00:00 UTC, Jan 1, 1970 into components.
@@ -6070,95 +6173,102 @@ static void f_tzname(INT32 args)
  *!   @[localtime()], @[time()], @[ctime()], @[mktime()],
  *!   @[strftime()], @[strptime()]
  */
-PMOD_EXPORT void f_gmtime(INT32 args)
+int pike_gmtime(INT64 tt, struct tm *result)
 {
-#if defined (HAVE_GMTIME_R) || defined (HAVE_GMTIME_S)
-  struct tm tm_s;
+  if (native_time_fits(tt)) {
+    time_t t = (time_t)tt;
+    struct tm *tm;
+#if defined(HAVE_GMTIME_R) || defined(HAVE_GMTIME_S)
+    struct tm storage;
 #endif
-  struct tm *tm;
-  INT64 tt;
-  time_t t;
-#if defined(__NT__) || defined(_AIX)
-  int ydelta = 0;
-#endif
-
-  get_all_args("gmtime", args, "%l", &tt);
-
-#if SIZEOF_TIME_T < SIZEOF_INT64
-  if (tt > MAX_TIME_T || tt < MIN_TIME_T)
-    SIMPLE_ARG_ERROR ("gmtime", 1, "Timestamp outside valid range.");
-#endif
-#if defined(__NT__) || defined(_AIX)
-  if (tt < 0) {
-    int wdays = 0;
-    while (tt <-11644473600LL) {	/* 1601-01-01T00:00:00 UTC */
-      ydelta -= 400;
-      tt += 12622780800LL;		/* 400 years in seconds. */
-      /* NB: Even number of weeks! */
-    }
-    while (tt < -3155673600LL) {	/* 1870-01-01T00:00:00 UTC */
-      ydelta -= 100;
-      tt += 3155673600LL;		/* 100 years in seconds. */
-      wdays += 5;			/* (3155673600/3600/24) % 7 */
-    }
-    if (tt < -2177452800LL) {		/* 1901-01-01T00:00:00 UTC */
-      if (tt >= -2208988800LL) {	/* 1900-01-01T00:00:00 UTC */
-        ydelta -= 6;
-        tt += 189302400;		/* 6 years in seconds. */
-      } else {
-        tt -= 3600 * 24;		/* Add a fake leap-day for 1900. */
-        wdays += 6;
-      }
-    }
-    switch(wdays % 7) {
-    case 0: break;
-    case 1:
-      ydelta += 12;
-      tt -= 378691200;			/* 12 years in seconds. */
-      break;
-    case 2:
-      ydelta += 24;
-      tt -= 757382400;			/* 24 years in seconds. */
-      break;
-    case 3:
-      ydelta += 8;
-      tt -= 252460800;			/* 8 years in seconds. */
-      break;
-    case 4:
-      ydelta += 20;
-      tt -= 631152000;			/* 20 years in seconds. */
-      break;
-    case 5:
-      ydelta += 4;
-      tt -= 126230400;			/* 4 years in seconds. */
-      break;
-    case 6:
-      ydelta += 16;
-      tt -= 504921600;			/* 16 years in seconds. */
-      break;
-    }
-    while (tt < 0) {			/* 1970-01-01T00:00:00 UTC */
-      ydelta -= 28;
-      tt += 883612800;			/* 28 years in seconds. */
-    }
-  }
-#endif
-  t = (time_t) tt;
 
 #ifdef HAVE_GMTIME_R
-  tm = gmtime_r (&t, &tm_s);
-#elif defined (HAVE_GMTIME_S)
-  if (!gmtime_s (&tm_s, &t)) tm = &tm_s; else tm = NULL;
+    tm = gmtime_r(&t, &storage);
+#elif defined(HAVE_GMTIME_S)
+    tm = gmtime_s(&storage, &t) ? NULL : &storage;
 #else
-  tm = gmtime(&t);
+    tm = gmtime(&t);
 #endif
-  if (!tm) Pike_error ("gmtime() on this system cannot handle "
-                       "the timestamp %"PRINTINT64"d.\n", (INT64) t);
-#if defined(__NT__) || defined(_AIX)
-  tm->tm_year += ydelta;
-#endif
+    if (tm) {
+      *result = *tm;
+      return 1;
+    }
+  }
+  memset(result, 0, sizeof(*result));
+  return gregorian_time(tt, result);
+}
+
+PMOD_EXPORT void f_gmtime(INT32 args)
+{
+  INT64 tt;
+  struct tm tm;
+  get_all_args("gmtime", args, "%l", &tt);
+  if (!pike_gmtime(tt, &tm))
+    Pike_error("gmtime() on this system cannot handle the timestamp %"
+               PRINTINT64"d.\n", tt);
   pop_n_elems(args);
-  encode_struct_tm(tm, 0);
+  encode_struct_tm(&tm, 0);
+}
+
+static int native_localtime(INT64 timestamp, struct tm *date, int *offset)
+{
+  time_t t;
+  struct tm *local;
+  if (!native_time_fits(timestamp)) return 0;
+  t = (time_t)timestamp;
+  local = localtime(&t);
+  if (!local) return 0;
+  *date = *local;
+  if (offset) {
+#ifdef STRUCT_TM_HAS_GMTOFF
+    *offset = local->tm_gmtoff;
+#elif defined(STRUCT_TM_HAS___TM_GMTOFF)
+    *offset = local->__tm_gmtoff;
+#else
+    *offset = pike_tm_seconds(local) - timestamp;
+#endif
+  }
+  return 1;
+}
+
+static int project_localtime(INT64 timestamp, int year, struct tm *date,
+                             int *offset)
+{
+  int candidate = 0;
+  INT64 shift;
+  while (next_calendar(year, &candidate, &shift)) {
+    if (native_localtime(timestamp - shift, date, offset)) {
+      int leap_second = date->tm_sec == 60;
+      if (!gregorian_time(pike_tm_seconds(date) + shift - leap_second, date))
+        return 0;
+      date->tm_sec += leap_second;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int pike_localtime(INT64 timestamp, struct tm *date, int *offset)
+{
+  struct tm utc;
+  if (native_localtime(timestamp, date, offset)) return 1;
+  if (!gregorian_time(timestamp, &utc) ||
+      !project_localtime(timestamp, utc.tm_year, date, offset))
+    return 0;
+
+  /* Near New Year the local year can differ from the UTC year. Use the
+   * same calendar as mktime() if it also puts the date in that year.
+   */
+  if (date->tm_year != utc.tm_year) {
+    struct tm local;
+    int local_offset;
+    if (project_localtime(timestamp, date->tm_year, &local, &local_offset) &&
+        local.tm_year == date->tm_year) {
+      *date = local;
+      if (offset) *offset = local_offset;
+    }
+  }
+  return 1;
 }
 
 /*! @decl mapping(string:int) localtime(int timestamp)
@@ -6190,9 +6300,9 @@ PMOD_EXPORT void f_gmtime(INT32 args)
  *!   	  Offset from UTC, including daylight-saving time adjustment.
  *!   @endmapping
  *!
- *! An error is thrown if the localtime(2) call failed on the system.
- *! It's platform dependent what time ranges that function can handle,
- *! e.g. Windows doesn't handle a negative @[timestamp].
+ *! When the system cannot convert a timestamp, Pike estimates local
+ *! time using a supported year with the same calendar. Earlier dates
+ *! use early timezone rules and later dates use late rules.
  *!
  *! @note
  *!   Prior to Pike 7.5 the field @expr{"timezone"@} was sometimes not
@@ -6200,8 +6310,7 @@ PMOD_EXPORT void f_gmtime(INT32 args)
  *!
  *! @note
  *!   Timestamps prior to 1970-01-01T00:00:00 (ie negative timestamps)
- *!   were not supported on NT and AIX prior to Pike 9.0. Note also
- *!   that dst-handling may be incorrect for such timestamps.
+ *!   were not supported on NT and AIX prior to Pike 9.0.
  *!
  *! @seealso
  *!   @[Calendar], @[gmtime()], @[time()], @[ctime()], @[mktime()],
@@ -6209,286 +6318,71 @@ PMOD_EXPORT void f_gmtime(INT32 args)
  */
 PMOD_EXPORT void f_localtime(INT32 args)
 {
-  struct tm *tm;
-  INT64 tt;
-  time_t t;
-#if defined(__NT__) || defined(_AIX)
-  int ydelta = 0;
-#endif
+  struct tm date;
+  INT64 timestamp;
+  int offset;
 
-  get_all_args("localtime", args, "%l", &tt);
-
-#if SIZEOF_TIME_T < SIZEOF_INT64
-  if (tt > MAX_TIME_T || tt < MIN_TIME_T)
-    SIMPLE_ARG_ERROR ("localtime", 1, "Timestamp outside valid range.");
-#endif
-#if defined(__NT__) || defined(_AIX)
-  if (tt < 0) {
-    /* FIXME: Best effort; the cutoff times should be timezone-dependent. */
-    int wdays = 0;
-    while (tt <-11644473600LL) {	/* 1601-01-01T00:00:00 UTC */
-      ydelta -= 400;
-      tt += 12622780800LL;		/* 400 years in seconds. */
-      /* NB: Even number of weeks! */
-    }
-    while (tt < -3155673600LL) {	/* 1870-01-01T00:00:00 UTC */
-      ydelta -= 100;
-      tt += 3155673600LL;		/* 100 years in seconds. */
-      wdays += 5;			/* (3155673600/3600/24) % 7 */
-    }
-    if (tt < -2177452800LL) {		/* 1901-01-01T00:00:00 UTC */
-      if (tt >= -2208988800LL) {	/* 1900-01-01T00:00:00 UTC */
-        ydelta -= 6;
-        tt += 189302400;		/* 6 years in seconds. */
-      } else {
-        tt -= 3600 * 24;		/* Add a fake leap-day for 1900. */
-        wdays += 6;
-      }
-    }
-    switch(wdays % 7) {
-    case 0: break;
-    case 1:
-      ydelta += 12;
-      tt -= 378691200;			/* 12 years in seconds. */
-      break;
-    case 2:
-      ydelta += 24;
-      tt -= 757382400;			/* 24 years in seconds. */
-      break;
-    case 3:
-      ydelta += 8;
-      tt -= 252460800;			/* 8 years in seconds. */
-      break;
-    case 4:
-      ydelta += 20;
-      tt -= 631152000;			/* 20 years in seconds. */
-      break;
-    case 5:
-      ydelta += 4;
-      tt -= 126230400;			/* 4 years in seconds. */
-      break;
-    case 6:
-      ydelta += 16;
-      tt -= 504921600;			/* 16 years in seconds. */
-      break;
-    }
-    while (tt < 0) {			/* 1970-01-01T00:00:00 UTC */
-      ydelta -= 28;
-      tt += 883612800;			/* 28 years in seconds. */
-    }
-  }
-#endif
-  t = (time_t) tt;
-
-  tm = localtime(&t);
-  if (!tm) Pike_error ("localtime() on this system cannot handle "
-                       "the timestamp %"PRINTINT64"d.\n", (INT64) t);
-#if defined(__NT__) || defined(_AIX)
-  tm->tm_year += ydelta;
-#endif
+  get_all_args("localtime", args, "%l", &timestamp);
+  if (!pike_localtime(timestamp, &date, &offset))
+    Pike_error("localtime() on this system cannot handle the timestamp %"
+               PRINTINT64"d.\n", timestamp);
   pop_n_elems(args);
-  encode_tm_tz(tm);
+  encode_struct_tm(&date, -offset);
 }
 
-static void set_tz(char *tz)
+static int native_mktime(struct tm *date, INT64 *timestamp)
 {
-  putenv(tz);
-  tzset();
+  time_t t;
+#ifdef __HAIKU__
+  int year = date->tm_year;
+#endif
+
+  date->tm_wday = -1;
+  t = mktime(date);
+  if (date->tm_wday < 0 || !native_time_fits((INT64)t)) return 0;
+  *timestamp = t;
+#ifdef __HAIKU__
+  /* Haiku's mktime() is off by one second for pre-epoch local dates. */
+  if (year < 70) --*timestamp;
+#endif
+  return 1;
 }
 
-time_t mktime_zone(struct tm *date, int other_timezone, int tz)
+int pike_mktime(struct tm *date, int has_offset, int tz, INT64 *timestamp)
 {
-  INT64 retval = 0;
-  INT64 ret;
-  int normalised_time;
-#if defined(__NT__) || defined(_AIX) || defined(__APPLE__)
-  INT64 ydelta = 0;	/* Number of years. */
-#endif
+  struct tm local = *date;
+  int candidate = 0;
+  INT64 shift, seconds;
 
-  if (tz <= -3600*100 || tz >= 3600*100)
-    Pike_error("Invalid timezone specified.\n");
-
-  date->tm_wday = -1;		/* flag to determine failure */
-
-#if defined(__NT__) || defined(_AIX) || defined(__APPLE__)
-  /* mktime() on NT and AIX do not support years before 1970.
-   * mktime() on macOS does not support years before 1900.
-   *
-   * The calendar repeats every 28 years, so offset it appropriately.
-   * Offset years before 1971 in order to avoid issues near 1970-01-01.
-   */
-  if (date->tm_year <= -300) {
-    int y = (100 - date->tm_year)/400;
-    date->tm_year += y * 400;
-    ydelta += y * 400;
-    retval -= y * 12622780800LL;	/* 400 years in seconds. */
-  }
-#ifndef __APPLE__
-  else if (date->tm_year > 130) {
-    /* NB: Duplicate of the above due to rounding to zero. */
-    int y = (date->tm_year + 300)/400;
-    date->tm_year -= y * 400;
-    ydelta -= y * 400;
-    retval += y * 12622780800LL;	/* 400 years in seconds. */
-  }
-#endif
-  if (date->tm_year <= -30) {		/* Before 1870. */
-    int y = -date->tm_year/100;
-    date->tm_year += y * 100;
-    ydelta += y * 100;
-    retval -= y * 3155673600LL;		/* 100 years in seconds. */
-  }
-  if (date->tm_year < 0) {
-    retval += 3600 * 24;		/* Fake a leap day for 1900. */
-  } else if (!date->tm_year) {		/* 1900 is not a leap-year. */
-    date->tm_year += 6;
-    ydelta += 6;
-    retval -= 189302400;		/* 6 years in seconds. */
-  }
-  if (
-#ifdef __APPLE__
-      date->tm_year < 0
-#else
-      (date->tm_year < 71) || (date->tm_year > 130)
-#endif
-      ) {
-    int y = ((71 + 27 - date->tm_year)/28);
-    date->tm_year += y * 28;
-    ydelta += y * 28;
-    retval -= 883612800LL * y;		/* 28 years in seconds. */
-  }
-#elif defined(__HAIKU__)
-  /* mktime() on Haiku appears to attempt to support years before 1970
-   * albeit it is off by one second. We compensate before calling
-   * mktime() in order to be able to handle 1969-12-31T23:59:59 (which
-   * is indistinguishable from 1970-01-01T00:00:00 after the call).
-   */
-  if ((date->tm_year < 70) && !other_timezone) {
-    retval = -1;
-  }
-#endif
-
-  {
-    int sec, min, hour;
-    sec = date->tm_sec;
-    min = date->tm_min;
-    hour = date->tm_hour;
-
-    min += sec / 60;
-    if ((sec %= 60) < 0)
-      min--, sec += 60;
-    hour += min / 60;
-    if ((min %= 60) < 0)
-      hour--, min += 60;
-    if ((hour %= 24) < 0)
-      hour += 24;
-    normalised_time = ((hour * 60) + min) * 60 + sec;
+  if (has_offset) {
+    if (tz <= -3600*100 || tz >= 3600*100)
+      Pike_error("Invalid timezone specified.\n");
+    *timestamp = pike_tm_seconds(date) + tz;
+    return 1;
   }
 
-  ret = mktime(date);
+  if (native_mktime(&local, timestamp)) {
+    *date = local;
+    return 1;
+  }
 
-  if (date->tm_wday < 0) {
-    if (other_timezone) {
-      /* NB: This happens for times near {MIN,MAX}_TIME_T. */
-      const char *orig_tz = getenv("TZ");
-      char tzbuf[32];
-      ONERROR uwp;
-      char tzsgn = tz < 0 ? '-' : '+';
-      unsigned short tzu = (tz < 0? -tz : tz);
-      if (tzu) {
-        snprintf(tzbuf, sizeof(tzbuf), "TZ=UTC%c%02u:%02u:%02u",
-                 tzsgn,
-                 tzu/3600,
-                 (tzu/60)%60,
-                 tzu % 60);
-      } else {
-        snprintf(tzbuf, sizeof(tzbuf), "TZ=UTC");
-      }
-      if (orig_tz) {
-        /* NB: orig_tz may point into the buffer that putenv()
-         *     writes to, so we need to make a copy here.
-         */
-        push_text(orig_tz);
-      } else {
-#ifdef PUTENV_ALWAYS_REQUIRES_EQUAL
-        push_text("TZ=");
-#else
-        push_text("TZ");
-#endif
-      }
-      orig_tz = Pike_sp[-1].u.string->str;
-      set_tz(tzbuf);
-      SET_ONERROR(uwp, set_tz, orig_tz);
-      /* NB: No need to call tzset(); mktime() will call it. */
-      ret = mktime_zone(date, 0, 0);
-      CALL_AND_UNSET_ONERROR(uwp);
-      pop_stack();
-
-#if defined(__NT__) || defined(_AIX) || defined(__APPLE__)
-      /* Restore tm_year. */
-      date->tm_year -= ydelta;
-#endif
-
-      return retval + ret;
+  local = *date;
+  if (!gregorian_time(pike_tm_seconds(date), &local)) return 0;
+  while (next_calendar(local.tm_year, &candidate, &shift)) {
+    struct tm proxy = local;
+    proxy.tm_year = candidate;
+    if (native_mktime(&proxy, &seconds)) {
+      int leap_second = proxy.tm_sec == 60;
+      if (!gregorian_time(pike_tm_seconds(&proxy) + shift - leap_second,
+                          &proxy))
+        return 0;
+      proxy.tm_sec += leap_second;
+      *date = proxy;
+      *timestamp = seconds + shift;
+      return 1;
     }
-    Pike_error("Time conversion unsuccessful.\n");
   }
-
-  if(other_timezone)
-  {
-    normalised_time -= ((date->tm_hour * 60) + date->tm_min) * 60 + date->tm_sec;
-    if (normalised_time < -12*60*60)
-      normalised_time += 24*60*60;
-    else if (normalised_time > 12*60*60)
-      normalised_time -= 24*60*60;
-
-#ifdef STRUCT_TM_HAS___TM_GMTOFF
-    retval += date->__tm_gmtoff;
-#elif defined(STRUCT_TM_HAS_GMTOFF)
-    retval += date->tm_gmtoff;
-#elif defined(HAVE_EXTERNAL_TIMEZONE) && defined(HAVE_EXTERNAL_ALTZONE)
-    if (date->tm_isdst) {
-      retval -= altzone;
-    } else {
-      retval -= timezone;
-    }
-#else
-    {
-      /* NB: The tm from gmtime(3F) will always have tm_isdst == 0,
-       *     but mktime() is always in the local time zone, and will
-       *     adjust it and tm_hour if the local time zone is in dst.
-       *     This causes an error of typically one hour in dst when
-       *     used without preadjustment.
-       *
-       * FIXME: Handle retval outside range of 32-bit time_t.
-       */
-      time_t t = ret;
-      struct tm gmt_tm = *gmtime(&t);
-      gmt_tm.tm_isdst = date->tm_isdst;
-      normalised_time += ret - mktime(&gmt_tm);
-    }
-#endif
-    ret += normalised_time + tz;
-  }
-
-#if defined(__NT__) || defined(_AIX) || defined(__APPLE__)
-  /* Restore tm_year. */
-  date->tm_year -= ydelta;
-#endif
-
-  retval += ret;
-
-  if ((retval < MIN_TIME_T) || (retval > MAX_TIME_T)) {
-#ifdef EOVERFLOW
-    errno = EOVERFLOW;
-#else
-    /* NT does not have EOVERFLOW. */
-    errno = ERANGE;
-#endif
-    retval = -1;
-  }
-
-  return retval;
+  return 0;
 }
 
 static int unwind_tm()
@@ -6576,21 +6470,11 @@ static int get_tm(const char *fname, int args, struct tm *date)
  *!   Or you can just send them all on one line as the second syntax suggests.
  *!
  *! @note
- *!   For proper UTC calculations ensure that @expr{isdst = 0@} @b{and@}
- *!   @expr{timezone = 0@}; omitting either one of these parameters
- *!   @b{will@} mess up the UTC calculation.
- *!
- *! @note
- *!   On some operating systems (notably AIX and Win32), dates before
- *!   00:00:00 UTC, Jan 1, 1970 were not supported prior to Pike 9.0.
- *!
- *!   On most 32-bit systems, the supported range of dates is from Dec 13, 1901
- *!   20:45:52 UTC through to Jan 19, 2038 03:14:07 UTC (inclusive).
- *!
- *!   On most 64-bit systems, the supported range of dates is expressed
- *!   in 56 bits and is thus practically
- *!   unlimited (at least up to 1141 milion years in the past
- *!   and into the future).
+ *!   Specify @expr{timezone = 0@} for UTC. If an offset is given,
+ *!   @expr{isdst@} has no effect because the offset already includes it.
+ *!   Dates in UTC or with a fixed offset are converted using the Gregorian
+ *!   calendar. Local dates outside the system's supported range use the
+ *!   same estimate as @[localtime()].
  *!
  *! @seealso
  *!   @[time()], @[ctime()], @[localtime()], @[gmtime()], @[strftime()]
@@ -6598,7 +6482,7 @@ static int get_tm(const char *fname, int args, struct tm *date)
 PMOD_EXPORT void f_mktime (INT32 args)
 {
   struct tm date;
-  time_t retval;
+  INT64 retval;
   int tz;
 
   if (args<1)
@@ -6611,16 +6495,13 @@ PMOD_EXPORT void f_mktime (INT32 args)
 
   tz = get_tm("mktime", args, &date);
 
-  retval = mktime_zone(&date,
-                       args > 7 && SUBTYPEOF(Pike_sp[7-args]) == NUMBER_NUMBER,
-	               tz);
+  if (!pike_mktime(&date,
+                   args > 7 && SUBTYPEOF(Pike_sp[7-args]) == NUMBER_NUMBER,
+                   tz, &retval))
+    Pike_error("Time conversion unsuccessful.\n");
 
   pop_n_elems(args);
-#if SIZEOF_TIME_T > SIZEOF_INT_TYPE
-  push_int64 (retval);
-#else
-  push_int(retval);
-#endif
+  push_int64(retval);
 }
 
 /*! @decl mapping(string:int)|zero strptime(string(1..255) data, @
@@ -6725,21 +6606,24 @@ PMOD_EXPORT void f_mktime (INT32 args)
  *! @seealso
  *!  @[localtime()], @[gmtime()], @[strftime()]
  */
-PMOD_EXPORT void f_strptime (INT32 args)
+PMOD_EXPORT void f_strptime(INT32 args)
 {
-    struct tm tm;
-    const char* ret;
-    if (Pike_sp[-1].u.string->size_shift || Pike_sp[-2].u.string->size_shift)
-      Pike_error("Only 8bit strings are supported\n");
-    memset(&tm, 0, sizeof(tm));
-    ret = pike_strptime(Pike_sp[-2].u.string->str,
-                        Pike_sp[-1].u.string->str,
-                        &tm);
-    pop_n_elems(args);
-    if (ret)
-      encode_tm_tz(&tm);
-    else
-      push_int(0);
+  struct tm tm;
+  int offset;
+  const char *ret;
+
+  if (Pike_sp[-1].u.string->size_shift || Pike_sp[-2].u.string->size_shift)
+    Pike_error("Only 8bit strings are supported.\n");
+  memset(&tm, 0, sizeof(tm));
+  ret = pike_strptime_tz(Pike_sp[-2].u.string->str, Pike_sp[-1].u.string->str,
+                        &tm, &offset);
+  pop_n_elems(args);
+  if (!ret)
+    push_int(0);
+  else if (offset != PIKE_STRPTIME_NO_OFFSET)
+    encode_struct_tm(&tm, -offset);
+  else
+    encode_tm_tz(&tm);
 }
 
 /* Set tm_wday and tm_yday from tm_year, tm_mon and tm_mday.
@@ -6761,56 +6645,35 @@ static void set_tm_wday_yday(struct tm *date)
   date->tm_wday = (int)(((days + 4) % 7 + 7) % 7);
 }
 
-#if defined(STRUCT_TM_HAS_GMTOFF) || defined(STRUCT_TM_HAS___TM_GMTOFF)
-#ifdef STRUCT_TM_HAS_GMTOFF
-#define TM_GMTOFF(TM)  ((TM)->tm_gmtoff)
-#define TM_ZONE(TM)  ((TM)->tm_zone)
-#else
-#define TM_GMTOFF(TM)  ((TM)->__tm_gmtoff)
-#define TM_ZONE(TM)  ((TM)->__tm_zone)
-#endif
+#define PIKE_ZONE_BUFSIZE 128
 
-#define TM_ZONE_BUFSIZE  32
-
-/* Set the zone name from the UTC offset in date.
- *
- * If has_offset is zero the time is in the local timezone, and the
- * offset is set as well.
- *
- * buf is used for the name if needed, and must live as long as date.
+/* Use the local zone if its offset matches, and synthesize a name for an
+ * explicit offset otherwise. mktime() normalizes a copy of the input.
  */
-static void set_tm_zone(struct tm *date, int has_offset,
-                        char buf[TM_ZONE_BUFSIZE])
+static const char *format_tm_zone(struct tm date, int has_offset,
+                                  INT64 *offset, char buf[PIKE_ZONE_BUFSIZE])
 {
-  struct tm local = *date;
-  long offset;
-
-  /* Let the system find the local timezone at the time in question.
-   *
-   * NB: mktime(3) sets tm_wday on success.
-   */
-  local.tm_wday = -1;
-  mktime(&local);
-  if ((local.tm_wday >= 0) &&
-      (!has_offset || (TM_GMTOFF(&local) == TM_GMTOFF(date)))) {
-    TM_GMTOFF(date) = TM_GMTOFF(&local);
-    TM_ZONE(date) = TM_ZONE(&local);
-    return;
+  INT64 timestamp;
+  if (pike_mktime(&date, 0, 0, &timestamp)) {
+    INT64 local_offset = pike_tm_seconds(&date) - timestamp;
+    if (!has_offset || *offset == local_offset) {
+      *offset = local_offset;
+      if (strftime(buf, PIKE_ZONE_BUFSIZE, "%Z", &date) && *buf)
+        return buf;
+      if (!has_offset) return NULL;
+    }
   }
-
-  if (!has_offset) return;  /* Unknown. */
-
-  offset = TM_GMTOFF(date);
-  if (offset) {
-    unsigned long minutes = (offset < 0 ? -offset : offset) / 60;
-    snprintf(buf, TM_ZONE_BUFSIZE, "UTC%c%02lu:%02lu",
-             offset < 0 ? '-' : '+', minutes / 60, minutes % 60);
-  } else {
-    strcpy(buf, "UTC");
+  if (!has_offset) return NULL;
+  if (!*offset) return "UTC";
+  {
+    INT64 minutes = *offset / 60;
+    if (minutes < 0) minutes = -minutes;
+    snprintf(buf, PIKE_ZONE_BUFSIZE,
+             "UTC%c%02"PRINTINT64"d:%02"PRINTINT64"d",
+             *offset < 0 ? '-' : '+', minutes / 60, minutes % 60);
   }
-  TM_ZONE(date) = buf;
+  return buf;
 }
-#endif
 
 /*! @decl string(1..255) strftime(string(1..255) format, mapping(string:int) tm)
  *!
@@ -7022,8 +6885,7 @@ static void set_tm_zone(struct tm *date, int has_offset,
  *!       Otherwise it is @expr{"UTC"@} if the offset is zero, and a
  *!       string like @expr{"UTC+05:30"@} if not.
  *!
- *!       It is empty if unknown, and on systems where the C type
- *!       @tt{struct tm@} doesn't contain the timezone.
+ *!       It is empty if unknown.
  *!
  *!     @value "%+"
  *!       Date and time in @tt{date(1)@}-format. (TZ)
@@ -7049,18 +6911,17 @@ PMOD_EXPORT void f_strftime (INT32 args)
 {
     struct string_builder s;
     struct tm date;
-#ifdef TM_ZONE_BUFSIZE
-    char zone_buf[TM_ZONE_BUFSIZE];
-#endif
+    char zone_buf[PIKE_ZONE_BUFSIZE];
+    INT64 offset;
+    const char *zone;
 
     check_all_args("strftime", args, BIT_STRING, BIT_MAPPING, 0);
 
-    get_tm("strftime", args = unwind_tm(), &date);
+    offset = -(INT64)get_tm("strftime", args = unwind_tm(), &date);
     set_tm_wday_yday(&date);
-#ifdef TM_ZONE_BUFSIZE
-    /* NB: The timezone is the last of the arguments from unwind_tm(). */
-    set_tm_zone(&date, SUBTYPEOF(Pike_sp[-1]) == NUMBER_NUMBER, zone_buf);
-#endif
+    /* The timezone is the last of the arguments from unwind_tm(). */
+    zone = format_tm_zone(date, SUBTYPEOF(Pike_sp[-1]) == NUMBER_NUMBER,
+                          &offset, zone_buf);
     pop_n_elems(args);
     if ((TYPEOF(Pike_sp[-1]) != PIKE_T_STRING) ||
         Pike_sp[-1].u.string->size_shift) {
@@ -7069,7 +6930,8 @@ PMOD_EXPORT void f_strftime (INT32 args)
 
     init_string_builder(&s, 0);
 
-    string_builder_strftime(&s, Pike_sp[-1].u.string->str, &date);
+    string_builder_strftime_tz(&s, Pike_sp[-1].u.string->str, &date,
+                               offset, zone);
 
     pop_stack();
     push_string(finish_string_builder(&s));

@@ -103,6 +103,12 @@ PMOD_EXPORT void string_builder_sprintf(struct string_builder *s,
 					const char *fmt, ...)
   ATTRIBUTE((format (printf, 2, 3)));
 PMOD_EXPORT INT64 tm_to_days(const struct tm *tm);
+INT64 pike_tm_seconds(const struct tm *tm);
+void string_builder_strftime_tz(struct string_builder *s, const char *fmt,
+                               struct tm *tm, INT64 offset, const char *zone);
+#define PIKE_STRPTIME_NO_OFFSET INT_MIN
+const char *pike_strptime_tz(const char *s, const char *fmt, struct tm *tm,
+                            int *offset);
 PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
                                          const char *fmt,
                                          struct tm *tm);

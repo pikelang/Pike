@@ -46,27 +46,6 @@
 
 #define DEFAULT_CMOD_STORAGE
 
-#ifdef STRUCT_TM_HAS___TM_GMTOFF
-    struct tm_extra { };
-#define tm_zone			__tm_zone
-#define tm_gmtoff		__tm_gmtoff
-#define GET_GMTOFF(TM)		((TM)->tm_gmtoff)
-#define GET_ZONE(this)		((this)->t.tm_zone)
-#define SET_GMTOFF(TM, VAL)	(((TM)->tm_gmtoff) = (VAL))
-#define SET_ZONE(this, VAL)	((this)->t.tm_zone = (VAL))
-#elif defined(STRUCT_TM_HAS_GMTOFF)
-    struct tm_extra { };
-#define GET_GMTOFF(TM)		((TM)->tm_gmtoff)
-#define GET_ZONE(this)		((this)->t.tm_zone)
-#define SET_GMTOFF(TM, VAL)	(((TM)->tm_gmtoff) = (VAL))
-#define SET_ZONE(this, VAL)	((this)->t.tm_zone = (VAL))
-#else
-    struct tm_extra { const char *tm_zone; };
-#define GET_GMTOFF(TM)		0
-#define GET_ZONE(this)		((this)->extra.tm_zone)
-#define SET_GMTOFF(TM, VAL)	(VAL)
-#define SET_ZONE(this, VAL)	((this)->extra.tm_zone = (VAL))
-#endif
 
 DECLARATIONS
 
@@ -80,13 +59,9 @@ DECLARATIONS
 PIKECLASS TM
 {
     CVAR struct tm t;
-    CVAR time_t unix_time;
+    CVAR INT64 unix_time;
     CVAR int modified;
-    CVAR struct tm_extra extra;
-
-#define strftime_zone strftime
-#define strptime_zone pike_strptime
-#define localtime_zone(X,Y) localtime(X)
+    CVAR int is_utc;
 #ifndef HAVE_EXTERNAL_TIMEZONE
 #undef timezone
 #endif
@@ -97,33 +72,22 @@ PIKECLASS TM
           fix_tm(THIS);                                               \
     }  while(0)
 
-    /* Set the fields from unix_time, as UTC.
-     *
-     * NB: mktime_zone() leaves them converted to the local timezone.
-     */
-    static void set_tm_utc(struct TM_struct *this)
-    {
-      /* NB: -1 may be an error from mktime_zone(). */
-      if (this->unix_time != -1) {
-        time_t t = this->unix_time;
-        struct tm *res = gmtime(&t);
-        if (res)
-          this->t = *res;
-      }
-      SET_GMTOFF(&this->t, 0);
-      SET_ZONE(this, "UTC");
-    }
-
     static void fix_tm(struct TM_struct *this)
     {
-      const char *tm_zone = GET_ZONE(this);
-      int is_utc_zone = tm_zone && !strcmp(tm_zone, "UTC");
-      if (is_utc_zone)
-        this->t.tm_isdst = 0;
-      this->unix_time = mktime_zone(&this->t, is_utc_zone, 0);
-      if (is_utc_zone)
-        set_tm_utc(this);
+      if (this->is_utc) {
+        INT64 seconds = pike_tm_seconds(&this->t);
+        this->unix_time = pike_gmtime(seconds, &this->t) ? seconds : -1;
+      } else if (!pike_mktime(&this->t, 0, 0, &this->unix_time)) {
+        this->unix_time = -1;
+      }
       this->modified = 0;
+    }
+
+    static const char *tm_zone_name(struct TM_struct *this, char *buf,
+                                    size_t size)
+    {
+      if (this->is_utc) return "UTC";
+      return strftime(buf, size, "%Z", &this->t) && *buf ? buf : NULL;
     }
 
     /*! @decl int(0..1) strptime( string(1..255) format, string(1..255) data )
@@ -141,45 +105,27 @@ PIKECLASS TM
      */
     PIKEFUN int(0..1) strptime( string(1..255) format, string(1..255) data )
     {
-        if( format->size_shift || data->size_shift )
-            Pike_error("Only 8bit strings are supported\n");
-#if defined(STRUCT_TM_HAS_GMTOFF) || defined(STRUCT_TM_HAS___TM_GMTOFF)
-        {
-          /* An offset that can't be parsed, to detect if there is a %z. */
-          const long no_offset = 1000 * 3600;
-          long old_offset = GET_GMTOFF(&THIS->t);
-          const char *res;
+        struct tm parsed = THIS->t;
+        int offset;
 
+        if (format->size_shift || data->size_shift)
+          Pike_error("Only 8bit strings are supported.\n");
+        if (!pike_strptime_tz(data->str, format->str, &parsed, &offset))
+          RETURN 0;
+        if (offset == PIKE_STRPTIME_NO_OFFSET) {
+          THIS->t = parsed;
           THIS->modified = 1;
-          SET_GMTOFF(&THIS->t, no_offset);
-          res = strptime_zone( data->str, format->str, &THIS->t );
-          if (!res || (GET_GMTOFF(&THIS->t) == no_offset)) {
-            SET_GMTOFF(&THIS->t, old_offset);
-          } else {
-            const char *zone = GET_ZONE(THIS);
-            struct tm *tm = &THIS->t;
-            time_t t = ((tm_to_days(tm) * 24 + tm->tm_hour) * 60 +
-                        tm->tm_min) * 60 + tm->tm_sec - GET_GMTOFF(tm);
-            int is_utc_zone = !zone || !strcmp(zone, "UTC");
-
-            tm = is_utc_zone ? gmtime(&t) : localtime_zone(&t, &THIS->t);
-            if (!tm)
-              RETURN 0;
-            THIS->t = *tm;
-            if (is_utc_zone)
-              SET_ZONE(THIS, "UTC");
-            THIS->unix_time = t;
-            THIS->modified = 0;
-          }
-          RETURN !!res;
-        }
-#else
-        /* FIXME: Ignores %z. */
-        THIS->modified = 1;
-        if( strptime_zone( data->str, format->str, &THIS->t ) == NULL )
+        } else {
+          INT64 seconds = pike_tm_seconds(&parsed) - offset;
+          struct tm date;
+          if (!(THIS->is_utc ? pike_gmtime(seconds, &date) :
+                               pike_localtime(seconds, &date, NULL)))
             RETURN 0;
+          THIS->t = date;
+          THIS->unix_time = seconds;
+          THIS->modified = 0;
+        }
         RETURN 1;
-#endif
     }
 
     /*! @decl string(1..255) strftime( string(1..255) format )
@@ -194,13 +140,13 @@ PIKECLASS TM
     PIKEFUN string(1..255) strftime(string(1..255) format)
     {
       struct string_builder s;
+      char zone[128];
 
       FIX_THIS();
-
       init_string_builder(&s, 0);
-
-      string_builder_strftime(&s, format->str, &THIS->t);
-
+      string_builder_strftime_tz(&s, format->str, &THIS->t,
+                                 pike_tm_seconds(&THIS->t) - THIS->unix_time,
+                                 tm_zone_name(THIS, zone, sizeof(zone)));
       push_string(finish_string_builder(&s));
     }
 
@@ -265,7 +211,7 @@ PIKECLASS TM
     PIKEFUN int unix_time()
     {
         FIX_THIS();
-        RETURN THIS->unix_time;
+        push_int64(THIS->unix_time);
     }
 
     static const char *tm_days_of_week[] = {
@@ -307,6 +253,8 @@ PIKECLASS TM
     PIKEFUN string _sprintf( int flag, mapping options )
     {
         int post_sum = 0;
+        char zone_buf[128];
+        const char *zone;
         switch( flag )
         {
           case 'O':
@@ -316,10 +264,11 @@ PIKECLASS TM
           case 's':
             f_TM_asctime(0);
             push_static_text("\n");
-            if( GET_ZONE(THIS) )
+            zone = tm_zone_name(THIS, zone_buf, sizeof(zone_buf));
+            if (zone)
             {
                 push_static_text(" ");
-                push_text( GET_ZONE(THIS) );
+                push_text(zone);
                 f_add( 2 );
             }
             else
@@ -368,9 +317,12 @@ PIKECLASS TM
      *! The timezone of this structure
      */
     PIKEFUN string|zero `zone() {
+        char zone_buf[128];
+        const char *zone;
         FIX_THIS();
-        if( GET_ZONE(THIS) )
-            push_text( GET_ZONE(THIS) );
+        zone = tm_zone_name(THIS, zone_buf, sizeof(zone_buf));
+        if (zone)
+            push_text(zone);
         else
             push_undefined();
     }
@@ -380,70 +332,55 @@ PIKECLASS TM
      */
     PIKEFUN int `gmtoff() {
         FIX_THIS();
-        push_int( GET_GMTOFF(&(THIS->t)) );
+        push_int64(pike_tm_seconds(&THIS->t) - THIS->unix_time);
     }
 
-    /*! @decl int(0..1) localtime( int time )
-     *! Initialize the struct tm to the local time for the specified
-     *! unix time_t.
-     */
-    PIKEFUN int(0..1) localtime( int _t )
+    static int set_tm_time(struct TM_struct *this, INT64 seconds, int utc)
     {
-        time_t t = _t;
-        struct tm *res = localtime_zone( &t, &THIS->t );
-        if( !res )
-            RETURN 0;
-
-        THIS->t = *res;
-        THIS->unix_time = t;
-        THIS->modified = 0;
-        RETURN 1;
+      struct tm date;
+      if (!(utc ? pike_gmtime(seconds, &date) :
+                  pike_localtime(seconds, &date, NULL)))
+        return 0;
+      this->t = date;
+      this->unix_time = seconds;
+      this->is_utc = utc;
+      this->modified = 0;
+      return 1;
     }
 
-
-    /*! @decl int(0..1) gmtime( int time )
-     *! Initialize the struct tm to the UTC time for the specified
-     *! unix time_t.
+    /*! @decl int(0..1) localtime(int time)
+     *! @decl int(0..1) localtime(Gmp.mpz time)
+     *! Initialize the struct tm to the local time at the Unix timestamp
+     *! @[time]. See @[predef::localtime()] for estimates outside the
+     *! system's supported range.
      */
-    PIKEFUN int(0..1) gmtime( int _t )
+    PIKEFUN int(0..1) localtime(int seconds)
     {
-        time_t t = _t;
-        struct tm *res = gmtime( &t );
-
-        if( !res )
-            RETURN 0;
-
-        THIS->t = *res;
-        THIS->unix_time = t;
-	SET_ZONE(THIS, "UTC");	/* Override timezone */
-        THIS->modified = 0;
-        RETURN 1;
+      RETURN set_tm_time(THIS, seconds, 0);
     }
 
-    /*! @decl int(0..1) gmtime( Gmp.mpz time )
-     *! Initialize the struct tm to the UTC time for the specified
-     *! unix time_t.
-     */
-    PIKEFUN int(0..1) gmtime( object(Gmp.mpz)|object(Gmp.bignum) _t )
+    PIKEFUN int(0..1) localtime(object(Gmp.mpz)|object(Gmp.bignum) value)
     {
-      INT64 t_int64 = 0;
-      time_t t;
-      struct tm *res;
+      INT64 seconds;
+      if (!low_int64_from_bignum(&seconds, value)) RETURN 0;
+      RETURN set_tm_time(THIS, seconds, 0);
+    }
 
-      if (!low_int64_from_bignum(&t_int64, _t))
-	RETURN 0;
+    /*! @decl int(0..1) gmtime(int time)
+     *! @decl int(0..1) gmtime(Gmp.mpz time)
+     *! Initialize the struct tm to the UTC time at the Unix timestamp
+     *! @[time].
+     */
+    PIKEFUN int(0..1) gmtime(int seconds)
+    {
+      RETURN set_tm_time(THIS, seconds, 1);
+    }
 
-      t = t_int64;
-      res = gmtime( &t );
-
-      if( !res )
-	RETURN 0;
-
-      THIS->t = *res;
-      THIS->unix_time = t;
-      SET_ZONE(THIS, "UTC");	/* Override timezone */
-      THIS->modified = 0;
-      RETURN 1;
+    PIKEFUN int(0..1) gmtime(object(Gmp.mpz)|object(Gmp.bignum) value)
+    {
+      INT64 seconds;
+      if (!low_int64_from_bignum(&seconds, value)) RETURN 0;
+      RETURN set_tm_time(THIS, seconds, 1);
     }
 
     /*! @decl void create(int|Gmp.mpz t)
@@ -469,7 +406,7 @@ PIKECLASS TM
         THIS->t.tm_isdst = -1;
         THIS->t.tm_mday = 1;
         THIS->unix_time = 0;
-        SET_ZONE(THIS, "UTC");
+        THIS->is_utc = 1;
         THIS->modified = 1;
     }
 
@@ -498,13 +435,8 @@ PIKECLASS TM
             Pike_error("Timezone must either be UTC or omitted.\n");
           use_utc = 1;
         }
-        if (use_utc)
-          t->tm_isdst = 0;
-        THIS->unix_time = mktime_zone(&THIS->t, use_utc, 0);
-        /* Setting it to other timezones than UTC is not supported (yet) */
-        if (use_utc)
-          set_tm_utc(THIS);
-        THIS->modified = 0;
+        THIS->is_utc = use_utc;
+        fix_tm(THIS);
         pop_n_elems(args);
     }
 
@@ -517,10 +449,6 @@ PIKECLASS TM
 /*! @endclass
  */
 #undef FIX_THIS
-#ifdef STRUCT_TM_HAS___TM_GMTOFF
-#undef tm_zone
-#undef tm_gmtoff
-#endif
 
 /*! @endmodule
  */

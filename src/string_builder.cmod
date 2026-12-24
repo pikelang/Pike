@@ -1817,6 +1817,13 @@ PMOD_EXPORT INT64 tm_to_days(const struct tm *tm)
     month_start[mon] + (leap && (mon > 1)) + tm->tm_mday - 1;
 }
 
+/* Treat the broken-down time as UTC. */
+INT64 pike_tm_seconds(const struct tm *tm)
+{
+  return ((tm_to_days(tm) * 24 + tm->tm_hour) * 60 + tm->tm_min) * 60 +
+    tm->tm_sec;
+}
+
 static int days_in_year(int year)
 {
   return (!(year % 4) && ((year % 100) || !(year % 400))) ? 366 : 365;
@@ -1849,9 +1856,8 @@ static const char *strftime_name(const char *const *names, int i, int num)
   return ((i >= 0) && (i < num)) ? names[i] : "?";
 }
 
-PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
-                                         const char *fmt,
-                                         struct tm *tm)
+void string_builder_strftime_tz(struct string_builder *s, const char *fmt,
+                                struct tm *tm, INT64 offset, const char *zone)
 {
   STACK_LEVEL_START(0);
   while (*fmt) {
@@ -1943,9 +1949,9 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
 
         case 'c': /* Date and time as per locale. */
           if (upper_case) {
-            string_builder_strftime(s, "%^x %X", tm);
+            string_builder_strftime_tz(s, "%^x %X", tm, offset, zone);
           } else {
-            string_builder_strftime(s, "%x %X", tm);
+            string_builder_strftime_tz(s, "%x %X", tm, offset, zone);
           }
           break;
 
@@ -1958,7 +1964,7 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
           break;
 
         case 'D': /* Date. */
-          string_builder_strftime(s, prefix?"%m/%d/%y":"%-m/%-d/%-y", tm);
+          string_builder_strftime_tz(s, prefix?"%m/%d/%y":"%-m/%-d/%-y", tm, offset, zone);
           break;
 
         case 'e': /* Day of month [1,31], space-prefix. */
@@ -1966,7 +1972,7 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
           break;
 
         case 'F': /* ISO 8601 date. */
-          string_builder_strftime(s, "%Y-%m-%d", tm);
+          string_builder_strftime_tz(s, "%Y-%m-%d", tm, offset, zone);
           break;
 
         case 'g': /* Short year for the ISO 8601 week containing the day. */
@@ -2029,34 +2035,17 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
           break;
 
         case 'r': /* Time in 12-hour clock format with %p. */
-          string_builder_strftime(s, prefix?"%I:%M:%S %p":"%-I:%-M:%-S %p",
-                                  tm);
+          string_builder_strftime_tz(s, prefix?"%I:%M:%S %p":"%-I:%-M:%-S %p",
+                                  tm, offset, zone);
           break;
 
         case 'R': /* 24-hour clock time no seconds. */
-          string_builder_strftime(s, prefix?"%H:%M":"%-H:%-M", tm);
+          string_builder_strftime_tz(s, prefix?"%H:%M":"%-H:%-M", tm, offset, zone);
           break;
 
         case 's': /* Seconds since epoch. */
-          {
-#if defined(STRUCT_TM_HAS_GMTOFF) || defined(STRUCT_TM_HAS___TM_GMTOFF)
-            INT64 t = ((tm_to_days(tm) * 24 + tm->tm_hour) * 60 +
-                       tm->tm_min) * 60 + tm->tm_sec -
-#ifdef STRUCT_TM_HAS_GMTOFF
-              tm->tm_gmtoff;
-#else
-              tm->__tm_gmtoff;
-#endif
-#else
-            /* FIXME: Assumes that the time is in the local timezone.
-             *
-             * NB: mktime_zone() modifies its argument.
-             */
-            struct tm tmp = *tm;
-            time_t t = mktime_zone(&tmp, 0, 0);
-#endif
-            string_builder_sprintf(s, "%"PRINTINT64"d", (INT64)t);
-          }
+          string_builder_sprintf(s, "%"PRINTINT64"d",
+                                 pike_tm_seconds(tm) - offset);
           break;
 
         case 'S': /* Seconds [0,60]; 0-prefix. */
@@ -2064,7 +2053,7 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
           break;
 
         case 'T': /* 24-hour clock time including seconds. */
-          string_builder_strftime(s, prefix?"%H:%M:%S":"%-H:%-M:%-S", tm);
+          string_builder_strftime_tz(s, prefix?"%H:%M:%S":"%-H:%-M:%-S", tm, offset, zone);
           break;
 
         case 'u': /* Weekday as a decimal number [1,7], Monday == 1. */
@@ -2096,11 +2085,11 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
           break;
 
         case 'x': /* Date in locale preferred format. */
-          string_builder_strftime(s, upper_case?"%^a %^b %e":"%a %b %e", tm);
+          string_builder_strftime_tz(s, upper_case?"%^a %^b %e":"%a %b %e", tm, offset, zone);
           break;
 
         case 'X': /* Time in locale preferred format. */
-          string_builder_strftime(s, "%H:%M:%S %Y", tm);
+          string_builder_strftime_tz(s, "%H:%M:%S %Y", tm, offset, zone);
           break;
 
         case 'y': /* Year [00,99]; 0-prefix. */
@@ -2113,53 +2102,26 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
 
         case 'z': /* Time zone as hour offset from UTC. */
           {
-            int minutes;
-#if defined(HAVE__GET_TIMEZONE)
-            long tzsec;
-            _get_timezone (&tzsec);
-#endif
-            minutes = (
-#ifdef STRUCT_TM_HAS_GMTOFF
-                           tm->tm_gmtoff
-#elif defined(STRUCT_TM_HAS___TM_GMTOFF)
-                           tm->__tm_gmtoff
-#elif defined(HAVE__GET_TIMEZONE)
-                           /* Assume dst is one hour. */
-                           -tzsec + 3600*tm->tm_isdst
-#elif defined(HAVE_EXTERNAL_TIMEZONE)
-                           /* Assume dst is one hour. */
-                           -timezone + 3600*tm->tm_isdst
-#else
-                           /* Assume dst is one hour. */
-                           3600*tm->tm_isdst
-#endif
-                           ) / 60;
-            minutes += (minutes/60) * 40;
-            string_builder_sprintf(s, "%+05d", minutes);
+            INT64 minutes = offset / 60;
+            minutes += (minutes / 60) * 40;
+            string_builder_sprintf(s, "%+05"PRINTINT64"d", minutes);
           }
           break;
 
-        case 'Z': /* Timezone name of abbreviation, or no bytes if
-                   * no timezone information exists. */
-          {
-            /* FIXME: Always empty on systems without a zone in struct tm. */
-            const char *zone = NULL;
-#ifdef STRUCT_TM_HAS_GMTOFF
-            zone = tm->tm_zone;
-#elif defined(STRUCT_TM_HAS___TM_GMTOFF)
-            zone = tm->__tm_zone;
-#endif
-            for (; zone && *zone; zone++) {
-              int c = *(const unsigned char *)zone;
-              if (upper_case && (c >= 'a') && (c <= 'z')) c -= 'a' - 'A';
+        case 'Z': /* Time zone name or abbreviation. */
+          if (zone) {
+            const unsigned char *p = (const unsigned char *)zone;
+            for (; *p; p++) {
+              int c = *p;
+              if (upper_case && c >= 'a' && c <= 'z') c -= 'a' - 'A';
               string_builder_putchar(s, c);
             }
           }
           break;
 
         case '+': /* Date and time in date(1) format. */
-          string_builder_strftime(s, upper_case?"%^x %T %^Z %Y":"%x %T %Z %Y",
-                                  tm);
+          string_builder_strftime_tz(s, upper_case?"%^x %T %^Z %Y":"%x %T %Z %Y",
+                                  tm, offset, zone);
           break;
 
         default:
@@ -2180,6 +2142,25 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
     }
   }
   STACK_LEVEL_DONE(0);
+}
+
+/* Keep the C API that takes only a system struct tm. */
+PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
+                                         const char *fmt,
+                                         struct tm *tm)
+{
+#ifdef STRUCT_TM_HAS_GMTOFF
+  string_builder_strftime_tz(s, fmt, tm, tm->tm_gmtoff, tm->tm_zone);
+#elif defined(STRUCT_TM_HAS___TM_GMTOFF)
+  string_builder_strftime_tz(s, fmt, tm, tm->__tm_gmtoff, tm->__tm_zone);
+#else
+  struct tm local = *tm;
+  time_t timestamp = mktime(&local);
+  char zone[128];
+  const char *name = strftime(zone, sizeof(zone), "%Z", &local) ? zone : NULL;
+  string_builder_strftime_tz(s, fmt, tm, pike_tm_seconds(tm) - timestamp,
+                             name);
+#endif
 }
 
 static const char *pike_strptime_read_int(const char *s, int *dest, int digits)
@@ -2267,11 +2248,9 @@ static const char *pike_strptime_read_offset(const char *s, int *dest)
   return s;
 }
 
-const char *low_pike_strptime(const char *s,
-                              const char *fmt,
-                              struct tm *tm,
-                              int *century,
-                              int *ampm)
+static const char *low_pike_strptime(const char *s, const char *fmt,
+                                    struct tm *tm, int *century, int *ampm,
+                                    int *offset)
 {
   if (!fmt || !tm) return NULL;
 
@@ -2362,7 +2341,8 @@ const char *low_pike_strptime(const char *s,
           break;
 
         case 'c': /* Date and time. */
-          s = low_pike_strptime(s, "%a %b %e %H:%M:%S %Y", tm, century, ampm);
+          s = low_pike_strptime(s, "%a %b %e %H:%M:%S %Y", tm, century, ampm,
+                                offset);
           break;
 
         case 'C': /* Century number; 0-prefix. */
@@ -2375,7 +2355,8 @@ const char *low_pike_strptime(const char *s,
           break;
 
         case 'D': /* Date. */
-          s = low_pike_strptime(s, "%m/%d/%y", tm, century, ampm);
+          s = low_pike_strptime(s, "%m/%d/%y", tm, century, ampm,
+                                offset);
           break;
 
         case 'e': /* Day of month [1,31], space-prefix. */
@@ -2383,15 +2364,18 @@ const char *low_pike_strptime(const char *s,
           break;
 
         case 'F': /* ISO 8601 date. */
-          s = low_pike_strptime(s, "%Y-%m-%d", tm, century, ampm);
+          s = low_pike_strptime(s, "%Y-%m-%d", tm, century, ampm,
+                                offset);
           break;
 
         case 'g': /* Short year for the ISO 8601 week containing the day. */
-          s = low_pike_strptime(s, "%y", tm, century, ampm);
+          s = low_pike_strptime(s, "%y", tm, century, ampm,
+                                offset);
           break;
 
         case 'G': /* Year for the ISO 8601 week containing the day. */
-          s = low_pike_strptime(s, "%Y", tm, century, ampm);
+          s = low_pike_strptime(s, "%Y", tm, century, ampm,
+                                offset);
           break;
 
         case 'H': /* Hour (24-hour clock) [0,23]; 0-prefix. */
@@ -2447,11 +2431,13 @@ const char *low_pike_strptime(const char *s,
           break;
 
         case 'r': /* Time in 12-hour clock format with %p. */
-          s = low_pike_strptime(s, "%I:%M:%S %p", tm, century, ampm);
+          s = low_pike_strptime(s, "%I:%M:%S %p", tm, century, ampm,
+                                offset);
           break;
 
         case 'R': /* 24-hour clock time no seconds. */
-          s = low_pike_strptime(s, "%H:%M", tm, century, ampm);
+          s = low_pike_strptime(s, "%H:%M", tm, century, ampm,
+                                offset);
           break;
 
         case 's': /* Seconds since epoch. */
@@ -2470,7 +2456,8 @@ const char *low_pike_strptime(const char *s,
           break;
 
         case 'T': /* 24-hour clock time including seconds. */
-          s = low_pike_strptime(s, "%H:%M:%S", tm, century, ampm);
+          s = low_pike_strptime(s, "%H:%M:%S", tm, century, ampm,
+                                offset);
           break;
 
         case 'u': /* Weekday as a decimal number [1,7], Monday == 1. */
@@ -2506,7 +2493,8 @@ const char *low_pike_strptime(const char *s,
             *century = 0;
           }
 #else
-          s = low_pike_strptime(s, "%F", tm, century, ampm);
+          s = low_pike_strptime(s, "%F", tm, century, ampm,
+                                offset);
 #endif
           break;
 
@@ -2514,7 +2502,8 @@ const char *low_pike_strptime(const char *s,
 #ifdef HAVE_STRPTIME
           s = strptime(s, "%X", tm);
 #else
-          s = low_pike_strptime(s, "%T", tm, century, ampm);
+          s = low_pike_strptime(s, "%T", tm, century, ampm,
+                                offset);
 #endif
           break;
 
@@ -2535,18 +2524,7 @@ const char *low_pike_strptime(const char *s,
           break;
 
         case 'z': /* Time zone as hour offset from UTC. */
-          s = pike_strptime_read_offset(s, &tmp);
-          if (s) {
-#ifdef STRUCT_TM_HAS_GMTOFF
-            tm->tm_gmtoff = tmp;
-#elif defined(STRUCT_TM_HAS___TM_GMTOFF)
-            tm->__tm_gmtoff = tmp;
-#elif defined(HAVE_EXTERNAL_TIMEZONE)
-            /* FIXME */
-#else
-            /* FIXME */
-#endif
-          }
+          s = pike_strptime_read_offset(s, offset);
           break;
 
         case 'Z': /* Timezone name of abbreviation, or no bytes if
@@ -2580,14 +2558,14 @@ const char *low_pike_strptime(const char *s,
  *
  * Behaves as strptime(3C).
  */
-PMOD_EXPORT const char *pike_strptime(const char *s,
-                                      const char *fmt,
-                                      struct tm *tm)
+const char *pike_strptime_tz(const char *s, const char *fmt, struct tm *tm,
+                            int *offset)
 {
   int century = 1950;	/* DWIM marker */
   int ampm = 0;
 
-  s = low_pike_strptime(s, fmt, tm, &century, &ampm);
+  *offset = PIKE_STRPTIME_NO_OFFSET;
+  s = low_pike_strptime(s, fmt, tm, &century, &ampm, offset);
 
   if (ampm && (tm->tm_hour < 12)) {
     tm->tm_hour += 12;
@@ -2605,6 +2583,22 @@ PMOD_EXPORT const char *pike_strptime(const char *s,
     }
   }
 
+  return s;
+}
+
+PMOD_EXPORT const char *pike_strptime(const char *s,
+                                      const char *fmt,
+                                      struct tm *tm)
+{
+  int offset;
+  s = pike_strptime_tz(s, fmt, tm, &offset);
+  if (s && offset != PIKE_STRPTIME_NO_OFFSET) {
+#ifdef STRUCT_TM_HAS_GMTOFF
+    tm->tm_gmtoff = offset;
+#elif defined(STRUCT_TM_HAS___TM_GMTOFF)
+    tm->__tm_gmtoff = offset;
+#endif
+  }
   return s;
 }
 

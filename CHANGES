@@ -115,6 +115,14 @@ o strftime() and strptime()
   - The strptime() format %z now also supports the forms +hh:mm, +hh
     and Z. See also Incompatible changes below.
 
+o gmtime(), localtime() and mktime()
+
+  Timestamps outside the range of the system time conversion functions
+  now work, including dates before 1902 and after 2038 on systems with
+  32-bit time_t. UTC and fixed offsets use Gregorian arithmetic. Local
+  times are estimated using an early or late supported year with the
+  same calendar. System.TM supports the same conversions.
+
 o System.TM
 
   - UTC times are no longer converted to the local time when they are

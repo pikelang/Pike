@@ -124,7 +124,9 @@ PMOD_EXPORT void f_rows(INT32 args);
 PMOD_EXPORT void f__verify_internals(INT32 args);
 PMOD_EXPORT void f_gmtime(INT32 args);
 PMOD_EXPORT void f_localtime(INT32 args);
-time_t mktime_zone(struct tm *date, int other_timezone, int tz);
+int pike_mktime(struct tm *date, int has_offset, int tz, INT64 *timestamp);
+int pike_localtime(INT64 timestamp, struct tm *date, int *offset);
+int pike_gmtime(INT64 timestamp, struct tm *result);
 PMOD_EXPORT void f_mktime (INT32 args);
 #ifdef HAVE_STRPTIME
 PMOD_EXPORT void f_strptime (INT32 args);
