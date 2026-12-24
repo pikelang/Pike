@@ -108,7 +108,7 @@ void string_builder_strftime_tz(struct string_builder *s, const char *fmt,
                                struct tm *tm, INT64 offset, const char *zone);
 #define PIKE_STRPTIME_NO_OFFSET INT_MIN
 const char *pike_strptime_tz(const char *s, const char *fmt, struct tm *tm,
-                            int *offset);
+                            int *offset, int compat);
 PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
                                          const char *fmt,
                                          struct tm *tm);

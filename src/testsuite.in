@@ -16914,6 +16914,20 @@ ifefun(strptime,
   ]], "2026-07-01 00:30:00 +0000 UTC 1782865800")
 ]])
 
+ifefun(strptime,
+[[
+  test_any_equal([[
+    return compile_string("#pike 9.0\n"
+                          "array offsets() {\n"
+                          "  return ({ strptime(\"+0530\", \"%z\")->timezone,\n"
+                          "            strptime(\"+05\", \"%z\")->timezone,\n"
+                          "            strptime(\"-5\", \"%z\")->timezone,\n"
+                          "            strptime(\"Z\", \"%z\"),\n"
+                          "            strptime == all_constants()->strptime });\n"
+                          "}\n")()->offsets();
+  ]], ({ 19800, 300, -300, 0, 1 }))
+]])
+
 ifefun(mktime,
 [[
   test_eq(mktime (0, 0, 0, -200, -6, 101, 0, 0), 945043200);

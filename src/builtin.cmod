@@ -110,7 +110,7 @@ PIKECLASS TM
 
         if (format->size_shift || data->size_shift)
           Pike_error("Only 8bit strings are supported.\n");
-        if (!pike_strptime_tz(data->str, format->str, &parsed, &offset))
+        if (!pike_strptime_tz(data->str, format->str, &parsed, &offset, 0))
           RETURN 0;
         if (offset == PIKE_STRPTIME_NO_OFFSET) {
           THIS->t = parsed;

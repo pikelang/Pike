@@ -6606,7 +6606,7 @@ PMOD_EXPORT void f_mktime (INT32 args)
  *! @seealso
  *!  @[localtime()], @[gmtime()], @[strftime()]
  */
-PMOD_EXPORT void f_strptime(INT32 args)
+static void parse_time(INT32 args, int compat)
 {
   struct tm tm;
   int offset;
@@ -6616,7 +6616,7 @@ PMOD_EXPORT void f_strptime(INT32 args)
     Pike_error("Only 8bit strings are supported.\n");
   memset(&tm, 0, sizeof(tm));
   ret = pike_strptime_tz(Pike_sp[-2].u.string->str, Pike_sp[-1].u.string->str,
-                        &tm, &offset);
+                        &tm, &offset, compat);
   pop_n_elems(args);
   if (!ret)
     push_int(0);
@@ -6624,6 +6624,16 @@ PMOD_EXPORT void f_strptime(INT32 args)
     encode_struct_tm(&tm, -offset);
   else
     encode_tm_tz(&tm);
+}
+
+PMOD_EXPORT void f_strptime(INT32 args)
+{
+  parse_time(args, 0);
+}
+
+static void f_strptime_9_0(INT32 args)
+{
+  parse_time(args, 1);
 }
 
 /* Set tm_wday and tm_yday from tm_year, tm_mon and tm_mday.
@@ -11136,6 +11146,8 @@ void init_builtin_efuns(void)
   /* function(string, string:mapping(string:int)|zero) */
   ADD_EFUN("strptime", f_strptime,
            tFunc(tStr tStr, tOr(tMap(tStr, tInt), tZero)), OPT_TRY_OPTIMIZE);
+  ADD_FUNCTION2("strptime_9_0", f_strptime_9_0,
+                tFunc(tStr tStr, tMap(tStr, tInt)), 0, OPT_TRY_OPTIMIZE);
 
   /* function(string,mapping(string:int):string(1..255)) */
   ADD_EFUN("strftime", f_strftime,

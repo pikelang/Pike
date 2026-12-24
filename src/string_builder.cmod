@@ -2211,11 +2211,12 @@ static const char *pike_strptime_read_str(const char *s,
  *
  * The sign may be omitted or be a space (from eg a badly decoded URL).
  */
-static const char *pike_strptime_read_offset(const char *s, int *dest)
+static const char *pike_strptime_read_offset(const char *s, int *dest,
+                                              int compat)
 {
   int sgn = 1, digits = 0, h = 0, m = 0;
 
-  if (*s == 'Z') {
+  if (!compat && *s == 'Z') {
     *dest = 0;
     return s + 1;
   }
@@ -2225,6 +2226,12 @@ static const char *pike_strptime_read_offset(const char *s, int *dest)
   } else if (*s == '-') {
     sgn = -1;
     s++;
+  }
+
+  if (compat) {
+    s = pike_strptime_read_int(s, &h, 4);
+    if (s) *dest = -sgn * (h / 100 * 60 + h % 100) * 60;
+    return s;
   }
 
   while ((digits < 4) && (s[digits] >= '0') && (s[digits] <= '9')) {
@@ -2250,7 +2257,7 @@ static const char *pike_strptime_read_offset(const char *s, int *dest)
 
 static const char *low_pike_strptime(const char *s, const char *fmt,
                                     struct tm *tm, int *century, int *ampm,
-                                    int *offset)
+                                    int *offset, int compat)
 {
   if (!fmt || !tm) return NULL;
 
@@ -2342,7 +2349,7 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
 
         case 'c': /* Date and time. */
           s = low_pike_strptime(s, "%a %b %e %H:%M:%S %Y", tm, century, ampm,
-                                offset);
+                                offset, compat);
           break;
 
         case 'C': /* Century number; 0-prefix. */
@@ -2356,7 +2363,7 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
 
         case 'D': /* Date. */
           s = low_pike_strptime(s, "%m/%d/%y", tm, century, ampm,
-                                offset);
+                                offset, compat);
           break;
 
         case 'e': /* Day of month [1,31], space-prefix. */
@@ -2365,17 +2372,17 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
 
         case 'F': /* ISO 8601 date. */
           s = low_pike_strptime(s, "%Y-%m-%d", tm, century, ampm,
-                                offset);
+                                offset, compat);
           break;
 
         case 'g': /* Short year for the ISO 8601 week containing the day. */
           s = low_pike_strptime(s, "%y", tm, century, ampm,
-                                offset);
+                                offset, compat);
           break;
 
         case 'G': /* Year for the ISO 8601 week containing the day. */
           s = low_pike_strptime(s, "%Y", tm, century, ampm,
-                                offset);
+                                offset, compat);
           break;
 
         case 'H': /* Hour (24-hour clock) [0,23]; 0-prefix. */
@@ -2432,12 +2439,12 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
 
         case 'r': /* Time in 12-hour clock format with %p. */
           s = low_pike_strptime(s, "%I:%M:%S %p", tm, century, ampm,
-                                offset);
+                                offset, compat);
           break;
 
         case 'R': /* 24-hour clock time no seconds. */
           s = low_pike_strptime(s, "%H:%M", tm, century, ampm,
-                                offset);
+                                offset, compat);
           break;
 
         case 's': /* Seconds since epoch. */
@@ -2457,7 +2464,7 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
 
         case 'T': /* 24-hour clock time including seconds. */
           s = low_pike_strptime(s, "%H:%M:%S", tm, century, ampm,
-                                offset);
+                                offset, compat);
           break;
 
         case 'u': /* Weekday as a decimal number [1,7], Monday == 1. */
@@ -2494,7 +2501,7 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
           }
 #else
           s = low_pike_strptime(s, "%F", tm, century, ampm,
-                                offset);
+                                offset, compat);
 #endif
           break;
 
@@ -2503,7 +2510,7 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
           s = strptime(s, "%X", tm);
 #else
           s = low_pike_strptime(s, "%T", tm, century, ampm,
-                                offset);
+                                offset, compat);
 #endif
           break;
 
@@ -2524,7 +2531,7 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
           break;
 
         case 'z': /* Time zone as hour offset from UTC. */
-          s = pike_strptime_read_offset(s, offset);
+          s = pike_strptime_read_offset(s, offset, compat);
           break;
 
         case 'Z': /* Timezone name of abbreviation, or no bytes if
@@ -2559,13 +2566,13 @@ static const char *low_pike_strptime(const char *s, const char *fmt,
  * Behaves as strptime(3C).
  */
 const char *pike_strptime_tz(const char *s, const char *fmt, struct tm *tm,
-                            int *offset)
+                            int *offset, int compat)
 {
   int century = 1950;	/* DWIM marker */
   int ampm = 0;
 
   *offset = PIKE_STRPTIME_NO_OFFSET;
-  s = low_pike_strptime(s, fmt, tm, &century, &ampm, offset);
+  s = low_pike_strptime(s, fmt, tm, &century, &ampm, offset, compat);
 
   if (ampm && (tm->tm_hour < 12)) {
     tm->tm_hour += 12;
@@ -2591,7 +2598,7 @@ PMOD_EXPORT const char *pike_strptime(const char *s,
                                       struct tm *tm)
 {
   int offset;
-  s = pike_strptime_tz(s, fmt, tm, &offset);
+  s = pike_strptime_tz(s, fmt, tm, &offset, 0);
   if (s && offset != PIKE_STRPTIME_NO_OFFSET) {
 #ifdef STRUCT_TM_HAS_GMTOFF
     tm->tm_gmtoff = offset;

@@ -144,7 +144,8 @@ o strptime()
 
   - The sign of the timezone field was inverted for the format %z. It is
     now the same as for localtime(), i.e. negative east of UTC. Code that
-    compensates for the old sign needs to be updated.
+    compensates for the old sign needs to be updated. Pike 9.0 compatibility
+    mode retains the old sign and offset syntax.
 
   - The format %z now requires at least two digits, and two digits are
     hours. They used to be minutes.
