@@ -5,6 +5,12 @@ START_MARKER
 
 cond_begin([[!has_value(cpp("__NT__"), "__NT__")]])
 
+test_any([[
+  array(int) limits = System.getrlimit("stack");
+  return limits[0] > 0 && limits[0] == limits[1] &&
+         equal(limits, System.getrlimits()->stack);
+]], 1)
+
 // AllocConsole		__NT__
 // AttachConsole	__NT__
 // FreeConsole		__NT__

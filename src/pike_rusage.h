@@ -150,6 +150,10 @@ typedef long pike_rusage_t[29];
 PMOD_EXPORT int pike_get_rusage(pike_rusage_t rusage_values);
 long *low_rusage(void);
 
+#ifdef HAVE_WINDOWS_H
+PMOD_EXPORT int pike_get_thread_stack_limits(char **low, char **high);
+#endif
+
 /* get_cpu_time returns the consumed cpu time (both in kernel and user
  * space, if applicable), or -1 if it couldn't be read. Note that many
  * systems have fairly poor resolution. gettimeofday can therefore be
