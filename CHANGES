@@ -1671,6 +1671,10 @@ o Compiler
   - Division by a constant zero, e.g. 7/0, no longer crashes the compiler
     after the error has been reported.
 
+  - Using an operator on an object no longer aborts the compiler when the
+    operator lfun is a variable or constant of a non-function type, or has
+    certain overloaded types.
+
   - Under some circumstances the compiler would insert erroneous
     F_ESCAPE_CATCH opcodes. This could cause very strange
     runtime errors.

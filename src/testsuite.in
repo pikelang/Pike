@@ -14657,6 +14657,35 @@ test_eq(`%(Gmp.mpz(4), 1.5), Gmp.mpz(0))
 test_eq(`%(4.5, Gmp.mpz(2)), Gmp.mpz(0))
 
 
+// The type of an operator lfun may be anything, since it may be a variable or
+// a constant. These used to abort the compiler.
+define([[test_lfun_type]],[[
+  test_compile_error_any([[
+    class A { $1 }
+    mixed f(A a) { return a $2; }
+  ]])
+]])
+test_lfun_type(protected int `+;, + 1)
+test_lfun_type(protected string `-;, - 1)
+test_lfun_type(protected mapping `*;, * 1)
+test_lfun_type(protected multiset `/;, / 1)
+test_lfun_type(protected float `+;, + 1)
+test_lfun_type(constant `- = 17;, - 1)
+test_lfun_type(constant `- = ({});, - 1)
+test_lfun_type(constant `% = ({});, % 1)
+test_lfun_type([[protected function(int:int)|function(float:float) `*;]], * "x")
+test_compile_any([[
+  class A { protected function(int:int)|function(float:float) `*; }
+  mixed f(A a) { return a * 1; }
+  mixed g(A a) { return a * 1.5; }
+]])
+test_compile_any([[
+  typedef function(int:int)|function(float:float) F;
+  class A { protected F `*; }
+  mixed f(A a) { return a * 1; }
+]])
+undefine([[test_lfun_type]])
+
 // Integer arithmetic keeps its range information when overload resolution
 // is skipped. Include calls with extra and spliced arguments too.
 test_any([[
