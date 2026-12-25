@@ -4646,6 +4646,11 @@ static void push_expand_transitive_remap(struct pike_type *cont,
     push_expand_transitive_remap(cont->cdr, trans, remap, flags, num_args);
     push_type_attribute((struct pike_string *)cont->car);
     break;
+  case PIKE_T_SCOPE:
+  case PIKE_T_NAME:
+  case T_ASSIGN:
+    push_expand_transitive_remap(cont->cdr, trans, remap, flags, num_args);
+    break;
   case T_OR: case T_AND:
     push_expand_transitive_remap(cont->cdr, trans, remap, flags, num_args);
     push_expand_transitive_remap(cont->car, trans, remap, flags, num_args);
@@ -4727,17 +4732,6 @@ static void push_expand_transitive_remap(struct pike_type *cont,
       END_CYCLIC();
     }
     break;
-  case PIKE_T_OPERATOR:
-    if (num_args) {
-      /* No need to expand futher for now. */
-      push_finished_type(trans);
-      push_finished_type(cont);
-      push_type(PIKE_T_TRANSITIVE);
-    } else {
-      /* We have no idea. */
-      push_type(PIKE_T_MIXED);
-    }
-    break;
   case PIKE_T_BIND:
     if (num_args) {
       /* No need to expand futher for now. */
@@ -4756,13 +4750,26 @@ static void push_expand_transitive_remap(struct pike_type *cont,
   case T_VOID:
     push_type(T_VOID);
     break;
+  case PIKE_T_ZERO:
+  case T_INT:
+  case T_FLOAT:
+  case T_STRING:
+  case T_MAPPING:
+  case T_MULTISET:
+    /* Not callable, so there is nothing to expand. */
+    push_finished_type(cont);
+    break;
+  case PIKE_T_OPERATOR:
   default:
-    /* Unsupported. */
-    fprintf(stderr, "Attempting to expand unsupported type: ");
-    simple_describe_type(cont);
-    fprintf(stderr, "\n");
-    push_finished_type(function_type_string);
-    Pike_fatal("Attempt to expand unsupported type: %d\n", cont->type);
+    /* As in push_expand_transitive_type(), an lfun can have any type. */
+    if (num_args) {
+      /* No need to expand further for now. */
+      push_finished_type(trans);
+      push_finished_type(cont);
+      push_type(PIKE_T_TRANSITIVE);
+    } else {
+      push_type(PIKE_T_MIXED);
+    }
     break;
   }
 }
