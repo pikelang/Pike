@@ -8034,6 +8034,11 @@ static void push_expand_transitive_type(struct pike_type *cont,
     push_expand_transitive_type(cont->cdr, trans, markers, num_args);
     push_type_attribute((struct pike_string *)cont->car);
     break;
+  case PIKE_T_SCOPE:
+  case PIKE_T_NAME:
+  case T_ASSIGN:
+    push_expand_transitive_type(cont->cdr, trans, markers, num_args);
+    break;
   case PIKE_T_UNKNOWN:
     if (!trans) {
       push_type(PIKE_T_UNKNOWN);
@@ -8126,17 +8131,6 @@ static void push_expand_transitive_type(struct pike_type *cont,
       END_CYCLIC();
     }
     break;
-  case PIKE_T_OPERATOR:
-    if (num_args) {
-      /* No need to expand futher for now. */
-      push_finished_type(trans);
-      push_finished_type(cont);
-      push_type(PIKE_T_TRANSITIVE);
-    } else {
-      /* We have no idea. */
-      push_type(PIKE_T_MIXED);
-    }
-    break;
   case PIKE_T_BIND:
     if (num_args) {
       /* No need to expand futher for now. */
@@ -8155,13 +8149,28 @@ static void push_expand_transitive_type(struct pike_type *cont,
   case T_VOID:
     push_type(T_VOID);
     break;
+  case PIKE_T_ZERO:
+  case T_INT:
+  case T_FLOAT:
+  case T_STRING:
+  case T_MAPPING:
+  case T_MULTISET:
+    /* Not callable, so there is nothing to expand. */
+    push_finished_type(cont);
+    break;
+  case PIKE_T_OPERATOR:
   default:
-    /* Unsupported. */
-    fprintf(stderr, "Attempting to expand unsupported type: ");
-    simple_describe_type(cont);
-    fprintf(stderr, "\n");
-    push_finished_type(function_type_string);
-    Pike_fatal("Attempt to expand unsupported type: %d\n", cont->type);
+    /* NB: This may be any type, since eg lfuns may be variables or
+     *     constants. */
+    if (num_args) {
+      /* No need to expand further for now. */
+      push_finished_type(trans);
+      push_finished_type(cont);
+      push_type(PIKE_T_TRANSITIVE);
+    } else {
+      /* We have no idea. */
+      push_type(PIKE_T_MIXED);
+    }
     break;
   }
 }
@@ -11273,10 +11282,13 @@ struct pike_type *check_call_svalue(struct pike_type *fun_type,
 
  loop:
   /* Count the number of array levels. */
-  while(fun_type->type == PIKE_T_ARRAY) {
+  while(fun_type && (fun_type->type == PIKE_T_ARRAY)) {
     array_cnt++;
     fun_type = fun_type->cdr;
   }
+
+  /* NB: The element type is NULL for the empty array. */
+  if (!fun_type) return NULL;
 
   switch(fun_type->type) {
   case T_SCOPE:
@@ -12693,9 +12705,12 @@ struct pike_type *get_first_arg_type(struct pike_type *fun_type,
   struct pike_type *tmp2;
  loop:
   /* Get rid of the array levels. */
-  while(fun_type->type == PIKE_T_ARRAY) {
+  while(fun_type && (fun_type->type == PIKE_T_ARRAY)) {
     fun_type = fun_type->cdr;
   }
+
+  /* NB: The element type is NULL for the empty array. */
+  if (!fun_type) return NULL;
 
 #ifdef PIKE_DEBUG
   if (l_flag > 2) {
