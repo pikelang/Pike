@@ -147,12 +147,21 @@ PIKECLASS mpf
 	}
 
       case T_INT:
+#ifdef BIG_PIKE_INT
+        if (!FITS_LONG(s->u.integer)) {
+          mpz_t tmp_int;
+          mpz_init(tmp_int);
+          get_new_mpz(tmp_int, s, 1, "create", 1, 1);
+          mpf_set_z(tmp, tmp_int);
+          mpz_clear(tmp_int);
+          break;
+        }
+#endif
         mpf_set_si(tmp, (signed long int) s->u.integer);
         break;
 
       case T_OBJECT:
-        if((s->u.object->prog == mpzmod_program) ||
-           (s->u.object->prog == bignum_program))
+        if (IS_MPZ_OBJ(s->u.object))
         {
           mpf_set_z(tmp, OBTOMPZ(s->u.object));
           break;
@@ -214,12 +223,9 @@ PIKECLASS mpf
    *! @throws
    *!   An error is thrown if @[precision] is negative or larger than 65536,
    *!   if @[base] isn't in the range 2 to 36, if a base is given and @[x]
-   *!   isn't a string, or if @[x] is a wide string. Without MPFR, an error
+   *!   isn't a string, or if @[x] is a string that is wide or isn't a
+   *!   valid number. Without MPFR, an error
    *!   is also thrown if @[x] is a @expr{float@} that is NaN or infinite.
-   *!
-   *! @note
-   *!   No error is thrown for strings that aren't valid numbers. The value of
-   *!   the object shouldn't be relied upon in that case.
    *!
    *! @seealso
    *!   @[set_precision()], @[get_string()]
@@ -262,7 +268,15 @@ PIKECLASS mpf
 	{
 	  if(x->u.string->size_shift)
 	    Pike_error("First argument to Gmp.mpf must not be a wide string.\n");
-	  mpf_set_str(THISMPF, (char *)STR0(x->u.string), base);
+          {
+            char *str = (char *)STR0(x->u.string);
+
+            /* GMP doesn't support a leading plus. */
+            if (str[0] == '+' && str[1] != '-' && str[1] != '+') str++;
+            if ((strlen(x->u.string->str) != (size_t)x->u.string->len) ||
+                mpf_set_str(THISMPF, str, base))
+              Pike_error("Invalid number, cannot convert to Gmp.mpf.\n");
+          }
 	}else{
 	  get_new_mpf(THISMPF, sp-args);
 	}
@@ -300,12 +314,19 @@ PIKECLASS mpf
    *! Returns the value as an integer. It is rounded toward negative infinity
    *! with MPFR, and truncated toward zero without it.
    *!
+   *! @throws
+   *!   An error is thrown if the value is NaN or infinite.
+   *!
    *! @seealso
    *!   @[get_float()]
    */
   PIKEFUN int|object get_int()
     {
       struct object * ret;
+#ifdef USE_MPFR
+      if (!mpfr_number_p(THISMPF))
+        Pike_error("Can't cast infinites or NaN to int.\n");
+#endif
       ref_push_object(fp->current_object);
       ret=clone_object(bignum_program, 1);
       mpzmod_reduce(ret);
@@ -538,8 +559,7 @@ PIKECLASS mpf
 	  if(s->u.object->prog == mpf_program)
 	    return (MP_FLT *)s->u.object->storage;
 
-	  if((s->u.object->prog == mpzmod_program) ||
-             (s->u.object->prog == bignum_program))
+          if (IS_MPZ_OBJ(s->u.object))
 	  {
             size_t limbs = mpz_size(OBTOMPZ(s->u.object));
             if (limbs > ULONG_MAX / (sizeof(mp_limb_t) * CHAR_BITS)) {
@@ -950,7 +970,7 @@ PIKECLASS mpf
     if (MPF_IS_NAN(THISMPF))
       RETURN 0;
     /* FIXME: We need separate TOOBIGTEST for *_si and *_ui */
-    if(TYPEOF(*q) == T_INT && TOOBIGTEST(0))
+    if(TYPEOF(*q) == T_INT && TOOBIGTEST(0) && FITS_LONG(q->u.integer))
       RETURN mpf_cmp_si(THISMPF, q->u.integer) == 0;
     arg=get_mpf(q, 0, 0);
     RETURN (arg && !MPF_IS_NAN(arg) && !mpf_cmp(THISMPF, arg));
@@ -1526,6 +1546,8 @@ PIKECLASS mpf
     switch( TYPEOF(*arg) )
     {
       case PIKE_T_INT:
+        if (!FITS_LONG(arg->u.integer))
+          Pike_error("Exponent is out of range without the mpfr library.\n");
         ai = arg->u.integer;
         break;
 
@@ -1534,7 +1556,7 @@ PIKECLASS mpf
           ai = (long)arg->u.float_number;
         else
           Pike_error("Non-integer exponents are not "
-                     "supported without the mpfr libray\n");
+                     "supported without the mpfr library\n");
         break;
 
       case PIKE_T_OBJECT:
@@ -1548,7 +1570,7 @@ PIKECLASS mpf
         else
         {
           Pike_error("Non-integer exponents are not "
-                     "supported without the mpfr libray\n");
+                     "supported without the mpfr library\n");
         }
         /* todo: mpq, mpf */
 

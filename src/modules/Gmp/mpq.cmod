@@ -73,6 +73,7 @@ PIKECLASS mpq
       int offset = 0;
       int neg = 0;
       int dotfound = 0;
+      int digitfound = 0;
 
       if(digits->len > 1)
       {
@@ -104,6 +105,7 @@ PIKECLASS mpq
                 break;
 
               case 'x':
+              case 'X':
                 offset+=2;
                 base=16;
                 break;
@@ -115,7 +117,7 @@ PIKECLASS mpq
       if(!base) base=10;
 
       mpq_set_ui(tmp, 0, 1);
-      while(str[offset])
+      while(offset < digits->len)
       {
         int x=255;
         if(str[offset] == '.')
@@ -130,11 +132,11 @@ PIKECLASS mpq
         if(str[offset] >= '0' && str[offset] <= '9')
           x=str[offset]-'0';
         else if(str[offset] >='a' && str[offset] <= 'z')
-          x=str[offset]-'a';
+          x=str[offset]-'a'+10;
         else if(str[offset] >='A' && str[offset] <= 'Z')
-          x=str[offset]-'A';
+          x=str[offset]-'A'+10;
 
-        if(x > base)
+        if(x >= base)
           Pike_error("Invalid digits, cannot convert to mpq.\n");
 
         mpz_mul_ui(mpq_numref(tmp),
@@ -149,8 +151,12 @@ PIKECLASS mpq
         mpz_add_ui(mpq_numref(tmp),
                    mpq_numref(tmp),
                    x);
+        digitfound = 1;
         offset++;
       }
+
+      if(!digitfound)
+        Pike_error("Invalid digits, cannot convert to mpq.\n");
 
       if(dotfound)
         mpq_canonicalize(tmp);
@@ -176,27 +182,13 @@ PIKECLASS mpq
     {
       case T_FLOAT:
 	{
-	  double t;
-	  int y;
           if (PIKE_ISNAN(s->u.float_number) || PIKE_ISINF(s->u.float_number)) {
             if (throw_error)
               SIMPLE_ARG_ERROR (arg_func, arg, "Cannot convert NaN or "
                                 "infinity to Gmp.mpq.");
             return 0;
           }
-	  t=frexp((double) s->u.float_number, &y);
-
-	  t*=pow(2.0,48.0);
-	  y-=48;
-
-	  mpz_set_d(mpq_numref(tmp), t);
-	  mpz_set_ui(mpq_denref(tmp), 1);
-	  if(y>0)
-	    mpz_mul_2exp(mpq_numref(tmp),mpq_numref(tmp),y);
-	  else if(y<0)
-	    mpz_mul_2exp(mpq_denref(tmp),mpq_denref(tmp),-y);
-
-	  mpq_canonicalize(tmp);
+          mpq_set_d(tmp, (double) s->u.float_number);
 	  break;
 	}
 
@@ -220,41 +212,33 @@ PIKECLASS mpq
 
         if(s->u.object->prog == mpf_program)
         {
+#ifndef USE_MPFR
+          mpq_set_f(tmp, OBTOMPF(s->u.object));
+#else
           MP_INT z;
           long exponent;
-#ifndef USE_MPFR
-          // Acces mpf internals directly.
-          // NOTE: Hacky! Must not free z "correctly"
-          exponent = OBTOMPF(s->u.object)->_mp_exp*sizeof(mp_limb_t)*8;
-          z._mp_size = OBTOMPF(s->u.object)->_mp_size;
-          z._mp_d = OBTOMPF(s->u.object)->_mp_d;
 
-	  /* NB: For simplicity we assume that we won't have values with more
-	   *     than GMP_NUMB_BITS * 0x7ffffff (typically 8 or 16 GB) bits.
-	   *
-	   * Further: As we don't perform any destructive operations on
-	   *          the z below, the field will probably not be used.
-	   */
-	  z._mp_alloc = abs((INT32)z._mp_size);
-#else
           if (!mpfr_number_p(OBTOMPF(s->u.object))) {
             if (throw_error)
               SIMPLE_ARG_ERROR (arg_func, arg, "Cannot convert NaN or "
                                 "infinity to Gmp.mpq.");
             return 0;
           }
+          if (mpfr_zero_p(OBTOMPF(s->u.object))) {
+            /* mpfr_get_z_2exp() returns the smallest possible exponent,
+             * which would give a huge temporary denominator. */
+            mpq_set_si(tmp, 0, 1);
+            break;
+          }
           mpz_init(&z);
           exponent = mpfr_get_z_2exp(&z, OBTOMPF(s->u.object) );
-#endif
           mpz_set( mpq_numref(tmp), &z);
           mpz_set_ui(mpq_denref(tmp),1);
           if( exponent < 0 )
               mpz_mul_2exp(mpq_denref(tmp),mpq_denref(tmp),-exponent);
           else if( exponent > 0 )
               mpz_mul_2exp(mpq_numref(tmp),mpq_numref(tmp),exponent);
-	  mpq_canonicalize(tmp);
-
-#ifdef USE_MPFR
+          mpq_canonicalize(tmp);
           mpz_clear(&z);
 #endif
           break;
@@ -308,7 +292,7 @@ PIKECLASS mpq
 #define get_mpq debug_get_mpq
 #endif
 
-  /*! @decl Gmp.mpq|float ``**(int|float x)
+  /*! @decl Gmp.mpq|float ``**(int|float|Gmp.mpz x)
    *!
    *! Returns @[x] raised to the power of this number.
    *!
@@ -319,11 +303,11 @@ PIKECLASS mpq
    *! @throws
    *!   An error is thrown if @[x] is zero and this number is negative.
    */
-  PIKEFUN float|mpq|int ``**(int|float exponent)
+  PIKEFUN float|mpq|int ``**(int|float|object exponent)
   {
       double x;
-      /* does not support expoent being object,
-         `** should have been used in that case. */
+      /* The only objects that are expected here are bignums and Gmp.mpz
+         objects. `** in the object is used for others. */
       if( TYPEOF(*exponent) == PIKE_T_FLOAT )
       {
           if( (double)(long)exponent->u.float_number == exponent->u.float_number )
@@ -333,7 +317,7 @@ PIKECLASS mpq
           }
       }
 
-      if( TYPEOF(*exponent) == PIKE_T_INT )
+      if( TYPEOF(*exponent) != PIKE_T_FLOAT )
       {
           // int ** mpq counted as int ** float not int ** int.
           // promote to mpq or float.
@@ -487,8 +471,9 @@ float_fallback:
    *!   @expr{"+"@} or @expr{"-"@}. Exponents and quotients aren't
    *!   supported.
    *!
-   *!   @[Gmp.mpf] values are converted exactly. At most the 48 most
-   *!   significant bits of a @expr{float@} are used.
+   *!   @expr{float@} and @[Gmp.mpf] values are converted exactly. Note
+   *!   that e.g. @expr{0.1@} isn't exactly 1/10 as a @expr{float@}. Use
+   *!   the string @expr{"0.1"@} to get that value.
    *!
    *! @param numerator
    *! @param denominator
@@ -508,6 +493,7 @@ float_fallback:
    *!     @value "0B"
    *!       Binary.
    *!     @value "0x"
+   *!     @value "0X"
    *!       Hexadecimal.
    *!     @value "00"
    *!       Octal.
@@ -519,8 +505,8 @@ float_fallback:
    *!   An error is thrown if
    *!   @ul
    *!     @item
-   *!       the string is wide or contains characters that aren't digits in
-   *!       the selected base,
+   *!       the string is wide, has no digits or contains characters that
+   *!       aren't digits in the selected base,
    *!     @item
    *!       @[base] is invalid,
    *!     @item
@@ -1240,7 +1226,7 @@ float_fallback:
     MP_INT tmp_int;
     MP_RAT *res;
     for(e=0;e<args;e++)
-      if (!mpq_sgn(get_mpq(sp+e-args, 1, "`%", e, args)))
+      if (!mpq_sgn(get_mpq(sp+e-args, 1, "`%", e + 1, args)))
         SIMPLE_DIVISION_BY_ZERO_ERROR ("`%");
 
     _res = fast_clone_object(mpq_program);
