@@ -9,6 +9,10 @@ constant dont_dump_program = 1;
 //! designed to give you the best possible random number generation.
 //! The current design is based on the Fortuna PRNG, but uses the
 //! system random source as input.
+//!
+//! After a process fork the generator in each process is given new
+//! seed material before it is used, so the processes generate
+//! independent random values.
 
 protected System.Timer last_seed = System.Timer();
 
