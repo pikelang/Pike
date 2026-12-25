@@ -750,6 +750,22 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   ]], [[ ({ ({ 1, 0, 1 }), ({ 1, 0, 1 }), ({ 0, 1, 0 }), ({ 0, 1, 0 }) }) ]])
   test_false((1<<70) == class {}())
   test_false(((mixed)(1<<70)) == "x")
+  test_any_equal([[
+    class Base {
+      protected string ``-(mixed x) { return "base"; }
+      protected string ``<<(mixed x) { return "base"; }
+    }
+    class Derived {
+      int leading_slot;
+      string another_slot() { return "wrong"; }
+      inherit Base;
+      protected string ``-(mixed x) { return "derived"; }
+      protected string ``<<(mixed x) { return "derived"; }
+    }
+    object view = Program.find_inherit(Derived(), Base);
+    int big = 1<<70;
+    return ({ big-view, big<<view, 7-view, 7<<view });
+  ]], ({ "derived", "derived", "derived", "derived" }))
   test_eval_error((1<<70) < class {}())
   test_eval_error((1<<70) < "x")
   test_eval_error((1<<70) / class {}())

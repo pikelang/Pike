@@ -1209,14 +1209,15 @@ static int mpz_call_rop(INT32 args, int lfun, void (*f_op)(INT32))
   for (e = 0; e<args; e++)
   {
     struct object *o;
-    struct program *p;
+    struct inherit *inh;
     int fun;
 
     if (TYPEOF(sp[e-args]) != T_OBJECT) continue;
     o = sp[e-args].u.object;
     if (!o->prog || !USE_ROP(o)) continue;
-    p = o->prog->inherits[SUBTYPEOF(sp[e-args])].prog;
-    if ((fun = FIND_LFUN(p, lfun)) == -1) continue;
+    inh = o->prog->inherits + SUBTYPEOF(sp[e-args]);
+    if ((fun = FIND_LFUN(inh->prog, lfun)) == -1) continue;
+    fun += inh->identifier_level;
 
     /* Insert this object before the arguments. */
     memmove(sp+1-args, sp-args, args * sizeof(struct svalue));
