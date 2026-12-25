@@ -14987,6 +14987,18 @@ test_compile_any([[
 ]])
 undefine([[test_lfun_type]])
 
+test_any([[
+  class A { protected int `+; }
+  // Compute the continuation at runtime to exercise type remapping.
+  mapping builtins = all_constants();
+  mixed continuation = builtins["__low_check_call"](
+    builtins["_typeof"](builtins["`+"]), builtins["_typeof"](A()));
+  return !!continuation &&
+         !builtins["`&"](continuation, _typeof(lambda(int value) {
+           return value;
+         }));
+]], 1)
+
 // Integer arithmetic keeps its range information when overload resolution
 // is skipped. Include calls with extra and spliced arguments too.
 test_any([[

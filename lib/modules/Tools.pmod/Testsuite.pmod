@@ -333,6 +333,7 @@ array(int) low_run_script (array(string) command, mapping opts)
     class (Stdio.File p) {
       inherit WatchdogFilterStream;
       string buf = "";
+      string last_test;
       int done;
       int succeeded, failed, skipped, got_subresult;
       void read_cb (mixed ignored, string in)
@@ -347,8 +348,11 @@ array(int) low_run_script (array(string) command, mapping opts)
 	    skipped += skip;
 	    got_subresult++;
 	  }
-	  else
-	    all_constants()->__send_watchdog_command (wd_cmd);
+          else {
+            if (has_prefix(wd_cmd, "cur "))
+              last_test = wd_cmd[4..];
+            all_constants()->__send_watchdog_command (wd_cmd);
+          }
 	}
       }
       void close_cb (mixed ignored)
@@ -398,10 +402,17 @@ array(int) low_run_script (array(string) command, mapping opts)
     // Fall back to using the exit code.
     if (err) {
       all_constants()->__watchdog_show_last_test();
-    }
-    if (err == -1) {
-      werror("\nNo result from subprocess (died of signal %s)\n",
-	     signame (pid->last_signal()) || (string) pid->last_signal());
+      if (err == -1) {
+        int sig = pid->last_signal();
+        werror("\nNo result from subprocess (died of signal %s).\n",
+               signame(sig) || (string)sig);
+      } else {
+        werror("\nNo result from subprocess (exit code %d, 0x%08x).\n",
+               err, err & 0xffffffff);
+      }
+      if (sizeof(subresult->last_test || ""))
+        werror("Last test started: %s\n", subresult->last_test);
+      werror("Subprocess command: %O\n", command);
     }
     return ({ !err, !!err, 0 });
   }
