@@ -278,6 +278,18 @@ void init_pike_runtime(void (*exit_cb)(int))
 #endif /* STACK_DEBUG */
 #endif /* HAVE_GETRLIMIT && RLIMIT_STACK */
 
+#ifdef HAVE_WINDOWS_H
+  {
+    char *low, *high;
+    if (pike_get_thread_stack_limits(&low, &high)) {
+      Pike_interpreter.stack_top = low + 8192 * sizeof(char *);
+#ifdef PROFILING
+      Pike_interpreter.stack_bottom = high;
+#endif
+    }
+  }
+#endif
+
   /* NB: RCTL_OVERWRITE does not exist in Solaris 11.3 and earlier
    *     versions of Solaris. It does exist in Solaris 11.4.
    */

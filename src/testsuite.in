@@ -6191,6 +6191,40 @@ test_any([[
   return value;
 ]], 42)
 
+// Error handlers may compile code while the peephole optimizer reports
+// division by constant zero.
+test_any_equal([[
+  class Handler {
+    array(string) errors = ({});
+    int sum;
+    void compile_error(string file, int line, string err) {
+      errors += ({ err });
+      program p = compile_string("int f(int x) {\n"
+                                 "  int s;\n"
+                                 "  for (int i = 0; i < x; i++)\n"
+                                 "    if (i & 1) s += i * 2; else s -= i % 3;\n"
+                                 "  return s;\n"
+                                 "}\n");
+      sum = p()->f(10);
+    }
+    void compile_warning(string file, int line, string err) { }
+  };
+  array res = ({});
+  foreach (({ "int f() { return 7/0; }",
+              "float f() { return 7.0/0; }",
+              "int x = 7/0;",
+              "mixed f(mixed x) { return x/0; }",
+              "mixed f(mixed x) { return x%0; }",
+              "mixed f(mixed x, mixed y) {"
+              " while (x) { y += ({ x/0, x*2, y%0 }); x--; }"
+              " return y; }" }), string code) {
+    Handler h = Handler();
+    mixed err = catch { compile_string(code, "test", h); };
+    res += ({ !!err && Array.uniq(h->errors) + ({ h->sum }) });
+  }
+  return res;
+]], [[ allocate(6, ({ "Division by constant 0.", 45 })) ]])
+
 // First-argument diagnostics must filter void through type wrappers.
 test_any_equal([[
   class Errors {
@@ -14940,6 +14974,47 @@ test_do(add_constant("A"));
 test_eq(`%(Gmp.mpz(4), 1.5), 1.0)
 test_eq(`%(4.5, Gmp.mpz(2)), 0.5)
 
+
+// The type of an operator lfun may be anything, since it may be a variable or
+// a constant. These used to abort the compiler.
+define([[test_lfun_type]],[[
+  test_compile_error_any([[
+    class A { $1 }
+    mixed f(A a) { return a $2; }
+  ]])
+]])
+test_lfun_type(protected int `+;, + 1)
+test_lfun_type(protected string `-;, - 1)
+test_lfun_type(protected mapping `*;, * 1)
+test_lfun_type(protected multiset `/;, / 1)
+test_lfun_type(protected float `+;, + 1)
+test_lfun_type(constant `- = 17;, - 1)
+test_lfun_type(constant `- = ({});, - 1)
+test_lfun_type(constant `% = ({});, % 1)
+test_lfun_type([[protected function(int:int)|function(float:float) `*;]], * "x")
+test_compile_any([[
+  class A { protected function(int:int)|function(float:float) `*; }
+  mixed f(A a) { return a * 1; }
+  mixed g(A a) { return a * 1.5; }
+]])
+test_compile_any([[
+  typedef function(int:int)|function(float:float) F;
+  class A { protected F `*; }
+  mixed f(A a) { return a * 1; }
+]])
+undefine([[test_lfun_type]])
+
+test_any([[
+  class A { protected int `+; }
+  // Compute the continuation at runtime to exercise type remapping.
+  mapping builtins = all_constants();
+  mixed continuation = builtins["__low_check_call"](
+    builtins["_typeof"](builtins["`+"]), builtins["_typeof"](A()));
+  return !!continuation &&
+         !builtins["`&"](continuation, _typeof(lambda(int value) {
+           return value;
+         }));
+]], 1)
 
 // Integer arithmetic keeps its range information when overload resolution
 // is skipped. Include calls with extra and spliced arguments too.

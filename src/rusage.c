@@ -64,6 +64,46 @@ long pike_clk_tck = 0;
 LARGE_INTEGER perf_freq;
 #endif
 
+#ifdef HAVE_WINDOWS_H
+/* Return the reserved bounds of the current thread's stack. */
+PMOD_EXPORT int pike_get_thread_stack_limits(char **low, char **high)
+{
+  typedef VOID (WINAPI *get_stack_limits_fn)(PULONG_PTR, PULONG_PTR);
+  get_stack_limits_fn get_stack_limits = (get_stack_limits_fn)(void *)
+    GetProcAddress(GetModuleHandleA("kernel32.dll"),
+                   "GetCurrentThreadStackLimits");
+  MEMORY_BASIC_INFORMATION info;
+  ULONG_PTR bottom, top, probe = (ULONG_PTR)&info;
+
+  if (get_stack_limits) {
+    get_stack_limits(&bottom, &top);
+    if (bottom && bottom <= probe && probe < top) {
+      *low = (char *)bottom;
+      *high = (char *)top;
+      return 1;
+    }
+  }
+
+  /* Older Windows versions can have several regions in the reservation,
+   * with different states and protections. Walk to its upper boundary.
+   */
+  if (!VirtualQuery(&info, &info, sizeof(info)) || !info.AllocationBase)
+    return 0;
+  bottom = (ULONG_PTR)info.AllocationBase;
+  top = (ULONG_PTR)info.BaseAddress + info.RegionSize;
+  while (top > probe && VirtualQuery((void *)top, &info, sizeof(info))) {
+    if ((ULONG_PTR)info.AllocationBase != bottom) {
+      *low = (char *)bottom;
+      *high = (char *)top;
+      return 1;
+    }
+    if (!info.RegionSize) break;
+    top += info.RegionSize;
+  }
+  return 0;
+}
+#endif
+
 /*
  * Here's a trick to do TIME * BASE / TICKS without
  * causing arithmetic overflow
