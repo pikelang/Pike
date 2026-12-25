@@ -87,7 +87,7 @@ PIKECLASS mpq
 
         /* We need to fix the case with binary
            0b101... and -0b101... numbers. */
-        if(!base && digits->len > 2)
+        if(!base && digits->len - offset > 2)
         {
           if(str[offset] == '0')
           {
