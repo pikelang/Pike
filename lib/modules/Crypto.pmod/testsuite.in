@@ -1253,4 +1253,31 @@ test_any_equal([[
 ]], ({ 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 }))
 ]])
 
+dnl After a fork Crypto.Random gives different data in the parent and
+dnl the child, right after a draw in the parent, and ECDSA signatures
+dnl made with its default random function get different nonces (the
+dnl same nonce for two messages gives away the private key).
+test_any([[
+#if constant(fork) && constant(Crypto.ECC.Curve)
+  Crypto.Random.random_string(64);
+  object ec = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  Stdio.File r = Stdio.File();
+  Stdio.File w = r->pipe();
+  object child = fork();
+  string mine = Crypto.Random.random_string(64) +
+    sprintf("%64x", ec->raw_sign(Crypto.SHA256.hash(child ? "a" : "b"))[0]);
+  if (!child) {
+    w->write(mine);
+    _exit(0);
+  }
+  w->close();
+  string theirs = r->read();
+  child->wait();
+  return (sizeof(theirs) == 128) && (theirs[..63] != mine[..63]) &&
+    (theirs[64..] != mine[64..]);
+#else
+  return 1;
+#endif
+]], 1)
+
 END_MARKER
