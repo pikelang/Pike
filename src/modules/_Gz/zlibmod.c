@@ -105,7 +105,7 @@ static struct program *deflate_program;
  */
 
 /*! @decl void create(int(-9..9)|void level, int|void strategy,@
- *!                   int(8..15)|void window_size)
+ *!                   int(-15..-8)|int(8..15)|void window_size)
  *! @decl void create(mapping options)
  *!
  *! This function can also be used to re-initialize a Gz.deflate object
@@ -117,7 +117,7 @@ static struct program *deflate_program;
  *!   @mapping
  *!     @member int(-9..9) "level"
  *!     @member int "strategy"
- *!     @member int(8..15) "window_size"
+ *!     @member int(-15..-8)|int(8..15) "window_size"
  *!       See the parameters with the same names.
  *!     @member string(8bit) "dictionary"
  *!       Data that the compressor may refer back to, as if it preceded
@@ -134,8 +134,8 @@ static struct program *deflate_program;
  *!   If the argument is negative, no headers will be emitted. This is
  *!   needed to produce ZIP-files, as an example. The negative value
  *!   is then negated, and handled as a positive value. Note that this
- *!   means that headers can't be turned off for level zero; use
- *!   @[compress()] with the @expr{raw@} argument for that.
+ *!   means that headers can't be turned off this way for level zero;
+ *!   use a negative @[window_size] for that.
  *!
  *! @param strategy
  *!   The strategy to be used when compressing the data. One of
@@ -145,6 +145,9 @@ static struct program *deflate_program;
  *! @param window_size
  *!   Defines the size of the LZ77 window from 256 bytes to 32768
  *!   bytes, expressed as 2^x. Defaults to 15.
+ *!
+ *!   If the argument is negative, no headers will be emitted, and the
+ *!   window size is given by the negated value.
  *!
  *! @note
  *!   The dictionary only applies to the first stream. It is not used if
@@ -161,6 +164,7 @@ static void gz_deflate_create(INT32 args)
   {
     deflateEnd(&THIS->gz);
   }
+  THIS->state = 0;
 
   do_free_string(THIS->dict);
   THIS->dict = NULL;
@@ -171,7 +175,7 @@ static void gz_deflate_create(INT32 args)
       Pike_error("Bad argument 3 to gz->create()\n");
     wbits = sp[2-args].u.integer;
     if( wbits == 0 ) wbits = 15;
-    if( wbits < 8 || wbits > 15 )
+    if( wbits<0 ? (wbits<-15 || wbits>-8) : (wbits<8 || wbits>15) )
       Pike_error("Invalid window size for gz_deflate->create().\n");
   }
 
@@ -193,7 +197,7 @@ static void gz_deflate_create(INT32 args)
       {
 	wbits = tmp->u.integer;
 	if (wbits == 0) wbits = 15;
-	if (wbits < 8 || wbits > 15)
+        if (wbits<0 ? (wbits<-15 || wbits>-8) : (wbits<8 || wbits>15))
 	  Pike_error("Invalid window size for gz_deflate->create().\n");
       }
       if (GET_TYPE(STRING, "dictionary"))
@@ -216,8 +220,8 @@ static void gz_deflate_create(INT32 args)
 LVL_CHECK:
       if( THIS->level < 0 )
       {
-	wbits = -wbits;
-	THIS->level = -THIS->level;
+        if (wbits > 0) wbits = -wbits;
+        THIS->level = -THIS->level;
       }
       if(THIS->level < Z_NO_COMPRESSION ||
 	 THIS->level > Z_BEST_COMPRESSION)
@@ -814,6 +818,10 @@ static void gz_inflate_create(INT32 args)
     inflateEnd(&THIS->gz);
   }
 
+  do_free_string(THIS->dict);
+  THIS->dict = NULL;
+  do_free_string(THIS->epilogue);
+  THIS->epilogue = NULL;
 
   THIS->gz.zalloc=Z_NULL;
   THIS->gz.zfree=Z_NULL;
@@ -1449,8 +1457,8 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("create",gz_inflate_create,tFunc(tOr(tMapping,tOr(tInt,tVoid)),tVoid),0);
   /* function(string(8bit)|String.Buffer|System.Memory|Stdio.Buffer:string(8bit)) */
   ADD_FUNCTION("inflate",gz_inflate,tFunc(tOr(tStr8,tObj),tStr8),0);
-  /* function(:string(8bit)) */
-  ADD_FUNCTION("end_of_stream",gz_end_of_stream,tFunc(tNone,tStr8),0);
+  /* function(:string(8bit)|zero) */
+  ADD_FUNCTION("end_of_stream",gz_end_of_stream,tFunc(tNone,tOr(tStr8,tZero)),0);
   ADD_FUNCTION("_size_object", gz_inflate_size, tFunc(tVoid,tInt), 0);
 
   add_integer_constant("NO_FLUSH",Z_NO_FLUSH,0);

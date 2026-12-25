@@ -88,8 +88,10 @@ int open(string|int|Stdio.Stream file, void|string mode)
     f = file;
   else {
     f = Stdio.File();
-    if(!f->open(file, mode||"rb"))
+    if(!f->open(file, mode||"rb")) {
+      f = 0;
       return 0;
+    }
   }
   if (write_mode)
     return .make_header(f);
@@ -114,8 +116,10 @@ protected void create(void|string|Stdio.Stream gzFile, void|string mode)
 //!  1 if successful, and 0 otherwise.
 int close()
 {
-  if(def) {
-    string s = def->deflate("", .FINISH);
+  // The stream must be ended also if nothing has been written since the
+  // file was opened or setparams() was called.
+  if(def || (f && write_mode)) {
+    string s = get_def()->deflate("", .FINISH);
     if(sizeof(s) && f->write(s) != sizeof(s))
       return 0;
     if(f->write(sprintf("%-4c%-4c", crc, file_pos)) != 8)
@@ -184,14 +188,19 @@ int|string read(int len)
   return res;
 }
 
+private .deflate get_def()
+{
+  // A negative window size gives raw deflate data also for level 0.
+  return def || (def = .deflate(level, strategy, -(window_size || 15)));
+}
+
 //! Writes the data to the file.
 //! @returns
 //!  the number of (uncompressed) bytes written to the file, or 0 if
 //!  the write failed.
 int write(string data)
 {
-  if(!def) def = .deflate(-level, strategy, window_size);
-  string comp = def->deflate(data, .NO_FLUSH);
+  string comp = get_def()->deflate(data, .NO_FLUSH);
   if(f->write(comp) != sizeof(comp))
     return 0;
   else {

@@ -67,7 +67,7 @@ define(dotest,[[
     g->write("gazonk");
     g->close();
     return (string)f;
-  ]],  "\37\213\b\0\0\0\0\0\0\3x\1\1\6\0\371\377gazonk\b\321\2\213\240\362vf\6\0\0\0")
+  ]],  "\37\213\b\0\0\0\0\0\0\3\1\6\0\371\377gazonk\240\362vf\6\0\0\0")
 
   test_any([[
     Stdio.FakeFile f = Stdio.FakeFile("","wb");
@@ -76,7 +76,7 @@ define(dotest,[[
     g->write("gazonk");
     g->close();
     return (string)f;
-  ]],  "\37\213\b\0\0\0\0\0\0\3x\1\1\6\0\371\377gazonk\b\321\2\213\240\362vf\6\0\0\0")
+  ]],  "\37\213\b\0\0\0\0\0\0\3\1\6\0\371\377gazonk\240\362vf\6\0\0\0")
 
   dotest(random_string(32768))
   dotest(random_string(524288))
@@ -125,6 +125,80 @@ return Gz.compress("x",0,9,x);
   test_eval_error(return Gz.compress("x",0,9,Gz.DEFAULT_STRATEGY,7);)
   test_eval_error(return Gz.compress("x",0,9,Gz.DEFAULT_STRATEGY,16);)
 
+]])
+cond_resolv(Gz.deflate,
+[[
+  test_any([[
+    // Level 0, both from the start and in the middle of the file.
+    Stdio.FakeFile f = Stdio.FakeFile("","wb");
+    Gz.File g = Gz.File(f, "wb0");
+    g->write("gazonk");
+    g->setparams(9);
+    g->write("foo"*100);
+    g->setparams(0);
+    g->write("bar");
+    g->close();
+    return Gz.File(Stdio.FakeFile((string)f, "rb"), "rb")->read() ==
+      "gazonk" + "foo"*100 + "bar";
+  ]], 1)
+
+  // Negative window sizes give data without headers.
+  test_eq(Gz.uncompress(Gz.deflate(0, 0, -15)->deflate("hello"), 1), "hello")
+  test_eq(Gz.uncompress(Gz.deflate(6, 0, -15)->deflate("hello"), 1), "hello")
+  test_eq(Gz.uncompress(Gz.deflate(-6, 0, -15)->deflate("hello"), 1), "hello")
+  test_eq(Gz.uncompress(Gz.deflate(([ "level":0, "window_size":-15 ]))->
+                        deflate("hello"), 1), "hello")
+  test_eval_error(Gz.deflate(6, 0, -7))
+  test_eval_error(Gz.deflate(6, 0, -16))
+
+  // Calling create() again.
+  test_any([[
+    mapping m = ([ "dictionary":"hello world" ]);
+    object d = Gz.deflate(m);
+    string s = d->deflate("hello world");
+    d->create(m);
+    return s == d->deflate("hello world");
+  ]], 1)
+  test_any([[
+    string s = Gz.deflate(([ "dictionary":"foobar" ]))->deflate("foobar");
+    object i = Gz.inflate(([ "dictionary":"hello world" ]));
+    i->create(([ "dictionary":"foobar" ]));
+    return i->inflate(s);
+  ]], "foobar")
+  test_any([[
+    object i = Gz.inflate();
+    i->inflate(Gz.compress("x") + "junk");
+    i->create();
+    return i->end_of_stream();
+  ]], 0)
+]])
+cond_resolv(Gz.deflate,
+[[
+  // The stream is ended even if nothing has been written.
+  test_any([[
+    Stdio.FakeFile f = Stdio.FakeFile("","wb");
+    Gz.File g = Gz.File(f, "wb");
+    g->close();
+    return (string)f;
+  ]], "\37\213\b\0\0\0\0\0\0\3\3\0\0\0\0\0\0\0\0\0")
+
+  // The stream is ended if setparams() is called after the last write.
+  test_any_equal([[
+    Stdio.FakeFile f = Stdio.FakeFile("","wb");
+    Gz.File g = Gz.File(f, "wb");
+    g->write("gazonk");
+    g->setparams(9);
+    g->close();
+    object i = Gz.inflate(31);
+    return ({ i->inflate((string)f), i->end_of_stream() });
+  ]], ({ "gazonk", "" }))
+
+  // Closing after a failed open.
+  test_any([[
+    Gz.File g = Gz.File();
+    if (g->open("gz_no_such_dir/test.gz", "wb")) return -1;
+    return g->close();
+  ]], 1)
 ]])
 cond_resolv(Gz.crc32,
 [[
