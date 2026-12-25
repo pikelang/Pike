@@ -4,18 +4,24 @@
 //!
 inherit _Gz;
 
-//! Check whether a file has a valid gzip header.
+//! Read and check a gzip header.
 //!
 //! @param f
-//!   File to check.
+//!   File to read the header from. May be left out if the entire header
+//!   is in @[buf].
 //!
 //! @param buf
-//!   Prefix of @[f].
+//!   Data that has already been read from @[f].
 //!
 //! @returns
-//!   Returns the content of @[f] after the gzip header
-//!   if a header was found. Returns @expr{0@} (zero)
-//!   if there was no header.
+//!   Returns the data in @[buf] that follows the header, which is the
+//!   empty string if there is none. The rest of the content is left
+//!   unread in @[f]. Returns @expr{0@} (zero) if the header is
+//!   incomplete or uses reserved flags.
+//!
+//! @throws
+//!   Throws an error if the data doesn't start with the magic bytes of
+//!   a gzip header.
 string(8bit)|zero
  check_header(Stdio.Stream|void f, Stdio.Buffer|string(8bit)|void buf) {
   int flags, len;

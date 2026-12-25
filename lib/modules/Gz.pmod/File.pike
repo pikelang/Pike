@@ -3,9 +3,9 @@
 
 #define DATA_CHUNK_SIZE 64*1024
 
-//! Allows the user to open a Gzip archive and read and write
-//! it's contents in an uncompressed form, emulating the @[Stdio.File]
-//! interface.
+//! Allows the user to open a gzip file and read or write its contents
+//! in an uncompressed form, with an interface similar to a subset of
+//! @[Stdio.File].
 //! @note
 //! An important limitation on this class is that it may only be used
 //! for reading @b{or@} writing, not both at the same time.
@@ -21,9 +21,11 @@ private int is_open = 0;
 //! Filename or filedescriptor of the gzip file to open, or an already
 //! open Stream.
 //! @param mode
-//! mode for the file. Defaults to "rb".
+//! mode for the file. Defaults to "rb". See @[open].
+//! @throws
+//!   Throws an error if the file could not be opened.
 //! @seealso
-//!   @[open] @[Stdio.File]
+//!   @[open], @[Stdio.File]
 protected void create(mixed ... args) {
   ::create(@args);
 
@@ -44,6 +46,10 @@ protected string _sprintf(int t)
   }
 }
 
+//! Closes the file. A file opened for writing is not complete until it
+//! has been closed.
+//! @returns
+//!  1 if successful, and 0 otherwise.
 int close()
 {
   is_open = 0;
@@ -68,10 +74,12 @@ protected void _destruct() {
 //! @item ab
 //! append mode
 //! @enddl
-//! For the wb and ab mode, additional parameters may
-//! be specified. Please se zlib manual for more info.
+//! For the wb and ab mode, the compression level and strategy may also
+//! be specified. See @[_file.open] for more info.
 //! @returns
 //!  non-zero if successful.
+//! @throws
+//!  Throws an error if a file opened for reading is not a gzip file.
 int open(string|int|Stdio.Stream file, void|string mode) {
   string open_mode="rb";
   if (is_open) {
@@ -87,7 +95,13 @@ int open(string|int|Stdio.Stream file, void|string mode) {
 }
 
 //! Reads data from the file.
-//! If no argument is given, the whole file is read.
+//! If no argument is given, the rest of the file is read.
+//! @returns
+//!  The data read, which is the empty string at the end of the file, or
+//!  0 if the file isn't open.
+//! @note
+//!  No error is reported if the file is truncated or if its checksum is
+//!  wrong.
 int|string read(void|int length) {
   if (!is_open) {
     return 0;
@@ -117,8 +131,8 @@ function(:string) read_function(int nbytes)
 
 String.SplitIterator|Stdio.LineIterator line_iterator( int|void trim )
 //! Returns an iterator that will loop over the lines in this file.
-//! If trim is true, all @tt{'\r'@} characters will be removed from
-//! the input.
+//! If trim is true, @tt{'\r'@} is also treated as a line separator, and
+//! empty lines are skipped.
 {
   if( trim )
     return String.SplitIterator( "",(<'\n','\r'>),1,

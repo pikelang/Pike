@@ -10,8 +10,15 @@ protected private int level, strategy, window_size;
 protected private string read_buf;
 protected private int file_pos, crc, write_mode, at_eof;
 
+//! Used with @[seek()] to set the position relative to the start of the
+//! file.
 final constant SEEK_SET = 0;
+
+//! Used with @[seek()] to set the position relative to the current
+//! position.
 final constant SEEK_CUR = 1;
+
+//! Not supported by @[seek()].
 final constant SEEK_END = 2;
 
 //! Opens a file for I/O.
@@ -45,6 +52,12 @@ final constant SEEK_END = 2;
 //!
 //! @note
 //!   If the object already has been opened, it will first be closed.
+//!
+//! @returns
+//!   Non-zero if successful, and 0 otherwise.
+//!
+//! @throws
+//!   Throws an error if a file opened for reading is not a gzip file.
 int open(string|int|Stdio.Stream file, void|string mode)
 {
   close();
@@ -85,16 +98,20 @@ int open(string|int|Stdio.Stream file, void|string mode)
   return !!mode;
 }
 
-//! Opens a gzip file for reading.
+//! Opens a gzip file, if one is given. See @[open()] for the arguments.
+//!
+//! @throws
+//!   Throws an error if the file could not be opened.
 protected void create(void|string|Stdio.Stream gzFile, void|string mode)
 {
   if(!zero_type(gzFile) && !open(gzFile, mode))
     error("Failed to open file.\n");
 }
 
-//! closes the file
+//! Closes the file. A file opened for writing is not complete until it
+//! has been closed.
 //! @returns
-//!  1 if successful
+//!  1 if successful, and 0 otherwise.
 int close()
 {
   if(def) {
@@ -149,8 +166,13 @@ protected int fill_read_buffer(string|void data)
   return sizeof(r);
 }
 
-//! Reads len (uncompressed) bytes from the file.
-//! If read is unsuccessful, 0 is returned.
+//! Reads up to @[len] (uncompressed) bytes from the file.
+//! @returns
+//!  The data read. It is shorter than @[len] if the end of the file was
+//!  reached, and the empty string if there is nothing left to read.
+//! @note
+//!  No error is reported if the file is truncated or if its checksum is
+//!  wrong.
 int|string read(int len)
 {
   while(sizeof(read_buf) < len)
@@ -164,7 +186,8 @@ int|string read(int len)
 
 //! Writes the data to the file.
 //! @returns
-//!  the number of bytes written to the file.
+//!  the number of (uncompressed) bytes written to the file, or 0 if
+//!  the write failed.
 int write(string data)
 {
   if(!def) def = .deflate(-level, strategy, window_size);
@@ -180,13 +203,23 @@ int write(string data)
 
 //! Seeks within the file.
 //! @param pos
-//!   Position relative to the searchtype.
+//!   Position in the uncompressed data, relative to what @[type] says.
 //! @param type
-//!   SEEK_SET = set current position in file to pos
-//!   SEEK_CUR = new position is current+pos
-//!   SEEK_END is not supported.
+//!   @int
+//!     @value SEEK_SET
+//!       Set the current position to @[pos]. This is the default.
+//!     @value SEEK_CUR
+//!       Set the current position to the current position plus @[pos].
+//!   @endint
+//!   @[SEEK_END] is not supported.
 //! @returns
 //!   New position or negative number if seek failed.
+//! @note
+//!   In a file opened for writing it is only possible to seek forwards,
+//!   which writes zero bytes up to the new position.
+//! @note
+//!   When reading, a seek past the end of the file fails, but leaves the
+//!   current position at the end of the file.
 int seek(int pos, void|int type)
 {
   if(type != SEEK_SET && type != SEEK_CUR)
@@ -251,7 +284,18 @@ int(0..1) eof()
   return at_eof;
 }
 
-//! Sets the encoding level, strategy and window_size.
+//! Sets the parameters used to compress the data that is written from
+//! now on. Parameters that are left out keep their values.
+//!
+//! @param level
+//!   The compression level.
+//! @param strategy
+//!   The compression strategy, e.g. @[DEFAULT_STRATEGY].
+//! @param window_size
+//!   The size of the LZ77 window, expressed as 2^x.
+//!
+//! @returns
+//!   1 if successful, and 0 if pending data could not be written.
 //!
 //! @seealso
 //!   @[Gz.deflate]

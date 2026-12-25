@@ -61,17 +61,19 @@ static struct program *deflate_program;
  *! the same algorithm as the program @tt{gzip@}. Compressing can be done in
  *! streaming mode or all at once.
  *!
- *! The Gz module consists of two classes; Gz.deflate and Gz.inflate.
- *! Gz.deflate is used to pack data
- *! and Gz.inflate is used to unpack data. (Think "inflatable boat")
+ *! @[Gz.deflate] is used to pack data and @[Gz.inflate] is used to
+ *! unpack data in streaming mode. (Think "inflatable boat")
+ *! @[Gz.compress()] and @[Gz.uncompress()] do the same all at once, and
+ *! @[Gz.File] reads and writes @tt{gzip@} files.
  *!
  *! @note
  *!   Note that this module is only available if the gzip library was
  *!   available when Pike was compiled.
  *!
- *!   Note that although these functions use the same @i{algorithm@} as
- *!   @tt{gzip@}, they do not use the exact same format, so you cannot directly
- *!   unzip gzipped files with these routines.
+ *!   Note that although @[Gz.deflate] and @[Gz.compress()] use the same
+ *!   @i{algorithm@} as @tt{gzip@}, they produce data in the zlib format
+ *!   (@rfc{1950@}) by default, and not in the gzip format (@rfc{1952@}).
+ *!   Use @[Gz.File] for gzip files.
  */
 
 /*! @endmodule
@@ -109,9 +111,19 @@ static struct program *deflate_program;
  *! This function can also be used to re-initialize a Gz.deflate object
  *! so it can be re-used.
  *!
- *! If a mapping is passed as the only argument, it will accept the
- *! parameters described below as indices, and additionally it accepts
- *! a @expr{string@} as @expr{dictionary@}.
+ *! @param options
+ *!   If a mapping is passed as the only argument, it may contain the
+ *!   parameters described below, and additionally a dictionary.
+ *!   @mapping
+ *!     @member int(-9..9) "level"
+ *!     @member int "strategy"
+ *!     @member int(8..15) "window_size"
+ *!       See the parameters with the same names.
+ *!     @member string(8bit) "dictionary"
+ *!       Data that the compressor may refer back to, as if it preceded
+ *!       the data to compress. The same dictionary is needed to
+ *!       uncompress the data.
+ *!   @endmapping
  *!
  *! @param level
  *!   Indicates the level of effort spent to make the data compress
@@ -121,37 +133,23 @@ static struct program *deflate_program;
  *!
  *!   If the argument is negative, no headers will be emitted. This is
  *!   needed to produce ZIP-files, as an example. The negative value
- *!   is then negated, and handled as a positive value.
+ *!   is then negated, and handled as a positive value. Note that this
+ *!   means that headers can't be turned off for level zero; use
+ *!   @[compress()] with the @expr{raw@} argument for that.
  *!
  *! @param strategy
- *!   The strategy to be used when compressing the data. One of the
- *!   following.
- *! @int
- *!   @value DEFAULT_STRATEGY
- *!     The default strategy as selected in the zlib library.
- *!   @value FILTERED
- *!     This strategy is intented for data created by a filter or
- *!     predictor and will put more emphasis on huffman encoding and
- *!     less on LZ string matching. This is between DEFAULT_STRATEGY
- *!     and HUFFMAN_ONLY.
- *!   @value RLE
- *!     This strategy is even closer to the HUFFMAN_ONLY in that it
- *!     only looks at the latest byte in the window, i.e. a window
- *!     size of 1 byte is sufficient for decompression. This mode is
- *!     not available in all zlib versions.
- *!   @value HUFFMAN_ONLY
- *!     This strategy will turn of string matching completely, only
- *!     doing huffman encoding. Window size doesn't matter in this
- *!     mode and the data can be decompressed with a zero size window.
- *!   @value FIXED
- *!     In this mode dynamic huffman codes are disabled, allowing for
- *!     a simpler decoder for special applications. This mode is not
- *!     available in all zlib versions.
- *! @endint
+ *!   The strategy to be used when compressing the data. One of
+ *!   @[DEFAULT_STRATEGY] (default), @[FILTERED], @[RLE],
+ *!   @[HUFFMAN_ONLY] and @[FIXED].
  *!
  *! @param window_size
  *!   Defines the size of the LZ77 window from 256 bytes to 32768
- *!   bytes, expressed as 2^x.
+ *!   bytes, expressed as 2^x. Defaults to 15.
+ *!
+ *! @note
+ *!   The dictionary only applies to the first stream. It is not used if
+ *!   the object is used again after a @[FINISH], unless @[create()] is
+ *!   called again.
  */
 static void gz_deflate_create(INT32 args)
 {
@@ -501,8 +499,9 @@ void zlibmod_pack(struct pike_string *data, struct byte_buffer *buf,
  *!                             void|int(0..9) level, void|int strategy, @
  *!                             void|int(8..15) window_size)
  *!
- *! Encodes and returns the input @[data] according to the deflate
- *! format defined in @rfc{1951@}.
+ *! Compresses the input @[data] with the deflate algorithm defined in
+ *! @rfc{1951@} and returns it in the zlib format defined in
+ *! @rfc{1950@}, or as plain deflate data if @[raw] is set.
  *!
  *! @param data
  *!   The data to be encoded.
@@ -519,34 +518,13 @@ void zlibmod_pack(struct pike_string *data, struct byte_buffer *buf,
  *!   packing.
  *!
  *! @param strategy
- *!   The strategy to be used when compressing the data. One of the
- *!   following.
- *! @int
- *!   @value DEFAULT_STRATEGY
- *!     The default strategy as selected in the zlib library.
- *!   @value FILTERED
- *!     This strategy is intented for data created by a filter or
- *!     predictor and will put more emphasis on huffman encoding and
- *!     less on LZ string matching. This is between DEFAULT_STRATEGY
- *!     and HUFFMAN_ONLY.
- *!   @value RLE
- *!     This strategy is even closer to the HUFFMAN_ONLY in that it
- *!     only looks at the latest byte in the window, i.e. a window
- *!     size of 1 byte is sufficient for decompression. This mode is
- *!     not available in all zlib versions.
- *!   @value HUFFMAN_ONLY
- *!     This strategy will turn of string matching completely, only
- *!     doing huffman encoding. Window size doesn't matter in this
- *!     mode and the data can be decompressed with a zero size window.
- *!   @value FIXED
- *!     In this mode dynamic huffman codes are disabled, allowing for
- *!     a simpler decoder for special applications. This mode is not
- *!     available in all zlib versions.
- *! @endint
+ *!   The strategy to be used when compressing the data. One of
+ *!   @[DEFAULT_STRATEGY] (default), @[FILTERED], @[RLE],
+ *!   @[HUFFMAN_ONLY] and @[FIXED].
  *!
  *! @param window_size
  *!   Defines the size of the LZ77 window from 256 bytes to 32768
- *!   bytes, expressed as 2^x.
+ *!   bytes, expressed as 2^x. Defaults to 15.
  *!
  *! @seealso
  *!   @[deflate], @[inflate], @[uncompress]
@@ -619,8 +597,9 @@ static void gz_compress(INT32 args)
 /*! @decl string(8bit) deflate(string(8bit)|String.Buffer|System.Memory|Stdio.Buffer data, @
  *!                            int|void flush)
  *!
- *! This function performs gzip style compression on a string @[data] and
- *! returns the packed data. Streaming can be done by calling this
+ *! This function compresses @[data] and returns the packed data, in the
+ *! zlib format (@rfc{1950@}) unless the object was created with a
+ *! negative level. Streaming can be done by calling this
  *! function several times and concatenating the returned data.
  *!
  *! The optional argument @[flush] should be one of the following:
@@ -628,9 +607,11 @@ static void gz_compress(INT32 args)
  *!   @value Gz.NO_FLUSH
  *!     Only data that doesn't fit in the internal buffers is returned.
  *!   @value Gz.PARTIAL_FLUSH
- *!     All input is packed and returned.
+ *!     All input is packed and returned, but the output is not
+ *!     necessarily aligned to a byte boundary.
  *!   @value Gz.SYNC_FLUSH
- *!     All input is packed and returned.
+ *!     All input is packed and returned, and the output is aligned to a
+ *!     byte boundary.
  *!   @value Gz.FINISH
  *!     All input is packed and an 'end of data' marker is appended (default).
  *! @endint
@@ -788,37 +769,42 @@ static void exit_gz_deflate(struct object *UNUSED(o))
 /*! @decl void create(int|void window_size)
  *! @decl void create(mapping options)
  *!
- *! If called with a mapping as only argument, @expr{create@} accepts
- *! the entries @expr{window_size@} (described below) and
- *! @expr{dictionary@}, which is a string to be set as dictionary.
+ *! @param window_size
+ *!   The window size and the format of the data. The value is passed
+ *!   down to inflateInit2 in zlib.
+ *!   @int
+ *!     @value 8..15
+ *!       The data is in the zlib format (@rfc{1950@}). The maximum
+ *!       window size is 2^x, i.e. from 256 bytes to 32768 bytes.
+ *!       Defaults to 15.
+ *!     @value -15..-8
+ *!       The data has no header, and no verification of the data will
+ *!       be done. This is needed for uncompressing ZIP-files, as an
+ *!       example. The window size is given by the negated value.
+ *!     @value 24..31
+ *!       The data is in the gzip format (@rfc{1952@}). The window size
+ *!       is given by the value minus 16.
+ *!     @value 40..47
+ *!       The data is in either the zlib or the gzip format, which is
+ *!       detected from the header. The window size is given by the
+ *!       value minus 32.
+ *!   @endint
  *!
- *! The window_size value is passed down to inflateInit2 in zlib.
+ *!   The window must be at least as large as the one used when the data
+ *!   was compressed, regardless of the compression level. A smaller
+ *!   window limits the amount of memory that is used, but 32Kb is not
+ *!   all that much in the great scheme of things, so there is rarely a
+ *!   reason to use anything but the largest size.
  *!
- *! If the argument is negative, no header checks are done, and no
- *! verification of the data will be done either. This is needed for
- *! uncompressing ZIP-files, as an example. The negative value is then
- *! negated, and handled as a positive value.
- *!
- *! Positive arguments set the maximum dictionary size to an exponent
- *! of 2, such that 8 (the minimum) will cause the window size to be
- *! 256, and 15 (the maximum, and default value) will cause it to be
- *! 32Kb. Setting this to anything except 15 is rather pointless in
- *! Pike.
- *!
- *! It can be used to limit the amount of memory that is used to
- *! uncompress files, but 32Kb is not all that much in the great
- *! scheme of things.
- *!
- *! To decompress files compressed with level 9 compression, a 32Kb
- *! window size is needed. level 1 compression only requires a 256
- *! byte window.
- *!
- *! If the @[options] version is used you can specify your own dictionary in addition to the window size.
- *!
- *! @mapping options
- *! @member string dictionary
- *! @member int window_size
- *! @endmapping
+ *! @param options
+ *!   @mapping
+ *!     @member int "window_size"
+ *!       See @[window_size].
+ *!     @member string(8bit) "dictionary"
+ *!       The dictionary that the data was compressed with. It is only
+ *!       used when the header of the data asks for one, so it has no
+ *!       effect on data without a header.
+ *!   @endmapping
  */
 static void gz_inflate_create(INT32 args)
 {
@@ -1031,6 +1017,14 @@ void zlibmod_unpack(struct pike_string *data, struct byte_buffer *buf, int raw)
  *! Uncompresses the @[data] and returns it. The @[raw] parameter
  *! tells the decoder that the indata lacks the data header and footer
  *! defined in @rfc{1950@}.
+ *!
+ *! Any data following the end of the compressed data is ignored.
+ *!
+ *! @throws
+ *!   Throws an error if the data is corrupt or truncated.
+ *!
+ *! @seealso
+ *!   @[compress], @[inflate]
  */
 static void gz_uncompress(INT32 args)
 {
@@ -1095,18 +1089,23 @@ static void gz_uncompress(INT32 args)
 
 /*! @decl string(8bit) inflate(string(8bit)|String.Buffer|System.Memory|Stdio.Buffer data)
  *!
- *! This function performs gzip style decompression. It can inflate
+ *! This function uncompresses data in the format selected in
+ *! @[create()], by default the zlib format (@rfc{1950@}). It can inflate
  *! a whole file at once or in blocks.
  *!
  *! @example
- *! // whole file
  *! @code
- *! write(Gz.inflate()->inflate(stdin->read(0x7fffffff));
+ *! // whole file
+ *! write("%s", Gz.inflate()->inflate(Stdio.stdin->read()));
+ *! @endcode
  *!
+ *! @example
+ *! @code
  *! // streaming (blocks)
- *! function inflate=Gz.inflate()->inflate;
- *! while(string s=stdin->read(8192))
- *!   write(inflate(s));
+ *! object inflater = Gz.inflate();
+ *! string s;
+ *! while (sizeof(s = Stdio.stdin->read(8192)))
+ *!   write("%s", inflater->inflate(s));
  *! @endcode
  *!
  *! @seealso
@@ -1198,10 +1197,10 @@ static void gz_inflate(INT32 args)
   }
 }
 
-/*! @decl string(8bit) end_of_stream()
+/*! @decl string(8bit)|zero end_of_stream()
  *!
  *! This function returns 0 if the end of stream marker has not yet
- *! been encountered, or a string (possibly empty) containg any extra data
+ *! been encountered, or a string (possibly empty) containing any extra data
  *! received following the end of stream marker if the marker has been
  *! encountered.  If the extra data is not needed, the result of this
  *! function can be treated as a logical value.
@@ -1240,6 +1239,10 @@ static void exit_gz_inflate(struct object *UNUSED(o))
 /*! @decl int crc32(string(8bit) data, void|int(0..) start_value)
  *!
  *!   This function calculates the standard ISO3309 Cyclic Redundancy Check.
+ *!
+ *! @param start_value
+ *!   The checksum of the preceding data, when calculating the checksum
+ *!   of data in several parts. Defaults to @expr{0@}.
  */
 static void gz_crc32(INT32 args)
 {
@@ -1267,7 +1270,12 @@ static void gz_crc32(INT32 args)
 
 /*! @decl int adler32(string(8bit) data, void|int(0..) start_value)
  *!
- *!   This function calculates the Adler-32 Cyclic Redundancy Check.
+ *!   This function calculates the Adler-32 checksum, defined in
+ *!   @rfc{1950@}.
+ *!
+ *! @param start_value
+ *!   The checksum of the preceding data, when calculating the checksum
+ *!   of data in several parts. Defaults to @expr{1@}.
  */
 static void gz_adler32(INT32 args)
 {
@@ -1329,14 +1337,26 @@ static void gz_inflate_size( INT32 args )
  *!   @[deflate()->deflate()]
  */
 /*! @decl constant PARTIAL_FLUSH
- *!   Deflate flag: Return completed data.
+ *!   Deflate flag: Pack and return all input, without necessarily
+ *!   aligning the output to a byte boundary.
  *! @seealso
  *!   @[deflate()->deflate()]
  */
 /*! @decl constant SYNC_FLUSH
- *!   Deflate flag: Return completed data.
+ *!   Deflate flag: Pack and return all input, and align the output to a
+ *!   byte boundary.
  *! @seealso
  *!   @[deflate()->deflate()]
+ */
+/*! @decl constant FULL_FLUSH
+ *!   The zlib flag @tt{Z_FULL_FLUSH@}.
+ *! @note
+ *!   This flag is not accepted by @[deflate()->deflate()].
+ */
+/*! @decl constant BLOCK
+ *!   The zlib flag @tt{Z_BLOCK@}. Not available in all zlib versions.
+ *! @note
+ *!   This flag is not accepted by @[deflate()->deflate()].
  */
 /*! @decl constant FINISH
  *!   Deflate flag: Append 'end of data' marker, and return all remaining data.
@@ -1348,7 +1368,7 @@ static void gz_inflate_size( INT32 args )
  *!     The default strategy as selected in the zlib library.
  */
 /*! @decl constant FILTERED
- *!     This strategy is intented for data created by a filter or
+ *!     This strategy is intended for data created by a filter or
  *!     predictor and will put more emphasis on huffman encoding and
  *!     less on LZ string matching. This is between DEFAULT_STRATEGY
  *!     and HUFFMAN_ONLY.
@@ -1360,7 +1380,7 @@ static void gz_inflate_size( INT32 args )
  *!     not available in all zlib versions.
  */
 /*! @decl constant HUFFMAN_ONLY
- *!     This strategy will turn of string matching completely, only
+ *!     This strategy will turn off string matching completely, only
  *!     doing huffman encoding. Window size doesn't matter in this
  *!     mode and the data can be decompressed with a zero size window.
  */
