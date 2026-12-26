@@ -263,10 +263,16 @@ struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
       if(e->stale_at < t)
       {
         aap_free_cache_entry( c, e, prev, h );
-	if(!nolock) mt_unlock(&c->mutex);
-	return 0;
+        if(!nolock)
+        {
+          c->stale++;
+          c->misses++;
+          mt_unlock(&c->mutex);
+        }
+        return 0;
       }
-      c->hits++;
+      /* nolock is set for lookups made when inserting an entry. */
+      if(!nolock) c->hits++;
       /* cache hit. Lets add it to the top of the list */
       if(c->htable[h] != e)
       {
@@ -282,8 +288,11 @@ struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
     if( p ) *p = prev;
     e = e->next;
   }
-  c->misses++;
-  if(!nolock) mt_unlock(&c->mutex);
+  if(!nolock)
+  {
+    c->misses++;
+    mt_unlock(&c->mutex);
+  }
   return 0;
 }
 
