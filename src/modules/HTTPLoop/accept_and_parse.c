@@ -168,6 +168,7 @@ static int parse(struct args *arg)
    * 0  ^s1                           ^s2      ^i
    */
 
+  arg->res.protocol = 0; /* Unknown. */
   if(!s2)
     arg->res.protocol = s_http_09;
   else if(!memcmp("HTTP/1.", arg->res.data+s2+1, 7))
@@ -177,8 +178,6 @@ static int parse(struct args *arg)
     else if(arg->res.data[s2+8]=='1')
       arg->res.protocol = s_http_11;
   }
-  else
-    arg->res.protocol = 0;
 
   arg->res.method_len = s1;
 

@@ -65,7 +65,7 @@ static void push_log_entry(struct log_entry *le)
   lo->url = make_shared_binary_string(le->url.str, le->url.len);
   lo->method = make_shared_binary_string(le->method.str, le->method.len);
   lo->protocol = le->protocol;
-  le->protocol->refs++;
+  if(lo->protocol) add_ref(lo->protocol); /* NULL if unknown. */
   {
 #ifdef fd_inet_ntop
     char buffer[64];
