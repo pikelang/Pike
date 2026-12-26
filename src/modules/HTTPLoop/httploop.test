@@ -377,6 +377,39 @@ void run_tests()
     test(name + " cached", lambda() { return replies(k, req); }, expected);
   }
 
+  // The headers that the server itself uses.
+  Server hd = Server(Request, lambda(object r) {
+                                results->write(r->data);
+                                r->reply_with_cache(ok_reply, 100);
+                              }, 1024 * 1024, 0, 0);
+  array(int|string) hits(string headers) {
+    mapping before = hd->loop->cache_status();
+    string res = hd->get("GET / HTTP/1.1\r\n" + headers + "\r\n");
+    mapping after = hd->loop->cache_status();
+    if (res != ok_reply) return ({ res });
+    return ({ after->hits - before->hits, after->misses - before->misses });
+  };
+  test("host miss", lambda() { return hits("Host: a\r\n"); }, ({ 0, 1 }));
+  test("host hit", lambda() { return hits("X: y\r\nhOST:a\r\n"); },
+       ({ 1, 0 }));
+  test("first host", lambda() { return hits("Host: a\r\nHost: b\r\n"); },
+       ({ 1, 0 }));
+  test("other host", lambda() { return hits("Host: b\r\n"); }, ({ 0, 1 }));
+  test("similar names", lambda() {
+      return hits("Hos: b\r\nHosts: b\r\nX-Host: b\r\nPragmas: x\r\n"
+                  "X: Host: b\r\nHost: a\r\n");
+    }, ({ 1, 0 }));
+  test("pragma", lambda() { return hits("Host: a\r\npragma: x\r\n"); },
+       ({ 0, 0 }));
+  while (sizeof(results)) results->read();
+  hd->get("POST / HTTP/1.1\r\ncontent-LENGTH:   3\r\n\r\nabcdef");
+  test("content length", results->read, "abc");
+  foreach(({ "-1", "99999999999999999999" }), string len)
+    test("content length " + len, lambda() {
+        return has_prefix(hd->get("POST / HTTP/1.1\r\nContent-Length: " + len +
+                                  "\r\n\r\nabc"), "HTTP/1.0 500 ");
+      }, 1);
+
   // A pipelined request that arrives in two parts.
   Stdio.File split = l->connect();
   split->write(simple + simple[..20]);

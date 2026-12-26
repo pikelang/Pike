@@ -26,6 +26,9 @@ struct res
   char *host;
   ptrdiff_t host_len;
 
+  int keep_alive;           /* Requested by the client. */
+  int pragma;               /* There is a pragma header. */
+
   char   *content;
   ptrdiff_t content_len;
 

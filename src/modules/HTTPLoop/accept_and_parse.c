@@ -247,10 +247,12 @@ static int get_port_fd(struct object *port)
   return box->fd; /* The box is first in struct port. */
 }
 
-static int port_is_closed(struct loop *loop)
+/* The more expensive checks are only done if thorough is set. */
+static int port_is_closed(struct loop *loop, int thorough)
 {
   int fd = get_port_fd(loop->port);
   if(fd < 0 || fd != loop->port_fd) return 1;
+  if(!thorough) return 0;
 #ifndef __NT__
   {
     /* The port may have been closed and bound again with the same fd.
@@ -272,7 +274,7 @@ static int port_is_closed(struct loop *loop)
 
 /* Stop the loops whose ports have been closed. Needs the interpreter
  * lock. Returns true if there are any loops left running. */
-static int stop_closed_loops(void)
+static int stop_closed_loops(int thorough)
 {
   struct loop *loop;
   int running;
@@ -281,7 +283,7 @@ static int stop_closed_loops(void)
   for(loop = first_loop; loop; loop = loop->next)
   {
     if(!loop->port) continue;
-    if(loop->stopped || port_is_closed(loop))
+    if(loop->stopped || port_is_closed(loop, thorough))
     {
       struct object *port = loop->port;
       stop_loop(loop);
@@ -346,6 +348,7 @@ static void failed(struct args *arg)
 static int parse(struct args *arg)
 {
   int s1=0, s2=0, i;
+  ptrdiff_t host_start;
   struct cache_entry *ce ;
   /* get: URL, Protocol, method, headers*/
   for(i=0;i<arg->res.data_len;i++)
@@ -387,8 +390,11 @@ static int parse(struct args *arg)
 
 
   /* find content */
-  arg->res.content_len=0;
-  aap_get_header(arg, "content-length", H_INT, &arg->res.content_len);
+  if(!aap_scan_headers(arg, &host_start))
+  {
+    failed(arg);
+    return 0;
+  }
   if((arg->res.data_len - arg->res.body_start) < arg->res.content_len)
   {
     ptrdiff_t nr;
@@ -441,22 +447,12 @@ static int parse(struct args *arg)
   arg->res.url = arg->res.data+s1+1;
   arg->res.url_len = (s2?s2:i)-s1-1;
 
-  {
-    struct pstring h;
-    h.len=0;
-    h.str="";
-    if(aap_get_header(arg, "host", H_STRING, &h))
-    {
-      arg->res.host = h.str;
-      arg->res.host_len = h.len;
-    } else {
-      arg->res.host = arg->res.data;
-      arg->res.host_len = 0;
-    }
+  arg->res.host = arg->res.data + host_start;
 
+  {
     if(arg->cache->max_size && arg->res.data[0]== 'G') /* GET, presumably */
     {
-      if(!aap_get_header(arg, "pragma", H_EXISTS, 0))
+      if(!arg->res.pragma)
 	if((ce = aap_cache_lookup(arg->res.url, arg->res.url_len,
 			      arg->res.host, arg->res.host_len,
                               arg->cache)) && ce->data)
@@ -667,16 +663,23 @@ static void low_accept_loop(struct loop *loop)
 static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
                        void *backend)
 {
+  static time_t last_check;
   struct args *arg;
+  struct timeval tv;
+  int thorough;
 
   aap_clean_cache();
   free_dead_loops();
 
-  if(stop_closed_loops() && backend)
+  /* This is called at least once for every round in the backend, so don't
+   * do system calls for each port every time. */
+  ACCURATE_GETTIMEOFDAY(&tv);
+  thorough = tv.tv_sec != last_check;
+  last_check = tv.tv_sec;
+
+  if(stop_closed_loops(thorough) && backend)
   {
     /* Closing a port doesn't wake up the backend, so check regularly. */
-    struct timeval tv;
-    ACCURATE_GETTIMEOFDAY(&tv);
     tv.tv_sec++;
     backend_lower_timeout(backend, &tv);
   }
@@ -695,8 +698,7 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
     obj = (struct c_request_object *)get_storage(o, c_request_program );
     memset(obj, 0, sizeof(struct c_request_object));
     obj->request = arg;
-    obj->done_headers   = allocate_mapping( 20 );
-    obj->misc_variables = allocate_mapping( 40 );
+    obj->misc_variables = allocate_mapping( 8 );
 
     f_low_aap_reqo__init( obj );
 

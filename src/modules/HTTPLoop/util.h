@@ -7,11 +7,6 @@
 time_t aap_get_time(void);
 ptrdiff_t aap_swrite(int to, char *buf, size_t towrite);
 
-#define H_EXISTS 0
-#define H_INT    1
-#define H_STRING 2
-
-
 struct args;
-int aap_get_header(struct args *req, char *header, int operation, void *res);
+int aap_scan_headers(struct args *req, ptrdiff_t *host_start);
 int aap_keep_alive(struct args *req);

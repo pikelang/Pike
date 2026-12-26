@@ -244,11 +244,12 @@ static void parse_query(void)
 static void parse_headers(void)
 {
   struct svalue *tmp;
-  struct mapping *headers = THIS->done_headers;
+  struct mapping *headers = allocate_mapping( 20 );
   ptrdiff_t os=0, i, j, l = THIS->request->res.body_start-THIS->request->res.header_start;
   unsigned char *in=
     (unsigned char*)THIS->request->res.data + THIS->request->res.header_start;
 
+  THIS->done_headers = headers;
   THIS->headers_parsed = 1;
   for(i=0; i<l; i++)
   {
@@ -487,9 +488,6 @@ void f_aap_output(INT32 args)
   WRITE(THIS->request->fd, sp[-1].u.string->str, sp[-1].u.string->len);
 }
 
-#define BUFFER 8192
-static struct thread_args *done;
-
 struct send_args
 {
   struct args *to;
@@ -497,7 +495,6 @@ struct send_args
   struct pike_string *data;
   ptrdiff_t len;
   ptrdiff_t sent;
-  char buffer[BUFFER];
 };
 
 static int num_send_args;

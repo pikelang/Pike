@@ -65,55 +65,6 @@ ptrdiff_t aap_swrite(int to, char *buf, size_t towrite)
   return sent;
 }
 
-int aap_get_header(struct args *req, char *header, int operation, void *res)
-{
-  ptrdiff_t os=0;
-  ptrdiff_t i, hl=strlen(header), l=req->res.body_start-req->res.header_start;
-  char *in = req->res.data + req->res.header_start;
-  for(i=0; i<l; i++)
-  {
-    switch(in[i])
-    {
-     case ':':
-       /* in[os..i-1] == the header */
-       if(i-os == hl)
-       {
-	 /* Inlined strncasecmp(header, in + os, hl). */
-	 ptrdiff_t j;
-	 for(j=0;j<hl; j++)
-	   if((in[os+j]&95) != (header[j]&95))
-	     break; /* no match */
-	 if(j == hl)
-	 {
-	   struct pstring *r = res;
-	   switch(operation)
-	   {
-	    case H_EXISTS:
-	      return 1;
-	    case H_INT:
-	      *((int *)res) = atoi(in+i+1);
-	      return 1;
-	    case H_STRING:
-	      os = i+1;
-	      for(j=os;j<l;j++) if(in[j] == '\r') break;
-	      /* okie.. */
-	      while(in[os]==' ') os++;
-	      r->len = j-os;
-	      r->str = in+os;
-	      return 1;
-	   }
-	 }
-       }
-       break;
-
-     case '\r':
-     case '\n':
-       os = i+1;
-    }
-  }
-  return 0;
-}
-
 /* Check for a token in a comma separated list. The token has to be in
  * lower case. */
 static int has_token(struct pstring *list, const char *token)
@@ -141,14 +92,98 @@ static int has_token(struct pstring *list, const char *token)
   return 0;
 }
 
+/* If the line starts with the header, return the start of its value. The
+ * name has to be in lower case, and include the colon. */
+static char *header_value(char *line, char *end, const char *name,
+                          ptrdiff_t len)
+{
+  ptrdiff_t i;
+  if(end - line < len || line[len-1] != ':') return NULL;
+  for(i = 0; i < len-1; i++)
+  {
+    char c = line[i];
+    if(c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    if(c != name[i]) return NULL;
+  }
+  line += len;
+  while(line < end && *line == ' ') line++;
+  return line;
+}
+#define HEADER_VALUE(NAME) header_value(line, end, NAME, sizeof(NAME)-1)
+
+/* Find the headers that are needed to handle the request, in one pass. The
+ * first one is used if there are several with the same name.
+ *
+ * Sets content_len, host_len, keep_alive and pragma in req->res. The host
+ * is returned as an offset, since the buffer may be moved before it's
+ * used. Returns false if the request is invalid. */
+int aap_scan_headers(struct args *req, ptrdiff_t *host_start)
+{
+  char *line = req->res.data + req->res.header_start;
+  char *stop = req->res.data + req->res.body_start;
+  struct pstring connection = { 0, NULL };
+  int got_length = 0, got_host = 0;
+
+  req->res.content_len = 0;
+  req->res.host_len = 0;
+  req->res.pragma = 0;
+  *host_start = 0;
+
+  while(line < stop)
+  {
+    char *value, *next, *end = memchr(line, '\n', stop - line);
+    if(!end) end = stop;
+    next = end + 1;
+    if(end > line && end[-1] == '\r') end--;
+
+    switch(*line)
+    {
+     case 'c': case 'C':
+       if(!got_length && (value = HEADER_VALUE("content-length:")))
+       {
+         INT64 len = 0;
+         got_length = 1;
+         if(value < end && *value == '-') return 0;
+         for(; value < end && *value >= '0' && *value <= '9'; value++)
+         {
+           len = len*10 + (*value - '0');
+           if(len > INT_MAX) return 0;
+         }
+         req->res.content_len = (ptrdiff_t)len;
+       }
+       else if(!connection.str && (value = HEADER_VALUE("connection:")))
+       {
+         connection.str = value;
+         connection.len = end - value;
+       }
+       break;
+
+     case 'h': case 'H':
+       if(!got_host && (value = HEADER_VALUE("host:")))
+       {
+         got_host = 1;
+         *host_start = value - req->res.data;
+         req->res.host_len = end - value;
+       }
+       break;
+
+     case 'p': case 'P':
+       if(HEADER_VALUE("pragma:")) req->res.pragma = 1;
+       break;
+    }
+    line = next;
+  }
+
+  if(req->res.protocol == s_http_11)
+    req->res.keep_alive = !has_token(&connection, "close");
+  else
+    req->res.keep_alive = has_token(&connection, "keep-alive");
+  return 1;
+}
+
 /* Should the connection be kept open after the reply to the request? */
 int aap_keep_alive(struct args *req)
 {
-  struct pstring h = { 0, NULL };
-  if(req->loop && req->loop->stopped) return 0;
-  aap_get_header(req, "connection", H_STRING, &h);
-  if(req->res.protocol == s_http_11)
-    return !has_token(&h, "close");
-  return has_token(&h, "keep-alive");
+  return req->res.keep_alive && !(req->loop && req->loop->stopped);
 }
 #endif
