@@ -1,0 +1,316 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// HTTPAccept: requests, cache and log of a live server.
+
+#if constant(HTTPAccept.Loop)
+
+int successes, failures;
+
+void test(string name, function(:mixed) f, mixed expected)
+{
+  mixed res;
+  mixed err = catch { res = f(); };
+  if (!err && equal(res, expected)) {
+    successes++;
+    return;
+  }
+  failures++;
+  if (err) {
+    werror("Test %O failed:\n%s", name, describe_backtrace(err));
+  } else {
+    werror("Test %O failed:\nGot: %O\nExp: %O\n", name, res, expected);
+  }
+}
+
+constant ok_reply = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+
+class Request { inherit HTTPAccept.RequestProgram; constant id = "first"; }
+class Request2 { inherit HTTPAccept.RequestProgram; constant id = "second"; }
+
+class Server(program request, function(object:void) handler,
+             int cache_size, int keep_log, int timeout)
+{
+  int port;
+  Stdio.Port port_obj;
+  object loop;
+
+  protected void create()
+  {
+    port_obj = Stdio.Port();
+    if (!port_obj->bind(0, 0, "127.0.0.1")) error("Failed to bind.\n");
+    port = (int)(port_obj->query_address() / " ")[1];
+    loop = HTTPAccept.Loop(port_obj, request, call_handler, this, cache_size,
+                           keep_log, timeout);
+  }
+
+  void call_handler(object r, mixed arg)
+  {
+    mixed err = catch { handler(r); };
+    if (err) {
+      failures++;
+      werror("Handler failed:\n%s", describe_backtrace(err));
+    }
+  }
+
+  Stdio.File connect()
+  {
+    Stdio.File f = Stdio.File();
+    if (!f->connect("127.0.0.1", port)) error("Failed to connect.\n");
+    return f;
+  }
+
+  string get(string request)
+  {
+    Stdio.File f = connect();
+    f->write(request);
+    string res = f->read(sizeof(ok_reply));
+    f->close();
+    return res;
+  }
+
+  // Returns 1 when connections are no longer answered.
+  int wait_for_stop()
+  {
+    for (int i = 0; i < 100; i++) {
+      Stdio.File f = Stdio.File();
+      int stopped = !f->connect("127.0.0.1", port);
+      if (!stopped) {
+        f->write("GET / HTTP/1.1\r\n\r\n");
+        stopped = !sizeof(f->read(1) || "");
+      }
+      f->close();
+      if (stopped) return 1;
+      sleep(0.05);
+    }
+    return 0;
+  }
+
+  // The log and the statistics are updated after the reply is sent.
+  int wait_for_log(int entries)
+  {
+    for (int i = 0; i < 100 && loop->log_size() < entries; i++) sleep(0.05);
+    return loop->log_size();
+  }
+}
+
+Thread.Queue results = Thread.Queue();
+
+void run_tests()
+{
+  void reply(object r) { r->reply(ok_reply); };
+  string simple = "GET / HTTP/1.1\r\nHost: h\r\n\r\n";
+
+  // A server that a client is too slow for. The result is checked last.
+  Server slow = Server(Request, reply, 0, 0, 1);
+  Stdio.File slow_client = slow->connect();
+  slow_client->write("GET / HT");
+  int slow_start = gethrtime();
+
+  // An entry that gets stale. Checked last as well.
+  Server cached = Server(Request, lambda(object r) {
+                                    r->reply_with_cache(ok_reply, 1);
+                                  }, 1024 * 1024, 1, 0);
+  test("cached 1", lambda() { return cached->get(simple); }, ok_reply);
+  test("cached 2", lambda() { return cached->get(simple); }, ok_reply);
+  cached->wait_for_log(2);
+  mapping status = cached->loop->cache_status();
+  test("cache status",
+       lambda() {
+         return ({ status->hits, status->misses, status->stale,
+                   status->entries, status->num_request });
+       }, ({ 1, 1, 0, 1, 2 }));
+
+  // Request variables.
+  Server s = Server(Request, lambda(object r) {
+      mapping res = ([]);
+      foreach(({ "since", "since", "rest_query", "variables", "query",
+                 "not_query", "rawurl", "prot", "client", "referer" });
+              int i; string name)
+        res[name + (i == 1 ? "2" : "")] = r[name];
+      function scan = r->scan_for_query, send = r->send;
+      r->reply(ok_reply);
+      res->late_scan = !!catch { ([function(mixed...:mixed)]scan)(); };
+      res->late_send = !!catch { send("x"); };
+      results->write(res);
+    }, 0, 1, 0);
+
+  s->get("GET /a%20b?x=1&flag&x=2 HTTP/1.1\r\nIf-Modified-Since: D\r\n"
+         "User-Agent: UA\r\nReferer: R\r\n\r\n");
+  test("variables", results->read, ([
+         "since": "D", "since2": "D", "rest_query": "&flag",
+         "variables": ([ "x": "1\0" "2" ]), "query": "x=1&flag&x=2",
+         "not_query": "/a b", "rawurl": "/a%20b?x=1&flag&x=2",
+         "prot": "HTTP/1.1", "client": ({ "UA" }), "referer": ({ "R" }),
+         "late_scan": 1, "late_send": 1,
+       ]));
+  s->get("GET /?flag HTTP/1.0\r\n\r\n");
+  test("missing headers", results->read, ([
+         "since": 0, "since2": 0, "rest_query": "flag", "variables": ([]),
+         "query": "flag", "not_query": "/", "rawurl": "/?flag",
+         "prot": "HTTP/1.0", "client": ({}), "referer": 0,
+         "late_scan": 1, "late_send": 1,
+       ]));
+
+  // Each server has its own request program.
+  void report_id(object r) { results->write(r->id); r->reply(ok_reply); };
+  Server a = Server(Request, report_id, 0, 0, 0);
+  Server b = Server(Request2, report_id, 0, 0, 0);
+  a->get(simple);
+  test("first program", results->read, "first");
+  b->get(simple);
+  test("second program", results->read, "second");
+  mixed invalid = 0;
+  test("invalid program", lambda() {
+      return !!catch {
+        HTTPAccept.Loop(Stdio.Port(), invalid, reply, 0, 0, 0, 0);
+      };
+    }, 1);
+
+  // Without a log.
+  Stdio.File null = Stdio.File();
+  if (null->open("/dev/null", "w"))
+    test("no log to file",
+         lambda() { return a->loop->log_as_commonlog_to_file(null); }, 0);
+  test("no log",
+       lambda() {
+         return ({ a->loop->logp(), a->loop->log_size(),
+                   a->loop->log_as_array() });
+       }, ({ 0, 0, ({}) }));
+
+  // With a log.
+  Server l = Server(Request, reply, 0, 1, 0);
+  test("empty log",
+       lambda() {
+         return ({ l->loop->logp(), l->loop->log_size(),
+                   l->loop->log_as_array() });
+       }, ({ 0, 0, ({}) }));
+  l->get(simple);
+  test("log size 1", lambda() { return l->wait_for_log(1); }, 1);
+  l->get("GET / HTTP/2.0\r\n\r\n");
+  test("log size 2", lambda() { return l->wait_for_log(2); }, 2);
+  l->get("GET / HTTP/1.2\r\n\r\n");
+  test("log size 3", lambda() { return l->wait_for_log(3); }, 3);
+  test("logp", lambda() { return l->loop->logp(); }, 1);
+  array log = l->loop->log_as_array();
+  test("protocols", lambda() { return log->protocol; },
+       ({ "HTTP/1.1", 0, 0 }));
+  test("status codes", lambda() { return log->reply; }, ({ 200, 200, 200 }));
+  test("emptied log", lambda() { return l->loop->log_size(); }, 0);
+
+  l->get(simple);
+  l->wait_for_log(1);
+  Stdio.File out = Stdio.File();
+  Stdio.File in = out->pipe();
+  int t1 = time(1);
+  test("log to file",
+       lambda() { return l->loop->log_as_commonlog_to_file(out); }, 1);
+  out->close();
+  string line = in->read();
+  test("log line", lambda() {
+      sscanf(line, "127.0.0.1 - - [%d/%s/%d:%*s] \"GET / HTTP/1.1\" 200 %d\n",
+             int day, string month, int year, int bytes);
+      // The date may have changed since the request.
+      foreach(({ t1, t1 - 60 }), int t) {
+        mapping g = gmtime(t);
+        if (day == g->mday && year == g->year + 1900 && month ==
+            ({ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
+               "Oct", "Nov", "Dec" })[g->mon])
+          return bytes;
+      }
+      return line;
+    }, sizeof(ok_reply));
+
+  // Stopping servers, with and without a log and a cache.
+  foreach(({ 0, 1 }), int flag) {
+    Server c = Server(Request, reply, flag * 10000, flag, 0);
+    c->get(simple);
+    c->port_obj->close();
+    test("close port " + flag, c->wait_for_stop, 1);
+    // More times than there are accept threads.
+    test("stays closed " + flag, lambda() {
+        int res;
+        for (int i = 0; i < 20; i++) res += c->wait_for_stop();
+        return res;
+      }, 20);
+    test("closed status " + flag,
+         lambda() { return c->loop->cache_status()->max_size; },
+         flag * 10000);
+    test("closed log " + flag, lambda() { return c->loop->logp(); }, flag);
+
+    Server d = Server(Request, reply, flag * 10000, flag, 0);
+    d->get(simple);
+    destruct(d->loop);
+    test("destruct loop " + flag, d->wait_for_stop, 1);
+  }
+
+  // Port that is closed and directly bound again, probably with the
+  // same fd.
+  Server rebound = Server(Request, reply, 0, 0, 0);
+  rebound->get(simple);
+  call_out(lambda() {
+      rebound->port_obj->close();
+      results->write(rebound->port_obj->bind(0, 0, "127.0.0.1"));
+    }, 0);
+  test("rebind", results->read, 1);
+  test("rebound port", rebound->wait_for_stop, 1);
+
+  // A request that is replied to after the server is gone.
+  Server p = Server(Request, results->write, 10000, 1, 0);
+  Stdio.File pending = p->connect();
+  pending->write(simple);
+  object request = results->read();
+  destruct(p->loop);
+  p->port_obj->close();
+  test("pending stop", p->wait_for_stop, 1);
+  test("pending data", lambda() { return request->rawurl; }, "/");
+  request->reply_with_cache(ok_reply, 10);
+  test("pending reply", pending->read, ok_reply);
+
+  test("closed port", lambda() {
+      return !!catch {
+        HTTPAccept.Loop(p->port_obj, Request, reply, 0, 0, 0, 0);
+      };
+    }, 1);
+
+  // The slow client.
+  test("timeout", lambda() { return slow_client->read(); }, "");
+  float secs = (gethrtime() - slow_start) / 1000000.0;
+  test("timeout time", lambda() { return secs > 0.9 && secs < 8.0 || secs; },
+       1);
+
+  // The stale entry.
+  sleep(max(0.0, 2.5 - (gethrtime() - slow_start) / 1000000.0));
+  test("stale", lambda() { return cached->get(simple); }, ok_reply);
+  cached->wait_for_log(3);
+  status = cached->loop->cache_status();
+  test("stale status",
+       lambda() {
+         return ({ status->hits, status->misses, status->stale,
+                   status->entries, status->num_request });
+       }, ({ 1, 2, 1, 1, 1 }));
+}
+
+int main()
+{
+  // The request handlers are called from the backend.
+  Thread.Thread(lambda() {
+      mixed err = catch { run_tests(); };
+      if (err) {
+        failures++;
+        werror("%s", describe_backtrace(err));
+      }
+      Tools.Testsuite.report_result(successes, failures);
+      exit(0);
+    });
+  return -1;
+}
+
+#else
+
+int main()
+{
+  Tools.Testsuite.report_result(0, 0, 1);
+  return 0;
+}
+
+#endif

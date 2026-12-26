@@ -111,6 +111,7 @@ void f_aap_scan_for_query(INT32 args)
   }
   else
   {
+    if(!THIS->request) Pike_error("Reply called. No data available\n");
     s = THIS->request->res.url;
     len = THIS->request->res.url_len;
   }
@@ -183,7 +184,8 @@ static void decode_x_url_mixed(char *in, ptrdiff_t l, struct mapping *v,
 	 VAR_MAP_INSERT();
        } else if(rp) {
 	 ptrdiff_t i;
-	 for(i=lamp-1;i<dl;i++) *((*rp)++)=dec[i];
+         /* Include the preceding '&', if any. */
+         for(i=lamp?lamp-1:0;i<dl;i++) *((*rp)++)=dec[i];
        }
        leq = 0;
        lamp = dl+1;
@@ -202,7 +204,7 @@ static void decode_x_url_mixed(char *in, ptrdiff_t l, struct mapping *v,
     VAR_MAP_INSERT();
   } else if(rp) {
     ptrdiff_t i;
-    for(i=lamp-1;i<dl;i++) *((*rp)++)=dec[i];
+    for(i=lamp?lamp-1:0;i<dl;i++) *((*rp)++)=dec[i];
   }
 }
 
@@ -448,8 +450,6 @@ void f_aap_index_op(INT32 args)
     push_string(s_since);
     mapping_insert(THIS->misc_variables, sp-1, sp-2);
     sp--;
-
-    f_aap_index_op(1);
     return;
   }
 
@@ -478,9 +478,12 @@ void f_aap_end(INT32 UNUSED(args))
   /* end connection. */
 }
 
-void f_aap_output(INT32 UNUSED(args))
+void f_aap_output(INT32 args)
 {
-  if(TYPEOF(sp[-1]) != T_STRING) Pike_error("Bad argument 1 to output\n");
+  if(args < 1 || TYPEOF(sp[-args]) != T_STRING || sp[-args].u.string->size_shift)
+    Pike_error("Bad argument 1 to send\n");
+  if(!THIS->request) Pike_error("Reply already called.\n");
+  pop_n_elems(args-1);
   WRITE(THIS->request->fd, sp[-1].u.string->str, sp[-1].u.string->len);
 }
 
@@ -604,7 +607,7 @@ static void actually_send(struct send_args *a)
     LOG(a->sent, a->to, atoi(foo + 9));
     free_send_args( a );
 
-    if(!fail &&
+    if(!fail && !(arg->loop && arg->loop->stopped) &&
        ((arg->res.protocol==s_http_11)||
         aap_get_header(arg, "connection", H_EXISTS, 0)))
     {
@@ -692,12 +695,6 @@ void f_aap_reply_with_cache(INT32 args)
   {
     struct cache *rc = THIS->request->cache;
     struct args *tr = THIS->request;
-    if(rc->gone) /* freed..*/
-    {
-      free_args( tr );
-      THIS->request = 0;
-      return;
-    }
     THREADS_ALLOW();
     t = aap_get_time();
     mt_lock(&rc->mutex);

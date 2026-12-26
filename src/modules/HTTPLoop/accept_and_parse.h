@@ -82,7 +82,33 @@ struct cache
   UINT64 size, entries, max_size;
   UINT64 hits, misses, stale;
   size_t num_requests, sent_data, received_data;
-  int gone;
+};
+
+/* The state shared between a Loop object, its accept threads and its
+ * requests, each of which has a reference to it.
+ *
+ * It's freed by the backend when the last reference is gone, since that
+ * needs a thread that can run pike code. */
+struct loop
+{
+  struct loop *next;        /* Protected by the interpreter lock. */
+
+  /* These are protected by loop_mutex. */
+  struct loop *next_dead;
+  int refs;
+  int acceptors;            /* Number of accept threads. */
+  volatile int stopped;     /* May be read without the lock. */
+  int fd;                   /* Closed by the last accept thread. */
+
+  /* The rest is constant, or only used with the interpreter lock. */
+  int port_fd;              /* The fd in the port object. */
+  struct object *port;      /* NULL when stopped by the backend. */
+  struct svalue cb;
+  struct svalue arg;
+  struct program *program;  /* Request program. */
+  struct cache *cache;
+  struct log *log;
+  int timeout;
 };
 
 struct args
@@ -92,8 +118,7 @@ struct args
   struct res res;
   int timeout;
 
-  struct svalue cb;
-  struct svalue args;
+  struct loop *loop; /* Counted reference, may be NULL. */
   PIKE_SOCKADDR from;
   struct cache *cache;
   struct filesystem *filesystem;

@@ -65,7 +65,7 @@ static void push_log_entry(struct log_entry *le)
   lo->url = make_shared_binary_string(le->url.str, le->url.len);
   lo->method = make_shared_binary_string(le->method.str, le->method.len);
   lo->protocol = le->protocol;
-  le->protocol->refs++;
+  if(lo->protocol) add_ref(lo->protocol); /* NULL if unknown. */
   {
 #ifdef fd_inet_ntop
     char buffer[64];
@@ -86,6 +86,12 @@ void f_aap_log_as_array(INT32 args)
   struct log *l = LTHIS->log;
   int n = 0;
   pop_n_elems(args);
+
+  if(!l) {
+    /* Logging is not enabled. */
+    f_aggregate(0);
+    return;
+  }
 
   THREADS_ALLOW();
   mt_lock( &l->log_lock );
@@ -113,6 +119,11 @@ void f_aap_log_exists(INT32 UNUSED(args))
   struct log *l = LTHIS->log;
   struct log_entry *le;
 
+  if(!l) {
+    push_int(0);
+    return;
+  }
+
   THREADS_ALLOW();
   mt_lock( &l->log_lock );
   le = l->log_head;
@@ -124,7 +135,7 @@ void f_aap_log_exists(INT32 UNUSED(args))
 
 void f_aap_log_size(INT32 UNUSED(args))
 {
-  int n=1;
+  int n=0;
   struct log *l = LTHIS->log;
   struct log_entry *le;
   if(!l) {
@@ -133,8 +144,7 @@ void f_aap_log_size(INT32 UNUSED(args))
   }
   THREADS_ALLOW();
   mt_lock( &l->log_lock );
-  le = l->log_head;
-  while((le = le->next))
+  for(le = l->log_head; le; le = le->next)
     n++;
   mt_unlock( &l->log_lock );
   THREADS_DISALLOW();
@@ -153,21 +163,28 @@ void f_aap_log_as_commonlog_to_file(INT32 args)
   FILE *foo;
   static const char *month[] = {
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Oct", "Sep", "Nov", "Dec",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
   };
 
   get_all_args(NULL, args, "%o", &f);
-  f->refs++;
 
-  pop_n_elems(args);
+  if(!l) {
+    /* Logging is not enabled. */
+    pop_n_elems(args);
+    push_int(0);
+    return;
+  }
+
   apply(f, "query_fd", 0);
   mfd = fd_dup(sp[-1].u.integer);
   if(mfd < 1)Pike_error("Bad fileobject to ->log_as_commonlog_to_file\n");
   pop_stack();
 
   foo = fdopen( mfd, "w" );
-  if(!foo)
+  if(!foo) {
+    fd_close(mfd);
     Pike_error("Bad fileobject to ->log_as_commonlog_to_file\n");
+  }
 
   THREADS_ALLOW();
 
@@ -239,9 +256,9 @@ void f_aap_log_as_commonlog_to_file(INT32 args)
     n++;
     le = l;
   }
-  fclose(foo);
-  fd_close(mfd);
+  fclose(foo); /* Also closes mfd. */
   THREADS_DISALLOW();
+  pop_n_elems(args);
   push_int(n);
 }
 
