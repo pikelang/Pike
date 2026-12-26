@@ -71,7 +71,7 @@
  *! This table lists all the different named colors available in Image.Color.
  *! The first column shows the actual color while the five following columns
  *! demonstrates the modifiers neon, light, dark, bright and dull. The color
- *! begind the name of the color is produced by calling neon()->dark()->dark()->dark()
+ *! behind the name of the color is produced by calling neon()->dark()->dark()->dark()
  *! from the color object itself, i.e. Image.Color.mintcream->neon()->dark()->dark()->dark().
  *!
  *! @illustration{
@@ -164,9 +164,6 @@
  *!   @tt{Image.Color@}() is case- and space-sensitive.
  *!   Use @[Image.Color.guess]() to catch all variants.
  *!
- *!   and subtract with a space (lower_case(x)-" ") to make
- *!   sure you get all variants.
- *!
  *! @seealso
  *!   @[Image.Color.Color], @[Image.Color.guess], @[Image], @[Image.Colortable], @[Image.Color.Color->name], @[Image.Color.Color->rgb]
  */
@@ -177,7 +174,7 @@
  *! @tt{r@}, @tt{g@}, @tt{b@}, for the @i{red@},
  *! @i{green@} and @i{blue@} values,
  *! and @tt{h@}, @tt{s@}, @tt{v@}, for
- *! the @i{hue@}, @i{saturation@} anv @i{value@} values.
+ *! the @i{hue@}, @i{saturation@} and @i{value@} values.
  */
 
 #include "global.h"
@@ -750,7 +747,7 @@ static void image_color_name(INT32 args)
       ref_push_string(THIS->name);
 }
 
-/*! @decl array|string cast()
+/*! @decl array|string cast(string to)
  *!
  *! cast the object to an array, representing red, green
  *! and blue (equal to @tt{->@[rgb]()@}), or
@@ -934,7 +931,6 @@ static void image_color_index(INT32 args)
 
 /*! @decl int `==(object other_color)
  *! @decl int `==(array(int) rgb)
- *! @decl int `==(int greylevel)
  *! @decl int `==(string name)
  *!
  *! Compares this object to another color,
@@ -942,11 +938,9 @@ static void image_color_index(INT32 args)
  *! @pre{
  *! object red=Image.Color.red;
  *! object other=Image.Color. ...;
- *! object black=Image.Color.black;
  *!
  *! if (red==other) ...
  *! if (red==({255,0,0})) ...
- *! if (black==0) ...
  *! if (red=="red") ...
  *! @}
  *!
@@ -955,6 +949,9 @@ static void image_color_index(INT32 args)
  *!
  *! @note
  *!   The other datatype (not color object) must be to the right!
+ *!
+ *!   A string is compared to the @[name] of the color. A string in
+ *!   the @tt{#rrggbb@} format is never equal to a color.
  *!
  *! @seealso
  *!   @[rgb], @[grey], @[name]
@@ -1064,7 +1061,7 @@ static void image_color___hash(INT32 args)
  *! @illustration{return Image.Image(20,20,@@(array)Image.Color["#693e3e"]->neon())@}@xml{</td></tr>@}
  *! @xml{</table>@}
  *!
- *! @[light] and @[dark] lower/highers saturation
+ *! @[light] and @[dark] lowers/raises the saturation
  *! when value is min-/maximised respective.
  *!
  *! @returns
@@ -1174,6 +1171,14 @@ static void image_color_bright(INT32 args)
 }
 
 
+/*! @decl Image.Color.Color `*(float factor)
+ *!
+ *! Gives a new color with the red, green and blue values multiplied
+ *! with @[factor]. The values are limited to the range 0 to 255.
+ *!
+ *! @seealso
+ *!   @[`+]
+ */
 static void image_color_mult(INT32 args)
 {
    FLOAT_TYPE x=0.0;
@@ -1232,6 +1237,14 @@ int image_color_arg(INT32 args,rgb_group *rgb)
 }
 
 
+/*! @decl Image.Color.Color `+(Image.Color.Color other)
+ *!
+ *! Gives a new color with the red, green and blue values of the two
+ *! colors added. The values are limited to 255.
+ *!
+ *! @seealso
+ *!   @[`*]
+ */
 static void image_color_add(INT32 args)
 {
    rgb_group rgb;
@@ -1705,7 +1718,7 @@ static void image_make_html_color(INT32 args)
  *!
  *! (ie as @tt{indices(Image.Color)@} or @tt{values(Image.Color)@})
  *! @tt{indices@} gives a list of all the known color names,
- *! @tt{values@} gives there corresponding objects.
+ *! @tt{values@} gives their corresponding objects.
  *!
  *! @seealso
  *!   @[Image.Color]

@@ -203,7 +203,22 @@ void image_neo_f_decode(INT32 args)
 #define UINT64_CONSTANT(HI, LOW)	((((unsigned INT64)(HI))<<32)|(LOW))
 
 /*! @decl string(8bit) encode(Image.Image img, @
- *!              Image.Colortable|int(0..15)|void colortable)
+ *!              Image.Colortable|int(2..16)|void colortable)
+ *!
+ *! Encodes an image to the NEO format.
+ *!
+ *! @param img
+ *!   The image. The size must be @expr{320 * 200@},
+ *!   @expr{640 * 200@} or @expr{640 * 400@}, which allows for at most
+ *!   16, 4 and 2 colors, respectively.
+ *!
+ *! @param colortable
+ *!   The palette to use, or the number of colors to select from the
+ *!   image. The default is as many colors as the size allows.
+ *!
+ *! @throws
+ *!   Throws an error if the size isn't one of those above, or if there
+ *!   are too many colors.
  */
 void image_neo_f_encode(INT32 args)
 {

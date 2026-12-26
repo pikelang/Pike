@@ -37,7 +37,6 @@
  *! @[line],
  *! @[setcolor],
  *! @[setpixel],
- *! @[threshold],
  *! @[polyfill]
  *!
  *! operators:
@@ -49,7 +48,9 @@
  *! @[`==],
  *! @[`>],
  *! @[`<],
- *! @[`|]
+ *! @[`|],
+ *! @[`/],
+ *! @[`%]
  *!
  *! pasting images:
  *!
@@ -61,10 +62,13 @@
  *! getting subimages, scaling, rotating:
  *!
  *! @[autocrop],
+ *! @[bitscale],
  *! @[clone],
  *! @[copy],
  *! @[dct],
+ *! @[find_autocrop],
  *! @[mirrorx],
+ *! @[mirrory],
  *! @[rotate],
  *! @[rotate_ccw],
  *! @[rotate_cw],
@@ -73,19 +77,29 @@
  *! @[skewx],
  *! @[skewx_expand],
  *! @[skewy],
- *! @[skewy_expand]
+ *! @[skewy_expand],
+ *! @[translate],
+ *! @[translate_expand]
  *!
  *! calculation by pixels:
  *!
+ *! @[apply_curve],
  *! @[apply_matrix],
+ *! @[apply_max],
+ *! @[blur],
  *! @[change_color],
  *! @[color],
  *! @[distancesq],
+ *! @[gamma],
  *! @[grey],
+ *! @[grey_blur],
  *! @[invert],
  *! @[modify_by_intensity],
- *! @[outline]
+ *! @[outline],
+ *! @[outline_mask],
+ *! @[quantize_colors],
  *! @[select_from],
+ *! @[threshold],
  *! @[rgb_to_hsv],
  *! @[hsv_to_rgb],
  *! @[rgb_to_yuv],
@@ -106,7 +120,21 @@
  *! @[test],
  *! @[tuned_box],
  *! @[gradients],
- *! @[random]
+ *! @[random],
+ *! @[randomgrey]
+ *!
+ *! searching and analysis:
+ *!
+ *! @[match],
+ *! @[match_norm],
+ *! @[match_norm_corr],
+ *! @[match_phase],
+ *! @[orient],
+ *! @[orient4],
+ *! @[phaseh],
+ *! @[phasev],
+ *! @[phasehv],
+ *! @[phasevh]
  *!
  *! @seealso
  *!   @[Image], @[Image.Font], @[Image.Colortable], @[Image.X]
@@ -541,15 +569,15 @@ IMAGE_THREADS_DISALLOW();
  *!   "raw"  : make an image from a binary string
  *!
  *! generate modes; all extra arguments is given to the
- *! generation function. These has the same name as the method:
- *!   "@[test],"
+ *! generation function. These have the same name as the method:
+ *!   "@[test]"
  *!   "@[gradients]"
  *!   "@[noise]"
  *!   "@[turbulence]"
  *!   "@[random]"
  *!   "@[randomgrey]"
- *! specials cases:
- *!   "@[tuned_box]" (coordinates is automatic)
+ *! special cases:
+ *!   "@[tuned_box]" (the coordinates are automatic)
  *! @}
  *!
  *! @param image
@@ -569,10 +597,8 @@ IMAGE_THREADS_DISALLOW();
  *! @param alpha
  *!   default alpha channel value
  *!
- *! @bugs
- *!   SIGSEGVS can be caused if the size is too big, due
- *!   to unchecked overflow -
- *!   (xsize*ysize)&MAXINT is small enough to allocate.
+ *! @throws
+ *!   Throws an error if the size is negative or too big.
  *!
  *! @seealso
  *!   @[copy], @[clone], @[Image.Image]
@@ -1020,11 +1046,13 @@ void image_create(INT32 args)
 }
 
 /*! @decl object clone()
+ *! @decl object new()
  *! @decl object clone(int xsize,int ysize)
  *! @decl object clone(int xsize,int ysize,int r,int g,int b)
  *! @decl object clone(int xsize,int ysize,int r,int g,int b,int alpha)
  *!
- *! Copies to or initialize a new image object.
+ *! Copies to or initializes a new image object.
+ *! @[new] is an alias, which takes the same arguments.
  *!
  *! @xml{<table><tr valign='center'>@}
  *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
@@ -1400,8 +1428,12 @@ void image_quantize_colors(INT32 args)
  *!   pixels:
  *!   @pre{img=img->autocrop(0, 0,0,1,1);@}
  *!
+ *! @param color
+ *!   color of the added border; default is the current color
+ *!
  *! @returns
- *!   the new image object
+ *!   the new image object, or for find_autocrop() the array
+ *!   @tt{({x1,y1,x2,y2})@}
  *!
  *! @seealso
  *!   @[copy]
@@ -1555,6 +1587,9 @@ void image_setcolor(INT32 args)
  *! @decl object setpixel(int x,int y,int r,int g,int b)
  *! @decl object setpixel(int x,int y,int r,int g,int b,int alpha)
  *!
+ *! Sets the color of a pixel. Nothing is drawn if the position is
+ *! outside the image.
+ *!
  *! @xml{<table><tr valign='center'>@}
  *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
  *! @xml{<td>@}@illustration{ return lena()->copy()->setpixel(10,10,255,0,0); @}@xml{</td>@}
@@ -1567,10 +1602,11 @@ void image_setcolor(INT32 args)
  *! @param y
  *!   position of the pixel
  *!
+ *! @param c
  *! @param r
  *! @param g
  *! @param b
- *!   color
+ *!   color; default is the current color
  *!
  *! @param alpha
  *!   alpha value
@@ -1591,12 +1627,15 @@ void image_setpixel(INT32 args)
 
 /*! @decl array(int) getpixel(int x,int y)
  *!
+ *! Gets the color of a pixel.
+ *!
  *! @param x
  *! @param y
  *!   position of the pixel
  *!
  *! @returns
- *!   color of the requested pixel -- ({int red,int green,int blue})
+ *!   color of the requested pixel -- ({int red,int green,int blue}).
+ *!   The current color is returned if the position is outside the image.
  */
 void image_getpixel(INT32 args)
 {
@@ -1618,6 +1657,7 @@ void image_getpixel(INT32 args)
 }
 
 /*! @decl object line(int x1,int y1,int x2,int y2)
+ *! @decl object line(int x1,int y1,int x2,int y2,Image.Color.Color color)
  *! @decl object line(int x1,int y1,int x2,int y2,int r,int g,int b)
  *! @decl object line(int x1,int y1,int x2,int y2,int r,int g,int b,int alpha)
  *!
@@ -1637,10 +1677,11 @@ void image_getpixel(INT32 args)
  *! @param y2
  *!   line endpoints
  *!
+ *! @param color
  *! @param r
  *! @param g
  *! @param b
- *!   color
+ *!   color; default is the current color
  *!
  *! @param alpha
  *!   alpha value
@@ -1661,6 +1702,7 @@ void image_line(INT32 args)
 }
 
 /*! @decl object box(int x1,int y1,int x2,int y2)
+ *! @decl object box(int x1,int y1,int x2,int y2,Image.Color.Color color)
  *! @decl object box(int x1,int y1,int x2,int y2,int r,int g,int b)
  *! @decl object box(int x1,int y1,int x2,int y2,int r,int g,int b,int alpha)
  *!
@@ -1682,10 +1724,11 @@ void image_line(INT32 args)
  *! @param y2
  *!   box corners
  *!
+ *! @param color
  *! @param r
  *! @param g
  *! @param b
- *!   color of the box
+ *!   color of the box; default is the current color
  *!
  *! @param alpha
  *!   alpha value
@@ -1706,6 +1749,7 @@ void image_box(INT32 args)
 }
 
 /*! @decl object circle(int x,int y,int rx,int ry)
+ *! @decl object circle(int x,int y,int rx,int ry,Image.Color.Color color)
  *! @decl object circle(int x,int y,int rx,int ry,int r,int g,int b)
  *! @decl object circle(int x,int y,int rx,int ry,int r,int g,int b,int alpha)
  *!
@@ -1713,7 +1757,7 @@ void image_box(INT32 args)
  *!
  *! @xml{<table><tr valign='center'>@}
  *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
- *! @xml{<td>@}@illustration{ return lena()->copy()->circle(50,50,30,50,255,255); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->copy()->circle(50,50,30,50,0,255,255); @}@xml{</td>@}
  *! @xml{</tr><tr>@}
  *! @xml{<td>@}original@xml{</td>@}
  *! @xml{<td>@}->circle(50,50,30,50,0,255,255)@xml{</td>@}
@@ -1727,10 +1771,11 @@ void image_box(INT32 args)
  *! @param ry
  *!   circle radius in pixels
  *!
+ *! @param color
  *! @param r
  *! @param g
  *! @param b
- *!   color
+ *!   color; default is the current color
  *!
  *! @param alpha
  *!   alpha value
@@ -1833,7 +1878,7 @@ static inline void
  *! @xml{</tr><tr valign='center'>@}
  *! @xml{<td>@}original@xml{</td>@}
  *! @xml{<td>@}tuned box@xml{</td>@}
- *! @xml{<td>@}solid tuning@xml{<br/>@}(blue,red,green,yellow)@xml{</td>@}
+ *! @xml{<td>@}solid tuning@xml{<br/>@}(red,green,blue,yellow)@xml{</td>@}
  *! @xml{<td>@}tuning transparency@xml{<br/>@}(as left + 255,128,128,0)@xml{</td>@}
  *! @xml{</tr></table>@}
  *!
@@ -1848,7 +1893,7 @@ static inline void
  *!   @pre{
  *!   ({x1y1,x2y1,x1y2,x2y2})
  *!   @}
- *!   each of these is an array of integeres:
+ *!   each of these is an array of integers:
  *!   @pre{
  *!   ({r,g,b}) or ({r,g,b,alpha})
  *!   @}
@@ -2071,6 +2116,20 @@ static void image_tuned_box(INT32 args)
 
 /*! @decl object gradients(array(int) ... points)
  *! @decl object gradients(array(int)|float ... points_and_grad)
+ *!
+ *! Makes an image of the same size as this one, filled with smooth
+ *! gradients between the given color points. Each pixel is the average
+ *! of the colors of all the points, weighted by
+ *! @tt{1/distance^grad@}.
+ *!
+ *! @param points
+ *!   Color points, each an array of the form @tt{({x,y,r,g,b})@}. The
+ *!   coordinates may be outside the image.
+ *!
+ *! @param points_and_grad
+ *!   Color points as above, followed by the float @tt{grad@}. A higher
+ *!   value gives each point a more distinct area of its own. The
+ *!   default is @expr{1.0@}. @expr{2.0@} is an optimized case.
  *!
  *! @xml{<table><tr valign='center'>@}
  *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
@@ -2363,8 +2422,11 @@ void image_ysize(INT32 args)
 
 /*! @decl object grey()
  *! @decl object grey(int r,int g,int b)
+ *! @decl object gray()
+ *! @decl object gray(int r,int g,int b)
  *!
  *! Makes a grey-scale image (with weighted values).
+ *! @[gray] is an alias for @[grey].
  *!
  *! @xml{<table><tr valign='center'>@}
  *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
@@ -2611,9 +2673,12 @@ void image_invert(INT32 args)
  *!
  *! Makes a black-white image.
  *!
- *! If any of red, green, blue parts of a pixel
- *! is larger then the given value, the pixel will become
- *! white, else black.
+ *! If any of the red, green and blue parts of a pixel
+ *! is larger than the corresponding part of the given color, the
+ *! pixel will become white, else black.
+ *!
+ *! If a single integer is given, the average of the red, green and
+ *! blue parts is compared to that level instead.
  *!
  *! This method works fine with the grey method.
  *!
@@ -2627,7 +2692,7 @@ void image_invert(INT32 args)
  *! @xml{</tr><tr valign='center'>@}
  *! @xml{<td>@}original@xml{</td>@}
  *! @xml{<td>@}->threshold(100);@xml{</td>@}
- *! @xml{<td>@}->threshold(0,100,0);@xml{</td>@}
+ *! @xml{<td>@}->threshold(90,100,110);@xml{</td>@}
  *! @xml{</tr></table>@}
  *!
  *! @returns
@@ -2746,8 +2811,8 @@ void image_threshold(INT32 args)
  *!       ->rgb_to_hsv();
  *!     @}@xml{</td>@}
  *! @xml{</tr><tr valign='center'>@}
- *! @xml{<td>@}tuned box (below)@xml{</td>@}
- *! @xml{<td>@}the rainbow (below)@xml{</td>@}
+ *! @xml{<td>@}tuned box@xml{</td>@}
+ *! @xml{<td>@}the rainbow@xml{</td>@}
  *! @xml{<td>@}same, but rgb_to_hsv()@xml{</td>@}
  *! @xml{</tr></table>@}
  *!
@@ -2755,14 +2820,35 @@ void image_threshold(INT32 args)
  *! @pre{
  *! in = input pixel
  *! out = destination pixel
- *! h=-pos*c_angle*3.1415/(float)NUM_SQUARES;
- *! out.r=(in.b+in.g*cos(in.r));
- *! out.g=(in.b+in.g*cos(in.r + pi*2/3));
- *! out.b=(in.b+in.g*cos(in.r + pi*4/3));
+ *! h = in.r*6/255                  (0..6, the sector of the color wheel)
+ *! s = in.g/255
+ *! v = in.b
+ *! f = h-floor(h)
+ *! p = v*(1-s)
+ *! q = v*(1-s*f)
+ *! t = v*(1-s*(1-f))
+ *!
+ *! floor(h)   out.r  out.g  out.b
+ *!  0, 6        v      t      p
+ *!  1           q      v      p
+ *!  2           p      v      t
+ *!  3           p      q      v
+ *!  4           t      p      v
+ *!  5           v      p      q
  *! @}
  *!
- *! RGB to HSV calculation: Hmm.
+ *! RGB to HSV calculation:
  *! @pre{
+ *! in = input pixel
+ *! out = destination pixel
+ *! v = max(in.r,in.g,in.b)
+ *! d = v-min(in.r,in.g,in.b)
+ *! h = (in.g-in.b)/d               if in.r is the largest
+ *!     2+(in.b-in.r)/d             if in.g is the largest
+ *!     4+(in.r-in.g)/d             if in.b is the largest
+ *! out.r = h*255/6                 (plus 255 if negative)
+ *! out.g = 255*d/v
+ *! out.b = v
  *! @}
  *!
  *! Example: Nice rainbow.
@@ -2927,7 +3013,7 @@ void image_rgb_to_hsv(INT32 args)
  *! When converting to YUV, the resulting data is stored like this:
  *! pixel.r = v (cr); pixel.g = y; pixel.b = u (cb);
  *!
- *! When converting to RGB, the input data is asumed to be placed in
+ *! When converting to RGB, the input data is assumed to be placed in
  *! the pixels as above.
  *!
  *! @xml{<table><tr valign='center'>@}
@@ -2957,8 +3043,8 @@ void image_rgb_to_hsv(INT32 args)
  *!       ->rgb_to_yuv();
  *!     @}@xml{</td>@}
  *! @xml{</tr><tr valign='center'>@}
- *! @xml{<td>@}tuned box (below)@xml{</td>@}
- *! @xml{<td>@}the rainbow (below)@xml{</td>@}
+ *! @xml{<td>@}tuned box@xml{</td>@}
+ *! @xml{<td>@}the rainbow@xml{</td>@}
  *! @xml{<td>@}same, but rgb_to_yuv()@xml{</td>@}
  *! @xml{</tr></table>@}
  *!
@@ -2970,7 +3056,7 @@ void image_rgb_to_hsv(INT32 args)
  *! Ecr = 0.713*(in.r - Ey) = 0.500*in.r-0.419*in.g-0.081*in.b
  *! Ecb = 0.564*(in.b - Ey) = -0.169*in.r-0.331*in.g+0.500*in.b
  *! out.r=0.875*Ecr+128
- *! out.g=0.86*Ey+16
+ *! out.g=0.86*Ey+16             (220/256=0.86)
  *! out.b=0.875*Ecb+128
  *! @}
  *!
@@ -3097,7 +3183,7 @@ void image_rgb_to_yuv(INT32 args)
 /*! @decl object distancesq()
  *! @decl object distancesq(int r,int g,int b)
  *!
- *! Makes an grey-scale image, for alpha-channel use.
+ *! Makes a grey-scale image, for alpha-channel use.
  *!
  *! The given value (or current color) are used for coordinates
  *! in the color cube. Each resulting pixel is the
@@ -3286,7 +3372,7 @@ fprintf(stderr," %d,%d,%d)\n",src[x+y*xsize].r,src[x+y*xsize].g,src[x+y*xsize].b
 /*! @decl object select_from(int x,int y)
  *! @decl object select_from(int x,int y,int edge_value)
  *!
- *! Makes an grey-scale image, for alpha-channel use.
+ *! Makes a grey-scale image, for alpha-channel use.
  *!
  *! This is very close to a floodfill.
  *!
@@ -3329,6 +3415,9 @@ fprintf(stderr," %d,%d,%d)\n",src[x+y*xsize].r,src[x+y*xsize].g,src[x+y*xsize].b
  *! @param x
  *! @param y
  *!   originating pixel in the image
+ *!
+ *! @param edge_value
+ *!   how much a color may differ, see above; default is 30
  *!
  *! @returns
  *!   the new image object
@@ -3488,11 +3577,11 @@ void image_bitscale( INT32 args )
  *!
  *! @pre{
  *!                        2   2
- *! pixel(x,y)= base+ k ( sum sum pixel(x+k-1,y+l-1)*matrix(k,l) )
+ *! pixel(x,y)= base+ f ( sum sum pixel(x+k-1,y+l-1)*matrix(k,l) )
  *!                       k=0 l=0
  *! @}
  *!
- *! 1/k is sum of matrix, or sum of matrix multiplied with div.
+ *! 1/f is the sum of the matrix, multiplied with div if it's given.
  *! base is given by r,g,b and is normally black.
  *!
  *! @xml{<table><tr><td rowspan='2'>@}
@@ -3549,7 +3638,7 @@ void image_bitscale( INT32 args )
  *!    @}
  *! @xml{</td></tr>@}
  *! @xml{<tr><td>@}
- *! horisontal edge detect (get the idea):
+ *! horizontal edge detect (get the idea):
  *! @pre{
  *! ({({0, 0,0}),
  *!   ({1,-2,1}),
@@ -3964,7 +4053,7 @@ static void image_outline_mask(INT32 args)
    _image_outline(args,1);
 }
 
-/*! @decl object modify_by_intensity(int r,int g,int b,int|array(int) ... vn)
+/*! @decl object modify_by_intensity(int r,int g,int b,int|array(int) v1,int|array(int) ... vn)
  *!
  *! Recolor an image from intensity values.
  *!
@@ -3990,7 +4079,9 @@ static void image_outline_mask(INT32 args)
  *!
  *! @param v1
  *! @param vn
- *!   destination color
+ *!   destination colors, each an integer for a grey level or an array
+ *!   @tt{({r,g,b})@}. At least two are needed. Color objects can't be
+ *!   used here.
  *!
  *! @returns
  *!   the new image object
@@ -4338,7 +4429,7 @@ static void image_apply_curve( INT32 args )
  *!
  *! Intensity of new pixels are calculated by:
  *!
- *! @i{i@}' = @i{i@}^@i{g@}
+ *! @i{i@}' = 255*(@i{i@}/255)^@i{g@}
  *!
  *! For example, you are viewing your image on a screen
  *! with gamma 2.2. To correct your image to the correct
@@ -4621,6 +4712,20 @@ void image_read_lsb_grey(INT32 args)
    push_string(end_shared_string(ps));
 }
 
+/*! @decl string tobitmap()
+ *!
+ *! Converts the image to a bitmap with one bit for each pixel. Pixels
+ *! that aren't black become 1.
+ *!
+ *! @returns
+ *!   the bitmap, row by row. The leftmost pixel is in the least
+ *!   significant bit of a byte, and each row is padded to whole
+ *!   bytes.
+ *!
+ *! @seealso
+ *!   @[threshold], @[Image.X.encode_bitmap]
+ */
+
 /*! @decl string|array cast(string type)
  *!
  *! Cast the image to another datatype. Currently supported
@@ -4710,6 +4815,12 @@ static void image__sprintf( INT32 args )
  *! @xml{<td>@}grey_blur(5)@xml{</td>@}
  *! @xml{</tr></table>@}
  *!
+ *! @param no_pass
+ *!   number of passes
+ *!
+ *! @returns
+ *!   the object called, which is modified
+ *!
  *! @seealso
  *!   @[blur]
  */
@@ -4777,6 +4888,12 @@ static void image_grey_blur( INT32 args )
  *! @xml{<td>@}blur(1)@xml{</td>@}
  *! @xml{<td>@}blur(5)@xml{</td>@}
  *! @xml{</tr></table>@}
+ *!
+ *! @param no_pass
+ *!   number of passes
+ *!
+ *! @returns
+ *!   the object called, which is modified
  *!
  *! @seealso
  *!   @[apply_matrix], @[grey_blur]

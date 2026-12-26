@@ -9,12 +9,12 @@
 
 /*! @module RAS
  *!
- *! This submodule keep the RAS (Sun Raster, files commonly use the
+ *! This submodule keeps the RAS (Sun Raster, files commonly use the
  *! 'sun' file extension) encode/decode capabilities of the
  *! @[Image] module.
  *!
- *! The format was commonly used in the 1990:s for images in reasearch
- *! papers and such, since SUN workstations was the standard computer
+ *! The format was commonly used in the 1990:s for images in research
+ *! papers and such, since SUN workstations were the standard computer
  *! in university settings.
  *!
  *! The format uses RLE compression, supports rgb24, 8-bit
@@ -121,6 +121,24 @@ static ptrdiff_t unpack_rle(unsigned char *src, ptrdiff_t srclen,
   return dst-dst0;
 }
 
+/*! @decl mapping _decode(string data)
+ *!
+ *! Decodes RAS data to a mapping.
+ *!
+ *! @returns
+ *!   @mapping
+ *!     @member Image.Image "image"
+ *!       The decoded image.
+ *!     @member string "format"
+ *!       @expr{"image/x-sun-raster"@}
+ *!   @endmapping
+ *!
+ *! @note
+ *!   This function may throw errors upon illegal RAS data.
+ *!
+ *! @seealso
+ *!   @[decode]
+ */
 void img_ras__decode(INT32 args)
 {
   /* Double check args to give the correct function name in the error

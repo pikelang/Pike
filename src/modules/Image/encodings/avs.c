@@ -38,7 +38,7 @@ extern struct program *image_program;
  *!
  *! An AVS file is a raw (uncompressed) 24 bit image file with alpha.
  *!
- *! The file starts with width and height as 32-bit ingegers, followed
+ *! The file starts with width and height as 32-bit integers, followed
  *! by 4 x width x height bytes of image data. The format is big
  *! endian.
  */

@@ -148,11 +148,11 @@ static int parameter(struct svalue *map,struct pike_string *what,struct svalue *
  *! @decl string encode(object image,object colortable)
  *! @decl string encode(object image,int bpp)
  *!
- *! Make a BMP. It default to a 24 bpp BMP file,
+ *! Make a BMP. It defaults to a 24 bpp BMP file,
  *! but if a colortable is given, it will be 8bpp
  *! with a palette entry.
  *!
- *! @tt{option@} is a mapping that may contain:
+ *! @tt{options@} is a mapping that may contain:
  *! @pre{
  *! "colortable": Image.Colortable   - palette
  *! "bpp":        1|4|8|24           - force this many bits per pixel
@@ -534,24 +534,43 @@ void img_bmp_encode(INT32 args)
  *!
  *! Decode a BMP.
  *!
- *! @[decode] gives an image object,
- *! @[_decode] gives a mapping in the format
- *! @pre{
- *!         "type":"image/x-MS-bmp",
- *!         "image":image object,
- *!         "colortable":colortable object (if applicable)
+ *! @[decode] gives an image object, while
+ *! @[_decode] and @[decode_header] give a mapping.
  *!
- *!         "xsize":int,
- *!         "ysize":int,
- *!         "compression":int,
- *!         "bpp":int,
- *!         "windows":int,
- *! @}
- *!
- *! mapping (@[_decode], @[decode_header])
+ *! @param options
+ *!   @mapping
+ *!     @member int "quality"
+ *!       Quality value for the quantization tables used to decode BMP
+ *!       files that contain JPEG data. Default is 50.
+ *!   @endmapping
  *!
  *! @returns
- *!   the decoded image as an object (@[decode]) or a
+ *!   @[decode] returns the decoded image as an object. The mapping
+ *!   from @[_decode] and @[decode_header] contains:
+ *!   @mapping
+ *!     @member string "type"
+ *!       @expr{"image/x-MS-bmp"@}
+ *!     @member Image.Image "image"
+ *!       The decoded image. Not from @[decode_header].
+ *!     @member Image.Colortable "colortable"
+ *!       The palette, if any. Not from @[decode_header].
+ *!     @member int "xsize"
+ *!     @member int "ysize"
+ *!       Image dimensions.
+ *!     @member int "bpp"
+ *!       Bits per pixel.
+ *!     @member int "compression"
+ *!       Compression method, as stored in the file.
+ *!     @member int "target_planes"
+ *!       Number of planes.
+ *!     @member int "xres"
+ *!     @member int "yres"
+ *!       Resolution in pixels per meter. Not in the oldest format.
+ *!     @member int(1..1) "windows"
+ *!       Set for the "windows" format.
+ *!     @member int(1..1) "fuji"
+ *!       Set for the "fuji" JPEG format.
+ *!   @endmapping
  *!
  *! @bugs
  *!   Doesn't support all BMP modes. At all.

@@ -866,11 +866,12 @@ CHRONO("skewy end\n");
  *! @xml{<td>@}->skewx_expand(15);@xml{</td>@}
  *! @xml{</tr></table>@}
  *!
+ *! The "expand" variant of functions stretches the
+ *! image border pixels rather than filling with
+ *! the given or current color.
+ *!
  *! @param x
  *!   the number of pixels
- *!   The "expand" variant of functions stretches the
- *!   image border pixels rather then filling with
- *!   the given or current color.
  *!
  *! @param yfactor
  *!   best described as: x=yfactor*this->ysize()
@@ -935,14 +936,14 @@ void image_skewx(INT32 args)
  *! @xml{</tr></table>@}
  *!
  *! The "expand" variant of functions stretches the
- *! image border pixels rather then filling with
+ *! image border pixels rather than filling with
  *! the given or current color.
  *!
  *! @param y
  *!   the number of pixels
  *!
  *! @param xfactor
- *!   best described as: t=xfactor*this->xsize()
+ *!   best described as: y=xfactor*this->xsize()
  *!
  *! @param r
  *! @param g
@@ -1118,7 +1119,7 @@ void img_rotate(INT32 args,int xpn)
  *! @xml{</tr></table>@}
  *!
  *! The "expand" variant of functions stretches the
- *! image border pixels rather then filling with
+ *! image border pixels rather than filling with
  *! the given or current color.
  *!
  *! This rotate uses the @[skewx]() and @[skewy]() functions.
@@ -1145,6 +1146,31 @@ void image_rotate_expand(INT32 args)
    img_rotate(args,1);
 }
 
+/*! @decl object translate(int|float x,int|float y)
+ *! @decl object translate_expand(int|float x,int|float y)
+ *!
+ *! Moves the image a fraction of a pixel, by mixing the colors of
+ *! neighbouring pixels.
+ *!
+ *! The "expand" variant stretches the image border pixels rather than
+ *! filling with the current color.
+ *!
+ *! @param x
+ *! @param y
+ *!   The distance in pixels. Only the fractional part is used, so an
+ *!   integer has no effect.
+ *!
+ *! @returns
+ *!   the new image object. It is one pixel wider and higher if @[x]
+ *!   has a fractional part.
+ *!
+ *! @bugs
+ *!   Doesn't work correctly. It uses memory outside the image,
+ *!   which gives stray colors at the edges and may crash.
+ *!
+ *! @seealso
+ *!   @[copy], @[paste], @[skewx], @[skewy]
+ */
 void img_translate(INT32 args,int expand)
 {
    double xt = 0.0, yt = 0.0;

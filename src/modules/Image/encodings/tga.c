@@ -38,7 +38,7 @@
  *! TARGA and VISTA boards, which were the first graphic cards for
  *! IBM-compatible PCs to support Highcolor/truecolor display.
  *!
- *! @@note
+ *! @note
  *! TGA images were commonly used for screenshots in games, although
  *! since about 2010 most games have started to migrate to PNG images.
  */
@@ -828,7 +828,17 @@ static struct buffer save_tga(struct image *img, struct image *alpha,
  *!
  *! Decodes a Targa image to a mapping.
  *! The mapping follows this format:
- *! ([ "image":img_object, "alpha":alpha_channel ])
+ *! @mapping
+ *!   @member Image.Image "image"
+ *!     The image.
+ *!   @member Image.Image "alpha"
+ *!     The alpha channel.
+ *!   @member string "type"
+ *!     @expr{"image/x-targa"@}
+ *!   @member int "xsize"
+ *!   @member int "ysize"
+ *!     Image dimensions.
+ *! @endmapping
  *!
  *! @note
  *!   Throws upon error in data.

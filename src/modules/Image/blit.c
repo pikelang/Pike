@@ -523,7 +523,7 @@ CHRONO("image_paste_mask end");
  *! 0 doesn't change anything.
  *!
  *! The masks red, green and blue values are used separately.
- *! If no color are given, the current is used.
+ *! If no color is given, the current is used.
  *!
  *! @param mask
  *!   mask image
@@ -541,7 +541,7 @@ CHRONO("image_paste_mask end");
  *!   the object called
  *!
  *! @seealso
- *!   @[paste_mask], @[paste_alpha], @[paste_alpha_color]
+ *!   @[paste], @[paste_mask], @[paste_alpha]
  */
 
 void image_paste_alpha_color(INT32 args)

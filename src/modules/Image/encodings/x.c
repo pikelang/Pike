@@ -76,7 +76,7 @@ extern struct program *image_program;
  *!
  *! The above call is equal to
  *!
- *! @tt{encode_truecolor_masks(img, 12,32, 0, 224, 15, 768)@}
+ *! @tt{encode_truecolor_masks(img, 12,32, 0, 224, 15, 1792)@}
  *! and
  *!
  *! @tt{encode_truecolor(img, 12,32, 0, 3,5,4,0,3,8, colortable(1<<3,1<<4,1<<3))@}.
@@ -106,7 +106,7 @@ extern struct program *image_program;
  *! @param rmask
  *! @param gmask
  *! @param bmask
- *!   masks for each basecolor (xbits and gbits are calculated from this),
+ *!   masks for each basecolor (the bits and shifts are calculated from this),
  *!   needs to be massive (no zeroes among the ones in the mask).
  *!
  *! @param ct
@@ -398,6 +398,24 @@ static void image_x_examine_mask(struct svalue *mask,
       Pike_error("Image.X.encode_truecolor_masks: illegal %s (nonmassive bitfield)\n",what);
 }
 
+/*! @decl array(int) examine_mask(int mask)
+ *!
+ *! Finds the position of the bits in a color mask.
+ *!
+ *! @param mask
+ *!   The mask. The ones in it must be adjacent.
+ *!
+ *! @returns
+ *!   @array
+ *!     @elem int bits
+ *!       The number of ones in the mask.
+ *!     @elem int shift
+ *!       The number of zeroes to the right of the ones.
+ *!   @endarray
+ *!
+ *! @seealso
+ *!   @[encode_truecolor], @[encode_truecolor_masks]
+ */
 static void image_x_call_examine_mask(INT32 args)
 {
    int bits,shift;
@@ -460,6 +478,8 @@ static void image_x_encode_truecolor_masks(INT32 args)
 /*! @decl string encode_pseudocolor(object image,int bpp,int alignbits,int vbpp,object colortable)
  *! @decl string encode_pseudocolor(object image,int bpp,int alignbits,int vbpp,object colortable,string translate)
  *!
+ *! Pack an image into a string of color indices.
+ *!
  *! @param image
  *!   the image object to encode
  *!
@@ -481,7 +501,7 @@ static void image_x_encode_truecolor_masks(INT32 args)
  *!   1<<vbpp (or 2<<vbpp if vbpp are greater than 8).
  *!
  *! @note
- *!   currently, only upto 16 bits pseudocolor are supported.
+ *!   currently, only up to 16 bits pseudocolor is supported.
  */
 
 static void image_x_encode_pseudocolor_1byte_exact(INT32 args,
@@ -1282,6 +1302,19 @@ void image_x_convert_xy_to_z(INT32 args)
    push_string(end_shared_string(res));
 }
 
+/*! @decl string encode_bitmap(Image.Image image)
+ *!
+ *! Pack an image into a bitmap with one bit for each pixel. Pixels
+ *! that aren't black become 1.
+ *!
+ *! @returns
+ *!   the bitmap, row by row. The leftmost pixel is in the least
+ *!   significant bit of a byte, and each row is padded to whole
+ *!   bytes.
+ *!
+ *! @seealso
+ *!   @[Image.Image->tobitmap]
+ */
 void image_x_encode_bitmap(INT32 args)
 {
    int xs;

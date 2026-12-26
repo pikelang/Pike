@@ -27,9 +27,14 @@
 
 /*! @module ANY
  *!
- *!  These method calls other decoding methods
- *!  and has some heuristics for what type of image
+ *!  These methods call other decoding methods
+ *!  and have some heuristics for what type of image
  *!  this is.
+ *!
+ *!  The recognized formats are BMP, GIF, ILBM, JPEG, NEO, PCX, PNG,
+ *!  PNM, PSD, PVR, RAS, TIFF, TIM, WebP, XCF and XWD. Some of them
+ *!  need optional modules. The header of a PostScript file can be
+ *!  decoded with @[decode_header].
  *!
  */
 
@@ -82,9 +87,13 @@ static void call_resolved( const char *function )
  *!     File type information as MIME type (ie "image/jpeg" or similar)
  *!   @member Image.Image "image"
  *!     the image object
- *!   @member int alpha
- *!     the alpha channel or 0 if N/A
+ *!   @member Image.Image|zero "alpha"
+ *!     the alpha channel; zero or missing if N/A
  *! @endmapping
+ *!
+ *! There may be more members, depending on the format. For PNG images
+ *! the color type, which @[Image.PNG._decode] gives as @expr{"type"@},
+ *! is in @expr{"_type"@}.
  *!
  *! @note
  *!	Throws upon failure.
@@ -232,7 +241,7 @@ simple_image:
  *! Tries heuristics to find the correct method
  *! of decoding the header, then calls that method.
  *!
- *! The resulting mapping depends on wich decode_header method that
+ *! The resulting mapping depends on which decode_header method that
  *! is executed, but these keys will probably exist
  *!
  *! @mapping
@@ -242,11 +251,12 @@ simple_image:
  *!   @member string "type"
  *!     File type information as MIME type.
  *!   @member string "color_space"
- *!     Color space of image.
+ *!     Color space of image. Only for some formats.
  *! @endmapping
  *!
  *! @note
- *!	Throws upon failure.
+ *!   Throws upon failure. This includes the formats ILBM, PCX, PNM, PSD
+ *!   and RAS, for which header decoding isn't implemented.
  */
 void image_any_decode_header(INT32 args)
 {

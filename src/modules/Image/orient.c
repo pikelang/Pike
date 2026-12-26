@@ -71,7 +71,7 @@ static void chrono(char *x)
  *!
  *! @tt{orient@} gives an HSV image
  *! (run a @[hsv_to_rgb] pass on it
- *! to get a viewable image).
+ *! to get a viewable image)
  *! corresponding to the angle of the
  *! orientation:
  *! @pre{      |      /    -    \
@@ -92,7 +92,7 @@ static void chrono(char *x)
  *!   magnitude (value-channel) scale factor; default is 1.0
  *!
  *! @param something
- *!   previously computed @@[orient4] output to use as input,
+ *!   previously computed @[orient4] output to use as input,
  *!   instead of recomputing it from the current image
  *!
  *! @returns

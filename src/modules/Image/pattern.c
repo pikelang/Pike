@@ -339,7 +339,7 @@ static void init_colorrange(rgb_group *cr,struct svalue *s,char *where)
  *! @decl object noise(array(float|int|array(int)) colorrange,float scale,float xdiff,float ydiff,float cscale)
  *!
  *! Gives a new image with the old image's size,
- *! filled width a 'noise' pattern.
+ *! filled with a 'noise' pattern.
  *!
  *! The random seed may be different with each instance of pike.
  *!
@@ -349,7 +349,8 @@ static void init_colorrange(rgb_group *cr,struct svalue *s,char *where)
  *! @illustration{return Image.Image(200,100)->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );@}
  *!
  *! @param colorrange
- *!   colorrange table
+ *!   colorrange table: an array of alternating positions, usually
+ *!   between 0 and 1, and the colors at those positions
  *!
  *! @param scale
  *!   default value is 0.1
@@ -416,7 +417,7 @@ void image_noise(INT32 args)
  *! @decl object turbulence(array(float|int|array(int)) colorrange,int octaves,float scale,float xdiff,float ydiff,float cscale)
  *!
  *! gives a new image with the old image's size,
- *! filled width a 'turbulence' pattern
+ *! filled with a 'turbulence' pattern
  *!
  *! The random seed may be different with each instance of pike.
  *!
@@ -428,7 +429,8 @@ void image_noise(INT32 args)
  *! turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Image.Color.black}));@}
  *!
  *! @param colorrange
- *!   colorrange table
+ *!   colorrange table: an array of alternating positions, usually
+ *!   between 0 and 1, and the colors at those positions
  *!
  *! @param octaves
  *!   default value is 3

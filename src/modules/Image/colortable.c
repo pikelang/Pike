@@ -2109,14 +2109,20 @@ void image_colortable_free_dither(struct nct_dither *dith)
 /*! @decl void create()
  *! @decl void create(array(array(int)) colors)
  *! @decl void create(object(Image.Colortable) colortable)
+ *! @decl void create(string colors)
+ *! @decl void create(string colors,int(0..2) mode)
+ *! @decl void create(object(Image.Image) image)
  *! @decl void create(object(Image.Image) image,int number)
- *! @decl void create(object(Image.Image) image,int number,array(array(int)) needed)
+ *! @decl void create(object(Image.Image) image,int number,mixed ... needed)
  *! @decl void create(int r,int g,int b)
  *! @decl void create(int r,int g,int b, array(int)|int ... from_to_steps)
  *! @decl object add(array(array(int)) colors)
  *! @decl object add(object(Image.Colortable) colortable)
+ *! @decl object add(string colors)
+ *! @decl object add(string colors,int(0..2) mode)
+ *! @decl object add(object(Image.Image) image)
  *! @decl object add(object(Image.Image) image,int number)
- *! @decl object add(object(Image.Image) image,int number,array(array(int)) needed)
+ *! @decl object add(object(Image.Image) image,int number,mixed ... needed)
  *! @decl object add(int r,int g,int b)
  *! @decl object add(int r,int g,int b, array(int)|int ... from_to_steps)
  *!
@@ -2136,7 +2142,7 @@ void image_colortable_free_dither(struct nct_dither *dith)
  *! Example:
  *! @pre{
  *! ct=colortable(my_image,256); // the best 256 colors
- *! ct=colortable(my_image,256,({0,0,0})); // black and the best other 255
+ *! ct=colortable(my_image,256,({({0,0,0})})); // black and the best other 255
  *!
  *! ct=colortable(({({0,0,0}),({255,255,255})})); // black and white
  *!
@@ -2146,7 +2152,19 @@ void image_colortable_free_dither(struct nct_dither *dith)
  *! @}
  *!
  *! @param colors
- *!   list of colors
+ *!   list of colors, either as an array of colors or as a string with
+ *!   the color values
+ *!
+ *! @param mode
+ *!   format of the @[colors] string:
+ *!   @int
+ *!     @value 0
+ *!       red, green, blue (default)
+ *!     @value 1
+ *!       blue, green, red
+ *!     @value 2
+ *!       blue, green, red and an ignored byte
+ *!   @endint
  *!
  *! @param colortable
  *!   colortable to copy colors from.
@@ -2162,9 +2180,12 @@ void image_colortable_free_dither(struct nct_dither *dith)
  *!   Default value is 256.
  *!
  *! @param needed
- *!   needed colors (to optimize selection of others to these given)
+ *!   needed colors (to optimize selection of others to these given),
+ *!   in any form that can be given to @[create], for instance an array
+ *!   of colors or a colortable
  *!
- *!   this will add to the total number of colors (see argument 'number')
+ *!   these are included in the total number of colors (see argument
+ *!   'number')
  *!
  *! @param r
  *! @param g
@@ -2415,7 +2436,7 @@ void image_colortable_create(INT32 args)
  *!   "needed colors".
  *!
  *! @seealso
- *!   @[corners]
+ *!   @[corners], @[create]
  */
 
 void image_colortable_reduce(INT32 args)
@@ -2497,12 +2518,14 @@ void image_colortable_reduce_fs(INT32 args)
 }
 
 
-/*! @decl object `+(object with, mixed ... more)
+/*! @decl object `+(object|array with, mixed ... more)
+ *! @decl object ``+(object|array with, mixed ... more)
  *!
  *! sums colortables
  *!
  *! @param with
- *!   @[Colortable] object with colors to add
+ *!   @[Colortable] object with colors to add, or an array of colors or
+ *!   an @[Image.Image] to make a colortable from
  *!
  *! @returns
  *!   the resulting new @[Colortable] object
@@ -2549,15 +2572,11 @@ void image_colortable_operator_plus(INT32 args)
    push_object(o);
 }
 
-/*! @decl object `-(object with, mixed ... more)
- *!
- *! subtracts colortables
- *!
- *! @param with
- *!   @[Colortable] object with colors to subtract
- *!
- *! @returns
- *!   the resulting new @[Colortable] object
+/* `-(object with, mixed ... more)
+ *
+ * subtracts colortables
+ *
+ * NOTE: Not available from Pike; there is no ADD_FUNCTION for it.
  */
 
 void image_colortable_operator_minus(INT32 args)
@@ -2667,6 +2686,11 @@ ptrdiff_t image_colortable_size(struct neo_colortable *nct)
    else return 0;
 }
 
+/*! @decl int _sizeof()
+ *!
+ *! Gives the number of colors in the colortable, ie the result of
+ *! @expr{sizeof(colortable)@}.
+ */
 void image_colortable__sizeof(INT32 args)
 {
    pop_n_elems(args);
@@ -2858,6 +2882,11 @@ void image_colortable_full(INT32 args)
  *! It has a high init-cost and low use-cost.
  *! The structure is initiated at first usage.
  *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   Size of the cube. Default is 16, 16, 16.
+ *!
  *! @returns
  *!   the object being called
  *!
@@ -2938,8 +2967,8 @@ void image_colortable_rigid(INT32 args)
  *!
  *! @pre{
  *! image size  setup
- *! 100×100            cubicles(4,5,4) (default)
- *! 1000×1000   cubicles(12,12,12) (factor 2 faster than default)
+ *! 100×100            cubicles(4,5,4)
+ *! 1000×1000   cubicles(12,12,12)
  *! @}
  *!
  *! In some cases, the @[full] method is faster.
@@ -2960,15 +2989,14 @@ void image_colortable_rigid(INT32 args)
  *!   Size, ie how much the colorspace is divided.
  *!   Note that the size of each cubicle is at least about 8b,
  *!   and that it takes time to calculate them. The number of
- *!   cubicles are @tt{r*g*b@}, and default is 4,5,4,
- *!   ie 80 cubicles. This works good for 200±100 colors.
+ *!   cubicles are @tt{r*g*b@}, and default is 10,10,10,
+ *!   ie 1000 cubicles.
  *!
  *! @param accuracy
  *!   Accuracy when checking sides of cubicles.
- *!   Default is 16. A value of 1 gives complete accuracy,
+ *!   Default is 4. A value of 1 gives complete accuracy,
  *!   ie cubicle() method gives exactly the same result
- *!   as full(), but takes (in worst case) 16× the time
- *!   to calculate.
+ *!   as full(), but takes longer to calculate.
  *!
  *! @returns
  *!   the object being called
@@ -3667,6 +3695,18 @@ void image_colortable_map(INT32 args)
    push_object(o);
 }
 
+/*! @decl string index(Image.Image image)
+ *!
+ *! Maps the image to the colors in the colortable, like @[map], but
+ *! gives the index of each color instead of a new image.
+ *!
+ *! @returns
+ *!   a string with one character for each pixel, row by row. The
+ *!   character is the index in the colortable of the closest color.
+ *!
+ *! @seealso
+ *!   @[map]
+ */
 void image_colortable_index_32bit(INT32 args)
 {
    struct image *src=NULL;
@@ -3718,7 +3758,7 @@ void image_colortable_index_32bit(INT32 args)
  *!
  *! @note
  *!   This has no sanity check. Some functions may bug
- *!   if the factors are to high - color reduction functions
+ *!   if the factors are too high - color reduction functions
  *!   sums grey levels in the image, this could exceed maxint
  *!   in the case of high factors. Negative values may
  *!   also cause strange effects. *grin*
@@ -3885,7 +3925,7 @@ void image_colortable_nodither(INT32 args)
  *! @decl object randomgrey(int err)
  *!
  *! Set random cube dithering.
- *! Color choosen is the closest one to color in picture
+ *! The color chosen is the closest one to color in picture
  *! plus (flat) random error; @tt{color±random(error)@}.
  *!
  *! The randomgrey method uses the same random error on red, green

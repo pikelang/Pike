@@ -34,8 +34,11 @@
  */
 
 /*! @decl object polyfill(array(int|float) ... curve)
+ *! @decl object polygone(array(int|float) ... curve)
  *!
  *! fills an area with the current color
+ *!
+ *! @[polygone] is an alias for @[polyfill].
  *!
  *! @param curve
  *!   curve(s), @tt{({x1,y1,x2,y2,...,xn,yn})@},

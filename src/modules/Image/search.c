@@ -86,7 +86,7 @@ static void chrono(char *x)
  *!
  *! Phase images can be used to create ugly
  *! effects or to find meta-information
- *! in the orginal image.
+ *! in the original image.
  *!
  *! @xml{<table border='0'>@}
  *! @xml{<tr>@}
@@ -153,41 +153,74 @@ static inline int my_abs(int a) { return (a<0)?-a:a; }
  *! @decl object match(int|float scale, object needle, object haystack_cert, object needle_cert)
  *! @decl object match(int|float scale, object needle, object haystack_avoid, int foo)
  *! @decl object match(int|float scale, object needle, object haystack_cert, object needle_cert, object haystack_avoid, int foo)
+ *! @decl object match_phase(int|float scale, object needle)
+ *! @decl object match_phase(int|float scale, object needle, object haystack_cert, object needle_cert)
+ *! @decl object match_phase(int|float scale, object needle, object haystack_avoid, int foo)
+ *! @decl object match_phase(int|float scale, object needle, object haystack_cert, object needle_cert, object haystack_avoid, int foo)
+ *! @decl object match_norm(int|float scale, object needle)
+ *! @decl object match_norm(int|float scale, object needle, object haystack_cert, object needle_cert)
+ *! @decl object match_norm(int|float scale, object needle, object haystack_avoid, int foo)
+ *! @decl object match_norm(int|float scale, object needle, object haystack_cert, object needle_cert, object haystack_avoid, int foo)
+ *! @decl object match_norm_corr(int|float scale, object needle)
+ *! @decl object match_norm_corr(int|float scale, object needle, object haystack_cert, object needle_cert)
+ *! @decl object match_norm_corr(int|float scale, object needle, object haystack_avoid, int foo)
+ *! @decl object match_norm_corr(int|float scale, object needle, object haystack_cert, object needle_cert, object haystack_avoid, int foo)
  *!
- *! This method creates an image that describes the
- *! match in every pixel in the image and the
- *! needle-Image.
+ *! These methods create an image that describes how well the
+ *! needle image matches this image (the haystack) at every position.
+ *! The better the match, the higher the value.
  *!
  *! @pre{
  *!    new pixel value =
- *!      sum( my_abs(needle_pixel-haystack_pixel))
+ *!      255 / (1 + scale * sum( difference(needle_pixel,haystack_pixel) ))
  *! @}
  *!
- *! The new image only have the red rgb-part set.
+ *! The value is stored at the center of the area that was compared.
+ *! The new image only has the red rgb-part set. Positions too close to
+ *! the edges for the needle to fit are black.
+ *!
+ *! The methods calculate the difference in different ways:
+ *! @dl
+ *!   @item match
+ *!     The absolute difference between the values.
+ *!   @item match_phase
+ *!     The same, but the values are taken as angles, so that 0 and 255
+ *!     are next to each other. This is useful for hues, and for images
+ *!     from @[phaseh] or @[orient].
+ *!   @item match_norm
+ *!     The average value of the needle, and of the compared part of the
+ *!     haystack, is subtracted first. This makes the result independent
+ *!     of differences in brightness.
+ *!   @item match_norm_corr
+ *!     Uses the correlation (the sum of the products) of the values,
+ *!     normalized as above. The formula uses 1/sum instead of the sum.
+ *! @enddl
  *!
  *! @param scale
- *!   Every pixel is divided with this value.
+ *!   The sum of the differences is multiplied with this value.
  *!   Note that a proper value here depends on
- *!   the size of the neadle.
+ *!   the size of the needle.
  *!
  *! @param needle
- *!   The image to use for the matching.
+ *!   The image to use for the matching. It must not be larger than the
+ *!   image itself.
  *!
  *! @param haystack_cert
  *!   This image should be the same size as
- *!   the image itselves. A non-white-part of the
- *!   haystack_cert-image modifies the output
- *!   by lowering it.
+ *!   the image itself. The difference in every pixel is multiplied
+ *!   with the value here, 0 to 255, so that differences in black parts
+ *!   are ignored. A lower @[scale] is needed than without this image.
  *!
  *! @param needle_cert
- *!   The same, but for the needle-image.
+ *!   This image should be the same size as the needle. It is meant to
+ *!   do the same for the needle, but is currently ignored.
  *!
  *! @param foo
  *! @param haystack_avoid
  *!   This image should be the same size as
- *!   the image itselves. If foo is less than the red
- *!   value in haystack_avoid the corresponding
- *!   matching-calculating is not calculated. The avoided parts
+ *!   the image itself. If foo is less than the red
+ *!   value in haystack_avoid, at the upper left corner of the area to
+ *!   compare, the match is not calculated. The avoided parts
  *!   are drawn in the color 0,100,0.
  *!
  *! @returns
@@ -198,7 +231,7 @@ static inline int my_abs(int a) { return (a<0)?-a:a; }
  *!   output in later versions
  *!
  *! @seealso
- *!   @[phasev], @[phaseh]
+ *!   @[phasev], @[phaseh], @[find_max]
  */
 
 
@@ -246,6 +279,20 @@ static inline int my_abs(int a) { return (a<0)?-a:a; }
  *!    Stina4[3]*=215;
  *!    string foo=Stina->make_ascii(@@Stina4,40,4,8);
  *! @}
+ *!
+ *! @param orient1
+ *! @param orient2
+ *! @param orient3
+ *! @param orient4
+ *!   the four images from @[orient4]
+ *!
+ *! @param tlevel
+ *!   The level a direction must exceed, on average in the area of a
+ *!   character, to be drawn. Default is 40.
+ *!
+ *! @param xsize
+ *! @param ysize
+ *!   Size in pixels of the area for each character. Default is 5 and 8.
  *!
  *! @returns
  *!   some nice ASCII art.

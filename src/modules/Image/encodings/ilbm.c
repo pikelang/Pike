@@ -9,7 +9,7 @@
 
 /*! @module ILBM
  *!
- *! This submodule keep the ILBM encode/decode capabilities
+ *! This submodule keeps the ILBM encode/decode capabilities
  *! of the @[Image] module.
  *!
  *! ILBM is a subtype of the Interchange File Format (IFF) used for
@@ -82,9 +82,9 @@ struct BMHD {
 
 /** decoding *****************************************/
 
-/*! @decl array __decode();
+/*! @decl array __decode(string data)
  *!
- *! Decodes an ILBM image structure down to chunks and
+ *! Decodes an ILBM image structure down to chunks:
  *! @pre{
  *! ({int xsize,int ysize,      // 0: size of image drawing area
  *!   string bitmapheader,      // 2: BMHD chunk
@@ -162,8 +162,10 @@ static void image_ilbm___decode(INT32 args)
  *! @pre{
  *! ([
  *!    "image": object image,
- *!
- *!    ... more ...
+ *!    "alpha": object alpha,         // if the image has a mask
+ *!    "palette": object colortable,  // if there is a CMAP chunk
+ *!    "ham": 1,                      // if it is a HAM image
+ *!    "ehb": 1,                      // if it is an Extra Half-Brite image
  *! ])
  *! @}
  *!
@@ -554,10 +556,11 @@ static void image_ilbm__decode(INT32 args)
 
 
 /*! @decl object decode(string data)
- *! @decl object decode(array _decoded)
+ *! @decl object decode(mapping _decoded)
  *! @decl object decode(array __decoded)
  *!
- *! Decodes ILBM data and creates an image object.
+ *! Decodes ILBM data and creates an image object. The data can also be
+ *! the result of @[_decode] or @[__decode].
  *!
  *! @returns
  *!   the decoded image as an image object

@@ -34,7 +34,7 @@ extern struct program *image_program;
 
 /*! @module TIM
  *!
- *! Handle decoding of TIM images.
+ *! Handle encoding and decoding of TIM images.
  *!
  *! TIM is the framebuffer format of the PSX game system.
  *! It is a simple, uncompressed, truecolor or CLUT format
@@ -62,7 +62,7 @@ extern struct program *image_program;
  *!    "alpha":object            - decoded alpha   /
  *!
  *!    "type":"image/x-tim"      - image type
- *!    "xsize":int               - horisontal size in pixels
+ *!    "xsize":int               - horizontal size in pixels
  *!    "ysize":int               - vertical size in pixels
  *!    "attr":int                - texture attributes
  *! @}
@@ -401,6 +401,20 @@ void image_tim_f__decode(INT32 args)
    img_tim_decode(args,0);
 }
 
+/*! @decl string encode(Image.Image image, void|int(2..3) mode)
+ *!
+ *! Encodes a TIM image.
+ *!
+ *! @param mode
+ *!   Pixel format:
+ *!   @int
+ *!     @value 2
+ *!       15 bit color (default). Black pixels get the transparency bit
+ *!       set, which makes them black instead of transparent.
+ *!     @value 3
+ *!       24 bit color.
+ *!   @endint
+ */
 static void image_tim_f_encode(INT32 args)
 {
   struct image *img = NULL;

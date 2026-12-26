@@ -37,6 +37,8 @@ extern struct program *image_program;
  *! Bitmap and with file extension .wbmp) is a monochrome graphics
  *! file format that was optimized for the extremely low-end mobile
  *! computing devices that were common in the early days of the mobile web.
+ *!
+ *! The module is also available as @tt{Image.WBF@}.
  */
 
 struct buffer
@@ -312,7 +314,7 @@ static void image_f_wbf_decode( int args )
  *! Decode the given image
  *! @returns
  *!   @mapping
- *!     @member Image.Image "img"
+ *!     @member Image.Image "image"
  *!     @member string "format"
  *!       The MIME type and encoding for the image, e.g. "image/x-wap.wbmp; type=0".
  *!     @member int "xsize"

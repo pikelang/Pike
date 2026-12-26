@@ -175,48 +175,48 @@
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hue", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dh=Lh apply with alpha, Dsv=Lsv, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dh=Lh apply with alpha, Dsv=Ssv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}saturation@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("saturation", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Ds=Ls apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=Ls apply with alpha, Dhv=Shv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}value@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("value", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dv=Lv apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dv=Lv apply with alpha, Dhs=Shs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}color@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("color", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dhs=Lhs apply with alpha, Dv=Lv, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dhs=Lhs apply with alpha, Dv=Sv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}value_mul@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("value_mul", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dv=Lv*Sv apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dv=Lv*Sv apply with alpha, Dhs=Shs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}darken@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("darken", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dv=min(Lv,Sv) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dv=min(Lv,Sv) apply with alpha, Dhs=Shs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}lighten@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("lighten", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dv=max(Lv,Sv) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dv=max(Lv,Sv) apply with alpha, Dhs=Shs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}saturate@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("saturate", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Ds=max(Ls,Ss) apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=max(Ls,Ss) apply with alpha, Dhv=Shv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}desaturate@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("desaturate", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Ds=min(Ls,Ss) apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=min(Ls,Ss) apply with alpha, Dhv=Shv, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_replace@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
@@ -226,47 +226,47 @@
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_hue", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dh=Lh apply with alpha, Dsv=Lsv, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dh=Lh apply with alpha, Dls=Sls, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_saturation@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_saturation", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Ds=Ls apply with alpha, Dhv=Lhv, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=Ls apply with alpha, Dhl=Shl, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lightness@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_lightness", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dl=Ll apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dl=Ll apply with alpha, Dhs=Shs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_color@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_color", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dhs=Lhs apply with alpha, Dl=Ll, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dhs=Lhs apply with alpha, Dl=Sl, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lightness_mul@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_lightness_mul", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dl=Ll*Sl apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dl=Ll*Sl apply with alpha, Dhs=Shs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_darken@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_darken", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dl=min(Ll,Sl) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dl=min(Ll,Sl) apply with alpha, Dhs=Shs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_lighten@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_lighten", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Dl=max(Ll,Sl) apply with alpha, Dhs=Lhs, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Dl=max(Ll,Sl) apply with alpha, Dhs=Shs, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_saturate@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_saturate", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Ds=max(Ls,Ss) apply with alpha, Dhl=Lhl, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=max(Ls,Ss) apply with alpha, Dhl=Shl, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}hls_desaturate@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
  *!   return compile_file(fix_source_path("layer_modes.pike"))()->
  *!     render("hls_desaturate", load("circle50.pnm"), lena());
- *! @}@xml{</td><td align='left' valign='center'>@}Ds=min(Ls,Ss) apply with alpha, Dhl=Lhl, aD=aS@xml{</td></tr>@}
+ *! @}@xml{</td><td align='left' valign='center'>@}Ds=min(Ls,Ss) apply with alpha, Dhl=Shl, aD=aS@xml{</td></tr>@}
  *! @xml{<tr><td><br/></td></tr>@}
  *! @xml{<tr><td align='left' colspan='2'><b>@}dissolve@xml{</b></td></tr>@}
  *! @xml{<tr><td align='right'>@}@illustration{
@@ -1050,10 +1050,10 @@ static void exit_layer(struct object *UNUSED(dummy))
 }
 
 /*! @decl object set_image()
- *! @decl object set_image(object(Image.Image)|int(0..0) image)
- *! @decl object set_image(object(Image.Image)|int(0..0) image,object(Image.Image)|int(0..0) alpha_channel)
- *! @decl object|int(0) image()
- *! @decl object|int(0) alpha()
+ *! @decl object set_image(Image.Image|zero image)
+ *! @decl object set_image(Image.Image|zero image, Image.Image|zero alpha_channel)
+ *! @decl Image.Image|zero image()
+ *! @decl Image.Image|zero alpha()
  *!
  *! Set/change/get image and alpha channel for the layer.
  *! Omit an argument or pass 0 to clear its channel.
@@ -1148,6 +1148,10 @@ static void image_layer_get_misc_value( INT32 args )
  *!
  *! As an example, the XCF and PSD image decoders set the 'name' attribute
  *! to the name the layer had in the source file.
+ *!
+ *! @returns
+ *!   The value. @[get_misc_value] returns @expr{0@} (zero) if
+ *!   @[what] isn't set.
  */
 static void image_layer_set_misc_value( INT32 args )
 {
@@ -1211,42 +1215,45 @@ static void image_layer_alpha_value(INT32 args)
  *!
  *! Set/get layer mode. Mode is one of these:
  *!
- *! "normal",
- *! "add",
- *! "subtract",
- *! "multiply",
- *! "divide",
+ *! "normal", "add", "subtract", "multiply", "divide", "negdivide",
  *! "modulo",
- *! "invsubtract",
- *! "invdivide",
- *! "invmodulo",
- *! "difference",
- *! "max",
- *! "min",
- *! "bitwise_and",
- *! "bitwise_or",
- *! "bitwise_xor",
  *!
- *! "replace",
- *! "red",
- *! "green",
- *! "blue",
+ *! "invsubtract", "invdivide", "invmodulo",
  *!
- *! "replace_hsv",
- *! "hue",
- *! "saturation",
- *! "value",
- *! "color",
+ *! "imultiply", "idivide", "invidivide",
  *!
- *! "darken",
- *! "lighten",
+ *! "difference", "max", "min",
  *!
- *! "dissolve",
- *! "behind",
- *! "erase",
+ *! "bitwise_and", "bitwise_or", "bitwise_xor",
+ *!
+ *! "replace", "red", "green", "blue",
+ *!
+ *! "hardlight",
+ *!
+ *! "replace_hsv", "hue", "saturation", "value", "color", "value_mul",
+ *! "darken", "lighten", "saturate", "desaturate",
+ *!
+ *! "hls_replace", "hls_hue", "hls_saturation", "hls_lightness",
+ *! "hls_color", "hls_lightness_mul", "hls_darken", "hls_lighten",
+ *! "hls_saturate", "hls_desaturate",
+ *!
+ *! "dissolve", "behind", "erase",
+ *!
+ *! "screen", "overlay", "burn_alpha",
+ *!
+ *! "equal", "not_equal", "less", "more", "less_or_equal",
+ *! "more_or_equal",
+ *!
+ *! "logic_equal", "logic_not_equal", "logic_strict_less",
+ *! "logic_strict_more", "logic_strict_less_equal",
+ *! "logic_strict_more_equal"
  *!
  *! @[available_modes]() simply gives an array
- *! containing the names of these modes.
+ *! containing the names of these modes. They are described in the
+ *! documentation of the @[Image.Layer] class.
+ *!
+ *! @seealso
+ *!   @[descriptions]
  */
 
 static void image_layer_set_mode(INT32 args)
@@ -1300,7 +1307,8 @@ static void image_layer_available_modes(INT32 args)
 
 /*! @decl array(string) descriptions()
  *!
- *! Layer descriptions
+ *! Gives a short description of each layer mode, in the same order as
+ *! @[available_modes].
  */
 static void image_layer_descriptions(INT32 args)
 {
@@ -1313,14 +1321,21 @@ static void image_layer_descriptions(INT32 args)
    f_aggregate(LAYER_MODES);
 }
 
-/*! @decl object set_fill(Color color)
- *! @decl object set_fill(Color color,Color alpha)
- *! @decl object fill()
- *! @decl object fill_alpha()
+/*! @decl object set_fill(Image.Color.Color|zero color)
+ *! @decl object set_fill(Image.Color.Color|zero color, Image.Color.Color|zero alpha)
+ *! @decl Image.Color.Color fill()
+ *! @decl Image.Color.Color fill_alpha()
  *!
  *! Set/query fill color and alpha, ie the color used "outside" the
  *! image. This is mostly useful if you want to "frame"
  *! a layer.
+ *!
+ *! @param color
+ *!   The fill color. @expr{0@} (zero) means black.
+ *!
+ *! @param alpha
+ *!   The fill alpha. White, ie fully opaque, if left out or
+ *!   @expr{0@} (zero).
  */
 
 static void image_layer_set_fill(INT32 args)
@@ -1432,7 +1447,7 @@ static void image_layer_ysize(INT32 args)
  *!
  *! Set/query @i{tiled@} flag. If set, the
  *! image and alpha channel will be tiled rather
- *! then framed by the @[fill] values.
+ *! than framed by the @[fill] values.
  */
 
 static void image_layer_set_tiled(INT32 args)
@@ -1451,13 +1466,12 @@ static void image_layer_tiled(INT32 args)
    push_int(THIS->tiled);
 }
 
-/*! @decl void create(object image,object alpha,string mode)
+/*! @decl void create()
+ *! @decl void create(Image.Image image, void|Image.Image alpha, void|string mode)
  *! @decl void create(mapping info)
- *! @decl void create()
- *! @decl void create(int xsize,int ysize,object color)
- *! @decl void create(object color)
+ *! @decl void create(int xsize, int ysize, void|Image.Color.Color color, void|Image.Color.Color alpha_color)
  *!
- *! The Layer construct either three arguments,
+ *! The Layer constructor takes either up to three arguments,
  *! the image object, alpha channel and mode, or
  *! a mapping with optional elements:
  *! @pre{
@@ -1489,14 +1503,12 @@ static void image_layer_tiled(INT32 args)
  *!
  *! "tiled":int(0|1),
  *!         // select tiling; if 1, the image
- *!         // will be tiled. deafult: 0, off
+ *!         // will be tiled. default: 0, off
  *! @}
- *! The layer can also be created "empty",
- *! either giving a size and color -
- *! this will give a filled opaque square,
- *! or a color, which will set the "fill"
- *! values and fill the whole layer with an
- *! opaque color.
+ *! The layer can also be created from a size and, optionally, a color
+ *! and an alpha color. This gives a filled square, which by default is
+ *! black and opaque. Use @[set_fill] to fill the whole layer with a
+ *! color.
  *!
  *! All values can be modified after object creation.
  *!
@@ -1602,20 +1614,41 @@ static void image_layer_create(INT32 args)
 
 /*** layer object *****************************************/
 
-/*! @decl mapping(string:mixed)|string cast()
+/*! @decl mapping(string:mixed)|string cast(string to)
  *!
- *! ([ "xsize":int,
- *! "ysize":int,
- *! "image":image,
- *! "alpha":image,
- *! "xoffset":int,
- *! "yoffset":int,
- *! "alpha_value":float,
- *! "fill":image,
- *! "fill_alpha":image
- *! "tiled":int,
- *! "mode":string
- *! ])
+ *! Cast the layer to another data type.
+ *!
+ *! @param to
+ *!   One of
+ *!   @string
+ *!     @value "mapping"
+ *!       Gives a mapping with the state of the layer. It can be
+ *!       given to @[create] to make an equal layer:
+ *!       @mapping
+ *!         @member int "xsize"
+ *!         @member int "ysize"
+ *!           The size of the layer.
+ *!         @member Image.Image|zero "image"
+ *!         @member Image.Image|zero "alpha"
+ *!           The image and the alpha channel.
+ *!         @member int "xoffset"
+ *!         @member int "yoffset"
+ *!           The offset of the layer.
+ *!         @member float "alpha_value"
+ *!           The general alpha value.
+ *!         @member Image.Color.Color "fill"
+ *!         @member Image.Color.Color "fill_alpha"
+ *!           The fill color and fill alpha.
+ *!         @member int(0..1) "tiled"
+ *!           The tiled flag.
+ *!         @member string "mode"
+ *!           The layer mode.
+ *!       @endmapping
+ *!     @value "string"
+ *!       Gives the pixels as a string with four characters, red, green,
+ *!       blue and alpha, for each pixel. The alpha is taken from the
+ *!       red channel of the alpha image.
+ *!   @endstring
  */
 static void image_layer_cast(INT32 args)
 {
@@ -3263,7 +3296,7 @@ static void image_layer_clone(INT32 args)
  *!
  *! Crops this layer at this offset and size.
  *! Offset is not relative the layer offset, so this
- *! can be used to crop a number of layers simuntaneously.
+ *! can be used to crop a number of layers simultaneously.
  *!
  *! The @[fill] values are used if the layer is
  *! enlarged.
@@ -3366,12 +3399,12 @@ static void image_layer_crop(INT32 args)
  *! @decl array(int) find_autocrop()
  *! @decl array(int) find_autocrop(int(0..1) left,int(0..1) right,int(0..1) top,int(0..1) bottom)
  *!
- *! This crops (of finds) a suitable crop, non-destructive crop.
- *! The layer alpha channel is checked, and edges that is
- *! transparent is removed.
+ *! This makes (or finds) a suitable, non-destructive crop.
+ *! The layer alpha channel is checked, and edges that are
+ *! transparent are removed.
  *!
- *! (What really happens is that the image and alpha channel is checked,
- *! and edges equal the fill setup is cropped away.)
+ *! (What really happens is that the image and alpha channel are checked,
+ *! and edges equal to the fill setup are cropped away.)
  *!
  *! @[find_autocrop]() returns an array of xoff,yoff,xsize,ysize,
  *! which can be fed to @[crop]().
@@ -3380,7 +3413,7 @@ static void image_layer_crop(INT32 args)
  *!   A tiled image will not be cropped at all.
  *!
  *!   @tt{left@}...@tt{bottom@} arguments can be used
- *!   to tell what sides cropping are ok on.
+ *!   to tell what sides cropping is ok on.
  *!
  *! @seealso
  *!   @[crop], @[Image.Image->autocrop]

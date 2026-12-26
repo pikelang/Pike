@@ -57,7 +57,7 @@ extern struct program *image_program;
  *!    "alpha":object            - decoded alpha   /
  *!
  *!    "type":"image/x-pvr"      - image type
- *!    "xsize":int               - horisontal size in pixels
+ *!    "xsize":int               - horizontal size in pixels
  *!    "ysize":int               - vertical size in pixels
  *!    "attr":int                - texture attributes
  *!    "global_index":int        - global index (if present)

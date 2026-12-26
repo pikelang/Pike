@@ -101,9 +101,9 @@ extern struct program *image_program;
 
 /*! @decl object `-(object operand)
  *! @decl object `-(array(int) color)
- *! @decl object `-(int value)
+ *! @decl object `-(int|float value)
  *!
- *! makes a new image out of the difference
+ *! makes a new image out of the (absolute) difference
  *!
  *! @param operand
  *!   the other image to compare with;
@@ -115,6 +115,7 @@ extern struct program *image_program;
  *!
  *! @param value
  *!   equal to ({value,value,value}).
+ *!   A float is multiplied with 255 first.
  *!
  *! @returns
  *!   the new image object
@@ -148,7 +149,7 @@ STANDARD_OPERATOR_HEADER("`-")
 
 /*! @decl object `+(object operand)
  *! @decl object `+(array(int) color)
- *! @decl object `+(int value)
+ *! @decl object `+(int|float value)
  *!
  *! adds two images; values are truncated at 255.
  *!
@@ -161,6 +162,7 @@ STANDARD_OPERATOR_HEADER("`-")
  *!
  *! @param value
  *!   equal to ({value,value,value}).
+ *!   A float is multiplied with 255 first.
  *!
  *! @returns
  *!   the new image object
@@ -252,6 +254,7 @@ STANDARD_OPERATOR_HEADER("`+")
  *!
  *! @param value
  *!   equal to ({value,value,value}).
+ *!   A float is multiplied with 255 first.
  *!
  *! @returns
  *!   the new image object
@@ -332,10 +335,10 @@ STANDARD_OPERATOR_HEADER("`*")
 
 /*! @decl object `/(object operand)
  *! @decl object `/(Color color)
- *! @decl object `/(int value)
+ *! @decl object `/(int|float value)
  *! @decl object `%(object operand)
  *! @decl object `%(Color color)
- *! @decl object `%(int value)
+ *! @decl object `%(int|float value)
  *!
  *! Divides pixel values and creates a new image from the result or
  *! the rest.
@@ -349,15 +352,21 @@ STANDARD_OPERATOR_HEADER("`*")
  *!   if specified as color or value, it will act as a whole
  *!   image of that color (or value).
  *!
+ *!   For `% a float is multiplied with 255 first.
+ *!
  *! @returns
  *!   the new image object
  *!
  *! @note
  *!   For the object and Color overloads, divide is really not a/b
- *!   but a/((b+1)/255). The int/float value overload of `/ instead
+ *!   but a/((b+1)/255). The int|float value overload of `/ instead
  *!   divides by multiplying with the reciprocal (a*(1.0/b)), and does
  *!   not have this quantization.
- *!   It isn't possible to do a modulo 256 either. (why?)
+ *!   Division with the integer or float zero throws an error.
+ *!
+ *!   It isn't possible to do a modulo 256 with an image or a color,
+ *!   since their values are at most 255. Modulo zero is treated as
+ *!   modulo 1, ie gives 0.
  *!
  *! @seealso
  *!   @[`-], @[`+], @[`|], @[`&], @[`*], @[Image.Layer]
@@ -435,7 +444,7 @@ void image_operator_divide(INT32 args)
 
 /*! @decl object `|(object operand)
  *! @decl object `|(array(int) color)
- *! @decl object `|(int value)
+ *! @decl object `|(int|float value)
  *!
  *! makes a new image out of the maximum pixels values
  *!
@@ -449,6 +458,7 @@ void image_operator_divide(INT32 args)
  *!
  *! @param value
  *!   equal to ({value,value,value}).
+ *!   A float is multiplied with 255 first.
  *!
  *! @returns
  *!   the new image object
@@ -482,7 +492,7 @@ STANDARD_OPERATOR_HEADER("`| 'maximum'")
 
 /*! @decl object `&(object operand)
  *! @decl object `&(array(int) color)
- *! @decl object `&(int value)
+ *! @decl object `&(int|float value)
  *!
  *! makes a new image out of the minimum pixels values
  *!
@@ -496,6 +506,7 @@ STANDARD_OPERATOR_HEADER("`| 'maximum'")
  *!
  *! @param value
  *!   equal to ({value,value,value}).
+ *!   A float is multiplied with 255 first.
  *!
  *! @returns
  *!   the new image object
@@ -540,7 +551,7 @@ STANDARD_OPERATOR_HEADER("`& 'minimum'")
  *!
  *! Compares an image with another image or a color.
  *!
- *! Comparision is strict and on pixel-by-pixel basis.
+ *! Comparison is strict and on pixel-by-pixel basis.
  *! (Means if not all pixel r,g,b values are
  *! correct compared with the corresponding
  *! pixel values, 0 is returned.)
@@ -569,6 +580,9 @@ STANDARD_OPERATOR_HEADER("`& 'minimum'")
  *!   a>=b and a<=b between objects is equal to !(a<b) and !(a>b),
  *!   which may not be what you want (since both < and > can return
  *!   false, comparing the same images).
+ *!
+ *!   A color object can't be used here: `== is always false, and `<
+ *!   and `> throw an error.
  *!
  *! @seealso
  *!   @[`-], @[`+], @[`|], @[`*], @[`&]
@@ -831,12 +845,12 @@ void image_operator_greater(INT32 args)
  *! @note
  *!   sum() values can wrap! Most systems only have 31 bits
  *!   available for positive integers. (Meaning, be careful
- *!   with images that have more than 8425104 pixels.)
+ *!   with images that have more than 8421504 pixels.)
  *!
  *!   average() and sumf() may also wrap, but on a line basis.
  *!   (Meaning, be careful with images that are wider
- *!   than 8425104 pixels.) These functions may have a precision
- *!   problem instead, during to limits in the 'double' C type and/or
+ *!   than 8421504 pixels.) These functions may have a precision
+ *!   problem instead, due to limits in the 'double' C type and/or
  *!   'float' Pike type.
  */
 

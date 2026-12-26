@@ -39,7 +39,7 @@ extern struct program *image_program;
 /*! @module Image
  */
 
-/*! @class _PSD
+/*! @module _PSD
  *!
  *!   Support for the Adobe Photoshop PSD file format.
  *!
@@ -389,6 +389,11 @@ static void f_decode_packbits_encoded(INT32 args)
 
 /*! @decl Image.Image ___decode_image_channel(int width, int height, @
  *!                                           string(8bit) source)
+ *!
+ *! Decodes the data of one channel of a layer to a grey image.
+ *!
+ *! @param source
+ *!   The channel data, starting with the 16 bit compression type.
  */
 static void f_decode_image_channel( INT32 args )
 {
@@ -427,6 +432,24 @@ static void f_decode_image_channel( INT32 args )
  *!                                        int d, int m, @
  *!                                        int c, string(8bit) s, @
  *!                                        string(8bit) ct)
+ *!
+ *! Decodes the data of the merged image.
+ *!
+ *! @param d
+ *!   Number of channels.
+ *!
+ *! @param m
+ *!   Color mode, ie one of the constants @[Bitmap], @[Greyscale] etc.
+ *!
+ *! @param c
+ *!   Compression type.
+ *!
+ *! @param s
+ *!   Image data.
+ *!
+ *! @param ct
+ *!   Palette with 256 red, 256 green and 256 blue values. An empty
+ *!   string if there is none.
  */
 static void f_decode_image_data( INT32 args )
 {
@@ -765,6 +788,11 @@ static void decode_resources( struct buffer *b )
 }
 
 /*! @decl mapping ___decode(string(8bit) psd_data)
+ *!
+ *! Splits a PSD file into its parts, without decoding the images.
+ *!
+ *! @seealso
+ *!   @[Image.PSD.__decode]
  */
 static void image_f_psd___decode( INT32 args )
 {
@@ -796,6 +824,12 @@ static void image_f_psd___decode( INT32 args )
 }
 
 /*! @decl void __apply_cmap(Image.Image io, string(8bit) cmap)
+ *!
+ *! Replaces the color indices in a grey image with the colors in a
+ *! palette. The image is modified.
+ *!
+ *! @param cmap
+ *!   Palette with 256 red, 256 green and 256 blue values.
  */
 static void f_apply_cmap( INT32 args )
 {
@@ -830,52 +864,46 @@ void init_image_psd(void)
   ADD_FUNCTION( "___decode_image_data", f_decode_image_data,tFunction,0);
   ADD_FUNCTION( "__apply_cmap", f_apply_cmap, tFunc(tObj tStr,tVoid), 0);
 
-  /*! @decl constant int Bitmap
+  /*! @decl constant Bitmap
+   *! @decl constant Greyscale
+   *! @decl constant Indexed
+   *! @decl constant RGB
+   *! @decl constant CMYK
+   *! @decl constant Multichannel
+   *! @decl constant Duotone
+   *! @decl constant Lab
+   *!
+   *! The color modes.
    */
   add_integer_constant("Bitmap" , Bitmap, 0 );
 
-  /*! @decl constant int Greyscale
-   */
   add_integer_constant("Greyscale" , Greyscale, 0 );
 
-  /*! @decl constant int Indexed
-   */
   add_integer_constant("Indexed" , Indexed, 0 );
 
-  /*! @decl constant int RGB
-   */
   add_integer_constant("RGB" , RGB, 0 );
 
-  /*! @decl constant int CMYK
-   */
   add_integer_constant("CMYK" , CMYK, 0 );
 
-  /*! @decl constant int Multichannel
-   */
   add_integer_constant("Multichannel" , Multichannel, 0 );
 
-  /*! @decl constant int Duotone
-   */
   add_integer_constant("Duotone" , Duotone, 0 );
 
-  /*! @decl constant int Lab
-   */
   add_integer_constant("Lab" , Lab, 0 );
 
-  /*! @decl constant int LAYER_FLAG_PRESERVE_TRANSPARENCY
+  /*! @decl constant LAYER_FLAG_PRESERVE_TRANSPARENCY
+   *! @decl constant LAYER_FLAG_INVISIBLE
+   *! @decl constant LAYER_FLAG_BIT4
+   *! @decl constant LAYER_FLAG_NOPIX
+   *!
+   *! Bits in the flags of a layer.
    */
   add_integer_constant("LAYER_FLAG_PRESERVE_TRANSPARENCY", 0x01, 0 );
 
-  /*! @decl constant int LAYER_FLAG_INVISIBLE
-   */
   add_integer_constant("LAYER_FLAG_INVISIBLE", 0x02, 0 );
 
-  /*! @decl constant int LAYER_FLAG_BIT4
-   */
   add_integer_constant("LAYER_FLAG_BIT4", 0x04, 0 );
 
-  /*! @decl constant int LAYER_FLAG_NOPIX
-   */
   add_integer_constant("LAYER_FLAG_NOPIX", 0x08, 0 );
 
 #define STRING(X) PIKE_CONCAT(s_, X) = \
@@ -892,7 +920,7 @@ void exit_image_psd(void)
 #undef STRING
 }
 
-/*! @endclass
+/*! @endmodule
  */
 
 /*! @endmodule

@@ -362,7 +362,8 @@ void image_pcx_decode( INT32 args )
 
 /*! @decl mapping _decode(string data)
  *!
- *! Decodes a PCX image to a mapping.
+ *! Decodes a PCX image to a mapping, with the image as
+ *! @expr{"image"@}.
  *!
  *! @note
  *!   Throws upon error in data.
@@ -384,7 +385,7 @@ static struct pike_string *opt_raw,  *opt_dpy,  *opt_xdpy,  *opt_colortable,
  *! @decl string _encode(object image)
  *! @decl string _encode(object image, mapping options)
  *!
- *! Encodes a PCX image.  The _encode and the encode functions are identical
+ *! Encodes a PCX image.  The _encode and the encode functions are identical.
  *!
  *! The @tt{options@} argument may be a mapping
  *! containing zero or more encoding options:
@@ -396,10 +397,14 @@ static struct pike_string *opt_raw,  *opt_dpy,  *opt_xdpy,  *opt_colortable,
  *!     "dpy":int
  *!     "xdpy":int
  *!     "ydpy":int
- *!         Image resolution (in pixels/inch, integer numbers)
+ *!         Image resolution (in pixels/inch, integer numbers).
+ *!         "dpy" sets both directions. Default is 150
  *!     "xoffset":int
  *!     "yoffset":int
  *!         Image offset (not used by most programs, but gimp uses it)
+ *!     "colortable":colortable object
+ *!         Encode the image with this palette, 8 bits per pixel.
+ *!         Default is a 24 bit truecolor image
  *! @}
  */
 

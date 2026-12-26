@@ -206,8 +206,6 @@ static void image_png__chunk(INT32 args)
  *!
  *! @note
  *!   Please read about the PNG file format.
- *!   Support for decoding cHRM, gAMA, sBIT, hIST, pHYs, tIME,
- *!   tEXt and zTXt chunks are missing.
  */
 
 static void image_png___decode(INT32 args)
@@ -300,7 +298,7 @@ static void image_png___decode(INT32 args)
  *!
  *! @param options
  *!    @mapping
- *!      @member string|array|Image.Colortable "colortable"
+ *!      @member string|array|Image.Colortable "palette"
  *!        A replacement color table to be used instead of the one
  *!        in the PNG file, if any.
  *!    @endmapping
@@ -330,7 +328,46 @@ static void image_png___decode(INT32 args)
  *!       the RGB values.
  *!     @member Image.Image "alpha"
  *!       The alpha channel, if any.
+ *!     @member Image.Colortable "palette"
+ *!       The palette, if the image uses one.
+ *!     @member Image.Colortable "spalette"
+ *!       Suggested palette, if there is one in an image that doesn't
+ *!       use a palette.
+ *!     @member float "gamma"
+ *!       Image gamma, from the gAMA chunk.
+ *!     @member array(float) "chroma"
+ *!       The eight chromaticity values, from the cHRM chunk: x and y
+ *!       for the white point, red, green and blue.
+ *!     @member array(int) "sbit"
+ *!       The number of significant bits in each channel, from the sBIT
+ *!       chunk.
+ *!     @member array(int) "physical"
+ *!       Pixel dimensions, from the pHYs chunk.
+ *!       @array
+ *!         @elem int(0..1) unit
+ *!           1 if the unit is the meter, 0 if unknown.
+ *!         @elem int x
+ *!           Pixels per unit, horizontally.
+ *!         @elem int y
+ *!           Pixels per unit, vertically.
+ *!       @endarray
+ *!     @member array(int) "offset"
+ *!       Image position, from the oFFs chunk.
+ *!       @array
+ *!         @elem int(0..1) unit
+ *!           1 if the unit is the micrometer, 0 if it is the pixel.
+ *!         @elem int x
+ *!           Horizontal position.
+ *!         @elem int y
+ *!           Vertical position.
+ *!       @endarray
+ *!     @member array(int) "time"
+ *!       The time of the last modification, from the tIME chunk: year,
+ *!       month, day, hour, minute and second.
  *!   @endmapping
+ *!
+ *!   The first chunk of any other type, such as tEXt, zTXt and hIST,
+ *!   is included undecoded, with the chunk type as index.
  *!
  *! @throws
  *!   Throws an error if the image data is erroneous.
@@ -1602,7 +1639,7 @@ static void img_png_decode(INT32 args, int mode)
  *!   @endmapping
  *!
  *! @seealso
- *!   @[__decode]
+ *!   @[decode], @[_decode]
  *!
  *! @note
  *!	Please read some about PNG files.
@@ -1862,7 +1899,8 @@ static void image_png__decode(INT32 args)
 }
 
 /*! @decl mapping decode_header(string data)
- *!   Decodes only the PNG headers.
+ *!   Decodes only the PNG headers. The result is the same as from
+ *!   @[_decode], but without the images.
  *! @seealso
  *!   @[_decode]
  */
@@ -1875,7 +1913,7 @@ static void image_png_decode_header(INT32 args)
 /*! @decl Image.Image decode(string data)
  *! @decl Image.Image decode(string data, mapping(string:mixed) options)
  *!   Decodes a PNG image. The @[options] mapping is the
- *!   as for @[_decode].
+ *!   same as for @[_decode].
  *!
  *! @throws
  *!   Throws upon error in data.
@@ -1895,6 +1933,7 @@ static void image_png_decode(INT32 args)
  *!     void|mapping(string:mixed) options)
  *!   Decodes the alpha channel in a PNG file. The
  *!   @[options] mapping is the same as for @[_decode].
+ *!   A white image is returned if there is no alpha channel.
  *!
  *! @throws
  *!   Throws upon error in data.

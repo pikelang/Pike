@@ -57,7 +57,7 @@ extern const unsigned char image_default_font[];
  *!            22   char colortablep;        Colortable format
  *!            23   char kerningtablep;      Kerning table format
  *!
- *!            24   int offsets[numchars];   pointers into the data, realative to &cookie.
+ *!            24   int offsets[numchars];   pointers into the data, relative to &cookie.
  *!            	    [colortable]
  *!            	    [kerningtable]
  *!
@@ -480,9 +480,15 @@ void font_load(INT32 args)
   return;
 }
 
-/*! @decl void create(string filename)
+/*! @decl void create(void|string filename)
  *!  Loads a font file to this font object.
  *!  Similar to @[load()].
+ *!
+ *!  The built-in default font is used if no @[filename] is given.
+ *!
+ *! @note
+ *!  No error is thrown if the file can't be loaded. The font object is
+ *!  then empty, and @[write()] will throw an error.
  */
 
 void font_create(INT32 args)
@@ -495,6 +501,9 @@ void font_create(INT32 args)
  *!  Writes some text; thus creating an image object
  *!  that can be used as mask or as a complete picture.
  *!  One or more text lines may be provided.
+ *!
+ *!  The lines are aligned according to the latest call of @[left],
+ *!  @[center] or @[right].
  *!
  *! @seealso
  *!   @[text_extents], @[load], @[Image.Image->paste_mask], @[Image.Image->paste_alpha_color]
@@ -707,10 +716,13 @@ void font_height(INT32 args)
 
 
 /*! @decl array(int) text_extents(string text, string ... more_text_lines)
+ *! @decl array(int) extents(string text, string ... more_text_lines)
  *!  Calculate extents of a text-image,
  *!  that would be created by calling @[write]
  *!  with the same arguments. One or more lines
  *!  of text may be provided.
+ *!
+ *!  @[extents] is an alias for @[text_extents].
  *!
  *! @returns
  *!   @array
@@ -792,12 +804,13 @@ void font_text_extents(INT32 args)
 }
 
 
-/*! @decl void set_xspacing_scale(float scale)
- *! @decl void set_yspacing_scale(float scale)
+/*! @decl void set_x_spacing(float scale)
+ *! @decl void set_y_spacing(float scale)
  *!
- *!  Set spacing scale to write characters closer
- *!  or more far away. This does not change scale
- *!  of character, only the space between them.
+ *!  Set the spacing scale, to write characters (@[set_x_spacing])
+ *!  or lines (@[set_y_spacing]) closer together or further apart.
+ *!  This does not change the scale of the characters, only the space
+ *!  between them. The default is @expr{1.0@}.
  */
 
 void font_set_xspacing_scale(INT32 args)
@@ -843,8 +856,11 @@ void font_baseline(INT32 args)
 
 /*! @decl void center()
  *!
- *! @fixme
- *!   Document this function.
+ *! Center the lines when @[write] is called with more than one line of
+ *! text.
+ *!
+ *! @seealso
+ *!   @[left], @[right], @[write]
  */
 
 void font_set_center(INT32 UNUSED(args))
@@ -854,8 +870,11 @@ void font_set_center(INT32 UNUSED(args))
 
 /*! @decl void right()
  *!
- *! @fixme
- *!   Document this function.
+ *! Align the lines to the right when @[write] is called with more than one line of
+ *! text.
+ *!
+ *! @seealso
+ *!   @[left], @[center], @[write]
  */
 
 void font_set_right(INT32 UNUSED(args))
@@ -865,8 +884,11 @@ void font_set_right(INT32 UNUSED(args))
 
 /*! @decl void left()
  *!
- *! @fixme
- *!   Document this function.
+ *! Align the lines to the left when @[write] is called with more than one line of
+ *! text. This is the default.
+ *!
+ *! @seealso
+ *!   @[center], @[right], @[write]
  */
 
 void font_set_left(INT32 UNUSED(args))
