@@ -7,7 +7,7 @@
 /* #define AAP_DEBUG 1 */
 #define CACHE_HTABLE_SIZE 40951
 
-#if !defined(__NT__) && !defined(__WIN32__)
+#ifdef HAVE_POLL
 #define HAVE_TIMEOUTS
 #endif
 

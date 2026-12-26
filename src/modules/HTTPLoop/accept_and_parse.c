@@ -70,6 +70,7 @@
 #include "pike_threads.h"
 #include "builtin_functions.h"
 #include "pike_search.h"
+#include "pike_rusage.h"
 
 #ifdef _REENTRANT
 #include <errno.h>
@@ -82,6 +83,11 @@
 #ifdef HAVE_ARPA_INET_H
 #include <arpa/inet.h>
 #endif
+#ifdef HAVE_POLL_H
+#include <poll.h>
+#elif defined(HAVE_SYS_POLL_H)
+#include <sys/poll.h>
+#endif
 
 #include "pike_netlib.h"
 #include "accept_and_parse.h"
@@ -89,7 +95,6 @@
 #include "cache.h"
 #include "requestobject.h"
 #include "util.h"
-#include "timeout.h"
 
 #endif /* _REENTRANT */
 
@@ -468,12 +473,39 @@ static int parse(struct args *arg)
   return 1;
 }
 
+#ifdef HAVE_TIMEOUTS
+/* Wait until there is something to read, or the connection is closed.
+ * Returns false at the deadline, which is in get_real_time() units. */
+static int wait_for_data(int fd, cpu_time_t deadline)
+{
+  while(1)
+  {
+    struct pollfd pfd;
+    cpu_time_t ms;
+    int res;
+
+    /* Round up, to not wake up just before the deadline. */
+    ms = (deadline - get_real_time() + CPU_TIME_TICKS/1000 - 1) /
+      (CPU_TIME_TICKS/1000);
+    if(ms <= 0) return 0;
+
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    res = poll(&pfd, 1, (int)MINIMUM(ms, INT_MAX));
+    if(res > 0) return 1;
+    /* Let the read report any real error. */
+    if(res < 0 && errno != EINTR) return 1;
+  }
+}
+#endif /* HAVE_TIMEOUTS */
+
 void aap_handle_connection(struct args *arg)
 {
   char *buffer, *p, *tmp;
   ptrdiff_t pos, buffer_len;
 #ifdef HAVE_TIMEOUTS
-  int *timeout = NULL;
+  cpu_time_t deadline = 0;
 #endif
  start:
   pos=0;
@@ -507,26 +539,27 @@ void aap_handle_connection(struct args *arg)
   }
 
 #ifdef HAVE_TIMEOUTS
-  if( arg->timeout )
-    timeout = aap_add_timeout_thr(th_self(), arg->timeout);
-  while( !timeout  || !(*timeout) )
-#else
-  while(1)
+  if(arg->timeout)
+    deadline = get_real_time() + arg->timeout * (cpu_time_t)CPU_TIME_TICKS;
 #endif /* HAVE_TIMEOUTS */
+  while(1)
   {
-    ptrdiff_t data_read = fd_read(arg->fd, p, buffer_len-pos);
+    ptrdiff_t data_read;
+#ifdef HAVE_TIMEOUTS
+    if(arg->timeout && !wait_for_data(arg->fd, deadline))
+    {
+      DWERROR("AAP: Timeout.\n");
+      arg->res.data = buffer;
+      free_args( arg );
+      return;
+    }
+#endif /* HAVE_TIMEOUTS */
+    data_read = fd_read(arg->fd, p, buffer_len-pos);
     if(data_read <= 0)
     {
       DWERROR("AAP: Read error/eof.\n");
       arg->res.data = buffer;
       free_args( arg );
-#ifdef HAVE_TIMEOUTS
-      if( timeout )
-      {
-        aap_remove_timeout_thr( timeout );
-        timeout=NULL;
-      }
-#endif
       return;
     }
     pos += data_read;
@@ -547,23 +580,9 @@ void aap_handle_connection(struct args *arg)
 
   arg->res.data = buffer;
   failed( arg );
-#ifdef HAVE_TIMEOUTS
-  if( timeout )
-  {
-    aap_remove_timeout_thr( timeout );
-    timeout=NULL;
-  }
-#endif
   return;
 
  ok:
-#ifdef HAVE_TIMEOUTS
-  if (timeout)
-  {
-    aap_remove_timeout_thr( timeout );
-    timeout=NULL;
-  }
-#endif /* HAVE_TIMEOUTS */
   arg->res.body_start = (tmp+4)-buffer;
   arg->res.data = buffer;
   arg->res.data_len = pos;
@@ -593,28 +612,6 @@ void aap_handle_connection(struct args *arg)
     ;
   }
 }
-
-#ifndef HAVE_AND_USE_POLL
-#undef HAVE_POLL
-#endif /* !HAVE_AND_USE_POLL */
-
-#ifdef HAVE_POLL
-#ifdef HAVE_POLL_H
-#include <poll.h>
-#else /* !HAVE_POLL_H */
-#ifdef HAVE_SYS_POLL_H
-#include <sys/poll.h>
-#else  /* !HAVE_SYS_POLL_H */
-/* No <poll.h> or <sys/poll.h> */
-#undef HAVE_POLL
-#endif /* HAVE_SYS_POLL_H */
-#endif /* HAVE_POLL_H */
-
-#ifndef POLLRDBAND
-#define POLLRDBAND	POLLPRI
-#endif /* !POLLRDBAND */
-
-#endif /* HAVE_POLL */
 
 /* Has a reference to the loop. */
 static void low_accept_loop(struct loop *loop)
@@ -1133,10 +1130,6 @@ PIKE_MODULE_INIT
 
   aap_init_cache();
 
-#ifdef HAVE_TIMEOUTS
-  aap_init_timeouts();
-#endif
-
   start_new_program();
   ADD_STORAGE(struct args);
   ADD_FUNCTION("create", f_accept_with_http_parse,
@@ -1219,15 +1212,6 @@ PIKE_MODULE_EXIT
    * accept threads are still going strong.
    */
 
-  /* Tell the handle_timeouts thread to go and die.
-   * It will be dead in ~1s.
-   * We wait at the end of this function to ensure that this time
-   * has passed.
-   */
-#ifdef HAVE_TIMEOUTS
-  aap_exit_timeouts();
-#endif
-
   free_dead_loops();
 
   /* Lock all the global mutexes. This will freeze the accept threads
@@ -1237,8 +1221,7 @@ PIKE_MODULE_EXIT
   mt_lock( &queue_mutex );
   /* Now, in theory, if all threads are stopped, we can free all the data.
    * BUT: There is no way to know _when_ all threads are stopped, they may
-   * be in read() or something similar. Also, the locking of aap_timeout_mutex
-   * above disables the timeout, so they might linger in read() indefinately.
+   * be in read() or something similar, possibly indefinitely.
    * Thus, we cannot free _all_ structures, only the ones that are always
    * protected by mutexes. Most notably, we must leave the main 'log' and
    * 'cache' structures alive. We can, on the other hand, free all data _in_

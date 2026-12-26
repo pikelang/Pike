@@ -559,7 +559,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/HTTPLoop/accept_and_parse.c mixed_indent
 /src/modules/HTTPLoop/log.c mixed_indent
 /src/modules/HTTPLoop/requestobject.c mixed_indent
-/src/modules/HTTPLoop/timeout.c mixed_indent
 /src/modules/HTTPLoop/util.c mixed_indent
 /src/modules/HTTPLoop/wwwserver.pike mixed_indent
 /src/modules/Image/assembly.s mixed_indent

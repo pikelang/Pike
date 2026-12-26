@@ -112,6 +112,35 @@ void run_tests()
       return res;
     });
 
+  // Returns when the server closes the connection.
+  Thread.Thread closed(Stdio.File f, string expected) {
+    int start = gethrtime();
+    return Thread.Thread(lambda() {
+        string res = f->read();
+        float t = (gethrtime() - start) / 1000000.0;
+        f->close();
+        return res == expected && t > 0.9 && t < 8.0 || ({ res, t });
+      });
+  };
+  // The timeout applies to each request, also when there is no data at
+  // all, and to the entire header, not to each part of it.
+  Stdio.File idle = slow->connect();
+  idle->write(simple);
+  Thread.Thread idle_closed = closed(idle, ok_reply);
+  Stdio.File drip = slow->connect();
+  Thread.Thread drip_closed = closed(drip, "");
+  Thread.Thread(lambda() {
+      catch {
+        for (int i = 0; i < 100; i++) {
+          drip->write("x");
+          sleep(0.1);
+        }
+      };
+    });
+  // It doesn't apply to the body.
+  Stdio.File slow_body = slow->connect();
+  slow_body->write("POST / HTTP/1.1\r\nContent-Length: 2\r\n\r\nx");
+
   // An entry that gets stale. Checked last as well.
   Server cached = Server(Request, lambda(object r) {
                                     r->reply_with_cache(ok_reply, 1);
@@ -431,6 +460,14 @@ void run_tests()
        lambda() {
          return slow_time > 0.9 && slow_time < 8.0 || slow_time;
        }, 1);
+
+  test("idle timeout", idle_closed->wait, 1);
+  test("drip timeout", drip_closed->wait, 1);
+  sleep(max(0.0, 2.5 - (gethrtime() - slow_start) / 1000000.0));
+  slow_body->write("x");
+  test("slow body", lambda() { return slow_body->read(sizeof(ok_reply)); },
+       ok_reply);
+  slow_body->close();
 
   // The stale entry.
   sleep(max(0.0, 2.5 - (gethrtime() - slow_start) / 1000000.0));
