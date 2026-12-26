@@ -184,7 +184,8 @@ static void decode_x_url_mixed(char *in, ptrdiff_t l, struct mapping *v,
 	 VAR_MAP_INSERT();
        } else if(rp) {
 	 ptrdiff_t i;
-	 for(i=lamp-1;i<dl;i++) *((*rp)++)=dec[i];
+         /* Include the preceding '&', if any. */
+         for(i=lamp?lamp-1:0;i<dl;i++) *((*rp)++)=dec[i];
        }
        leq = 0;
        lamp = dl+1;
@@ -203,7 +204,7 @@ static void decode_x_url_mixed(char *in, ptrdiff_t l, struct mapping *v,
     VAR_MAP_INSERT();
   } else if(rp) {
     ptrdiff_t i;
-    for(i=lamp-1;i<dl;i++) *((*rp)++)=dec[i];
+    for(i=lamp?lamp-1:0;i<dl;i++) *((*rp)++)=dec[i];
   }
 }
 
