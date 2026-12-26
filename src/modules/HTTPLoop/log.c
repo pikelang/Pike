@@ -163,7 +163,7 @@ void f_aap_log_as_commonlog_to_file(INT32 args)
   FILE *foo;
   static const char *month[] = {
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Oct", "Sep", "Nov", "Dec",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
   };
 
   get_all_args(NULL, args, "%o", &f);
