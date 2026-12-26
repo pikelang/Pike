@@ -14,3 +14,4 @@ ptrdiff_t aap_swrite(int to, char *buf, size_t towrite);
 
 struct args;
 int aap_get_header(struct args *req, char *header, int operation, void *res);
+int aap_keep_alive(struct args *req);

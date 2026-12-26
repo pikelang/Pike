@@ -25,14 +25,14 @@
 #include "accept_and_parse.h"
 #include "cache.h"
 #include "util.h"
-#include "backend.h"
 #include "pike_embed.h"
 
 
-struct cache *first_cache;
+struct cache *first_cache; /* Protected by the interpreter lock. */
 
-static struct pike_string *free_queue[1024];
-static int numtofree;
+/* Strings to be freed by the backend. Protected by tofree_mutex. */
+static struct pike_string **free_queue;
+static size_t numtofree, free_queue_size;
 static PIKE_MUTEX_T tofree_mutex;
 
 static PIKE_MUTEX_T cache_entry_lock;
@@ -69,63 +69,29 @@ struct cache_entry *new_cache_entry( )
   return res;
 }
 
-static void really_free_from_queue(void)
-/* Must have tofree lock and interpreter lock */
+/* Needs the interpreter lock. */
+static void free_from_queue(void)
 {
-  int i;
+  size_t i;
+  mt_lock( &tofree_mutex );
   for( i=0; i<numtofree; i++ )
     free_string( free_queue[i] );
   numtofree=0;
-}
-
-static int ensure_interpreter_lock(void)
-{
-  struct thread_state *thi;
-  int free=0;
-  if( (thi = thread_state_for_id( th_self() )) )
-  {
-    if( thi->swapped ) /* We are swapped out.. */
-    {
-      low_mt_lock_interpreter(); /* Can run even if threads_disabled. */
-      return 1;
-    }
-    return 0; /* we are swapped in */
-  }
-
-  /* we are not a pike thread */
-  if( num_threads == 1 )
-    free=num_threads++;
-  wake_up_backend();
-  low_mt_lock_interpreter();	/* Can run even if threads_disabled. */
-  if( free )
-    num_threads--;
-  return 1;
-}
-
-static void free_from_queue(void)
-{
-  /* We have the interpreter lock here, this is a backend callback */
-  mt_lock( &tofree_mutex );
-  really_free_from_queue();
   mt_unlock( &tofree_mutex );
 }
 
+/* May be called by any thread, with or without the interpreter lock.
+ *
+ * NB: This must not wait for the interpreter lock, since the backend
+ *     has it when it waits for tofree_mutex. */
 void aap_enqueue_string_to_free( struct pike_string *s )
 {
   mt_lock( &tofree_mutex );
-  if( numtofree > 1020 )
+  if( numtofree == free_queue_size )
   {
-    /* This should not happend all that often.
-     * Almost never, actually.
-     *
-     * This only happends if 1020 different cache entries
-     * have to be freed in one backend callback loop.
-     *
-     */
-    int free_interpreter_lock = ensure_interpreter_lock();
-    really_free_from_queue();
-    if( free_interpreter_lock )
-      mt_unlock_interpreter();
+    free_queue_size = free_queue_size ? free_queue_size*2 : 1024;
+    free_queue = xrealloc( free_queue,
+                           free_queue_size * sizeof(struct pike_string *) );
   }
   free_queue[ numtofree++ ] = s;
   mt_unlock( &tofree_mutex );
@@ -138,168 +104,132 @@ static size_t cache_hash(char *s, ptrdiff_t len)
   return (res % CACHE_HTABLE_SIZE)/2;
 } /*                              ^^ OBS! */
 
-static void really_free_cache_entry(struct cache  *c, struct cache_entry *e,
-				    struct cache_entry *prev, size_t b)
+/* The hash table has a reference to each entry in it, and so does each
+ * thread that is sending one. An entry that is removed from the table
+ * is thus kept until it has been sent. */
+
+/* Needs the cache mutex. */
+static void release_cache_entry(struct cache_entry *e)
 {
-#ifdef DEBUG
-  if(d_flag>2)
-  {
-    if(b!=(cache_hash(e->url, e->url_len) +
-	   cache_hash(e->host, e->host_len)))
-      Pike_fatal("Cache entry did not hash to the same spot\n");
-    if(!mt_trylock( & c->mutex ))
-      Pike_fatal("Cache free_entry running unlocked\n");
-    if(prev && prev->next != e)
-      Pike_fatal("prev->next != e\n");
-  }
-#endif
+  if(!--e->refs)
+    low_free_cache_entry( e );
+}
+
+/* Remove an entry from the hash table. Needs the cache mutex. */
+void aap_remove_cache_entry(struct cache *c, struct cache_entry *e,
+                            struct cache_entry *prev, size_t b)
+{
   if(!prev)
     c->htable[ b ] = e->next;
   else
     prev->next = e->next;
+  e->next = NULL;
 
   c->size -= e->data->len;
   c->entries--;
-  low_free_cache_entry( e );
+  release_cache_entry( e );
 }
 
-
-
-
-void aap_free_cache_entry(struct cache *c, struct cache_entry *e,
-			  struct cache_entry *prev, size_t b)
-{
-#ifdef DEBUG
-  if(e->refs<=0)
-    Pike_fatal("Freeing free cache entry\n");
-#endif
-  if(!--e->refs)
-    really_free_cache_entry(c,e,prev,b);
-}
-
-void simple_aap_free_cache_entry(struct cache *c, struct cache_entry *e)
+/* Release an entry returned by aap_cache_lookup(). */
+void aap_free_cache_entry(struct cache *c, struct cache_entry *e)
 {
   mt_lock( &c->mutex );
-  if(!--e->refs)
-  {
-    struct cache_entry *t, *p=0;
-    size_t hv = cache_hash(e->url, e->url_len)+cache_hash(e->host,e->host_len);
-    t = c->htable[ hv ];
-    while(t)
-    {
-      if( t == e )
-      {
-	really_free_cache_entry(c,t,p,hv);
-	break;
-      }
-      p=t;
-      t=t->next;
-    }
-  }
+  release_cache_entry( e );
   mt_unlock( &c->mutex );
 }
 
-
-void aap_cache_insert(struct cache_entry *ce, struct cache *c)
+/* Needs the cache mutex. */
+static struct cache_entry *find_cache_entry(struct cache *c, size_t h,
+                                            char *s, ptrdiff_t len,
+                                            char *ho, ptrdiff_t hlen,
+                                            struct cache_entry **prev)
 {
-  struct cache_entry *head, *p;
-  char *t;
-  size_t hv;
-#ifdef DEBUG
-  extern int d_flag;
-  if((d_flag > 2) && !mt_trylock( & c->mutex ))
-    Pike_fatal("Cache insert running unlocked\n");
-#endif
-  c->size += ce->data->len;
-  if((head = aap_cache_lookup(ce->url, ce->url_len,
-                              ce->host, ce->host_len, c, 1,
-                              &p, &hv)))
-  {
-    c->size -= head->data->len;
-    aap_enqueue_string_to_free(head->data);
-    head->data = ce->data;
-    head->stale_at = ce->stale_at;
-    aap_free_cache_entry( c, head, p, hv );
-    free(ce);
-  } else {
-    c->entries++;
-    t = malloc( ce->url_len + ce->host_len );
-    memcpy(t,ce->url,ce->url_len);   ce->url = t;   t+=ce->url_len;
-    memcpy(t,ce->host,ce->host_len); ce->host = t;
-    ce->next = c->htable[hv];
-    ce->refs = 1;
-    c->htable[hv] = ce;
-  }
-}
-
-struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
-				     char *ho, ptrdiff_t hlen,
-				     struct cache *c, int nolock,
-				     struct cache_entry **p, size_t *hv)
-{
-  size_t h = cache_hash(s, len) + cache_hash(ho,hlen);
-  struct cache_entry *e, *prev=NULL;
-
-  if( hv ) *hv = h;
-  if(!nolock)
-    mt_lock(&c->mutex);
-#ifdef DEBUG
-  else
-  {
-    extern int d_flag;
-    if((d_flag>2) && !mt_trylock( & c->mutex ))
-      Pike_fatal("Cache lookup running unlocked\n");
-  }
-#endif
-  if( p ) *p = 0;
-  e = c->htable[h];
-  while(e)
+  struct cache_entry *e;
+  *prev = NULL;
+  for(e = c->htable[h]; e; e = e->next)
   {
     if(e->url_len == len && e->host_len == hlen
        && !memcmp(e->url,s,len)
        && !memcmp(e->host,ho,hlen))
-    {
-      time_t t = aap_get_time();
-      if(e->stale_at < t)
-      {
-        aap_free_cache_entry( c, e, prev, h );
-        if(!nolock)
-        {
-          c->stale++;
-          c->misses++;
-          mt_unlock(&c->mutex);
-        }
-        return 0;
-      }
-      /* nolock is set for lookups made when inserting an entry. */
-      if(!nolock) c->hits++;
-      /* cache hit. Lets add it to the top of the list */
-      if(c->htable[h] != e)
-      {
-	if(prev) prev->next = e->next;
-	e->next = c->htable[h];
-	c->htable[h] = e;
-      }
-      if(!nolock) mt_unlock(&c->mutex);
-      e->refs++;
       return e;
-    }
-    prev = e;
-    if( p ) *p = prev;
-    e = e->next;
+    *prev = e;
   }
-  if(!nolock)
-  {
-    c->misses++;
-    mt_unlock(&c->mutex);
-  }
-  return 0;
+  return NULL;
 }
 
+/* Insert an entry, and replace any old one. Needs the cache mutex. */
+void aap_cache_insert(struct cache_entry *ce, struct cache *c)
+{
+  struct cache_entry *old, *prev;
+  char *t;
+  size_t hv = cache_hash(ce->url, ce->url_len) +
+    cache_hash(ce->host, ce->host_len);
+
+  /* NB: The old entry can't be reused, since it may be being sent. */
+  if((old = find_cache_entry(c, hv, ce->url, ce->url_len,
+                             ce->host, ce->host_len, &prev)))
+    aap_remove_cache_entry(c, old, prev, hv);
+
+  t = xalloc( ce->url_len + ce->host_len );
+  memcpy(t,ce->url,ce->url_len);   ce->url = t;   t+=ce->url_len;
+  memcpy(t,ce->host,ce->host_len); ce->host = t;
+  ce->next = c->htable[hv];
+  ce->refs = 1;
+  c->htable[hv] = ce;
+  c->size += ce->data->len;
+  c->entries++;
+}
+
+/* The returned entry must be released with aap_free_cache_entry(). */
+struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
+                                     char *ho, ptrdiff_t hlen,
+                                     struct cache *c)
+{
+  size_t h = cache_hash(s, len) + cache_hash(ho,hlen);
+  struct cache_entry *e, *prev;
+
+  mt_lock(&c->mutex);
+  e = find_cache_entry(c, h, s, len, ho, hlen, &prev);
+  if(e && e->stale_at < aap_get_time())
+  {
+    aap_remove_cache_entry(c, e, prev, h);
+    c->stale++;
+    e = NULL;
+  }
+  if(e)
+  {
+    c->hits++;
+    /* Move it to the top of the list. */
+    if(prev)
+    {
+      prev->next = e->next;
+      e->next = c->htable[h];
+      c->htable[h] = e;
+    }
+    e->refs++;
+  }
+  else
+    c->misses++;
+  mt_unlock(&c->mutex);
+  return e;
+}
+
+/* Needs the interpreter lock. */
 void aap_clean_cache(void)
 {
-  struct cache *c = first_cache;
-  if(numtofree) free_from_queue();
+  free_from_queue();
+}
+
+/* Needs the interpreter lock. */
+void aap_exit_cache(void)
+{
+  free_from_queue();
+  /* NB: There may be threads left that add more strings. */
+  mt_lock( &tofree_mutex );
+  free( free_queue );
+  free_queue = NULL;
+  numtofree = free_queue_size = 0;
+  mt_unlock( &tofree_mutex );
 }
 
 void aap_init_cache(void)

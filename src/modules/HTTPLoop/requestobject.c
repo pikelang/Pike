@@ -607,9 +607,7 @@ static void actually_send(struct send_args *a)
     LOG(a->sent, a->to, atoi(foo + 9));
     free_send_args( a );
 
-    if(!fail && !(arg->loop && arg->loop->stopped) &&
-       ((arg->res.protocol==s_http_11)||
-        aap_get_header(arg, "connection", H_EXISTS, 0)))
+    if(!fail && aap_keep_alive(arg))
     {
       aap_handle_connection(arg);
     }
@@ -716,7 +714,7 @@ void f_aap_reply_with_cache(INT32 args)
 	    pp = p;
 	    p = p->next;
 	  }
-	  if(pp) aap_free_cache_entry(rc,pp,ppp,i);
+          if(pp) aap_remove_cache_entry(rc,pp,ppp,i);
 	  freed++;
 	  if((size_t)rc->size < (size_t)target)
 	    break;

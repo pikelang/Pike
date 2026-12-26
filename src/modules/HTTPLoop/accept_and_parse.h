@@ -77,7 +77,7 @@ struct filesystem
 struct cache
 {
   PIKE_MUTEX_T mutex;
-  struct cache *next;
+  struct cache *next;       /* Protected by the interpreter lock. */
   struct cache_entry *htable[CACHE_HTABLE_SIZE];
   UINT64 size, entries, max_size;
   UINT64 hits, misses, stale;
@@ -141,7 +141,7 @@ struct log_entry
 
 struct log
 {
-  struct log *next;
+  struct log *next;         /* Protected by the interpreter lock. */
   struct log_entry *log_head;
   struct log_entry *log_tail;
   PIKE_MUTEX_T log_lock;

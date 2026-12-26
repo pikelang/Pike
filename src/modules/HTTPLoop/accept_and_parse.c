@@ -398,8 +398,11 @@ static int parse(struct args *arg)
      * This could cause trouble with the leftovers code below, so that
      * would have to be changed as well.
      */
+    /* NB: aap_handle_connection() relies on the buffer being at least
+     *     8192 bytes when it's reused for the next request. */
     arg->res.data=xrealloc(arg->res.data,
-                           arg->res.body_start+arg->res.content_len);
+                           MAXIMUM(arg->res.body_start+arg->res.content_len,
+                                   8192));
     while( arg->res.data_len < arg->res.body_start+arg->res.content_len)
     {
       while(((nr = fd_read(arg->fd, arg->res.data+arg->res.data_len,
@@ -446,15 +449,13 @@ static int parse(struct args *arg)
       if(!aap_get_header(arg, "pragma", H_EXISTS, 0))
 	if((ce = aap_cache_lookup(arg->res.url, arg->res.url_len,
 			      arg->res.host, arg->res.host_len,
-			      arg->cache,0, NULL, NULL)) && ce->data)
+                              arg->cache)) && ce->data)
 	{
 	  ptrdiff_t len = WRITE(arg->fd, ce->data->str, ce->data->len);
 	  LOG(len, arg, atoi(ce->data->str+MINIMUM(ce->data->len, 9)));
-	  simple_aap_free_cache_entry( arg->cache, ce );
+          aap_free_cache_entry( arg->cache, ce );
 	  /* if keepalive... */
-          if(!arg->loop->stopped &&
-             ((arg->res.protocol==s_http_11)
-              ||aap_get_header(arg, "connection", H_EXISTS, 0)))
+          if(aap_keep_alive(arg))
 	  {
 	    return -1;
 	  }
@@ -496,8 +497,8 @@ void aap_handle_connection(struct args *arg)
 
   if(arg->res.leftovers && arg->res.leftovers_len)
   {
-    buffer_len = arg->res.leftovers_len;
-    memcpy(buffer, arg->res.leftovers, arg->res.leftovers_len);
+    /* The leftovers are usually in the same buffer. */
+    memmove(buffer, arg->res.leftovers, arg->res.leftovers_len);
     pos = arg->res.leftovers_len;
     arg->res.leftovers=0;
     if((tmp = my_memmem("\r\n\r\n", 4, buffer, pos)))
@@ -706,6 +707,9 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
 
     f_call_function(3);
     pop_stack();
+
+    /* This loop may go on for a long time under load. */
+    aap_clean_cache();
 
     mt_lock(&queue_mutex);
   }
@@ -1253,13 +1257,14 @@ PIKE_MODULE_EXIT
 	free(log_head);
 	log_head = l;
       }
-      log->next = NULL;
       log->log_head = log->log_tail = NULL;
       log = next;
     }
   }
 
-  aap_clean_cache();
+  aap_first_log = NULL;
+
+  aap_exit_cache();
   while(first_cache)
   {
     int i;
@@ -1281,7 +1286,6 @@ PIKE_MODULE_EXIT
       }
       first_cache->htable[i]=0;
     }
-    first_cache->next = NULL;
     first_cache = next;
   }
 

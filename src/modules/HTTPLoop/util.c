@@ -27,6 +27,10 @@
 #include "accept_and_parse.h"
 #include "util.h"
 
+#define STRING(X,Y) extern struct pike_string *X
+#include "static_strings.h"
+#undef STRING
+
 
 time_t aap_get_time(void)
 {
@@ -108,5 +112,43 @@ int aap_get_header(struct args *req, char *header, int operation, void *res)
     }
   }
   return 0;
+}
+
+/* Check for a token in a comma separated list. The token has to be in
+ * lower case. */
+static int has_token(struct pstring *list, const char *token)
+{
+  ptrdiff_t i = 0, tl = strlen(token);
+  while(i < list->len)
+  {
+    ptrdiff_t start, end, j;
+    while(i < list->len && (list->str[i] == ' ' || list->str[i] == '\t' ||
+                            list->str[i] == ',')) i++;
+    start = i;
+    while(i < list->len && list->str[i] != ',') i++;
+    end = i;
+    while(end > start && (list->str[end-1] == ' ' ||
+                          list->str[end-1] == '\t')) end--;
+    if(end - start != tl) continue;
+    for(j = 0; j < tl; j++)
+    {
+      char c = list->str[start+j];
+      if(c >= 'A' && c <= 'Z') c += 'a' - 'A';
+      if(c != token[j]) break;
+    }
+    if(j == tl) return 1;
+  }
+  return 0;
+}
+
+/* Should the connection be kept open after the reply to the request? */
+int aap_keep_alive(struct args *req)
+{
+  struct pstring h = { 0, NULL };
+  if(req->loop && req->loop->stopped) return 0;
+  aap_get_header(req, "connection", H_STRING, &h);
+  if(req->res.protocol == s_http_11)
+    return !has_token(&h, "close");
+  return has_token(&h, "keep-alive");
 }
 #endif

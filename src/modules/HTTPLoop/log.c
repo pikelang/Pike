@@ -51,7 +51,7 @@ static struct log_entry *new_log_entry(ptrdiff_t extra)
 
 
 struct program *aap_log_object_program;
-struct log *aap_first_log;
+struct log *aap_first_log; /* Protected by the interpreter lock. */
 
 static void push_log_entry(struct log_entry *le)
 {

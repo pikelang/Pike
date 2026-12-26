@@ -272,6 +272,113 @@ void run_tests()
       };
     }, 1);
 
+  // Persistent connections. Returns the number of replies.
+  int replies(Server s, string first) {
+    Stdio.File f = s->connect();
+    int res;
+    f->write(first);
+    res += f->read(sizeof(ok_reply)) == ok_reply;
+    catch { f->write(simple); };
+    res += f->read(sizeof(ok_reply)) == ok_reply;
+    f->close();
+    return res;
+  };
+  Server plain = Server(Request, reply, 0, 0, 0);
+  Server k = Server(Request, lambda(object r) {
+                               r->reply_with_cache(ok_reply, 100);
+                             }, 1024 * 1024, 0, 0);
+  foreach(({ ({ "1.1", 0, 2 }), ({ "1.1", "close", 1 }),
+             ({ "1.1", "foo, Close ", 1 }), ({ "1.1", "keep-alive", 2 }),
+             ({ "1.1", "closed", 2 }), ({ "1.0", 0, 1 }),
+             ({ "1.0", "Keep-Alive", 2 }), ({ "1.0", "close", 1 }) }),
+          [string version, string connection, int expected]) {
+    string req = "GET / HTTP/" + version + "\r\nHost: h\r\n" +
+      (connection ? "Connection: " + connection + "\r\n" : "") + "\r\n";
+    string name = sprintf("keep-alive %s %O", version, connection);
+    test(name, lambda() { return replies(plain, req); }, expected);
+    test(name + " cached", lambda() { return replies(k, req); }, expected);
+  }
+
+  // A pipelined request that arrives in two parts.
+  Stdio.File split = l->connect();
+  split->write(simple + simple[..20]);
+  test("pipelined 1", lambda() { return split->read(sizeof(ok_reply)); },
+       ok_reply);
+  sleep(0.1);
+  catch { split->write(simple[21..]); };
+  test("pipelined 2", lambda() { return split->read(sizeof(ok_reply)); },
+       ok_reply);
+  split->close();
+
+  // A small body that arrives by itself, and then a larger request.
+  Server e = Server(Request, lambda(object r) {
+                               results->write(({ r->rawurl, r->data }));
+                               r->reply(ok_reply);
+                             }, 0, 0, 0);
+  Stdio.File body = e->connect();
+  body->write("POST /p HTTP/1.1\r\nContent-Length: 4\r\n\r\n");
+  sleep(0.1);
+  body->write("data");
+  test("body", results->read, ({ "/p", "data" }));
+  body->read(sizeof(ok_reply));
+  string long_url = "/" + "x" * 7000;
+  body->write("GET " + long_url + " HTTP/1.1\r\n\r\n");
+  test("large request after body", results->read, ({ long_url, "" }));
+  body->close();
+
+  // A cache entry that is replaced while it's being sent. It's too large
+  // for the socket buffers.
+  int generation;
+  constant big = 32 * 1024 * 1024;
+  string big_reply(int gen) {
+    return "HTTP/1.1 200 OK\r\nContent-Length: " + big + "\r\n\r\n" +
+      sprintf("%c", 'a' + gen) * big;
+  };
+  Server g = Server(Request, lambda(object r) {
+                               r->reply_with_cache(big_reply(generation++),
+                                                   100);
+                             }, 256 * 1024 * 1024, 0, 0);
+  string get_big(string req) {
+    Stdio.File f = g->connect();
+    f->write(req);
+    return f->read(sizeof(big_reply(0)));
+  };
+  string no_cache = "GET / HTTP/1.1\r\nHost: h\r\nPragma: no-cache\r\n\r\n";
+  test("big reply", lambda() { return get_big(simple) == big_reply(0); }, 1);
+  Stdio.File reader = g->connect();
+  reader->write(simple);
+  sleep(0.2);
+  test("replaced", lambda() { return get_big(no_cache) == big_reply(1); }, 1);
+  // Let the backend free the old reply.
+  sleep(0.2);
+  test("replaced while sent",
+       lambda() { return reader->read(sizeof(big_reply(0))) == big_reply(0); },
+       1);
+  reader->close();
+  test("replacement", lambda() { return get_big(simple) == big_reply(1); }, 1);
+
+  // Many replies without the backend getting idle. This used to lock up
+  // the entire process.
+  constant pipelined = 500;
+  Server busy = Server(Request, lambda(object r) {
+      // Slower than the threads that send the replies, so that there
+      // always are more requests.
+      // NB: The compiler adds a sleep to loops without a body.
+      int t = gethrtime() + 50, n;
+      while (gethrtime() < t) n++;
+      r->reply(ok_reply);
+    }, 0, 0, 0);
+  int load() {
+    Stdio.File f = busy->connect();
+    f->write("GET / HTTP/1.1\r\n\r\n" * pipelined);
+    string res = f->read(sizeof(ok_reply) * pipelined);
+    f->close();
+    return res == ok_reply * pipelined;
+  };
+  array(Thread.Thread) clients = ({});
+  for (int i = 0; i < 16; i++) clients += ({ Thread.Thread(load) });
+  test("load", lambda() { return clients->wait(); }, allocate(16, 1));
+
   // The slow client.
   test("timeout", lambda() { return slow_client->read(); }, "");
   float secs = (gethrtime() - slow_start) / 1000000.0;
