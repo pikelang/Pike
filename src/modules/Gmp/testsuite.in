@@ -457,6 +457,9 @@ cond_begin([[ master()->resolv("Gmp.mpq") ]])
   test_eq(Gmp.mpq("zZ", 36), 35*36 + 35)
   test_eq(Gmp.mpq("0b101"), 5)
   test_eq(Gmp.mpq("+1.25"), Gmp.mpq(5, 4))
+  test_eq(Gmp.mpq("00"), 0)
+  test_eq(Gmp.mpq("-00"), 0)
+  test_eq(Gmp.mpq("+00"), 0)
   test_eval_error(Gmp.mpq("1e3"))
   test_eval_error(Gmp.mpq("abc"))
   test_eval_error(Gmp.mpq("a", 10))
@@ -470,6 +473,7 @@ cond_begin([[ master()->resolv("Gmp.mpq") ]])
   test_eval_error(Gmp.mpq("."))
   test_eval_error(Gmp.mpq("-"))
   test_eval_error(Gmp.mpq("0x"))
+  test_eval_error(Gmp.mpq("-0x"))
   test_eq(Gmp.mpq(".5"), Gmp.mpq(1, 2))
   test_eq(Gmp.mpq("5."), 5)
   test_eq(Gmp.mpq("0"), 0)
@@ -752,6 +756,22 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   ]], [[ ({ ({ 1, 0, 1 }), ({ 1, 0, 1 }), ({ 0, 1, 0 }), ({ 0, 1, 0 }) }) ]])
   test_false((1<<70) == class {}())
   test_false((1<<70) == "x")
+  test_any_equal([[
+    class Base {
+      protected string ``-(mixed x) { return "base"; }
+      protected string ``<<(mixed x) { return "base"; }
+    }
+    class Derived {
+      int leading_slot;
+      string another_slot() { return "wrong"; }
+      inherit Base;
+      protected string ``-(mixed x) { return "derived"; }
+      protected string ``<<(mixed x) { return "derived"; }
+    }
+    object view = Program.find_inherit(Derived(), Base);
+    int big = 1<<70;
+    return ({ big-view, big<<view, 7-view, 7<<view });
+  ]], ({ "derived", "derived", "derived", "derived" }))
   test_eval_error((1<<70) < class {}())
   test_eval_error((1<<70) < "x")
   test_eval_error((1<<70) / class {}())

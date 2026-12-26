@@ -987,18 +987,20 @@ int main(int argc, array(string) argv)
   }
 
 #if constant(System.getrlimit)
-#if SOCK_DEBUG_FDS
+#if SOCK_DEBUG_FDS && constant(System.setrlimit)
   System.setrlimit("nofile", 256, 256);
 #endif
   array(int) file_limit = System.getrlimit("nofile");
   if (file_limit && (file_limit[0] > 0)) {
     max_fds = file_limit[0];
+#if constant(System.setrlimit)
     if ((max_fds < 128) && (file_limit[0] < file_limit[1])) {
       // Attempt to raise the limit.
       if (System.setrlimit("nofile", file_limit[1], file_limit[1])) {
 	max_fds = file_limit[1];
       }
     }
+#endif
     if( verbose > 1 )
       log_msg("Available fds: %d\n", max_fds);
   }
