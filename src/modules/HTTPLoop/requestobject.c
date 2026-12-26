@@ -111,6 +111,7 @@ void f_aap_scan_for_query(INT32 args)
   }
   else
   {
+    if(!THIS->request) Pike_error("Reply called. No data available\n");
     s = THIS->request->res.url;
     len = THIS->request->res.url_len;
   }
@@ -478,9 +479,12 @@ void f_aap_end(INT32 UNUSED(args))
   /* end connection. */
 }
 
-void f_aap_output(INT32 UNUSED(args))
+void f_aap_output(INT32 args)
 {
-  if(TYPEOF(sp[-1]) != T_STRING) Pike_error("Bad argument 1 to output\n");
+  if(args < 1 || TYPEOF(sp[-args]) != T_STRING || sp[-args].u.string->size_shift)
+    Pike_error("Bad argument 1 to send\n");
+  if(!THIS->request) Pike_error("Reply already called.\n");
+  pop_n_elems(args-1);
   WRITE(THIS->request->fd, sp[-1].u.string->str, sp[-1].u.string->len);
 }
 
