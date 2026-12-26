@@ -578,6 +578,9 @@ static void f_accept_with_http_parse(INT32 nargs)
   struct args *args = LTHIS;
   get_all_args(NULL, nargs, "%o%*%*%*%i%i%i", &port, &program,
 	       &fun, &cb, &ms, &dolog, &to);
+  request_program = program_from_svalue( program );
+  if(!request_program)
+    Pike_error("Invalid request program\n");
   memset(args, 0, sizeof(struct args));
   if(dolog)
   {
@@ -604,12 +607,6 @@ static void f_accept_with_http_parse(INT32 nargs)
   assign_svalue_no_free(&args->cb, fun);   /* FIXME: cb isn't freed on exit */
   assign_svalue_no_free(&args->args, cb);
 
-  request_program = program_from_svalue( program );
-  if(!request_program)
-  {
-    free_args(args);
-    Pike_error("Invalid request program\n");
-  }
   if(!my_callback)
     my_callback = add_backend_callback( finished_p, 0, 0 );
 
