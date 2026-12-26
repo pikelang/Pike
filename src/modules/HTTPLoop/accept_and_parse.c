@@ -29,9 +29,28 @@
  *! preferable. It is significantly more optimized, for most uses, and
  *! can handle a very high number of requests per second on even
  *! low end machines.
+ *!
+ *! @note
+ *!   This module is only available if Pike has been compiled with
+ *!   thread support.
  */
 
 /*! @class Loop
+ *!
+ *! A server that accepts connections on a port, and calls a callback
+ *! function with an object for each request.
+ *!
+ *! The server runs until its port is closed, or the @[Loop] object is
+ *! destructed. Requests that have been received by then are still
+ *! passed on to the callback function, and can be replied to.
+ *!
+ *! @note
+ *!   The server is stopped by the backend, which can take about a second
+ *!   after the port has been closed.
+ *!
+ *! @note
+ *!   A reference to the @[Loop] object must be kept, or the server will
+ *!   be stopped.
  */
 
 #include "bignum.h"
@@ -43,6 +62,8 @@
 #include "operators.h"
 #include "pike_macros.h"
 #include "fdlib.h"
+#include "fd_control.h"
+#include "interpret.h"
 #include "program.h"
 #include "stralloc.h"
 #include "svalue.h"
@@ -78,7 +99,6 @@
 #define sp Pike_sp
 
 static struct callback *my_callback;
-struct program *request_program;
 struct program *c_request_program;
 struct program *accept_loop_program;
 
@@ -97,12 +117,181 @@ static PIKE_MUTEX_T arg_lock;
 static int next_free_arg, num_args;
 static struct args *free_arg_list[100];
 
+static PIKE_MUTEX_T loop_mutex;
+static struct loop *first_loop;  /* Protected by the interpreter lock. */
+static struct loop *dead_loops;  /* Protected by loop_mutex. */
+
+static void add_loop_ref(struct loop *loop)
+{
+  mt_lock(&loop_mutex);
+  loop->refs++;
+  mt_unlock(&loop_mutex);
+}
+
+/* May be called by any thread, with or without the interpreter lock. */
+static void release_loop(struct loop *loop)
+{
+  int dead;
+  mt_lock(&loop_mutex);
+  if((dead = !--loop->refs))
+  {
+    loop->next_dead = dead_loops;
+    dead_loops = loop;
+  }
+  mt_unlock(&loop_mutex);
+  if(dead) wake_up_backend();
+}
+
+/* Tell the accept threads to exit. */
+static void stop_loop(struct loop *loop)
+{
+  mt_lock(&loop_mutex);
+  if(!loop->stopped)
+  {
+    loop->stopped = 1;
+    /* Wakes up the threads that are blocked in accept(). On systems
+     * where it doesn't, they exit after the next connection instead. */
+    if(loop->acceptors) fd_shutdown(loop->fd, fd_shutdown_both);
+  }
+  mt_unlock(&loop_mutex);
+}
+
+/* Free the loops that aren't used by anyone. Needs the interpreter lock. */
+static void free_dead_loops(void)
+{
+  struct loop *loop;
+  while(1)
+  {
+    struct loop **l;
+    struct cache **c;
+
+    mt_lock(&loop_mutex);
+    if((loop = dead_loops)) dead_loops = loop->next_dead;
+    mt_unlock(&loop_mutex);
+    if(!loop) return;
+
+    for(l = &first_loop; *l; l = &(*l)->next)
+      if(*l == loop)
+      {
+        *l = loop->next;
+        break;
+      }
+
+    for(c = &first_cache; *c; c = &(*c)->next)
+      if(*c == loop->cache)
+      {
+        int i;
+        *c = loop->cache->next;
+        for(i=0; i<CACHE_HTABLE_SIZE; i++)
+        {
+          struct cache_entry *e = loop->cache->htable[i];
+          while(e)
+          {
+            struct cache_entry *next = e->next;
+            free_string(e->data);
+            free(e->url);  /* host is in the same malloced area */
+            free(e);
+            e = next;
+          }
+        }
+        mt_destroy(&loop->cache->mutex);
+        free(loop->cache);
+        break;
+      }
+
+    if(loop->log)
+    {
+      struct log **g;
+      for(g = &aap_first_log; *g; g = &(*g)->next)
+        if(*g == loop->log)
+        {
+          struct log_entry *e = loop->log->log_head;
+          *g = loop->log->next;
+          while(e)
+          {
+            struct log_entry *next = e->next;
+            free(e);
+            e = next;
+          }
+          mt_destroy(&loop->log->log_lock);
+          free(loop->log);
+          break;
+        }
+    }
+
+    /* These may run pike code, so the loop must be unlinked by now. */
+    if(loop->port) free_object(loop->port);
+    free_svalue(&loop->cb);
+    free_svalue(&loop->arg);
+    free_program(loop->program);
+    free(loop);
+  }
+}
+
+/* Returns the fd of a port object, or -1 if it is closed. */
+static int get_port_fd(struct object *port)
+{
+  extern struct program *port_program;
+  struct fd_callback_box *box;
+  if(!port->prog || !(box = get_storage(port, port_program))) return -1;
+  return box->fd; /* The box is first in struct port. */
+}
+
+static int port_is_closed(struct loop *loop)
+{
+  int fd = get_port_fd(loop->port);
+  if(fd < 0 || fd != loop->port_fd) return 1;
+#ifndef __NT__
+  {
+    /* The port may have been closed and bound again with the same fd.
+     * loop->fd can't be closed here, since the loop isn't stopped,
+     * unless the accept threads have given up. */
+    PIKE_STAT_T a, b;
+    int ret;
+    mt_lock(&loop_mutex);
+    ret = !loop->acceptors ||
+      (!fd_fstat(fd, &a) && !fd_fstat(loop->fd, &b) &&
+       (a.st_ino != b.st_ino || a.st_dev != b.st_dev));
+    mt_unlock(&loop_mutex);
+    return ret;
+  }
+#else
+  return 0;
+#endif
+}
+
+/* Stop the loops whose ports have been closed. Needs the interpreter
+ * lock. Returns true if there are any loops left running. */
+static int stop_closed_loops(void)
+{
+  struct loop *loop;
+  int running;
+ again:
+  running = 0;
+  for(loop = first_loop; loop; loop = loop->next)
+  {
+    if(!loop->port) continue;
+    if(loop->stopped || port_is_closed(loop))
+    {
+      struct object *port = loop->port;
+      stop_loop(loop);
+      loop->port = NULL;
+      free_object(port);
+      /* That may have run pike code that changed the list. */
+      goto again;
+    }
+    running = 1;
+  }
+  return running;
+}
+
 void free_args( struct args *arg )
 {
   num_args--;
 
   free( arg->res.data );
   if( arg->fd )       fd_close( arg->fd );
+  if( arg->loop )     release_loop( arg->loop );
 
   mt_lock( &arg_lock );
   if( next_free_arg < 100 )
@@ -263,8 +452,9 @@ static int parse(struct args *arg)
 	  LOG(len, arg, atoi(ce->data->str+MINIMUM(ce->data->len, 9)));
 	  simple_aap_free_cache_entry( arg->cache, ce );
 	  /* if keepalive... */
-	  if((arg->res.protocol==s_http_11)
-	     ||aap_get_header(arg, "connection", H_EXISTS, 0))
+          if(!arg->loop->stopped &&
+             ((arg->res.protocol==s_http_11)
+              ||aap_get_header(arg, "connection", H_EXISTS, 0)))
 	  {
 	    return -1;
 	  }
@@ -425,92 +615,68 @@ void aap_handle_connection(struct args *arg)
 
 #endif /* HAVE_POLL */
 
-static void low_accept_loop(struct args *arg)
+/* Has a reference to the loop. */
+static void low_accept_loop(struct loop *loop)
 {
-  struct args *arg2 = new_args();
-  ACCEPT_SIZE_T len = sizeof(arg->from);
   while(1)
   {
-    memcpy(arg2, arg, sizeof(struct args));
-    arg2->fd = fd_accept(arg->fd, (struct sockaddr *)&arg2->from, &len);
-    if(arg2->fd != -1)
+    struct args *arg;
+    PIKE_SOCKADDR from;
+    ACCEPT_SIZE_T len = sizeof(from);
+    int fd = fd_accept(loop->fd, (struct sockaddr *)&from, &len);
+
+    if(loop->stopped)
     {
-      th_farm((void (*)(void *))aap_handle_connection, arg2);
-      arg2 = new_args();
-      arg2->res.leftovers = 0;
-    } else {
-      if(errno == EBADF)
-      {
-	int i;
-	struct cache_entry *e, *t;
-	struct cache *c, *p = NULL;
-	struct log *l, *n = NULL;
-	/* oups. */
-
-	/* NB: log_head is protected by the log_lock mutex. */
-	mt_lock(&arg->log->log_lock);
-	while(arg->log->log_head)
-	{
-	  struct log_entry *l = arg->log->log_head->next;
-	  free(arg->log->log_head);
-	  arg->log->log_head = l;
-	}
-	mt_unlock(&arg->log->log_lock);
-
-	/* NB: The cache, and the variables first_cache and aap_first_log
-	 *     are protected by the interpreter lock.
-	 */
-	low_mt_lock_interpreter(); /* Can run even if threads_disabled. */
-	for(i=0; i<CACHE_HTABLE_SIZE; i++)
-	{
-	  e = arg->cache->htable[i];
-	  while(e)
-	  {
-	    t = e;
-	    e = e->next;
-	    t->next = 0;
-	    free_string(t->data);
-	    free(t->url);
-	    free(t);
-	  }
-	}
-
-	c = first_cache;
-	while(c && c != arg->cache) {p=c;c = c->next;}
-	if(c)
-	{
-	  if(p)
-	    p->next = c->next;
-	  else
-	    first_cache = c->next;
-	  c->gone = 1;
-	  free(c);
-	}
-
-
-	l = aap_first_log;
-	while(l && l != arg->log) {n=l;l = l->next;}
-	if(l)
-	{
-	  if(n)    n->next = l->next;
-	  else     aap_first_log = l->next;
-	  free(l);
-	}
-	mt_unlock_interpreter();
-	free(arg2);
-	free(arg);
-	return; /* No more accept here.. */
-      }
+      if(fd != -1) fd_close(fd);
+      break;
     }
+
+    if(fd == -1)
+    {
+      if(errno == EBADF || errno == EINVAL
+#ifdef ENOTSOCK
+         || errno == ENOTSOCK
+#endif
+         )
+        break; /* The socket can't be used any more. */
+      continue;
+    }
+
+    arg = new_args();
+    memset(arg, 0, sizeof(struct args));
+    arg->fd = fd;
+    arg->from = from;
+    arg->cache = loop->cache;
+    arg->log = loop->log;
+    arg->timeout = loop->timeout;
+    add_loop_ref(loop);
+    arg->loop = loop;
+    th_farm((void (*)(void *))aap_handle_connection, arg);
   }
+
+  mt_lock(&loop_mutex);
+  if(!--loop->acceptors) fd_close(loop->fd);
+  mt_unlock(&loop_mutex);
+  release_loop(loop);
 }
 
 
-static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b), void *UNUSED(c))
+static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
+                       void *backend)
 {
   struct args *arg;
 
   aap_clean_cache();
+  free_dead_loops();
+
+  if(stop_closed_loops() && backend)
+  {
+    /* Closing a port doesn't wake up the backend, so check regularly. */
+    struct timeval tv;
+    ACCURATE_GETTIMEOFDAY(&tv);
+    tv.tv_sec++;
+    backend_lower_timeout(backend, &tv);
+  }
 
   mt_lock(&queue_mutex);
   while((arg = request))
@@ -522,7 +688,7 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b), void *UNUS
 
     mt_unlock(&queue_mutex);
 
-    o = clone_object( request_program, 0 ); /* see requestobject.c */
+    o = clone_object( arg->loop->program, 0 ); /* see requestobject.c */
     obj = (struct c_request_object *)get_storage(o, c_request_program );
     memset(obj, 0, sizeof(struct c_request_object));
     obj->request = arg;
@@ -531,10 +697,14 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b), void *UNUS
 
     f_low_aap_reqo__init( obj );
 
+    /* NB: Keep references on the stack, since arg, and thus its
+     *     reference to the loop, may be gone as soon as the callback has
+     *     sent a reply. */
+    push_svalue(&arg->loop->cb);
     push_object( o );
-    assign_svalue_no_free(sp++, &arg->args);
+    push_svalue(&arg->loop->arg);
 
-    apply_svalue(&arg->cb, 2);
+    f_call_function(3);
     pop_stack();
 
     mt_lock(&queue_mutex);
@@ -543,128 +713,185 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b), void *UNUS
 }
 
 /*! @decl void create( Stdio.Port port, RequestProgram program, @
- *!                    function(RequestProgram:void) request_handler, @
- *!                    int cache_size, @
+ *!                    function(RequestProgram, mixed:void) request_handler, @
+ *!                    mixed arg, int cache_size, @
  *!                    bool keep_log, int timeout )
  *!
- *! Create a new @[HTTPAccept].
+ *! Create a new @[Loop].
  *!
- *! This will start a new thread that will listen for requests on the
- *! port, parse them and pass on requests, instanced from the
- *! @[program] class (which has to inherit @[RequestProgram] to the
- *! @[request_handler] callback function.
+ *! This will start threads that listen for requests on the port and
+ *! parse them. The requests are then passed on to the callback
+ *! function, which is called from the backend.
  *!
- *! @[cache_size] is the maximum size of the cache, in bytes.
- *! @[keep_log] indicates if a log of all requests should be kept.
- *! @[timeout] if non-zero indicates a maximum time the server will wait for requests.
+ *! @param port
+ *!   The port to accept connections on. It must already be bound. It
+ *!   can't be used for anything else, not even after the server has
+ *!   been stopped, except to be closed and bound again.
  *!
-*/
+ *! @param program
+ *!   The class to instantiate for each request. It has to be
+ *!   @[RequestProgram], or inherit it.
+ *!
+ *! @param request_handler
+ *!   Function that is called with the request object and @[arg] for
+ *!   each request that isn't answered from the cache.
+ *!
+ *! @param arg
+ *!   Passed on as the second argument to @[request_handler].
+ *!
+ *! @param cache_size
+ *!   The maximum size of the cache, in bytes. Zero disables the cache.
+ *!
+ *! @param keep_log
+ *!   Indicates if a log of all requests should be kept.
+ *!
+ *! @param timeout
+ *!   If non-zero, the approximate number of seconds that a client has
+ *!   to send the headers of a request before the connection is closed.
+ *!   It does not apply to the body of the request.
+ *!
+ *! @note
+ *!   @[timeout] is ignored on Windows.
+ */
 static void f_accept_with_http_parse(INT32 nargs)
 {
-  /* From socket.c */
-  struct port
-  {
-    struct fd_callback_box box;
-    int my_errno;
-    unsigned int immediate_cnt;
-    struct svalue accept_callback;
-    struct svalue id;
-  };
   INT_TYPE ms, dolog;
   INT_TYPE to;
+  int fd, port_fd, i;
   struct object *port;
   struct svalue *fun, *cb, *program;
-  struct cache *c;
+  struct program *request_program;
+  struct loop *loop;
   struct args *args = LTHIS;
   get_all_args(NULL, nargs, "%o%*%*%*%i%i%i", &port, &program,
 	       &fun, &cb, &ms, &dolog, &to);
+  if(args->loop)
+    Pike_error("Already started.\n");
   request_program = program_from_svalue( program );
   if(!request_program)
     Pike_error("Invalid request program\n");
-  memset(args, 0, sizeof(struct args));
+  port_fd = get_port_fd(port);
+  if(port_fd < 0)
+    Pike_error("The port is not open.\n");
+  /* Use a separate fd, since the one in the port object may be closed,
+   * and then reused for something else, at any time. */
+  fd = fd_dup(port_fd);
+  if(fd < 0)
+    Pike_error("Failed to duplicate the port.\n");
+  set_close_on_exec(fd, 1);
+
+  loop = xcalloc(1, sizeof(struct loop));
   if(dolog)
   {
-    struct log *log = calloc(1, sizeof(struct log));
+    struct log *log = xcalloc(1, sizeof(struct log));
     mt_init(&log->log_lock);
-    args->log = log;
+    loop->log = log;
     log->next = aap_first_log;
     aap_first_log = log;
   }
-  c = calloc(1, sizeof(struct cache));
-  mt_init(&c->mutex);
-  c->next = first_cache;
-  first_cache = c;
-  args->cache = c;
-  c->max_size = ms;
-  {
-      extern struct program *port_program;
-      args->fd = ((struct port *)get_storage( port, port_program))->box.fd;
-  }
-  args->filesystem = NULL;
+  loop->cache = xcalloc(1, sizeof(struct cache));
+  mt_init(&loop->cache->mutex);
+  loop->cache->max_size = ms;
+  loop->cache->next = first_cache;
+  first_cache = loop->cache;
+
+  loop->fd = fd;
+  loop->port_fd = port_fd;
+  add_ref(loop->port = port);
 #ifdef HAVE_TIMEOUTS
-  args->timeout = to;
+  loop->timeout = to;
 #endif
-  assign_svalue_no_free(&args->cb, fun);   /* FIXME: cb isn't freed on exit */
-  assign_svalue_no_free(&args->args, cb);
+  assign_svalue_no_free(&loop->cb, fun);
+  assign_svalue_no_free(&loop->arg, cb);
+  loop->program = request_program;
+  add_ref(request_program);
+  loop->acceptors = 8;
+  loop->refs = 1 + loop->acceptors;
+  loop->next = first_loop;
+  first_loop = loop;
+
+  args->loop = loop;
+  args->cache = loop->cache;
+  args->log = loop->log;
 
   if(!my_callback)
     my_callback = add_backend_callback( finished_p, 0, 0 );
 
+  for( i = 0; i<8; i++ )
+    th_farm((void (*)(void *))low_accept_loop, (void *)loop);
+
+  /* Let the backend start to check if the port is closed. */
+  wake_up_backend();
+}
+
+static void exit_accept_loop(struct object *UNUSED(o))
+{
+  struct loop *loop = LTHIS->loop;
+  if(loop)
   {
-    int i;
-    for( i = 0; i<8; i++ )
-      th_farm((void (*)(void *))low_accept_loop, (void *)args);
+    LTHIS->loop = NULL;
+    stop_loop(loop);
+    release_loop(loop);
+    wake_up_backend(); /* To release the port. */
   }
 }
 
 /*! @decl array(LogEntry) log_as_array()
  *!
- *! Return the current log as an array of LogEntry objects.
+ *! Return the current log as an array of @[LogEntry] objects, and
+ *! empty the log.
+ *!
+ *! Returns an empty array if logging isn't enabled.
  */
 
 /*! @decl int log_as_commonlog_to_file(Stdio.Stream fd)
  *!
  *! Write the current log to the specified file in a somewhat common
- *! commonlog format.
+ *! commonlog format, and empty the log.
  *!
- *! Will return the number of bytes written.
+ *! @returns
+ *!   Returns the number of log entries written.
  */
 
 /*! @decl bool logp()
- *! Returns true if logging is enabled
+ *!
+ *! Returns true if there are entries in the log, i.e. always false if
+ *! logging isn't enabled.
  */
 
 /*! @decl int log_size()
  *!
- *! Returns the number of entries waiting to be logged.
+ *! Returns the number of entries in the log.
  */
 
 /*! @decl mapping(string:int) cache_status()
  *!
  *! Returns information about the cache.
- *! @mapping result
- *! @member int hits
- *!   The number of hits since start
- *! @member int misses
- *!   The number of misses since start
- *! @member int stale
- *!   The number of misses that were stale hits, and not used
- *! @member int size
- *!   The total current size
- *! @member int entries
- *!   The number of entries in the cache
- *! @member int max_size
- *!   The maximum size of the cache
  *!
- *! @member int sent_bytes
- *!  The number of bytes sent since the last call to cache_status
- *!
- *! @member int received_bytes
- *!  The number of bytes received since the last call to cache_status
- *!
- *! @member int num_requests
- *!  The number of requests received since the last call to cache_status
- *! @endmapping
+ *! @returns
+ *!   @mapping
+ *!     @member int "hits"
+ *!       The number of hits since start.
+ *!     @member int "misses"
+ *!       The number of misses since start.
+ *!     @member int "stale"
+ *!       The number of misses that were stale hits, and not used.
+ *!     @member int "size"
+ *!       The total current size, in bytes.
+ *!     @member int "entries"
+ *!       The number of entries in the cache.
+ *!     @member int "max_size"
+ *!       The maximum size of the cache, in bytes.
+ *!     @member int "sent_bytes"
+ *!       The number of bytes sent since the last call to
+ *!       @[cache_status()].
+ *!     @member int "received_bytes"
+ *!       The number of bytes received since the last call to
+ *!       @[cache_status()].
+ *!     @member int "num_request"
+ *!       The number of requests answered since the last call to
+ *!       @[cache_status()].
+ *!   @endmapping
  */
 static void f_cache_status(INT32 args)
 {
@@ -697,96 +924,193 @@ static void f_cache_status(INT32 args)
 
 /*! @class LogEntry
  *!
- *! @decl int time
+ *! An entry in the log of a @[Loop].
  *!
- *! @decl int sent_bytes
- *!
- *! @decl int received_bytes
- *!
- *! @decl int reply
- *!
- *! @decl string raw
- *!
- *! @decl string url
- *!
- *! @decl string method
- *!
- *! @decl string protocol
- *!
- *! @decl string from
- *!
- *! @endclass
+ *! @seealso
+ *!   @[Loop.log_as_array()]
+ */
+
+/*! @decl int time
+ *!   The time when the reply had been sent, as seconds since the epoch.
+ */
+
+/*! @decl int sent_bytes
+ *!   The number of bytes sent, including the headers.
+ */
+
+/*! @decl int received_bytes
+ *!   The size of the request, including the headers.
+ */
+
+/*! @decl int reply
+ *!   The HTTP status code of the reply.
+ */
+
+/*! @decl string raw
+ *!   The request line and headers of the request, but not the body.
+ */
+
+/*! @decl string url
+ *!   The URL as received, see @[RequestProgram.rawurl].
+ */
+
+/*! @decl string method
+ *!   The method (GET, PUT etc).
+ */
+
+/*! @decl string|zero protocol
+ *!   The protocol, e.g. @expr{"HTTP/1.1"@}, or @expr{0@} (zero) if it
+ *!   was not recognized.
+ */
+
+/*! @decl string from
+ *!   The IP address of the client.
+ */
+
+/*! @endclass
  */
 
 /*! @class RequestProgram
  *!
- *! @decl string prot
- *!   The protocol part of the request. As an example "HTTP/1.1"
+ *! A request. The class given to @[Loop] must be this class, or inherit
+ *! it.
  *!
- *! @decl int time
- *!   The time_t when the request arrived to the server
+ *! @note
+ *!   Most of the variables are extracted from the request when they are
+ *!   first accessed, which is not possible once a reply has been sent.
+ */
+
+/*! @decl string prot
+ *!   The protocol part of the request. As an example
+ *!   @expr{"HTTP/1.1"@}. Not set if the protocol was not recognized.
+ */
+
+/*! @decl int time
+ *!   The time when the request arrived to the server, as seconds since
+ *!   the epoch.
+ */
+
+/*! @decl string rawurl
+ *!   The raw URL received, the part after the method and before the
+ *!   protocol.
+ */
+
+/*! @decl string not_query
+ *!   The part of the URL before the first @tt{'?'@}, with
+ *!   @tt{%@}-encoded characters decoded.
+ */
+
+/*! @decl string|zero query
+ *!   The part of the URL after the first @tt{'?'@}, not decoded.
+ *!   @expr{0@} (zero) if there is no @tt{'?'@} in the URL.
+ */
+
+/*! @decl string|zero rest_query
+ *!   The decoded parts of @[query] that do not seem to be query
+ *!   variables, i.e. that have no @tt{'='@}. All parts but the first
+ *!   one in the query include the preceding @tt{'&'@}. @expr{0@} (zero)
+ *!   if there is no @tt{'?'@} in the URL.
+ */
+
+/*! @decl mapping(string:string) variables
+ *!   Parsed query variables. The values of a variable that occurs more
+ *!   than once are joined with @expr{"\0"@}.
+ */
+
+/*! @decl array(string) client
+ *!   The values of the user-agent headers. The array is empty if there
+ *!   are none.
+ */
+
+/*! @decl array(string)|zero referer
+ *!   The values of the referer headers, or @expr{0@} (zero) if there
+ *!   are none.
+ */
+
+/*! @decl string|zero since
+ *!   The value of the if-modified-since header, or @expr{0@} (zero) if
+ *!   there is none.
+ */
+
+/*! @decl string data
+ *!   Any payload that arrived with the request.
+ */
+
+/*! @decl mapping(string:array(string)) headers
+ *!   All received headers. The header names are in lower case.
+ */
+
+/*! @decl multiset(string) pragma
+ *!   The values of the pragma headers. Note that a header with several
+ *!   comma separated directives is not split.
+ */
+
+/*! @decl Stdio.Fd my_fd
+ *!   A duplicate of the file descriptor for this request.
+ */
+
+/*! @decl string remoteaddr
+ *!   The IP address of the client.
+ */
+
+/*! @decl string method
+ *!   The method (GET, PUT etc).
+ */
+
+/*! @decl string raw
+ *!   The full request, including any payload. The header names are in
+ *!   lower case if any of the headers have been accessed before this
+ *!   variable.
+ */
+
+/*! @decl string scan_for_query(string url)
+ *!   Set @[not_query] and @[query] from @[url] instead of from the URL of
+ *!   the request. @[variables] and @[rest_query] will be based on the
+ *!   new query.
+ *! @returns
+ *!   Returns @[url].
+ */
+
+/*! @decl void end(string|void ignored, int|void ignored2)
+ *!   Does nothing.
+ */
+
+/*! @decl void send(string(8bit) data)
+ *!   Send @[data] directly to the remote side. This can only be done
+ *!   before @[reply()] or @[reply_with_cache()] is called.
+ */
+
+/*! @decl void reply( string(8bit) data )
+ *! @decl void reply( string(8bit) headers, Stdio.File fd, int len )
+ *! @decl void reply( zero ignore, Stdio.File fd, int len )
+ *!   Send a reply to the remote side. The data sent must include the
+ *!   HTTP status line and headers.
  *!
- *! @decl string raw_url
- *!   The raw URL received, the part after the method and before the protocol.
- *!
- *! @decl string not_query
- *!   The part of the URL before the first '?'.
- *!
- *! @decl string query
- *!   The part of the URL after the first '?'
- *!
- *! @decl string rest_query
- *!   The part of the URL after the first '?' that does not seem to be query variables.
- *!
- *! @decl mapping(string:string) variables;
- *!   Parsed query variables
- *!
- *! @decl string client
- *!   The user agent
- *!
- *! @decl string referer
- *!   The referer header
- *!
- *! @decl string since
- *!   The get-if-not-modified, if set.
- *!
- *! @decl string data
- *!   Any payload that arrived with the request
- *!
- *! @decl mapping(string:array(string)) headers;
- *!   All received headers
- *!
- *! @decl multiset(string) pragma;
- *!   Tokenized pragma headers
- *!
- *! @decl Stdio.NonblockingStream my_fd
- *!   The filedescriptor for this request.
- *!
- *! @decl string remoteaddr
- *!   The remote address
- *!
- *! @decl string method
- *!   The method (GET, PUT etc)
- *!
- *! @decl string raw
- *!   The full request
- *!
- *! @decl void output(string data)
- *!  Send @[data] directly to the remote side.
- *!
- *! @decl void reply( string data )
- *! @decl void reply( string headers, Stdio.File fd, int len )
- *! @decl void reply( int(0..0) ignore, Stdio.File fd, int len )
- *!   Send a reply to the remote side.
  *!   In the first case the @[data] will be sent.
  *!   In the second case the @[headers] will be sent, then @[len] bytes from @[fd].
  *!   In the last case @[len] bytes from @[fd] will be sent.
  *!
- *! @decl void reply_with_cache( string data, int(1..) stay_time )
- *!  Send @[data] as the reply, and keep it as a cache entry to
- *!  requests to this URL for @[stay_time] seconds.
+ *!   If @[len] is @expr{-1@} the rest of the file is sent.
  *!
- *! @endclass
+ *! @note
+ *!   Only one reply can be sent for each request.
+ */
+
+/*! @decl void reply_with_cache( string(8bit) data, int(1..) stay_time )
+ *!   Send @[data] as the reply, and keep it as a cache entry to
+ *!   requests to this URL for @[stay_time] seconds. Requests that are
+ *!   answered from the cache are not passed on to the request handler.
+ *!
+ *! @note
+ *!   The reply is sent but not cached if the size of @[data] is half
+ *!   the size of the cache or more.
+ */
+
+/*! @endclass
+ */
+
+/*! @decl constant prog = RequestProgram
+ *!   Alias for @[RequestProgram].
  */
 #endif /* _REENTRANT */
 
@@ -801,6 +1125,7 @@ PIKE_MODULE_INIT
 
   mt_init(&queue_mutex);
   mt_init(&arg_lock);
+  mt_init(&loop_mutex);
 
   aap_init_cache();
 
@@ -820,6 +1145,7 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("log_size", f_aap_log_size, tFunc(tVoid,tInt), 0);
   ADD_FUNCTION("logp", f_aap_log_exists, tFunc(tVoid,tInt), 0);
 
+  set_exit_callback( exit_accept_loop );
   add_program_constant("Loop", accept_loop_program = end_program(), 0);
 
   start_new_program();
@@ -897,6 +1223,8 @@ PIKE_MODULE_EXIT
 #ifdef HAVE_TIMEOUTS
   aap_exit_timeouts();
 #endif
+
+  free_dead_loops();
 
   /* Lock all the global mutexes. This will freeze the accept threads
    * sooner or later. At least no more requests will be done to the

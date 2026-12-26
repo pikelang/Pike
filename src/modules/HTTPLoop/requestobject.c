@@ -607,7 +607,7 @@ static void actually_send(struct send_args *a)
     LOG(a->sent, a->to, atoi(foo + 9));
     free_send_args( a );
 
-    if(!fail &&
+    if(!fail && !(arg->loop && arg->loop->stopped) &&
        ((arg->res.protocol==s_http_11)||
         aap_get_header(arg, "connection", H_EXISTS, 0)))
     {
@@ -695,12 +695,6 @@ void f_aap_reply_with_cache(INT32 args)
   {
     struct cache *rc = THIS->request->cache;
     struct args *tr = THIS->request;
-    if(rc->gone) /* freed..*/
-    {
-      free_args( tr );
-      THIS->request = 0;
-      return;
-    }
     THREADS_ALLOW();
     t = aap_get_time();
     mt_lock(&rc->mutex);
