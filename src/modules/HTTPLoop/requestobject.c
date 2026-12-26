@@ -151,13 +151,15 @@ void f_aap_scan_for_query(INT32 args)
 
 #define VAR_MAP_INSERT() 	 \
          struct svalue *s;						 \
+         struct pike_string *old;					 \
 	 push_string(make_shared_binary_string( dec+lamp, leq-lamp));	 \
 	 if((s = low_mapping_lookup(v, sp-1)))				 \
 	 {								 \
 	   dec[leq] = 0;						 \
-	   s->u.string->refs++;						 \
+           old = s->u.string;						 \
+           add_ref(old);							 \
 	   map_delete(v, sp-1);						 \
-	   push_string(s->u.string);					 \
+           push_string(old);						 \
 	   push_string(make_shared_binary_string( dec+leq, dl-leq));	 \
 	   f_add(2);							 \
 	 } else 							 \
