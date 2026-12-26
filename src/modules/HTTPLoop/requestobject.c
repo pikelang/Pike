@@ -450,8 +450,6 @@ void f_aap_index_op(INT32 args)
     push_string(s_since);
     mapping_insert(THIS->misc_variables, sp-1, sp-2);
     sp--;
-
-    f_aap_index_op(1);
     return;
   }
 
