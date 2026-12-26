@@ -174,17 +174,17 @@ void f_aap_log_as_commonlog_to_file(INT32 args)
     push_int(0);
     return;
   }
-  f->refs++;
 
-  pop_n_elems(args);
   apply(f, "query_fd", 0);
   mfd = fd_dup(sp[-1].u.integer);
   if(mfd < 1)Pike_error("Bad fileobject to ->log_as_commonlog_to_file\n");
   pop_stack();
 
   foo = fdopen( mfd, "w" );
-  if(!foo)
+  if(!foo) {
+    fd_close(mfd);
     Pike_error("Bad fileobject to ->log_as_commonlog_to_file\n");
+  }
 
   THREADS_ALLOW();
 
@@ -256,9 +256,9 @@ void f_aap_log_as_commonlog_to_file(INT32 args)
     n++;
     le = l;
   }
-  fclose(foo);
-  fd_close(mfd);
+  fclose(foo); /* Also closes mfd. */
   THREADS_DISALLOW();
+  pop_n_elems(args);
   push_int(n);
 }
 
