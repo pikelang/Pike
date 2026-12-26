@@ -6,6 +6,7 @@
 
 #include "module.h"
 #include "gmp_machine.h"
+#include "pike_float.h"
 #include "my_gmp.h"
 
 #include "interpret.h"
@@ -34,10 +35,18 @@ DECLARATIONS
  */
 
 /*! @class mpq
- *! Rational number stored in canonical form. The canonical from means
+ *! Rational number stored in canonical form. The canonical form means
  *! that the denominator and the numerator have no common factors, and
  *! that the denominator is positive. Zero has the unique
  *! representation 0/1. All functions canonicalize their result.
+ *!
+ *! All functions and operators accept integers, floats and @[Gmp.mpz],
+ *! @[Gmp.mpq] and @[Gmp.mpf] objects as numeric arguments. An error is
+ *! thrown for arguments of any other type, and for NaN and infinite
+ *! values.
+ *!
+ *! @seealso
+ *!   @[mpz], @[mpf]
  */
 
 /*  id PROG_GMP_MPQ_ID; */
@@ -64,6 +73,7 @@ PIKECLASS mpq
       int offset = 0;
       int neg = 0;
       int dotfound = 0;
+      int digitfound = 0;
 
       if(digits->len > 1)
       {
@@ -77,7 +87,7 @@ PIKECLASS mpq
 
         /* We need to fix the case with binary
            0b101... and -0b101... numbers. */
-        if(!base && digits->len > 2)
+        if(!base && digits->len - offset > 2)
         {
           if(str[offset] == '0')
           {
@@ -95,6 +105,7 @@ PIKECLASS mpq
                 break;
 
               case 'x':
+              case 'X':
                 offset+=2;
                 base=16;
                 break;
@@ -106,7 +117,7 @@ PIKECLASS mpq
       if(!base) base=10;
 
       mpq_set_ui(tmp, 0, 1);
-      while(str[offset])
+      while(offset < digits->len)
       {
         int x=255;
         if(str[offset] == '.')
@@ -121,11 +132,11 @@ PIKECLASS mpq
         if(str[offset] >= '0' && str[offset] <= '9')
           x=str[offset]-'0';
         else if(str[offset] >='a' && str[offset] <= 'z')
-          x=str[offset]-'a';
+          x=str[offset]-'a'+10;
         else if(str[offset] >='A' && str[offset] <= 'Z')
-          x=str[offset]-'A';
+          x=str[offset]-'A'+10;
 
-        if(x > base)
+        if(x >= base)
           Pike_error("Invalid digits, cannot convert to mpq.\n");
 
         mpz_mul_ui(mpq_numref(tmp),
@@ -140,8 +151,12 @@ PIKECLASS mpq
         mpz_add_ui(mpq_numref(tmp),
                    mpq_numref(tmp),
                    x);
+        digitfound = 1;
         offset++;
       }
+
+      if(!digitfound)
+        Pike_error("Invalid digits, cannot convert to mpq.\n");
 
       if(dotfound)
         mpq_canonicalize(tmp);
@@ -167,21 +182,13 @@ PIKECLASS mpq
     {
       case T_FLOAT:
 	{
-	  double t;
-	  int y;
-	  t=frexp((double) s->u.float_number, &y);
-
-	  t*=pow(2.0,48.0);
-	  y-=48;
-
-	  mpz_set_d(mpq_numref(tmp), t);
-	  mpz_set_ui(mpq_denref(tmp), 1);
-	  if(y>0)
-	    mpz_mul_2exp(mpq_numref(tmp),mpq_numref(tmp),y);
-	  else if(y<0)
-	    mpz_mul_2exp(mpq_denref(tmp),mpq_denref(tmp),-y);
-
-	  mpq_canonicalize(tmp);
+          if (PIKE_ISNAN(s->u.float_number) || PIKE_ISINF(s->u.float_number)) {
+            if (throw_error)
+              SIMPLE_ARG_ERROR (arg_func, arg, "Cannot convert NaN or "
+                                "infinity to Gmp.mpq.");
+            return 0;
+          }
+          mpq_set_d(tmp, (double) s->u.float_number);
 	  break;
 	}
 
@@ -205,35 +212,33 @@ PIKECLASS mpq
 
         if(s->u.object->prog == mpf_program)
         {
+#ifndef USE_MPFR
+          mpq_set_f(tmp, OBTOMPF(s->u.object));
+#else
           MP_INT z;
           long exponent;
-#ifndef USE_MPFR
-          // Acces mpf internals directly.
-          // NOTE: Hacky! Must not free z "correctly"
-          exponent = OBTOMPF(s->u.object)->_mp_exp*sizeof(mp_limb_t)*8;
-          z._mp_size = OBTOMPF(s->u.object)->_mp_size;
-          z._mp_d = OBTOMPF(s->u.object)->_mp_d;
 
-	  /* NB: For simplicity we assume that we won't have values with more
-	   *     than GMP_NUMB_BITS * 0x7ffffff (typically 8 or 16 GB) bits.
-	   *
-	   * Further: As we don't perform any destructive operations on
-	   *          the z below, the field will probably not be used.
-	   */
-	  z._mp_alloc = abs((INT32)z._mp_size);
-#else
+          if (!mpfr_number_p(OBTOMPF(s->u.object))) {
+            if (throw_error)
+              SIMPLE_ARG_ERROR (arg_func, arg, "Cannot convert NaN or "
+                                "infinity to Gmp.mpq.");
+            return 0;
+          }
+          if (mpfr_zero_p(OBTOMPF(s->u.object))) {
+            /* mpfr_get_z_2exp() returns the smallest possible exponent,
+             * which would give a huge temporary denominator. */
+            mpq_set_si(tmp, 0, 1);
+            break;
+          }
           mpz_init(&z);
           exponent = mpfr_get_z_2exp(&z, OBTOMPF(s->u.object) );
-#endif
           mpz_set( mpq_numref(tmp), &z);
           mpz_set_ui(mpq_denref(tmp),1);
           if( exponent < 0 )
               mpz_mul_2exp(mpq_denref(tmp),mpq_denref(tmp),-exponent);
           else if( exponent > 0 )
               mpz_mul_2exp(mpq_numref(tmp),mpq_numref(tmp),exponent);
-	  mpq_canonicalize(tmp);
-
-#ifdef USE_MPFR
+          mpq_canonicalize(tmp);
           mpz_clear(&z);
 #endif
           break;
@@ -287,11 +292,22 @@ PIKECLASS mpq
 #define get_mpq debug_get_mpq
 #endif
 
-  PIKEFUN float|mpq|int ``**(int|float exponent)
+  /*! @decl Gmp.mpq|float ``**(int|float|Gmp.mpz x)
+   *!
+   *! Returns @[x] raised to the power of this number.
+   *!
+   *! If @[x] is an integer or a @expr{float@} without fraction it is
+   *! converted to a @[Gmp.mpq] object, and the result is the same as from
+   *! @[`**()] in that object. Otherwise the result is a @expr{float@}.
+   *!
+   *! @throws
+   *!   An error is thrown if @[x] is zero and this number is negative.
+   */
+  PIKEFUN float|mpq|int ``**(int|float|object exponent)
   {
       double x;
-      /* does not support expoent being object,
-         `** should have been used in that case. */
+      /* The only objects that are expected here are bignums and Gmp.mpz
+         objects. `** in the object is used for others. */
       if( TYPEOF(*exponent) == PIKE_T_FLOAT )
       {
           if( (double)(long)exponent->u.float_number == exponent->u.float_number )
@@ -301,7 +317,7 @@ PIKECLASS mpq
           }
       }
 
-      if( TYPEOF(*exponent) == PIKE_T_INT )
+      if( TYPEOF(*exponent) != PIKE_T_FLOAT )
       {
           // int ** mpq counted as int ** float not int ** int.
           // promote to mpq or float.
@@ -316,9 +332,31 @@ PIKECLASS mpq
   }
 
 
+  /*! @decl Gmp.mpq|float `**(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf exponent)
+   *!
+   *! Returns this number raised to the power of @[exponent].
+   *!
+   *! The result is an exact @[Gmp.mpq] object if @[exponent] is an integer.
+   *! For other exponents, including @[Gmp.mpq] and @[Gmp.mpf] objects, the
+   *! result is a @[Gmp.mpq] object if it can be represented exactly, and
+   *! otherwise a @expr{float@}. For a @expr{float@} exponent with a
+   *! fraction, that is only the case if the result is an integer.
+   *!
+   *! @throws
+   *!   An error is thrown if this number is zero and @[exponent] is
+   *!   negative, unless it is a @expr{float@} with a fraction. The result
+   *!   is infinity in that case.
+   *!
+   *! @note
+   *!   Pike is terminated if there is too little memory for the result, as
+   *!   GMP can't recover from memory shortage.
+   */
   PIKEFUN mpq `**(int exponent)
   {
-      struct object *o = fast_clone_object( mpq_program );
+      struct object *o;
+      if( exponent < 0 && !mpq_sgn(THISMPQ) )
+        SIMPLE_DIVISION_BY_ZERO_ERROR ("`**");
+      o = fast_clone_object( mpq_program );
       push_object(o);
       if( exponent >= 0 )
       {
@@ -358,21 +396,14 @@ PIKECLASS mpq
   }
 
 
-  PIKEFUN mpq `**(object _exponent)
+  PIKEFUN mpq `**(object UNUSED)
   {
     signed long tmpi;
     MP_INT tmp;
     struct object *o;
     MP_RAT *exponent;
 
-    mpz_init( &tmp );
-    if(_exponent->prog != mpq_program)
-    {
-      _exponent = fast_clone_object(mpq_program);
-      get_new_mpq(OBTOMPQ(_exponent), Pike_sp-1, 1, "`**", 1, 1);
-    }
-    exponent = OBTOMPQ(_exponent);
-
+    exponent = get_mpq(Pike_sp-1, 1, "`**", 1, 1);
 
     // x ^ (exponent/divisor)
     tmpi = mpz_get_si(mpq_numref(exponent));
@@ -399,10 +430,21 @@ PIKECLASS mpq
 
     if( tmpi != 1 )
     {
+      /* GMP raises SIGFPE for even roots of negative numbers. */
+      if( !(tmpi & 1) && mpq_sgn(OBTOMPQ(o)) < 0 ) goto float_fallback;
+      mpz_init( &tmp );
       mpz_rootrem(mpq_numref(OBTOMPQ(o)),&tmp,mpq_numref(OBTOMPQ(o)),tmpi);
-      if( mpz_sgn( &tmp ) ) goto float_fallback;
+      if( mpz_sgn( &tmp ) )
+      {
+        mpz_clear(&tmp);
+        goto float_fallback;
+      }
       mpz_rootrem(mpq_denref(OBTOMPQ(o)),&tmp,mpq_denref(OBTOMPQ(o)),tmpi);
-      if( mpz_sgn( &tmp ) ) goto float_fallback;
+      if( mpz_sgn( &tmp ) )
+      {
+        mpz_clear(&tmp);
+        goto float_fallback;
+      }
       /* o already on stack, all done. */
       mpz_clear(&tmp);
       mpq_canonicalize(OBTOMPQ(o));
@@ -413,10 +455,68 @@ float_fallback:
     push_float( pow(mpq_get_d(THISMPQ),mpq_get_d(exponent)) ); 
   }
 
-  /*! @decl protected void create(void|string|int|float|Gmp.mpz|Gmp.mpq x)
+  /*! @decl protected void create()
+   *! @decl protected void create(string|int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
    *! @decl protected void create(int|Gmp.mpz numerator, @
    *!                             int|Gmp.mpz denominator)
-   *! @decl protected void create(string x, int base)
+   *! @decl protected void create(string x, int(2..36)|int(256..256) base)
+   *!
+   *! Create and initialize a @[Gmp.mpq] object.
+   *!
+   *! @param x
+   *!   Initial value. If no value is specified, the object will be
+   *!   initialized to zero.
+   *!
+   *!   A string may contain a decimal point and be prefixed with
+   *!   @expr{"+"@} or @expr{"-"@}. Exponents and quotients aren't
+   *!   supported.
+   *!
+   *!   @expr{float@} and @[Gmp.mpf] values are converted exactly. Note
+   *!   that e.g. @expr{0.1@} isn't exactly 1/10 as a @expr{float@}. Use
+   *!   the string @expr{"0.1"@} to get that value.
+   *!
+   *! @param numerator
+   *! @param denominator
+   *!   Sets the value to @expr{numerator/denominator@}. The numbers may
+   *!   have common factors, and the denominator may be negative.
+   *!
+   *! @param base
+   *!   Base that the string @[x] is specified in, in the range
+   *!   @tt{[2..36]@} (inclusive). The letters are case-insensitive. The
+   *!   value @expr{256@} means that @[x] is the unsigned binary
+   *!   representation of an integer in network byte order.
+   *!
+   *!   If no base is given, it is selected by the prefix of the string
+   *!   (after any sign):
+   *!   @string
+   *!     @value "0b"
+   *!     @value "0B"
+   *!       Binary.
+   *!     @value "0x"
+   *!     @value "0X"
+   *!       Hexadecimal.
+   *!     @value "00"
+   *!       Octal.
+   *!   @endstring
+   *!   Strings without any of these prefixes are decimal. Note that this
+   *!   differs from @[Gmp.mpz], where a single @expr{"0"@} means octal.
+   *!
+   *! @throws
+   *!   An error is thrown if
+   *!   @ul
+   *!     @item
+   *!       the string is wide, has no digits or contains characters that
+   *!       aren't digits in the selected base,
+   *!     @item
+   *!       @[base] is invalid,
+   *!     @item
+   *!       @[denominator] is zero,
+   *!     @item
+   *!       @[x] is NaN or infinite.
+   *!   @endul
+   *!
+   *! @seealso
+   *!   @[get_string()]
    */
   PIKEFUN void create(void|string|int|float|object x, void|int|object base)
     type function(void|string|int|float|object:void)|function(string,int:void)|function(int,int:void);
@@ -455,8 +555,13 @@ float_fallback:
 		  (base->u.object->prog == bignum_program ||
 		   base->u.object->prog == mpzmod_program)))
 	      SIMPLE_ARG_TYPE_ERROR ("create", 2, "int");
-	    mpq_set_num(THISMPQ,get_mpz(x, 1, "create", 1, args));
-	    mpq_set_den(THISMPQ,get_mpz(base, 1, "create", 2, args));
+            get_mpz(x, 1, "create", 1, args);
+            get_mpz(base, 1, "create", 2, args);
+            /* GMP raises SIGFPE for zero denominators. */
+            if (!mpz_sgn(OBTOMPZ(base->u.object)))
+              SIMPLE_DIVISION_BY_ZERO_ERROR ("create");
+            mpq_set_num(THISMPQ, OBTOMPZ(x->u.object));
+            mpq_set_den(THISMPQ, OBTOMPZ(base->u.object));
 	    mpq_canonicalize(THISMPQ);
 	    break;
 	  }
@@ -484,6 +589,11 @@ float_fallback:
   }
 
   /*! @decl int get_int()
+   *!
+   *! Returns the value as an integer, truncated toward zero.
+   *!
+   *! @seealso
+   *!   @[get_float()], @[num()], @[den()]
    */
   PIKEFUN int get_int()
   {
@@ -494,6 +604,11 @@ float_fallback:
   }
 
   /*! @decl protected int __hash()
+   *!
+   *! Calculate a hash of the value.
+   *!
+   *! @seealso
+   *!   @[hash_value()]
    */
   PIKEFUN int __hash()
     flags ID_PROTECTED;
@@ -504,6 +619,12 @@ float_fallback:
   }
 
   /*! @decl float get_float()
+   *!
+   *! Returns the value as a float. It is truncated toward zero if it can't
+   *! be represented exactly.
+   *!
+   *! @seealso
+   *!   @[get_int()]
    */
   PIKEFUN float get_float()
   {
@@ -679,6 +800,10 @@ float_fallback:
    *! @note
    *! In any case, there are no unnecessary padding zeroes at the
    *! beginning or end of any decimal number.
+   *!
+   *! @throws
+   *!   An error is thrown if the decimal fraction would be longer than
+   *!   the longest possible string.
    */
   PIKEFUN string get_string (void|zero|int decimal_fraction)
   {
@@ -729,7 +854,34 @@ float_fallback:
     return def;
   }
 
-  /*! @decl protected string|zero _sprintf(int c, mapping flags)
+  /*! @decl protected string|zero _sprintf(int c, mapping(string:mixed) flags)
+   *!
+   *! Used by @[sprintf()] to format the value.
+   *!
+   *! @param c
+   *!   The conversion character:
+   *!   @int
+   *!     @value 'f'
+   *!     @value 'e'
+   *!     @value 'E'
+   *!     @value 'g'
+   *!       Decimal number, never with an exponent. The precision gives the
+   *!       number of decimals. The default is 7 decimals. The value is
+   *!       truncated, not rounded.
+   *!     @value 'O'
+   *!       The quotient, on the form @expr{Gmp.mpq(47/11)@}.
+   *!   @endint
+   *!
+   *! @returns
+   *!   Returns the formatted string, or @[UNDEFINED] for any other
+   *!   conversion character.
+   *!
+   *! @throws
+   *!   An error is thrown if the field @expr{"precision"@} in @[flags] isn't
+   *!   an integer.
+   *!
+   *! @seealso
+   *!   @[get_string()]
    */
   PIKEFUN string|zero _sprintf(int c, mapping flags)
     flags ID_PROTECTED;
@@ -778,7 +930,10 @@ float_fallback:
     }
   }
 
-  /*! @decl protected int(0..1) _is_type(string arg)
+  /*! @decl protected int(0..1) _is_type(string type)
+   *!
+   *! Returns @expr{1@} if @[type] is @expr{"float"@}, and @expr{0@}
+   *! otherwise. This makes @[floatp()] return true for the object.
    */
   PIKEFUN int(0..1) _is_type(string str)
     flags ID_PROTECTED;
@@ -793,7 +948,12 @@ float_fallback:
    *! Casting to a string returns the number in the decimal fraction
    *! format, where both decimal point and quotient is included only
    *! if required. I.e. it is the same as calling @[get_string] with 1
-   *! as argument.
+   *! as argument. Casting to @expr{"int"@} and @expr{"float"@} is the
+   *! same as calling @[get_int()] and @[get_float()] respectively.
+   *!
+   *! @returns
+   *!   Returns @[UNDEFINED] for any other type, in which case the cast
+   *!   throws an error.
    */
   PIKEFUN int|string|float cast(string s)
     flags ID_PROTECTED;
@@ -809,7 +969,9 @@ float_fallback:
       push_undefined();
   }
 
-  /*! @decl protected Gmp.mpq `+(int|float|object ... a)
+  /*! @decl protected Gmp.mpq `+(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Addition. Returns the sum of this number and all the arguments.
    */
   PIKEFUN mpq `+(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -826,7 +988,9 @@ float_fallback:
     RETURN res;
   }
 
-  /*! @decl protected Gmp.mpq ``+(int|float|object ... a)
+  /*! @decl protected Gmp.mpq ``+(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Reverse addition. Same as @[`+()].
    */
   PIKEFUN mpq ``+(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -843,7 +1007,10 @@ float_fallback:
     RETURN res;
   }
 
-  /*! @decl protected Gmp.mpq `+=(int|float|object ... a)
+  /*! @decl protected Gmp.mpq `+=(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Adds all the arguments to this object, which is modified in place and
+   *! returned.
    */
   PIKEFUN mpq `+=(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -911,7 +1078,10 @@ float_fallback:
     if(norm) mpq_canonicalize(res);
   }
 
-  /*! @decl protected Gmp.mpq `*(int|float|object ... a)
+  /*! @decl protected Gmp.mpq `*(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Multiplication. Returns the product of this number and all the
+   *! arguments.
    */
   PIKEFUN mpq `*(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -926,7 +1096,9 @@ float_fallback:
     RETURN res;
   }
 
-  /*! @decl protected Gmp.mpq ``*(int|float|object ... a)
+  /*! @decl protected Gmp.mpq ``*(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Reverse multiplication. Same as @[`*()].
    */
   PIKEFUN mpq ``*(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -941,7 +1113,10 @@ float_fallback:
     RETURN res;
   }
 
-  /*! @decl protected Gmp.mpq `-(int|float|object ... a)
+  /*! @decl protected Gmp.mpq `-(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Subtraction. All the arguments are subtracted from this number.
+   *! Without arguments the negated number is returned.
    */
   PIKEFUN mpq `-(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -967,7 +1142,9 @@ float_fallback:
     RETURN res;
   }
 
-  /*! @decl protected Gmp.mpq ``-(int|float|object sv)
+  /*! @decl protected Gmp.mpq ``-(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf sv)
+   *!
+   *! Reverse subtraction, i.e. subtracts this number from @[sv].
    */
   PIKEFUN mpq ``-(int|float|object sv)
     flags ID_PROTECTED;
@@ -979,7 +1156,12 @@ float_fallback:
     RETURN res;
   }
 
-  /*! @decl protected Gmp.mpq `/(int|float|object ... a)
+  /*! @decl protected Gmp.mpq `/(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... a)
+   *!
+   *! Exact division. This number is divided with all the arguments.
+   *!
+   *! @throws
+   *!   An error is thrown if any of the arguments is zero.
    */
   PIKEFUN mpq `/(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -999,7 +1181,12 @@ float_fallback:
     RETURN res;
   }
 
-  /*! @decl protected Gmp.mpq ``/(int|float|object sv)
+  /*! @decl protected Gmp.mpq ``/(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf sv)
+   *!
+   *! Reverse division, i.e. divides @[sv] with this number.
+   *!
+   *! @throws
+   *!   An error is thrown if this number is zero.
    */
   PIKEFUN mpq ``/(int|float|object sv)
     flags ID_PROTECTED;
@@ -1017,9 +1204,19 @@ float_fallback:
     RETURN res;
   }
 
-  /*! @decl protected Gmp.mpq `%(int|float|object ... a)
-   *! @expr{a%b = a - trunc(a/b)*b @}, ie the result has the same sign
-   *! as @[a] (or is zero).
+  /*! @decl protected Gmp.mpq `%(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf ... b)
+   *!
+   *! Modulo. For @expr{x % b@} the result is
+   *! @expr{x - trunc(x/b)*b@}, i.e. it has the same sign as this number
+   *! (or is zero). With several arguments the operation is repeated for
+   *! each of them.
+   *!
+   *! @throws
+   *!   An error is thrown if any of the arguments is zero.
+   *!
+   *! @note
+   *!   This differs from integers and @[Gmp.mpz], where the result has the
+   *!   same sign as the second operand.
    */
   PIKEFUN mpq `%(int|float|object ... UNUSED)
     flags ID_PROTECTED;
@@ -1029,7 +1226,7 @@ float_fallback:
     MP_INT tmp_int;
     MP_RAT *res;
     for(e=0;e<args;e++)
-      if (!mpq_sgn(get_mpq(sp+e-args, 1, "`%", e, args)))
+      if (!mpq_sgn(get_mpq(sp+e-args, 1, "`%", e + 1, args)))
         SIMPLE_DIVISION_BY_ZERO_ERROR ("`%");
 
     _res = fast_clone_object(mpq_program);
@@ -1064,7 +1261,16 @@ float_fallback:
     RETURN _res;
   }
 
-  /*! @decl protected Gmp.mpq ``%(int|float|object a)
+  /*! @decl protected Gmp.mpq ``%(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf a)
+   *!
+   *! Reverse modulo, i.e. @[a] modulo this number. The result has the same
+   *! sign as @[a] (or is zero).
+   *!
+   *! @throws
+   *!   An error is thrown if this number is zero.
+   *!
+   *! @seealso
+   *!   @[`%()]
    */
   PIKEFUN mpq ``%(int|float|object UNUSED)
     flags ID_PROTECTED;
@@ -1075,6 +1281,11 @@ float_fallback:
   }
 
   /*! @decl Gmp.mpq invert()
+   *!
+   *! Returns the inverted value, i.e. @expr{1/x@}.
+   *!
+   *! @throws
+   *!   An error is thrown if the value is zero.
    */
   PIKEFUN mpq invert()
   {
@@ -1101,6 +1312,12 @@ float_fallback:
   }
 
   /*! @decl protected int(0..1) `>(mixed q)
+   *!
+   *! Returns @expr{1@} if this number is greater than @[q], and @expr{0@}
+   *! otherwise.
+   *!
+   *! @throws
+   *!   An error is thrown if @[q] isn't a number.
    */
   PIKEFUN int(0..1) `>(mixed q)
     flags ID_PROTECTED;
@@ -1109,6 +1326,12 @@ float_fallback:
   }
 
   /*! @decl protected int(0..1) `<(mixed q)
+   *!
+   *! Returns @expr{1@} if this number is less than @[q], and @expr{0@}
+   *! otherwise.
+   *!
+   *! @throws
+   *!   An error is thrown if @[q] isn't a number.
    */
   PIKEFUN int(0..1) `<(mixed q)
     flags ID_PROTECTED;
@@ -1118,6 +1341,9 @@ float_fallback:
 
 
   /*! @decl protected int(0..1) `==(mixed q)
+   *!
+   *! Returns @expr{1@} if this number is equal to @[q], and @expr{0@}
+   *! otherwise. Values that aren't numbers are never equal to it.
    */
   PIKEFUN int(0..1) `==(mixed q)
     flags ID_PROTECTED;
@@ -1127,13 +1353,18 @@ float_fallback:
   }
 
   /*! @decl int(-1..1) sgn()
+   *!
+   *! Returns the sign of the number, i.e. @expr{1@} for positive numbers,
+   *! @expr{0@} for zero and @expr{-1@} for negative numbers.
    */
   PIKEFUN int(-1..1) sgn()
     {
       RETURN mpq_sgn(THISMPQ);
     }
 
-  /*! @decl protected int(0..1) `!(mixed q)
+  /*! @decl protected int(0..1) `!()
+   *!
+   *! Returns @expr{1@} if the value is zero, and @expr{0@} otherwise.
    */
   PIKEFUN int(0..1) `!()
     flags ID_PROTECTED;

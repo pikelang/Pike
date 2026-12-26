@@ -1744,9 +1744,92 @@ o Gdbm
 
 o Gmp
 
+  Strings that aren't valid numbers now cause an error. They used to
+  give zero, or with MPFR the value of the valid part.
+
+  Fixed truncation of native integers that don't fit in a C long, e.g.
+  on 64-bit Windows.
+
+  With MPFR:
+
+  - Gmp.mpf set_precision() and += now keep the value when the precision is
+    changed. It used to become NaN, e.g. for Gmp.mpf(1.5)+1.
+
+  - Fixed exponentiation with a Gmp.mpf object as the exponent and
+    another type as the base, which always gave NaN.
+
+  - NaN is no longer equal to all numbers, and division by NaN gives NaN
+    instead of a division by zero error.
+
+  - NaN and infinity are now formatted as "nan", "inf" and "-inf".
+
+  - Casting NaN or infinity to int now causes an error, like it does for
+    floats. It used to give zero.
+
+  Without MPFR, NaN, infinity and zero raised to a negative number now
+  cause errors instead of crashes.
+
+  Gmp.mpq now assigns letters their correct values when created from a
+  string in a base above 10, e.g. "0xff" is 255 instead of 85. The
+  prefix "0X" is supported. Characters that aren't digits in the base
+  cause an error, e.g. "1e3", which used to give 143.
+
+  Zero denominators, NaN, infinity and zero raised to a negative number
+  now cause errors instead of crashes. Even roots of negative numbers
+  give NaN instead of a crash.
+
+  Strings without digits, e.g. "" and ".", now cause an error.
+
+  Conversion from floats is now exact. Only 48 bits used to be kept, so
+  (float)Gmp.mpq(0.1) was not equal to 0.1. Conversion from Gmp.mpf gave
+  the wrong value without MPFR.
+
+  Division of bignums and Gmp.mpz objects with a negative native integer
+  is now rounded toward negative infinity, like all other integer
+  division. It used to be rounded toward zero.
+
   Fixed incorrect bignum results for overflowing negative integer products
   on AMD64. Conversion of signed double-width products now propagates the
   borrow between words and avoids signed negation overflow.
+
+  Binary operators with a bignum to the left and another object to the
+  right now work like for native integers, i.e. the reverse operator,
+  e.g. ``-(), is called in the object if it exists. This was already the
+  case for + and *. The fraction used to be lost for Gmp.mpq and Gmp.mpf
+  objects with some operators, and other objects caused errors. Note
+  that the result for Gmp.mpz objects now is a Gmp.mpz object.
+
+  As a consequence, a bignum raised to a Gmp.mpq object now gives an
+  exact Gmp.mpq object if possible, instead of always giving a float.
+  With MPFR, raising it to a Gmp.mpf object gives a Gmp.mpf object.
+
+  Comparisons with a bignum to the left also work like for native
+  integers. Gmp.mpq and Gmp.mpf objects used to be converted to integers,
+  so (1<<70) == Gmp.mpq((1<<71)+1, 2) was true, `==() in other objects
+  wasn't called, and comparing with infinity or NaN caused errors.
+
+  Gmp.mpz objects no longer convert floats, Gmp.mpq and Gmp.mpf objects
+  to integers in arithmetic and comparisons, but behave like ordinary
+  integers. I.e. Gmp.mpz(1) + 1.5 is now 2.5 instead of 2, and
+  Gmp.mpz(2) == 2.5 is false. Use an explicit cast to get the old result.
+
+  += with a float, string, Gmp.mpq or Gmp.mpf to the right now works for
+  bignums. The variable was often left unmodified. `+=() has been removed,
+  since it can't change the type of the value.
+
+  `+() and `*() with a bignum followed by several arguments, of which
+  one is a float, used the first argument instead of the later ones.
+
+  The return type of probably_prime_p() now includes 2.
+
+  Strings with several signs, e.g. "--5", now cause an error.
+
+  size() now returns the exact number of digits for all bases. The
+  result could be one too large for bases that aren't a power of two.
+
+  Calculations with NaN or infinity now cause errors instead of crashes.
+  This includes Gmp.mpf objects with these values, which used to be
+  treated as zero.
 
 o Graphics.Graph
 
@@ -1820,6 +1903,11 @@ o Odbc
   declarations remain compatible with older C compilers.
 
 o Operator functions
+
+  Division of a positive integer with a negative one is now rounded
+  toward negative infinity also in native code on AMD64, e.g. 7/-2 is
+  -4. It used to be rounded toward zero, except in constant expressions
+  and when `/() was called as a function.
 
   - Calling operator functions with more than two arguments will now
     work correctly for objects, where previously only the first two

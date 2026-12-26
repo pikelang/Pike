@@ -70,6 +70,17 @@ struct pike_string *low_get_mpz_digits(MP_INT *mpz, int base);
 #define tMpz_ret tObjIs_GMP_MPZ
 #define tMpz_shift_type tFunc(tMpz_arg,tMpz_ret)
 #define tMpz_binop_type tFuncV(tNone, tMpz_arg, tMpz_ret)
+/* Arithmetic with floats and other number objects doesn't give integers.
+ *
+ * NB: The variant without arguments is needed for -x. It is also needed for
+ *     the other operators, since the compiler otherwise fails with a fatal
+ *     error for arguments of the wrong type. */
+#define tMpz_arith_type \
+  tOr4(tFunc(tNone, tMpz_ret), \
+       tFuncV(tOr(tInt,tObjIs_GMP_MPZ), tOr(tInt,tObjIs_GMP_MPZ), tMpz_ret), \
+       tFuncV(tFloat, tFloat, tFloat), \
+       tFuncV(tAnd(tObj,tNot(tObjIs_GMP_MPZ)), \
+              tAnd(tObj,tNot(tObjIs_GMP_MPZ)), tObj))
 #define tMpz_cmpop_type tFunc(tMixed, tInt01)
 /* pow()/`**()/``**() can also return a Gmp.mpq (negative integer
  * exponent) or a float (float exponent, or a Gmp.mpq/Gmp.mpf

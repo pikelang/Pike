@@ -2143,31 +2143,12 @@ void ins_f_byte(unsigned int b)
       mov_mem_reg(sp_reg, SVAL(-1).value, P_REG_RBX );
       mov_mem_reg(sp_reg, SVAL(-2).value, P_REG_RAX );
       cmp_reg_imm(P_REG_RAX, 0 );  jl(&label_A);
-      if( b+F_OFFSET == F_MOD )
-      {
-        /* Emulates pikes % functionality. */
-        cmp_reg_imm(P_REG_RBX, 0 );  jl(&label_A);
-      }
-      cmp_reg_imm(P_REG_RBX,0);
-      je(&label_A);
-      cmp_reg_imm(P_REG_RBX,-1);
-      jne(&label_C);
-      cmp_reg_imm(P_REG_RAX,0);
-      jle(&label_A);
-      /* FIXME:
-
-	 Int.native_min / -1 -> exception.
-
-	 This checks for -<whatever> / -1.
-
-	 There is bound to be a better way.
-	 Somehow disable the exception?
-
-	 Some SSE alternative that does not throw?
-
-	 Perhaps a 64/64->64 instead of the current 128/64->64?
-      */
-   LABEL_C;
+      /* The idiv instruction truncates toward zero, while both / and % in
+       * Pike round toward negative infinity. Leave all negative operands
+       * to the C functions. This also avoids the exception for
+       * Int.NATIVE_MIN / -1.
+       */
+      cmp_reg_imm(P_REG_RBX, 0 );  jle(&label_A);
       div_reg_reg(P_REG_RAX,P_REG_RBX);
       mov_imm_mem(PIKE_T_INT, sp_reg, SVAL(-2).type);
       if( b+F_OFFSET == F_MOD )
@@ -3390,12 +3371,11 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
     return;
 
   case F_MOD_INT:
+  case F_DIVIDE_INT:
+    /* The idiv instruction truncates toward zero, while both / and % in
+     * Pike round toward negative infinity. */
     if( b < 0 )
       break;
-
-    /* FALLTHRU */
-
-  case F_DIVIDE_INT:
     {
       LABELS();
       ins_debug_instr_prologue(a-F_OFFSET, b, 0);
@@ -3406,17 +3386,8 @@ void ins_f_byte_with_arg(unsigned int a, INT32 b)
       jnz(&label_A);
 
       mov_mem_reg(sp_reg, SVAL(-1).value, P_REG_RAX);
-      if( b == -1 )
-      {
-        /* 64bit imm not done. */
-        cmp_reg_imm(P_REG_RAX,-0x80000000);
-        jle(&label_A);
-      }
-      /*if( a == F_MOD_INT )*/
-      {
-        cmp_reg_imm(P_REG_RAX, 0);
-        jl(&label_A);
-      }
+      cmp_reg_imm(P_REG_RAX, 0);
+      jl(&label_A);
 
       mov_imm_reg(b,P_REG_RBX);
       div_reg_reg(P_REG_RAX,P_REG_RBX);

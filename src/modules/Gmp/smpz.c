@@ -25,6 +25,9 @@
  *!
  *! Variant of @[Gmp.mpz] where some functions have been
  *! made side-channel resilient.
+ *!
+ *! Currently this is only the case for @[powm()], and only if Pike was
+ *! compiled with GMP 5.0 or later. Use @[sec_powm] to check for this.
  */
 
 /*! @decl inherit mpz
@@ -124,45 +127,55 @@ void pike_init_smpz_module(void)
   /*! @decl constant int(1..1) sec_powm
    *!
    *! Constant indicating that @[powm()] is side-channel resilient.
+   *! It is missing if that isn't the case.
    */
   ADD_INT_CONSTANT("sec_powm", 1, 0);
 
-  /*! @decl Gmp.mpz powm(int|string|float|Gmp.mpz exp, @
-   *!                    int|string|float|Gmp.mpz mod)
+  /*! @decl Gmp.smpz powm(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf exp, @
+   *!                     int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf mod)
    *!
    *! Return this value raised to @[exp] modulo the absolute value of @[mod].
    *! The modulus must be odd and may be composite.
    *!
    *! @throws
-   *!   An error is thrown if @[exp] is negative or @[mod] is even.
+   *!   An error is thrown if @[exp] is negative or @[mod] is even (which
+   *!   includes zero).
    *!
    *! @note
    *!   Potentially side-channel resilient.
    *!
+   *! @note
+   *!   With GMP earlier than version 5.0 this is the same function as
+   *!   @[mpz.powm()].
+   *!
    *! @seealso
-   *!   @[sec_powm], @[::powm()]
+   *!   @[sec_powm], @[mpz.powm()]
    */
   ADD_FUNCTION("powm",smpz_powm,tFunc(tMpz_arg tMpz_arg,tMpz_ret),0);
 #endif
 
 #ifdef HAVE_GMP6
 #ifdef ENABLE_SMPZ_INVERT
-  /*! @decl constant int(1..1) sec_invert
-   *!
-   *! Constant indicating that @[invert()] is side-channel resilient.
+  /* NB: The comments below are not AutoDoc, as this code is disabled.
+   *     Change them back if ENABLE_SMPZ_INVERT gets enabled.
+   */
+
+  /* @decl constant int(1..1) sec_invert
+   *
+   * Constant indicating that @[invert()] is side-channel resilient.
    */
   ADD_INT_CONSTANT("sec_invert", 1, 0);
 
-  /*! @decl Gmp.mpz invert(int|float|Gmp.mpz x)
-   *!
-   *! Returns the inverse of this mpz value modulo @[x].
-   *! The returned value satisfies @expr{0 <= result < x@}.
-   *!
-   *! @note
-   *!   Potentially side-channel resilient.
-   *!
-   *! @seealso
-   *!   @[sec_invert], @[::invert()]
+  /* @decl Gmp.mpz invert(int|float|Gmp.mpz x)
+   *
+   * Returns the inverse of this mpz value modulo @[x].
+   * The returned value satisfies @expr{0 <= result < x@}.
+   *
+   * @note
+   *   Potentially side-channel resilient.
+   *
+   * @seealso
+   *   @[sec_invert], @[::invert()]
    */
   ADD_FUNCTION("invert", smpz_invert,tFunc(tMpz_arg,tMpz_ret),0);
 #endif /* ENABLE_SMPZ_INVERT */
