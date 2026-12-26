@@ -87,6 +87,12 @@ void f_aap_log_as_array(INT32 args)
   int n = 0;
   pop_n_elems(args);
 
+  if(!l) {
+    /* Logging is not enabled. */
+    f_aggregate(0);
+    return;
+  }
+
   THREADS_ALLOW();
   mt_lock( &l->log_lock );
   le = l->log_head;
@@ -112,6 +118,11 @@ void f_aap_log_exists(INT32 UNUSED(args))
 {
   struct log *l = LTHIS->log;
   struct log_entry *le;
+
+  if(!l) {
+    push_int(0);
+    return;
+  }
 
   THREADS_ALLOW();
   mt_lock( &l->log_lock );
@@ -156,6 +167,13 @@ void f_aap_log_as_commonlog_to_file(INT32 args)
   };
 
   get_all_args(NULL, args, "%o", &f);
+
+  if(!l) {
+    /* Logging is not enabled. */
+    pop_n_elems(args);
+    push_int(0);
+    return;
+  }
   f->refs++;
 
   pop_n_elems(args);
