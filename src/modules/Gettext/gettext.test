@@ -1,0 +1,142 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// Locale.Gettext: translations from real message catalogs, which are
+// written to a temporary directory. This is a separate process since it
+// changes the locale and the environment.
+
+// dgettext() and dcgettext() are tested too.
+#pragma no_deprecation_warnings
+
+#if constant(Locale.Gettext.gettext)
+
+import Locale.Gettext;
+
+int successes, failures;
+
+void test(string name, mixed res, mixed expected)
+{
+  if (equal(res, expected)) {
+    successes++;
+    return;
+  }
+  failures++;
+  werror("Test %O failed:\nGot: %O\nExp: %O\n", name, res, expected);
+}
+
+void test_error(string name, function(:mixed) f, string expected)
+{
+  mixed err = catch { f(); };
+  test(name, err && describe_error(err), expected);
+}
+
+// Returns a message catalog in the GNU .mo format.
+string(8bit) make_mo(mapping(string(8bit):string(8bit)) messages)
+{
+  array(string(8bit)) ids = sort(indices(messages));
+  int n = sizeof(ids);
+  int pos = 28 + 16*n;
+  string(8bit) data = "";
+  array(string(8bit)) tables = ({});
+  foreach(({ ids, map(ids, messages) }), array(string(8bit)) strings) {
+    string(8bit) table = "";
+    foreach(strings, string(8bit) s) {
+      table += sprintf("%4c%4c", sizeof(s), pos + sizeof(data));
+      data += s + "\0";
+    }
+    tables += ({ table });
+  }
+  return sprintf("%4c%4c%4c%4c%4c%4c%4c", 0x950412de, 0, n,
+                 28, 28 + 8*n, 0, pos) + tables*"" + data;
+}
+
+constant header = "Content-Type: text/plain; charset=US-ASCII\n";
+
+void write_catalog(string dir, string locale, string category, string domain)
+{
+  dir = combine_path(dir, (locale/".")[0], category);
+  Stdio.mkdirhier(dir);
+  Stdio.write_file(combine_path(dir, domain + ".mo"), make_mo(([
+    "": header,
+    "hello": domain + " " + category,
+  ])));
+}
+
+void test_translations(string dir, string locale)
+{
+  foreach(({ "LC_MESSAGES", "LC_TIME" }), string category)
+    foreach(({ "dom1", "dom2" }), string domain)
+      write_catalog(dir, locale, category, domain);
+
+  test("bindtextdomain dom1", bindtextdomain("dom1", dir), dir);
+  test("bindtextdomain dom2", bindtextdomain("dom2", dir), dir);
+  test("textdomain", textdomain("dom1"), "dom1");
+
+  test("current domain", gettext("hello"), "dom1 LC_MESSAGES");
+  test("untranslated", gettext("goodbye"), "goodbye");
+  test("header", gettext(""), header);
+  test("domain", gettext("hello", "dom2"), "dom2 LC_MESSAGES");
+  test("zero domain", gettext("hello", 0), "dom1 LC_MESSAGES");
+  test("category", gettext("hello", "dom2", LC_TIME), "dom2 LC_TIME");
+  test("LC_MESSAGES", gettext("hello", "dom2", LC_MESSAGES),
+       "dom2 LC_MESSAGES");
+  // The category used to be ignored if the domain was zero.
+  test("zero domain and category", gettext("hello", 0, LC_TIME),
+       "dom1 LC_TIME");
+
+  test("dgettext", dgettext("dom2", "hello"), "dom2 LC_MESSAGES");
+  test("dcgettext", dcgettext("dom2", "hello", LC_TIME), "dom2 LC_TIME");
+
+  test("C locale", setlocale(LC_ALL, "C"), 1);
+  test("untranslated in the C locale", gettext("hello"), "hello");
+}
+
+int main()
+{
+  test_error("gettext LC_ALL", lambda() { gettext("x", "dom1", LC_ALL); },
+             "Bad argument 3 to gettext(). "
+             "The category must not be LC_ALL.\n");
+  test_error("gettext LC_ALL, zero domain",
+             lambda() { gettext("x", 0, LC_ALL); },
+             "Bad argument 3 to gettext(). "
+             "The category must not be LC_ALL.\n");
+  test_error("dcgettext LC_ALL", lambda() { dcgettext("dom1", "x", LC_ALL); },
+             "Bad argument 3 to dcgettext(). "
+             "The category must not be LC_ALL.\n");
+
+  // Without any catalogs.
+  test("dgettext empty", dgettext("", ""), "");
+  test("dgettext untranslated", dgettext("hej", "hopp"), "hopp");
+  test("dcgettext empty", dcgettext("", "", LC_MESSAGES), "");
+  test("dcgettext untranslated", dcgettext("hej", "hopp", LC_MESSAGES),
+       "hopp");
+
+  // These override the locale.
+  putenv("LANGUAGE");
+  putenv("LC_ALL");
+
+  // Messages are never translated in the "C" locale.
+  int skipped = 1;
+  foreach(({ "en_US.UTF-8", "C.UTF-8", "en_GB.UTF-8", "de_DE.UTF-8",
+             "sv_SE.UTF-8" }), string locale) {
+    if (!setlocale(LC_ALL, locale)) continue;
+    skipped = 0;
+    string dir = combine_path(getcwd(), "gettext_test_" + getpid());
+    mixed err = catch { test_translations(dir, locale); };
+    Stdio.recursive_rm(dir);
+    if (err) throw(err);
+    break;
+  }
+
+  Tools.Testsuite.report_result(successes, failures, skipped);
+  return 0;
+}
+
+#else
+
+int main()
+{
+  Tools.Testsuite.report_result(0, 0, 1);
+  return 0;
+}
+
+#endif
