@@ -124,7 +124,7 @@ void f_aap_log_exists(INT32 UNUSED(args))
 
 void f_aap_log_size(INT32 UNUSED(args))
 {
-  int n=1;
+  int n=0;
   struct log *l = LTHIS->log;
   struct log_entry *le;
   if(!l) {
@@ -133,8 +133,7 @@ void f_aap_log_size(INT32 UNUSED(args))
   }
   THREADS_ALLOW();
   mt_lock( &l->log_lock );
-  le = l->log_head;
-  while((le = le->next))
+  for(le = l->log_head; le; le = le->next)
     n++;
   mt_unlock( &l->log_lock );
   THREADS_DISALLOW();
