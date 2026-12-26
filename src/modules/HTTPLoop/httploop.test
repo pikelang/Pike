@@ -278,6 +278,46 @@ void run_tests()
       };
     }, 1);
 
+  // Replies from a file, with and without a string before it.
+  string file_data = random_string(100000);
+  string file_reply = "HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n";
+  string file_name = combine_path(getenv("TMPDIR") || "/tmp",
+                                  "httploop_test_" + getpid());
+  Stdio.write_file(file_name, file_reply + file_data);
+  Server fs = Server(Request, lambda(object r) {
+      Stdio.File f = Stdio.File(file_name);
+      switch (r->rawurl) {
+      case "/both":
+        f->seek(sizeof(file_reply));
+        r->reply(file_reply, f, sizeof(file_data));
+        break;
+      case "/file":
+        r->reply(0, f, sizeof(file_reply + file_data));
+        break;
+      case "/unknown_size":
+        r->reply(0, f, -1);
+        break;
+      case "/string":
+        r->reply(file_reply + file_data);
+        break;
+      }
+    }, 0, 1, 0);
+  Stdio.File file_client = fs->connect();
+  // Twice, to check that the connection is usable afterwards.
+  foreach(({ "both", "file", "unknown_size", "string" }) * 2, string how)
+    test("reply from " + how, lambda() {
+        file_client->write("GET /" + how + " HTTP/1.1\r\n\r\n");
+        return file_client->read(sizeof(file_reply + file_data)) ==
+          file_reply + file_data;
+      }, 1);
+  file_client->close();
+  fs->wait_for_log(8);
+  test("file log", lambda() {
+      array log = fs->loop->log_as_array();
+      return ({ log->reply, log->sent_bytes });
+    }, ({ ({ 200 }) * 8, ({ sizeof(file_reply + file_data) }) * 8 }));
+  rm(file_name);
+
   // Persistent connections. Returns the number of replies.
   int replies(Server s, string first) {
     Stdio.File f = s->connect();

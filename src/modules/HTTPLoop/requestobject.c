@@ -518,8 +518,7 @@ static void free_send_args(struct send_args *s)
 /* WARNING! This function is running _without_ any stack etc. */
 static void actually_send(struct send_args *a)
 {
-  int first=0;
-  int oldbulkmode = 0;
+  int cork, oldbulkmode = 0;
   char foo[32] = {
     /* Buffer containing the first line of the reply message. */
     'H', 'T', 'T', 'P', '/', '1', '.', '0',
@@ -586,8 +585,14 @@ static void actually_send(struct send_args *a)
     }
   }
 
-  DWERROR("cork... \n");
-  oldbulkmode = bulkmode_start(a->to->fd);
+  /* Send the headers and the start of the file in the same packet. There
+   * is nothing to join when there's no file, so avoid the system calls. */
+  cork = num_headers && a->len;
+  if(cork)
+  {
+    DWERROR("cork... \n");
+    oldbulkmode = bulkmode_start(a->to->fd);
+  }
 
   fail = -1;
   sent = pike_sendfile(a->to->fd, num_headers? headers: NULL, num_headers,
@@ -600,7 +605,7 @@ static void actually_send(struct send_args *a)
   }
 
   DWERROR("all written.. \n");
-  bulkmode_restore(a->to->fd, oldbulkmode);
+  if(cork) bulkmode_restore(a->to->fd, oldbulkmode);
   {
     struct args *arg = a->to;
     foo[12] = 0;
