@@ -8,17 +8,17 @@ struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
                                      char *h, ptrdiff_t hlen,
                                      struct cache *c);
 
-void aap_remove_cache_entry(struct cache *c, struct cache_entry *e,
-                            struct cache_entry *prev, size_t b);
-
 void aap_free_cache_entry(struct cache *c, struct cache_entry *e);
 
-void aap_cache_insert(struct cache_entry *ce, struct cache *c);
+void aap_cache_insert(struct cache *c, char *url, ptrdiff_t url_len,
+                      char *host, ptrdiff_t host_len,
+                      struct pike_string *data, time_t stale_at);
+
+void aap_empty_cache(struct cache *c);
 
 void aap_clean_cache(void);
 
 void aap_enqueue_string_to_free( struct pike_string *s );
-struct cache_entry *new_cache_entry(void);
 
 extern struct cache *first_cache;
 

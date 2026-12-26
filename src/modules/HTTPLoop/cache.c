@@ -8,6 +8,9 @@
 #include "global.h"
 #include "pike_threads.h"
 #include "stralloc.h"
+#include "siphash24.h"
+#include "interpret.h"
+#include "svalue.h"
 
 #ifdef _REENTRANT
 #include <errno.h>
@@ -34,40 +37,6 @@ struct cache *first_cache; /* Protected by the interpreter lock. */
 static struct pike_string **free_queue;
 static size_t numtofree, free_queue_size;
 static PIKE_MUTEX_T tofree_mutex;
-
-static PIKE_MUTEX_T cache_entry_lock;
-int next_free_ce, num_cache_entries;
-struct cache_entry *free_cache_entries[1024];
-
-static void low_free_cache_entry( struct cache_entry *arg )
-{
-  num_cache_entries--;
-
-  aap_enqueue_string_to_free( arg->data );
-  free( arg->url ); /* host is in the same malloced area */
-
-  mt_lock( &cache_entry_lock );
-  if( next_free_ce < 1024 )
-    free_cache_entries[next_free_ce++] = arg;
-  else
-    free(arg);
-  mt_unlock( &cache_entry_lock );
-/*   fprintf(stderr, " %d+%d args\n", num_cache_entries, next_free_ce ); */
-}
-
-struct cache_entry *new_cache_entry( )
-{
-  struct cache_entry *res;
-  mt_lock( &cache_entry_lock );
-  num_cache_entries++;
-  if( next_free_ce )
-    res = free_cache_entries[--next_free_ce];
-  else
-    res = malloc( sizeof( struct cache_entry ) );
-  mt_unlock( &cache_entry_lock );
-/*   fprintf(stderr, " %d+%d centries\n", num_cache_entries, next_free_ce ); */
-  return res;
-}
 
 /* Needs the interpreter lock. */
 static void free_from_queue(void)
@@ -97,37 +66,28 @@ void aap_enqueue_string_to_free( struct pike_string *s )
   mt_unlock( &tofree_mutex );
 }
 
-static size_t cache_hash(char *s, ptrdiff_t len)
-{
-  size_t res = len * 9471111;
-  while(len--) { res=res<<1 ^ ((res&(~0x7ffffff))>>31); res ^= s[len]; }
-  return (res % CACHE_HTABLE_SIZE)/2;
-} /*                              ^^ OBS! */
+static UINT64 hash_key; /* Constant. */
 
-/* The hash table has a reference to each entry in it, and so does each
- * thread that is sending one. An entry that is removed from the table
- * is thus kept until it has been sent. */
+static size_t cache_hash(char *url, ptrdiff_t url_len,
+                         char *host, ptrdiff_t host_len)
+{
+  UINT64 h = low_hashmem_siphash24( url, url_len, url_len, hash_key );
+  h = low_hashmem_siphash24( host, host_len, host_len, h );
+  return (size_t)(h % CACHE_HTABLE_SIZE);
+}
+
+/* The cache has a reference to each entry in it, and so does each thread
+ * that is sending one. An entry that is removed from the cache is thus
+ * kept until it has been sent. */
 
 /* Needs the cache mutex. */
 static void release_cache_entry(struct cache_entry *e)
 {
   if(!--e->refs)
-    low_free_cache_entry( e );
-}
-
-/* Remove an entry from the hash table. Needs the cache mutex. */
-void aap_remove_cache_entry(struct cache *c, struct cache_entry *e,
-                            struct cache_entry *prev, size_t b)
-{
-  if(!prev)
-    c->htable[ b ] = e->next;
-  else
-    prev->next = e->next;
-  e->next = NULL;
-
-  c->size -= e->data->len;
-  c->entries--;
-  release_cache_entry( e );
+  {
+    aap_enqueue_string_to_free( e->data );
+    free( e );
+  }
 }
 
 /* Release an entry returned by aap_cache_lookup(). */
@@ -139,45 +99,104 @@ void aap_free_cache_entry(struct cache *c, struct cache_entry *e)
 }
 
 /* Needs the cache mutex. */
+static void unlink_entry(struct cache *c, struct cache_entry *e)
+{
+  if(e->more_recent)
+    e->more_recent->less_recent = e->less_recent;
+  else
+    c->most_recent = e->less_recent;
+  if(e->less_recent)
+    e->less_recent->more_recent = e->more_recent;
+  else
+    c->least_recent = e->more_recent;
+}
+
+/* Needs the cache mutex. */
+static void link_most_recent(struct cache *c, struct cache_entry *e)
+{
+  e->more_recent = NULL;
+  e->less_recent = c->most_recent;
+  if(c->most_recent)
+    c->most_recent->more_recent = e;
+  else
+    c->least_recent = e;
+  c->most_recent = e;
+}
+
+/* Remove an entry from the cache. Needs the cache mutex. */
+static void remove_cache_entry(struct cache *c, struct cache_entry *e)
+{
+  struct cache_entry **p = &c->htable[ e->bucket ];
+  while(*p != e) p = &(*p)->next;
+  *p = e->next;
+  unlink_entry(c, e);
+
+  c->size -= e->data->len;
+  c->entries--;
+  release_cache_entry( e );
+}
+
+/* Remove all entries. Needs the cache mutex. */
+void aap_empty_cache(struct cache *c)
+{
+  while(c->least_recent)
+    remove_cache_entry(c, c->least_recent);
+}
+
+/* Needs the cache mutex. */
 static struct cache_entry *find_cache_entry(struct cache *c, size_t h,
                                             char *s, ptrdiff_t len,
-                                            char *ho, ptrdiff_t hlen,
-                                            struct cache_entry **prev)
+                                            char *ho, ptrdiff_t hlen)
 {
   struct cache_entry *e;
-  *prev = NULL;
   for(e = c->htable[h]; e; e = e->next)
-  {
     if(e->url_len == len && e->host_len == hlen
        && !memcmp(e->url,s,len)
        && !memcmp(e->host,ho,hlen))
       return e;
-    *prev = e;
-  }
   return NULL;
 }
 
-/* Insert an entry, and replace any old one. Needs the cache mutex. */
-void aap_cache_insert(struct cache_entry *ce, struct cache *c)
+/* Insert an entry, and replace any old one. The least recently used ones
+ * are removed if the cache would get too large. Takes over the reference
+ * to the data.
+ *
+ * May be called with the interpreter lock, since no one waits for that with
+ * the cache mutex locked. */
+void aap_cache_insert(struct cache *c, char *url, ptrdiff_t url_len,
+                      char *host, ptrdiff_t host_len,
+                      struct pike_string *data, time_t stale_at)
 {
-  struct cache_entry *old, *prev;
-  char *t;
-  size_t hv = cache_hash(ce->url, ce->url_len) +
-    cache_hash(ce->host, ce->host_len);
+  struct cache_entry *old;
+  struct cache_entry *e = xalloc(sizeof(struct cache_entry) +
+                                 url_len + host_len);
+  e->url = (char *)(e + 1);
+  e->url_len = url_len;
+  memcpy(e->url, url, url_len);
+  e->host = e->url + url_len;
+  e->host_len = host_len;
+  memcpy(e->host, host, host_len);
+  e->data = data;
+  e->stale_at = stale_at;
+  e->bucket = cache_hash(url, url_len, host, host_len);
+  e->refs = 1;
+
+  mt_lock(&c->mutex);
 
   /* NB: The old entry can't be reused, since it may be being sent. */
-  if((old = find_cache_entry(c, hv, ce->url, ce->url_len,
-                             ce->host, ce->host_len, &prev)))
-    aap_remove_cache_entry(c, old, prev, hv);
+  if((old = find_cache_entry(c, e->bucket, url, url_len, host, host_len)))
+    remove_cache_entry(c, old);
 
-  t = xalloc( ce->url_len + ce->host_len );
-  memcpy(t,ce->url,ce->url_len);   ce->url = t;   t+=ce->url_len;
-  memcpy(t,ce->host,ce->host_len); ce->host = t;
-  ce->next = c->htable[hv];
-  ce->refs = 1;
-  c->htable[hv] = ce;
-  c->size += ce->data->len;
+  while(c->least_recent && c->size + data->len > c->max_size)
+    remove_cache_entry(c, c->least_recent);
+
+  e->next = c->htable[e->bucket];
+  c->htable[e->bucket] = e;
+  link_most_recent(c, e);
+  c->size += data->len;
   c->entries++;
+
+  mt_unlock(&c->mutex);
 }
 
 /* The returned entry must be released with aap_free_cache_entry(). */
@@ -185,26 +204,25 @@ struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
                                      char *ho, ptrdiff_t hlen,
                                      struct cache *c)
 {
-  size_t h = cache_hash(s, len) + cache_hash(ho,hlen);
-  struct cache_entry *e, *prev;
+  size_t h = cache_hash(s, len, ho, hlen);
+  time_t now = aap_get_time();
+  struct cache_entry *e;
 
   mt_lock(&c->mutex);
-  e = find_cache_entry(c, h, s, len, ho, hlen, &prev);
-  if(e && e->stale_at < aap_get_time())
+  e = find_cache_entry(c, h, s, len, ho, hlen);
+  if(e && e->stale_at < now)
   {
-    aap_remove_cache_entry(c, e, prev, h);
+    remove_cache_entry(c, e);
     c->stale++;
     e = NULL;
   }
   if(e)
   {
     c->hits++;
-    /* Move it to the top of the list. */
-    if(prev)
+    if(c->most_recent != e)
     {
-      prev->next = e->next;
-      e->next = c->htable[h];
-      c->htable[h] = e;
+      unlink_entry(c, e);
+      link_most_recent(c, e);
     }
     e->refs++;
   }
@@ -235,6 +253,9 @@ void aap_exit_cache(void)
 void aap_init_cache(void)
 {
   mt_init(&tofree_mutex);
-  mt_init(&cache_entry_lock);
+  /* So that a client can't choose urls that end up in the same bucket. */
+  push_random_string(sizeof(hash_key));
+  memcpy(&hash_key, Pike_sp[-1].u.string->str, sizeof(hash_key));
+  pop_stack();
 }
 #endif

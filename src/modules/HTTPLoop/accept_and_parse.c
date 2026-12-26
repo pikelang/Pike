@@ -190,20 +190,11 @@ static void free_dead_loops(void)
     for(c = &first_cache; *c; c = &(*c)->next)
       if(*c == loop->cache)
       {
-        int i;
         *c = loop->cache->next;
-        for(i=0; i<CACHE_HTABLE_SIZE; i++)
-        {
-          struct cache_entry *e = loop->cache->htable[i];
-          while(e)
-          {
-            struct cache_entry *next = e->next;
-            free_string(e->data);
-            free(e->url);  /* host is in the same malloced area */
-            free(e);
-            e = next;
-          }
-        }
+        mt_lock(&loop->cache->mutex);
+        aap_empty_cache(loop->cache);
+        mt_unlock(&loop->cache->mutex);
+        aap_clean_cache();
         mt_destroy(&loop->cache->mutex);
         free(loop->cache);
         break;
@@ -749,6 +740,7 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
  *!
  *! @param cache_size
  *!   The maximum size of the cache, in bytes. Zero disables the cache.
+ *!   The least recently used replies are removed when it's full.
  *!
  *! @param keep_log
  *!   Indicates if a log of all requests should be kept.
@@ -1259,30 +1251,13 @@ PIKE_MODULE_EXIT
 
   aap_first_log = NULL;
 
-  aap_exit_cache();
   while(first_cache)
   {
-    int i;
-    struct cache_entry *e, *t;
-    struct cache *next;
     mt_lock(&first_cache->mutex);  /* This lock is _not_ unlocked again.. */
-    next = first_cache->next;
-    for(i=0; i<CACHE_HTABLE_SIZE; i++)
-    {
-      e = first_cache->htable[i];
-      while(e)
-      {
-	t = e;
-	e = e->next;
-	t->next = 0;
-        free_string(t->data);
-	free(t->url);
-	free(t);
-      }
-      first_cache->htable[i]=0;
-    }
-    first_cache = next;
+    aap_empty_cache(first_cache);
+    first_cache = first_cache->next;
   }
+  aap_exit_cache();
 
   /* This will free all the string constants. It might be dangerous,
    * but should not be so. No thread should enter the pike level code

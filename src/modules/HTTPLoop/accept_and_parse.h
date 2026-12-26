@@ -39,16 +39,21 @@ struct res
   ptrdiff_t data_len;
 };
 
+/* The url and host are stored directly after the struct. */
 struct cache_entry
 {
-  struct cache_entry *next;
+  /* These are protected by the cache mutex. The rest is constant. */
+  int refs;
+  struct cache_entry *next; /* In the same hash bucket. */
+  struct cache_entry *more_recent, *less_recent;  /* All, by last use. */
+
   struct pike_string *data;
   time_t stale_at;
+  size_t bucket;
   char *url;
   ptrdiff_t url_len;
   char *host;
   ptrdiff_t host_len;
-  int refs;
 };
 
 struct file_ret
@@ -82,6 +87,7 @@ struct cache
 {
   PIKE_MUTEX_T mutex;
   struct cache *next;       /* Protected by the interpreter lock. */
+  struct cache_entry *most_recent, *least_recent;
   struct cache_entry *htable[CACHE_HTABLE_SIZE];
   UINT64 size, entries, max_size;
   UINT64 hits, misses, stale;

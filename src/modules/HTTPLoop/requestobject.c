@@ -681,10 +681,8 @@ void f_aap_reply(INT32 args)
 
 void f_aap_reply_with_cache(INT32 args)
 {
-  struct cache_entry *ce;
   struct pike_string *reply;
-  INT_TYPE time_to_keep, freed=0;
-  time_t t;
+  INT_TYPE time_to_keep;
 
   if(!THIS->request)
     Pike_error("Reply already called.\n");
@@ -693,53 +691,11 @@ void f_aap_reply_with_cache(INT32 args)
 
   if((size_t)reply->len < (size_t)THIS->request->cache->max_size/2)
   {
-    struct cache *rc = THIS->request->cache;
     struct args *tr = THIS->request;
-    THREADS_ALLOW();
-    t = aap_get_time();
-    mt_lock(&rc->mutex);
-    if(rc->size > rc->max_size)
-    {
-      struct cache_entry *p,*pp=0,*ppp=0;
-      ptrdiff_t target = rc->max_size - rc->max_size/3;
-      while((size_t)rc->size > (size_t)target)
-      {
-	int i;
-	freed=0;
-	for(i = 0; i<CACHE_HTABLE_SIZE; i++)
-	{
-	  p = rc->htable[i];
-	  ppp=pp=0;
-	  while(p)
-	  {
-	    ppp = pp;
-	    pp = p;
-	    p = p->next;
-	  }
-          if(pp) aap_remove_cache_entry(rc,pp,ppp,i);
-	  freed++;
-	  if((size_t)rc->size < (size_t)target)
-	    break;
-	}
-	if(!freed)  /* no way.. */
-	  break;
-      }
-    }
-    ce = new_cache_entry();
-    memset(ce, 0, sizeof(struct cache_entry));
-    ce->stale_at = t+time_to_keep;
-
-    ce->data = reply;
-    reply->refs++;
-
-    ce->url = tr->res.url;
-    ce->url_len = tr->res.url_len;
-
-    ce->host = tr->res.host;
-    ce->host_len = tr->res.host_len;
-    aap_cache_insert(ce, rc);
-    mt_unlock(&rc->mutex);
-    THREADS_DISALLOW();
+    add_ref(reply);
+    aap_cache_insert(tr->cache, tr->res.url, tr->res.url_len,
+                     tr->res.host, tr->res.host_len,
+                     reply, aap_get_time() + time_to_keep);
   }
   pop_stack();
   f_aap_reply(1);

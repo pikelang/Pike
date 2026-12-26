@@ -410,6 +410,35 @@ void run_tests()
                                   "\r\n\r\nabc"), "HTTP/1.0 500 ");
       }, 1);
 
+  // A full cache. There is room for ten replies.
+  int max_size = sizeof(ok_reply) * 10;
+  Server full = Server(Request, lambda(object r) {
+                                  r->reply_with_cache(ok_reply, 100);
+                                }, max_size, 0, 0);
+  int is_cached(int n) {
+    int before = full->loop->cache_status()->hits;
+    string res = full->get("GET /" + n + " HTTP/1.1\r\n\r\n");
+    return res == ok_reply && full->loop->cache_status()->hits - before;
+  };
+  array(int) full_status() {
+    mapping status = full->loop->cache_status();
+    return ({ status->entries, status->size });
+  };
+  for (int i = 0; i < 10; i++) is_cached(i);
+  test("full cache", full_status, ({ 10, max_size }));
+  test("use oldest", lambda() { return is_cached(0); }, 1);
+  test("add to full", lambda() { return is_cached(10); }, 0);
+  test("size after eviction", full_status, ({ 10, max_size }));
+  // This order doesn't evict anything until the last one.
+  test("least recently used is evicted",
+       lambda() { return map(({ 0, 10, 2, 9, 1 }), is_cached); },
+       ({ 1, 1, 1, 1, 0 }));
+  for (int i = 100; i < 1000; i++) is_cached(i);
+  test("size after many", full_status, ({ 10, max_size }));
+  test("newest are kept",
+       lambda() { return map(({ 990, 995, 999 }), is_cached); },
+       ({ 1, 1, 1 }));
+
   // A pipelined request that arrives in two parts.
   Stdio.File split = l->connect();
   split->write(simple + simple[..20]);
