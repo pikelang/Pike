@@ -7,7 +7,8 @@
 /* #define AAP_DEBUG 1 */
 #define CACHE_HTABLE_SIZE 40951
 
-#ifdef HAVE_POLL
+/* NB: The fds aren't real ones on Windows, so poll() can't be used there. */
+#if defined(HAVE_POLL) && !defined(__NT__) && !defined(__WIN32__)
 #define HAVE_TIMEOUTS
 #endif
 

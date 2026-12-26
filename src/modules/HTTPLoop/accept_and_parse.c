@@ -35,6 +35,11 @@
  *!   thread support.
  */
 
+/*! @decl constant HAVE_TIMEOUTS = 1
+ *!
+ *! Defined if the timeout given to @[Loop] is supported.
+ */
+
 /*! @class Loop
  *!
  *! A server that accepts connections on a port, and calls a callback
@@ -752,7 +757,8 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
  *!   It does not apply to the body of the request.
  *!
  *! @note
- *!   @[timeout] is ignored on Windows.
+ *!   @[timeout] is ignored on systems without @tt{poll()@}, such as
+ *!   Windows. @[HAVE_TIMEOUTS] is not defined there.
  */
 static void f_accept_with_http_parse(INT32 nargs)
 {
@@ -1129,6 +1135,10 @@ PIKE_MODULE_INIT
   mt_init(&loop_mutex);
 
   aap_init_cache();
+
+#ifdef HAVE_TIMEOUTS
+  add_integer_constant("HAVE_TIMEOUTS", 1, 0);
+#endif
 
   start_new_program();
   ADD_STORAGE(struct args);
