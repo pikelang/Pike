@@ -431,6 +431,65 @@ cond_begin([[ Pike["PollDeviceBackend"] ]])
 
 cond_end
 
+dnl Things that happen after the backend has looked for things to do, but
+dnl before it waits, must wake it up.
+define(test_backend_wakeup,[[
+cond_begin([[ Pike["$1"] ]])
+test_any([[
+  // From the backend thread.
+  object b = Pike["$1"]();
+  int called, rounds;
+  b->before_callback = lambda(object b) {
+    if (!rounds++) b->call_out(lambda() { called = 1; }, 0);
+  };
+  int t = gethrtime();
+  // NB: The backend may return after a wakeup.
+  while (!called && gethrtime() - t < 5000000) b(5.0);
+  return called && gethrtime() - t < 2500000;
+]], 1)
+cond([[ all_constants()->thread_create ]], [[
+test_any([[
+  // From another thread.
+  object b = Pike["$1"]();
+  int called, rounds;
+  b->before_callback = lambda(object b) {
+    if (!rounds++)
+      Thread.Thread(lambda() {
+        b->call_out(lambda() { called = 1; }, 0);
+      })->wait();
+  };
+  int t = gethrtime();
+  // NB: The backend may return after a wakeup.
+  while (!called && gethrtime() - t < 5000000) b(5.0);
+  return called && gethrtime() - t < 2500000;
+]], 1)
+test_any([[
+  // Many wakeups in one round, and then one when the backend waits.
+  object b = Pike["$1"]();
+  int called, rounds;
+  b->before_callback = lambda(object b) {
+    if (!rounds++)
+      for (int i = 0; i < 1000; i++) b->call_out(lambda() {}, 1000);
+  };
+  int t = gethrtime();
+  object thread = Thread.Thread(lambda() {
+    sleep(0.3);
+    b->call_out(lambda() { called = 1; }, 0);
+  });
+  // NB: The backend may return after a wakeup.
+  while (!called && gethrtime() - t < 5000000) b(5.0);
+  thread->wait();
+  // It must not spin either.
+  return called && gethrtime() - t < 2500000 && rounds < 20;
+]], 1)
+]])
+cond_end
+]])
+
+test_backend_wakeup(SelectBackend)
+test_backend_wakeup(PollBackend)
+test_backend_wakeup(PollDeviceBackend)
+
 run_sub_test(({"SRCDIR/sendfiletest.pike"}))
 
 run_sub_test(({"-DTEST_NORMAL", "SRCDIR/connecttest.pike"}))

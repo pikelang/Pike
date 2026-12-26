@@ -364,7 +364,12 @@ PIKECLASS Backend
    */
   CVAR int wakeup_pipe_send_fd;
   CVAR struct fd_callback_box wakeup_cb_box;
-  CVAR int may_need_wakeup;
+
+  /* Set from before a backend round starts to look for things to do
+   * until it has finished waiting. Cleared by the first one to wake up
+   * the backend, since one wakeup is enough. See
+   * backend_wake_up_backend(). */
+  CVAR volatile int may_need_wakeup;
 
   /*
    * FD callback data
@@ -454,6 +459,11 @@ PIKECLASS Backend
    *
    * It's called from the signal handler so it must not lock any mutex
    * whatsoever. E.g. dmalloc stuff is verboten here.
+   *
+   * The caller must have made its changes visible to the backend before
+   * the call. If may_need_wakeup isn't set, then either the backend will
+   * look for changes before it waits, or someone else has cleared the
+   * flag and is about to write to the pipe, or has already done so.
    */
   PMOD_EXPORT void backend_wake_up_backend(struct Backend_struct *me)
   {
@@ -462,6 +472,11 @@ PIKECLASS Backend
     if(me && me->may_need_wakeup && (me->wakeup_pipe_send_fd >= 0)) {
       /* Avoid fd_write with its dmalloc stuff. */
       int len;
+
+      /* NB: Must be done before the write, since the backend may set it
+       *     again as soon as it has been woken up. */
+      me->may_need_wakeup = 0;
+
       do {
 	len =
 #ifdef HAVE_WINSOCK_H
@@ -2188,6 +2203,7 @@ PIKECLASS Backend
   static void low_backend_cleanup (struct Backend_struct *me)
   {
     me->exec_thread = 0;
+    me->may_need_wakeup = 0;
   }
 
   /**
@@ -2278,6 +2294,10 @@ PIKECLASS Backend
 #endif
 
     LOW_SET_ONERROR(uwp, low_backend_cleanup, me);
+
+    /* This must be done before we look for things to do. A wakeup that
+     * arrives after that, but before the poll, would otherwise be lost. */
+    me->may_need_wakeup = 1;
 
     /* Call outs */
     if(me->num_pending_calls)
@@ -4084,8 +4104,6 @@ PIKECLASS PollDeviceBackend
 #endif /* TIMEOUT_IS_* */
       struct timeval *next_timeout = &pdb->backend->next_timeout;
 
-      me->may_need_wakeup = 1;
-
 #ifdef TIMEOUT_IS_MILLISECONDS
       if (next_timeout->tv_sec >= 100000000)
 	/* Take this as waiting forever. */
@@ -4969,8 +4987,6 @@ PIKECLASS PollBackend
       int poll_timeout;
       struct timeval *next_timeout = &pb->backend->next_timeout;
 
-      me->may_need_wakeup = 1;
-
       if (next_timeout->tv_sec >= 100000000)
 	/* Take this as waiting forever. */
 	poll_timeout = -1;
@@ -5568,8 +5584,6 @@ PIKECLASS SelectBackend
     {
       struct timeval poll_timeout;
       struct timeval *next_timeout = &sb->backend->next_timeout;
-
-      me->may_need_wakeup = 1;
 
       poll_timeout = *next_timeout;
 

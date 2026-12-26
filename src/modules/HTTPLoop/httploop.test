@@ -105,6 +105,12 @@ void run_tests()
   Stdio.File slow_client = slow->connect();
   slow_client->write("GET / HT");
   int slow_start = gethrtime();
+  float slow_time;
+  Thread.Thread slow_reader = Thread.Thread(lambda() {
+      string res = slow_client->read();
+      slow_time = (gethrtime() - slow_start) / 1000000.0;
+      return res;
+    });
 
   // An entry that gets stale. Checked last as well.
   Server cached = Server(Request, lambda(object r) {
@@ -380,10 +386,11 @@ void run_tests()
   test("load", lambda() { return clients->wait(); }, allocate(16, 1));
 
   // The slow client.
-  test("timeout", lambda() { return slow_client->read(); }, "");
-  float secs = (gethrtime() - slow_start) / 1000000.0;
-  test("timeout time", lambda() { return secs > 0.9 && secs < 8.0 || secs; },
-       1);
+  test("timeout", slow_reader->wait, "");
+  test("timeout time",
+       lambda() {
+         return slow_time > 0.9 && slow_time < 8.0 || slow_time;
+       }, 1);
 
   // The stale entry.
   sleep(max(0.0, 2.5 - (gethrtime() - slow_start) / 1000000.0));
