@@ -638,7 +638,7 @@ int main(int argc, array(string) argv)
   // Attempt to trigger issues with bad call_out handling.
   add_constant("call_out", bad_call_out);
 
-#if constant(System.getrlimit)
+#if constant(System.getrlimit) && constant(System.setrlimit)
   // Attempt to enable coredumps.
   // Many Linux distributions default to having coredumps disabled.
   catch {
@@ -649,7 +649,7 @@ int main(int argc, array(string) argv)
       System.setrlimit("core", max, max);
     }
   };
-#endif /* constant(System.getrlimit) */
+#endif /* constant(System.getrlimit) && constant(System.setrlimit) */
 
   if(signum("SIGQUIT")>=0)
   {
