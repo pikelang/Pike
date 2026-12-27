@@ -2601,7 +2601,13 @@ optional_create_arguments: /* empty */ { $$ = 0; }
   ;
 
 failsafe_program: '{' program { $<n>$ = NULL; } end_block
-                | error { yyerrok; }
+                | error
+                {
+                  /* The lookahead node belongs to this class's allocator,
+                   * which end_first_pass() is about to destroy. */
+                  yyclearin;
+                  yyerrok;
+                }
                 | TOK_LEX_EOF
                 {
 		  yyerror("End of file where program definition expected.");

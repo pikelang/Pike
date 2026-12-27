@@ -2183,6 +2183,13 @@ test_compile_error([[
 ]])
 test_compile_error([[ default ; ]])
 test_compile_error([[ 0999; ]])
+// A malformed class must not leave a freed identifier as lookahead.
+test_compile_error([[ class a h ]])
+test_compile_error([[ class a b; ]])
+test_compile_error([[ class a h {} ]])
+test_true([[ !!catch(compile_string("class a h")) ]])
+test_true([[ !!catch(compile_string("class a b;")) ]])
+test_true([[ !!catch(compile_string("class a h {}")) ]])
 test_compile_error([[ int a,b; [a,b]++; ]])
 test_compile_error([[
 array(int) x;
