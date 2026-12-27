@@ -2007,8 +2007,9 @@ void init_image_png(void)
    {
      ADD_FUNCTION2("_chunk",image_png__chunk,tFunc(tStr tStr,tStr),0,
 		  OPT_TRY_OPTIMIZE);
-     ADD_FUNCTION2("__decode",image_png___decode,tFunc(tStr,tOr(tArray, tZero)),0,
-		   OPT_TRY_OPTIMIZE);
+     ADD_FUNCTION2("__decode",image_png___decode,
+                   tFunc(tStr tOr(tInt,tVoid),tOr(tArray, tZero)),0,
+                   OPT_TRY_OPTIMIZE);
 
      ADD_FUNCTION2("decode_header",image_png_decode_header,
 		   tFunc(tStr,tMapping),0,OPT_TRY_OPTIMIZE);

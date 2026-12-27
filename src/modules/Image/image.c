@@ -1429,7 +1429,8 @@ void image_quantize_colors(INT32 args)
  *!   @pre{img=img->autocrop(0, 0,0,1,1);@}
  *!
  *! @param color
- *!   color of the added border; default is the current color
+ *!   color of the parts of the border that are outside the original
+ *!   image; default is the current color
  *!
  *! @returns
  *!   the new image object, or for find_autocrop() the array
@@ -1539,8 +1540,18 @@ void image_autocrop(INT32 args)
    else
       getrgb(THIS,1,args,args,"autocrop");
 
+   if (args>1 && TYPEOF(sp[1-args]) != T_INT)
+   {
+      /* autocrop(border,color). The color is already handled above, so
+       * leave only the border to find_autocrop. */
+      rgb_group rgb;
+      if (!image_color_svalue(sp+1-args,&rgb))
+         SIMPLE_ARG_TYPE_ERROR("autocrop",2,"int|Image.Color.Color");
+      pop_n_elems(args-1);
+      args=1;
+   }
+
    image_find_autocrop(args);
-   args++;
 
    x1=sp[-1].u.array->item[0].u.integer;
    y1=sp[-1].u.array->item[1].u.integer;
@@ -5142,7 +5153,9 @@ void init_image_image(void)
 		tFunc(tOr(tVoid,tInt) tOr(tVoid,tInt) tOr(tVoid,tInt)
 		      tOr(tVoid,tInt) tRGB,tObj),0);
    ADD_FUNCTION("autocrop",image_autocrop,
-		tFuncV(tNone,tOr(tVoid,tInt),tObj),0);
+                tOr3(tFuncV(tNone,tOr(tVoid,tInt),tObj),
+                     tFunc(tInt tColor,tObj),
+                     tFunc(tInt tInt tInt tInt tInt tColor,tObj)),0);
    ADD_FUNCTION("find_autocrop",image_find_autocrop,
 		tFuncV(tNone,tOr(tVoid,tInt),tArr(tInt)),0);
    ADD_FUNCTION("scale",image_scale,
@@ -5221,7 +5234,9 @@ void init_image_image(void)
 		tFunc(tInt tInt tOr(tInt, tVoid),tObj),0);
 
    ADD_FUNCTION("apply_matrix",image_apply_matrix,
-		tFuncV(tArr(tArr(tOr(tInt,tArr(tInt)))),tOr(tVoid,tInt),tObj),0);
+                tFunc(tArr(tArr(tOr(tInt,tArr(tInt))))
+                      tOr(tInt,tVoid) tOr(tInt,tVoid) tOr(tInt,tVoid)
+                      tOr3(tInt,tFlt,tVoid),tObj),0);
 
    ADD_FUNCTION("grey_blur",image_grey_blur,tFunc(tInt,tObj),0);
    ADD_FUNCTION("blur",image_blur,tFunc(tInt,tObj),0);
@@ -5283,12 +5298,12 @@ void init_image_image(void)
 		      tOr(tInt,tVoid) tOr(tFlt,tVoid)
 		      tOr(tFlt,tVoid) tOr(tFlt,tVoid) tOr(tFlt,tVoid),tObj),0);
    ADD_FUNCTION("random",image_random,
-		tFunc(tOr(tVoid,tInt),tObj),0);
+                tFunc(tOr3(tVoid,tInt,tFunc(tInt,tStr8)),tObj),0);
    ADD_FUNCTION("randomgrey",image_randomgrey,
-		tFunc(tOr(tVoid,tInt),tObj),0);
+                tFunc(tOr3(tVoid,tInt,tFunc(tInt,tStr8)),tObj),0);
 
    ADD_FUNCTION("dct",image_dct,
-		tFunc(tNone,tObj),0);
+                tFunc(tInt tInt,tObj),0);
 
    ADD_FUNCTION("`-",image_operator_minus,
 		tFunc(tOr3(tObj,tArr(tInt),tInt),tObj),0);
@@ -5375,13 +5390,15 @@ void init_image_image(void)
 		     tFunc(tOr(tInt,tFloat) tObj tObj tObj tObj tInt,tObj)),0);
 
    ADD_FUNCTION("apply_max",image_apply_max,
-		tFuncV(tArr(tArr(tOr(tInt,tArr(tInt)))),
-		       tOr(tVoid,tInt),tObj),0);
+                tFunc(tArr(tArr(tOr(tInt,tArr(tInt))))
+                      tOr(tInt,tVoid) tOr(tInt,tVoid) tOr(tInt,tVoid)
+                      tOr3(tInt,tFlt,tVoid),tObj),0);
    ADD_FUNCTION("make_ascii",image_make_ascii,
-		tFunc(tObj tObj tObj tObj tOr(tInt,tVoid),tStr),0);
+                tFunc(tObj tObj tObj tObj tOr(tInt,tVoid)
+                      tOr(tInt,tVoid) tOr(tInt,tVoid),tStr),0);
 
    ADD_FUNCTION("test",image_test,
-		tFunc(tOr(tVoid,tInt),tObj),0);
+                tFunc(tOr3(tVoid,tInt,tFunc(tInt,tInt)),tObj),0);
 
 #ifdef PIKE_NULL_IS_SPECIAL
    set_init_callback(init_image_struct);

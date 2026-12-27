@@ -1401,7 +1401,7 @@ void init_image_x(void)
    ADD_FUNCTION("encode_pseudocolor",image_x_encode_pseudocolor,
 		tFunc(tObj tInt tInt tInt tObj tOr(tStr,tVoid), tStr), 0);
 
-   ADD_FUNCTION("encode_bitmap",image_x_encode_bitmap, tFunc(tObj,tObj), 0);
+   ADD_FUNCTION("encode_bitmap",image_x_encode_bitmap, tFunc(tObj,tStr8), 0);
 
    ADD_FUNCTION("examine_mask",image_x_call_examine_mask,
 		tFunc(tInt,tArr(tInt)), 0);

@@ -438,7 +438,6 @@ test_do([[ img()->apply_matrix( ({ ({0,0,0}), ({1,-2,1}),
 test_do([[ img()->apply_matrix( ({ ({2,1,0}), ({1,0,-1}),
   ({0,-1,-2}) }), 128, 128, 128, 3.0 ) ]])
 
-// MISSING_TEST: apply_max
 
 // autocrop tests above
 
@@ -655,6 +654,63 @@ test_do( img()->setpixel( 50, 50 ) )
 test_do( img()->setpixel( 11, 12, Image.Color.red ) )
 test_do( img()->setpixel( 11, 12, 13, 14, 15 ) )
 test_do( img()->setpixel( 22, 23, 24, 25, 26, 27 ) )
+
+dnl The declared types must accept the documented arguments. The variables
+dnl are typed, so that the calls are checked when compiled.
+define(test_image_type,[[
+  test_any([[
+    Image.Image i = Image.Image(8, 8)->test(1);
+    return $1;
+  ]], $2)
+]])
+test_image_type(i->dct(4, 6)->ysize(), 6)
+test_image_type([[sizeof(i->make_ascii(i, i, i, i, 40, 4, 8))]], 3)
+test_image_type([[Image.Colortable(2, 2, 2)
+  ->floyd_steinberg(0, 7, 1, 5, 3, 0.95) && 1]], 1)
+test_image_type([[i->random(random_string)->xsize()]], 8)
+test_image_type([[i->random(lambda(int n) { return "x" * n; })
+  ->getpixel(1, 1)[0]]], 'x')
+test_image_type([[i->randomgrey(random_string)->xsize()]], 8)
+test_image_type([[i->test(random)->xsize()]], 8)
+test_image_type([[i->test(lambda(int n) { return n / 2; })->xsize()]], 8)
+test_image_type([[sizeof(Image.X.encode_bitmap(i))]], 8)
+test_image_type([[i->autocrop(1, Image.Color.red)->xsize() > 0]], 1)
+test_image_type([[i->autocrop(1, 1, 1, 1, 1, Image.Color.red)->xsize() > 0]], 1)
+cond_resolv(Image.PNG.__decode, [[
+  test_image_type([[
+    sizeof(Image.PNG.__decode(Image.PNG.encode(i), 1)) > 2]], 1)
+]])
+
+define(test_matrix,[[
+  test_any_equal([[
+    Image.Image i = Image.Image(3, 3, 10, 20, 30);
+    return i->$1->getpixel(1, 1);
+  ]], [[ ({ $2 }) ]])
+]])
+test_matrix([[apply_matrix(({({1})}))]], [[10, 20, 30]])
+test_matrix([[apply_matrix(({({1})}), 1, 2, 3)]], [[11, 22, 33]])
+test_matrix([[apply_matrix(({({1})}), 1, 2, 3, 2.0)]], [[6, 12, 18]])
+test_matrix([[apply_matrix(({({1})}), 1, 2, 3, 2)]], [[6, 12, 18]])
+test_matrix([[apply_max(({({1})}))]], [[10, 20, 30]])
+test_matrix([[apply_max(({({1})}), 1, 2, 3)]], [[11, 22, 33]])
+test_matrix([[apply_max(({({1})}), 1, 2, 3, 2.0)]], [[6, 12, 18]])
+
+dnl autocrop with a color for the border outside the original image.
+define(test_autocrop_color,[[
+  test_any_equal([[
+    object i = Image.Image(6, 6);
+    i->box(2, 2, 3, 3, 0, 255, 0);
+    object r = i->autocrop($1);
+    return ({ r->xsize(), r->ysize() }) + r->getpixel(0, 0) +
+      r->getpixel(1, 1) + r->getpixel(3, 3);
+  ]], [[ ({ 8, 8, 255, 0, 0, 0, 0, 0, 0, 255, 0 }) ]])
+]])
+test_autocrop_color([[3, Image.Color.red]])
+test_autocrop_color([[3, "red"]])
+test_autocrop_color([[3, ({ 255, 0, 0 })]])
+test_autocrop_color([[3, 1, 1, 1, 1, Image.Color.red]])
+test_eval_error([[ mixed c = 1.0; Image.Image(6, 6)->autocrop(1, c); ]])
+test_eval_error([[ mixed c = Image; Image.Image(6, 6)->autocrop(1, c); ]])
 
 dnl translate moves the image right and down, and must stay inside the
 dnl source image and the result.
