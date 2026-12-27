@@ -304,6 +304,15 @@ class Font( protected string file,
     }
   }
 
+  // Converts the text to the encoding in the .properties file, if any.
+  protected array(string) encode( array(string) lines )
+  {
+    if( !codec ) return lines;
+    return map( lines, lambda(string s) {
+                         return codec->clear()->feed(s)->drain();
+                       } );
+  }
+
   protected Image.Image post_process( Image.Image rr )
   {
     if( fake_bold > 0 )
@@ -348,7 +357,7 @@ class Font( protected string file,
       Image.Image i = write( @lines );
       return ({ i->xsize(), i->ysize() });
     }
-    return font->text_extents( @lines );
+    return font->text_extents( @encode( lines ) );
   }
 
   mapping info()
@@ -392,12 +401,7 @@ class Font( protected string file,
   //! its own.
   {
     if(!font) open_font();
-    if( codec )
-      line = Array.map(line,
-		       lambda(string s) {
-			 return codec->clear()->feed(s)->drain();
-		       });
-    return post_process( font->write( @line ) );
+    return post_process( font->write( @encode( line ) ) );
   }
 }
 
