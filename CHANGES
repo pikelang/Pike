@@ -9,6 +9,9 @@ o Compiler
   Malformed class declarations now report a syntax error instead of
   crashing the compiler.
 
+  Incomplete type syntax at end of source now reports a syntax error
+  without reading beyond the source or hanging the compiler.
+
 o Gmp
 
   Gmp.mpz()->powm() now throws an error for a negative exponent when

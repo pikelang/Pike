@@ -477,6 +477,10 @@ static int low_yylex(struct lex *lex, YYSTYPE *yylval)
   check_sfltable();
 #endif
 
+  /* The first read of the trailing NUL returns TOK_LEX_EOF. Subsequent
+   * reads must return the parser's real EOF, not read beyond the buffer. */
+  if (lex->pos > lex->end) return 0;
+
   while(1)
   {
     c = GETC();

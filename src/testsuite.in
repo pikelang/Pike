@@ -2190,6 +2190,10 @@ test_compile_error([[ class a h {} ]])
 test_true([[ !!catch(compile_string("class a h")) ]])
 test_true([[ !!catch(compile_string("class a b;")) ]])
 test_true([[ !!catch(compile_string("class a h {}")) ]])
+// Truncated type ranges must stop at the end of the source.
+test_true([[ !!catch(compile_string("string(")) ]])
+test_true([[ !!catch(compile_string("int(")) ]])
+test_true([[ !!catch(compile_string("string(0")) ]])
 test_compile_error([[ int a,b; [a,b]++; ]])
 test_compile_error([[
 array(int) x;
