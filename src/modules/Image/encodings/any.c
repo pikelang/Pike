@@ -192,7 +192,8 @@ void image_any__decode(INT32 args)
 	break;
 
       case CHAR2(0,0):
-         if ((CHAR2(sp[-args].u.string->str[2],
+         if ((sp[-args].u.string->len >= 8) &&
+             (CHAR2(sp[-args].u.string->str[2],
                     sp[-args].u.string->str[3]) >= CHAR2(0, 100)) &&
              (CHAR2(sp[-args].u.string->str[4], sp[-args].u.string->str[5]) ==
               CHAR2(0, 0)) &&

@@ -656,6 +656,82 @@ test_do( img()->setpixel( 11, 12, Image.Color.red ) )
 test_do( img()->setpixel( 11, 12, 13, 14, 15 ) )
 test_do( img()->setpixel( 22, 23, 24, 25, 26, 27 ) )
 
+dnl translate moves the image right and down, and must stay inside the
+dnl source image and the result.
+define(test_translate,[[
+  test_any_equal([[
+    object i = Image.Image(2, 2);
+    i->setpixel(0, 0, 40, 40, 40);
+    i->setpixel(1, 0, 80, 80, 80);
+    i->setpixel(0, 1, 120, 120, 120);
+    i->setpixel(1, 1, 160, 160, 160);
+    object r = i->$1;
+    array res = ({ r->xsize(), r->ysize() });
+    for (int y = 0; y < r->ysize(); y++)
+      for (int x = 0; x < r->xsize(); x++)
+        res += ({ r->getpixel(x, y)[0] });
+    return res;
+  ]], [[ ({ $2 }) ]])
+]])
+test_translate([[translate(0, 0)]], [[2, 2, 40, 80, 120, 160]])
+test_translate([[translate(3, -2.0)]], [[2, 2, 40, 80, 120, 160]])
+test_translate([[translate(0.25, 0, 200, 200, 200)]],
+  [[3, 2, 80, 70, 170, 140, 150, 190]])
+test_translate([[translate(0, 0.25, 200, 200, 200)]],
+  [[2, 3, 80, 110, 100, 140, 180, 190]])
+test_translate([[translate(0.5, 0.5, 200, 200, 200)]],
+  [[3, 3, 160, 130, 170, 140, 100, 160, 180, 170, 190]])
+test_translate([[translate_expand(0.25, 0)]],
+  [[3, 2, 40, 70, 80, 120, 150, 160]])
+test_translate([[translate_expand(0, 0.25)]],
+  [[2, 3, 40, 80, 100, 140, 120, 160]])
+test_translate([[translate_expand(0.5, 0.5)]],
+  [[3, 3, 40, 60, 80, 80, 100, 120, 120, 140, 160]])
+test_eval_error( Image.Image()->translate(0.5, 0.5) )
+test_eq( Image.Image(0, 3)->translate(0.5, 0.5)->xsize(), 0 )
+test_eq( Image.Image(3, 0)->translate_expand(0.5, 0.5)->ysize(), 0 )
+
+dnl Malformed XWD files. The arguments are header fields that differ from
+dnl a 4x4 24 bit TrueColor image, and the data after the header.
+define(test_xwd,[[
+  test_any([[
+    array h = ({ 100, 7, 2, 24, 4, 4, 0, 1, 32, 1, 32, 24, 12, 4,
+                 0xff0000, 0xff00, 0xff, 8, 0, 0, 4, 4, 0, 0, 0 });
+    foreach (([ $1 ]); int k; int v) h[k] = v;
+    string data = sprintf("%{%4c%}", h) + $2;
+    mixed res;
+    mixed err = catch { res = Image.ANY._decode(data); };
+    return $3;
+  ]], 1)
+]])
+dnl The size of the colors is 8 in 32 bits.
+test_xwd([[19:0x15555556]], "x" * 18, !!err)
+test_xwd([[13:3, 11:8, 19:0x15555556]], "x" * 18, !!err)
+dnl More colors than there is room for on the stack.
+test_xwd([[13:3, 11:8, 19:1000000]], "\0" * 12000016, !!err)
+dnl Colors that do fit.
+test_xwd([[4:1, 5:1, 13:3, 11:8, 19:1]],
+  sprintf("%4c%2c%2c%2c%2c%c", 0, 0x100, 0x200, 0x300, 0, 0),
+  !err && sizeof(res->colors) == 1 &&
+  equal(res->image->getpixel(0, 0), ({ 1, 2, 3 })))
+dnl The second pixel is incomplete.
+test_xwd([[4:2, 5:1]], "abcd",
+  !err && equal(res->image->getpixel(1, 0), ({ 0, 0, 0 })))
+dnl Only one of 24 bitplanes.
+test_xwd([[2:1, 4:256, 5:64]], "x" * 2048, !!err)
+test_xwd([[2:1, 4:8, 5:1, 3:0x7fffffff]], "x" * 2048, !!err)
+dnl All 24 bitplanes of an 8x1 image.
+test_xwd([[2:1, 4:8, 5:1, 8:8]], "\xff" * 8 + "\0" * 8 + "\x80" * 8,
+  !err && equal(res->image->getpixel(0, 0), ({ 255, 0, 255 })) &&
+  equal(res->image->getpixel(1, 0), ({ 255, 0, 0 })))
+
+dnl Truncated XWD headers.
+test_eval_error( Image.ANY._decode("\0\0\0d") )
+test_eval_error( Image.ANY._decode("\0\0\0d\0\0\0") )
+test_eval_error( Image.ANY._decode("\0\0\0d\0\0\0\7") )
+test_equal( Image.ANY.decode(Image.XWD.encode(Image.Image(3, 2, 1, 2, 3)))
+              ->getpixel(1, 1), ({ 1, 2, 3 }) )
+
 test_do( img()->skewx(10) )
 test_do( img()->skewx(16.4) )
 test_do( img()->skewx(13, 26, 36, 47) )
