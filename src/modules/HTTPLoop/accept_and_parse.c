@@ -84,7 +84,10 @@
 
 #ifdef _REENTRANT
 #include <errno.h>
-#include <stdint.h>
+#ifndef PTRDIFF_MAX
+/* Older MSVC headers lack the C99 limit macros. */
+#define PTRDIFF_MAX ((ptrdiff_t)(((size_t)-1) >> 1))
+#endif
 #ifdef HAVE_SYS_SOCKET_H
 #include <sys/socket.h>
 #endif
