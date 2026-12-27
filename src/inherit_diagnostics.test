@@ -1,3 +1,4 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
 #charset utf-8
 // Source context for unfinished inheritance errors (#7703).
 
