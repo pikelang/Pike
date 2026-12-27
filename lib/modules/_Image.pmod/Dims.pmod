@@ -9,6 +9,9 @@
 //! @appears Image.Dims
 //! Reads the dimensions of images of various image formats without
 //! decoding the actual image.
+//!
+//! The functions return zero for files that aren't valid, or that end
+//! before the dimensions. The rest of the file isn't checked.
 
 #define M_SOF0  0xC0		/* Start Of Frame N */
 #define M_SOF1  0xC1		/* N indicates which compression process */
@@ -164,7 +167,7 @@ protected mapping|zero get_JPEG_internal(Stdio.BlockFile f)
 
 //! Reads the dimensions from a JPEG file and returns an array with
 //! width and height, or if the file isn't a valid image, 0.
-array(int) get_JPEG(Stdio.BlockFile f)
+array(int)|zero get_JPEG(Stdio.BlockFile f)
 {
   mapping result = get_JPEG_internal(f);
   return result && ({ result->width, result->height });
@@ -188,8 +191,8 @@ protected array(int) exif_flip(array(int) dims, mapping exif)
 }
 
 //! Like @[get_JPEG()], but returns the dimensions flipped if
-//! @[Image.JPEG.exif_decode()] would flip them
-array(int) exif_get_JPEG(Stdio.BlockFile f)
+//! @[Image.JPEG.exif_decode()] would flip them.
+array(int)|zero exif_get_JPEG(Stdio.BlockFile f)
 {
   mapping result = get_JPEG_internal(f);
   return result && exif_flip(({ result->width, result->height }), result->exif);
@@ -231,6 +234,9 @@ array(int)|zero get_PNG(Stdio.BlockFile f)
 
 //! Reads the dimensions from a TIFF file and returns an array with
 //! width and height, or if the file isn't a valid image, 0.
+//!
+//! @note
+//!   The TIFF data must start at position 0 in the file.
 array(int)|zero get_TIFF(Stdio.BlockFile f)
 {
  int|string buf;
@@ -400,10 +406,17 @@ array(int)|zero get_WebP(Stdio.BlockFile f)
 
 //! Read dimensions from a JPEG, GIF, PNG, WebP, TIFF or PSD file and
 //! return an array with width and height, or if the file isn't a
-//! valid image, @expr{0@}. The argument @[file] should be file object
-//! or the data from a file. The offset pointer will be assumed to be
-//! at the start of the file data and will be modified by the
-//! function.
+//! valid image, @expr{0@}.
+//!
+//! @param file
+//!   A file object, or the data from a file. The offset pointer will be
+//!   assumed to be at the start of the file data and will be modified
+//!   by the function. TIFF data must start at position 0 in the file.
+//!
+//! @param exif
+//!   If true, the width and height of a JPEG file are swapped if its
+//!   EXIF data says that the image is rotated 90 or 270 degrees.
+//!   Doesn't affect other formats.
 //!
 //! @returns
 //!   @array
@@ -415,6 +428,9 @@ array(int)|zero get_WebP(Stdio.BlockFile f)
 //!       Image type. Any of @expr{"gif"@}, @expr{"png"@}, @expr{"tiff"@},
 //!       @expr{"jpeg"@}, @expr{"webp"@} and @expr{"psd"@}.
 //!   @endarray
+//!
+//! @seealso
+//!   @[exif_get]
 array(int|string)|zero get(string|Stdio.BlockFile file, int(0..1)|void exif) {
 
   if(stringp(file))
@@ -479,7 +495,8 @@ array(int|string)|zero get(string|Stdio.BlockFile file, int(0..1)|void exif) {
 }
 
 //! Like @[get()], but returns the dimensions flipped if
-//! @[Image.JPEG.exif_decode()] would flip them
-array(int) exif_get(string|Stdio.BlockFile file) {
+//! @[Image.JPEG.exif_decode()] would flip them. This is the same as
+//! calling @[get()] with @expr{exif@} set.
+array(int|string)|zero exif_get(string|Stdio.BlockFile file) {
   return get(file, 1);
 }

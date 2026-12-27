@@ -21,8 +21,17 @@ protected constant fmts = ([
 ]);
 
 //! Attempts to decode @[data] as image data. The heuristics
-//! has some limited ability to decode macbinary files as well.
-Image.Image decode( string data )
+//! have some limited ability to decode macbinary files as well.
+//!
+//! @returns
+//!   The image, or @expr{0@} (zero) if the data couldn't be decoded.
+//!
+//! @throws
+//!   Throws an error if the data looks like a JPEG file, but is broken.
+//!
+//! @seealso
+//!   @[_decode], @[decode_layers], @[load]
+Image.Image|zero decode( string data )
 {
     mapping res = _decode( data );
     if( res && res->image )
@@ -30,7 +39,35 @@ Image.Image decode( string data )
 }
 
 //! Attempts to decode @[data] as image data. The heuristics
-//! has some limited ability to decode macbinary files as well.
+//! have some limited ability to decode macbinary files as well.
+//!
+//! @param exif
+//!   If true, the EXIF data in JPEG files is decoded, and the image is
+//!   rotated according to it. See @[exif_decode].
+//!
+//! @returns
+//!   Returns @expr{0@} (zero) if @[data] is zero, and otherwise a mapping:
+//!   @mapping
+//!     @member string|zero "format"
+//!       The name of the format, normally the same as the name of the
+//!       module in @[Image], e.g. @expr{"PNG"@}. It is @expr{"EPS"@}
+//!       for PostScript in EPS files with a binary header.
+//!     @member Image.Image|zero "image"
+//!       The image, or zero if the data couldn't be decoded.
+//!     @member Image.Image|zero "img"
+//!       The same as @expr{"image"@}.
+//!     @member Image.Image|zero "alpha"
+//!       The alpha channel, or zero if there is none.
+//!     @member mapping "exif"
+//!       The EXIF data. Only included for JPEG files when @[exif] is
+//!       true.
+//!   @endmapping
+//!
+//! @throws
+//!   Throws an error if the data looks like a JPEG file, but is broken.
+//!
+//! @seealso
+//!   @[decode], @[exif_decode], @[_load]
 mapping|zero _decode( string data, int(0..1)|void exif )
 {
   Image.Image i, a;
@@ -191,15 +228,28 @@ mapping|zero _decode( string data, int(0..1)|void exif )
   ]) + (e? (["exif":e]) : ([]));
 }
 
-//! Like @[_decode()] but decodes EXIF and applies the rotation.
-mapping exif_decode( string data )
+//! Like @[_decode()], but for JPEG files the EXIF data is decoded, and
+//! the image is rotated according to it.
+//!
+//! @seealso
+//!   @[Image.JPEG.exif_decode], @[Image.Dims.exif_get]
+mapping|zero exif_decode( string data )
 {
   return _decode( data, 1 );
 }
 
-//! Attempts to decode @[data] as image layer data. Additional
-//! arguments to the various formats decode_layers method can
-//! be passed through @[opt].
+//! Attempts to decode @[data] as image layer data. GIF, XCF and PSD
+//! files can have several layers. Other images give a single layer.
+//!
+//! @param opt
+//!   Options for @[Image.XCF.decode_layers] and
+//!   @[Image.PSD.decode_layers]. Not used for other formats.
+//!
+//! @returns
+//!   The layers, or @expr{0@} (zero) if the data couldn't be decoded.
+//!
+//! @seealso
+//!   @[decode], @[load_layers]
 array(Image.Layer)|zero decode_layers( string data, mapping|void opt )
 {
   array i;
@@ -234,11 +284,19 @@ array(Image.Layer)|zero decode_layers( string data, mapping|void opt )
   return i;
 }
 
-//! Reads the file @[file] and, if the file is compressed
-//! with gzip or bzip, attempts to decompress it by calling
-//! @tt{gzip@} and @tt{bzip2@} in a @[Process.create_process]
+//! Reads the file @[file] and, if its name shows that it is
+//! compressed with gzip (@expr{".gz"@} or @expr{".z"@}) or bzip2
+//! (@expr{".bz"@} or @expr{".bz2"@}), attempts to decompress it by
+//! calling @tt{gzip@} or @tt{bzip2@} in a @[Process.create_process]
 //! call.
-string read_file(string file)
+//!
+//! @returns
+//!   The data, or @expr{0@} (zero) if the file couldn't be read or
+//!   decompressed.
+//!
+//! @throws
+//!   Throws an error if @tt{gzip@} or @tt{bzip2@} can't be started.
+string|zero read_file(string file)
 {
   string ext="";
   sscanf(reverse(file),"%s.%*s",ext);
@@ -275,9 +333,10 @@ string read_file(string file)
 //! argument is given the data will be taken from stdin. If
 //! a file object is given, it will be read to the end of the
 //! file. If a string is given the function will first attempt
-//! to load a file with that name, then try to download data
-//! with the string as URL. Zero will be returned upon failure.
-local string load_file( void|object|string file )
+//! to load a file with that name using @[read_file]. If that fails,
+//! or the file is empty, it tries to download data with the string
+//! as URL. Zero will be returned upon failure.
+local string|zero load_file( void|object|string file )
 {
   string data;
   if (!file) file=Stdio.stdin;
@@ -292,6 +351,13 @@ local string load_file( void|object|string file )
 }
 
 //! Loads a file with @[load_file] and decodes it with @[_decode].
+//!
+//! @returns
+//!   The mapping from @[_decode]. Its @expr{"image"@} is zero if the
+//!   file couldn't be decoded.
+//!
+//! @throws
+//!   Throws an error if the file couldn't be loaded.
 mapping _load(void|object|string file)
 {
    string data = load_file( file );
@@ -301,8 +367,17 @@ mapping _load(void|object|string file)
 }
 
 //! Helper function to load an image layer from a file.
-//! If no filename is given, Stdio.stdin is used.
-//! The loaded file is decoded with _decode.
+//! If no filename is given, @[Stdio.stdin] is used.
+//! The loaded file is decoded with @[_decode].
+//!
+//! @returns
+//!   The layer. It has no image if the file couldn't be decoded.
+//!
+//! @throws
+//!   Throws an error if the file couldn't be loaded.
+//!
+//! @seealso
+//!   @[load], @[load_layers]
 Image.Layer load_layer(void|object|string file)
 {
    mapping m=_load(file);
@@ -313,19 +388,34 @@ Image.Layer load_layer(void|object|string file)
 }
 
 //! Helper function to load all image layers from a file.
-//! If no filename is given, Stdio.stdin is used.
-//! The loaded file is decoded with decode_layers. Extra
-//! arguments to the image types layer decoder, e.g. for XCF
-//! files, can be given in the @[opts] mapping.
-array(Image.Layer) load_layers(void|object|string file, mixed|void opts)
+//! If no filename is given, @[Stdio.stdin] is used.
+//! The loaded file is decoded with @[decode_layers]. Options for the
+//! XCF and PSD layer decoders can be given in the @[opts] mapping.
+//!
+//! @returns
+//!   The layers, or @expr{0@} (zero) if the file couldn't be loaded or
+//!   decoded.
+//!
+//! @seealso
+//!   @[load], @[load_layer]
+array(Image.Layer)|zero load_layers(void|object|string file, mixed|void opts)
 {
   return decode_layers( load_file( file ), opts );
 }
 
 //! Helper function to load an image from a file.
-//! If no filename is given, Stdio.stdin is used.
-//! The loaded file is decoded with _decode.
-Image.Image load(void|object|string file)
+//! If no filename is given, @[Stdio.stdin] is used.
+//! The loaded file is decoded with @[_decode].
+//!
+//! @returns
+//!   The image, or @expr{0@} (zero) if the file couldn't be decoded.
+//!
+//! @throws
+//!   Throws an error if the file couldn't be loaded.
+//!
+//! @seealso
+//!   @[load_layer], @[load_layers], @[decode]
+Image.Image|zero load(void|object|string file)
 {
    return _load(file)->image;
 }
@@ -339,10 +429,12 @@ Image.Image load(void|object|string file)
 //! @decl Image.Layer filled_circle_layer(int d,int r,int g,int b)
 //! @decl Image.Layer filled_circle_layer(int xd,int yd,int r,int g,int b)
 //!
-//!	Generates a filled circle of the
-//!	dimensions xd x yd (or d x d).
-//!	The Image is a white circle on black background; the layer
-//!	function defaults to a white circle (the background is transparent).
+//! Generates a filled circle (or ellipse) with the dimensions
+//! @[xd] x @[yd], or @[d] x @[d].
+//!
+//! The image is a white circle on black background. The layer has a
+//! transparent background, and the circle is white unless a color is
+//! given, as an object or as @[r], @[g] and @[b] (0 to 255).
 
 Image.Image filled_circle(int xd, void|int yd)
 {

@@ -2,7 +2,7 @@
 
 //! @appears Image.Fonts
 //! Abstracted Font-handling support. Should be used instead of
-//! accessing the @[FreeType], @[TTF] and @[Image.Font] modules directly.
+//! accessing @[Image.FreeType], @[Image.TTF] and @[Image.Font] directly.
 
 constant ITALIC = 1;
 //! The font is/should be italic.
@@ -245,10 +245,15 @@ class TTFont
 
 class Font( protected string file,
 	    protected int size )
-//! The abstract Font class. The @[file] is a valid font-file, @[size]
-//! is in pixels, but the size of the characters to be rendered, not
-//! the height of the finished image (the image is generally speaking
-//! bigger then the size of the characters).
+//! The abstract Font class. The @[file] is a valid font-file, or
+//! @expr{"fixed"@} for the builtin font. The @[size] is in pixels, but
+//! is the size of the characters to be rendered, not the height of the
+//! finished image (the image is generally speaking bigger than the size
+//! of the characters). Bitmap fonts, like the builtin one, have a fixed
+//! size and ignore @[size].
+//!
+//! The file isn't opened until the font is used, so that is when an
+//! error is thrown if it doesn't exist, or isn't a font.
 {
   object font;
   protected object codec;
@@ -320,21 +325,21 @@ class Font( protected string file,
   }
 
 
-  int set_fake_bold( int fb )
+  void set_fake_bold( int fb )
   //! The amount of 'boldness' that should be added to the font when
-  //! text is rendered.
+  //! text is rendered. @expr{0@} (zero) turns it off.
   {
     fake_bold = fb;
   }
 
-  int set_fake_italic( int(0..1) fi )
-  //! If true, make the font italic.
+  void set_fake_italic( int(0..1) fi )
+  //! If true, make the font italic by slanting the rendered text.
   {
     fake_italic = fi;
   }
 
   array(int) text_extents( string ... lines )
-  //! Returns ({ xsize, ysize }) of the image that will result if
+  //! Returns @expr{({ xsize, ysize })@} of the image that will result if
   //! @[lines] is sent as the argument to @[write].
   {
     if(!font) open_font();
@@ -348,11 +353,27 @@ class Font( protected string file,
 
   mapping info()
   //! Returns some information about the font.
-  //! Always included:
-  //!  file: Filename specified when the font was opened
-  //!  size: Size specified when the font was opened
-  //!  family: Family name
-  //!  style: Bitwise or of the style flags, i.e. @[ITALIC] and @[BOLD].
+  //!
+  //! @returns
+  //!   @mapping
+  //!     @member string "file"
+  //!       Filename specified when the font was opened.
+  //!     @member int "size"
+  //!       Size specified when the font was opened.
+  //!     @member string "driver"
+  //!       What renders the font: @expr{"FreeType 2"@},
+  //!       @expr{"FreeType 1"@} or @expr{"bitmap"@}.
+  //!     @member string "family"
+  //!       Family name. This is the filename for bitmap fonts.
+  //!     @member int "line-height"
+  //!       The height of a line in pixels.
+  //!     @member int "style"
+  //!       Bitwise or of the style flags, i.e. @[ITALIC] and @[BOLD].
+  //!       Not included for bitmap fonts.
+  //!   @endmapping
+  //!
+  //!   There may be more members, depending on the driver. See
+  //!   @[Image.FreeType.Face.info] and @[Image.TTF].
   {
     if( !font) open_font();
     return ([
@@ -366,7 +387,9 @@ class Font( protected string file,
 
 
   Image.Image write( string ... line )
-  //! Render the text strings sent as line as an alpha-channel image.
+  //! Render the text strings sent as @[line] as an alpha-channel image,
+  //! i.e. white text on black background. Each string becomes a line of
+  //! its own.
   {
     if(!font) open_font();
     if( codec )
@@ -409,17 +432,34 @@ protected void rescan_fontlist()
   }
 }
 
-Font open_font( string fontname, int size, int flags, int|void force )
+Font|zero open_font( string fontname, int size, int flags, int|void force )
 //! Find a suitable font in the directories specified with
 //! @[set_font_dirs].
 //!
-//! @[flags] is a bitwise or of 0 or more of @[ITALIC], @[BOLD] and
-//! @[NO_FAKE].
+//! @param fontname
+//!   The human-readable name of the font, i.e. the font family. Case and
+//!   spaces are ignored. If there is no such family, one that starts
+//!   with @[fontname] is used.
 //!
-//! @[fontname] is the human-readable name of the font.
+//! @param size
+//!   The size in pixels. See @[Font].
 //!
-//! If @[force] is true, a font is always returned (defaulting to arial
-//! or the pike builtin font), even if no suitable font is found.
+//! @param flags
+//!   A bitwise or of 0 or more of @[ITALIC], @[BOLD], @[BLACK] and
+//!   @[NO_FAKE]. If the family doesn't have the style, the closest one
+//!   is used, and made bold or italic when the text is rendered unless
+//!   @[NO_FAKE] is given.
+//!
+//! @param force
+//!   If true, a font is always returned (defaulting to arial or the pike
+//!   builtin font), even if no suitable font is found.
+//!
+//! @returns
+//!   The font, or @expr{0@} (zero) if no font is found and @[force]
+//!   isn't true.
+//!
+//! @seealso
+//!   @[list_fonts], @[set_font_dirs]
 {
   mapping res;
   int best;
@@ -478,14 +518,36 @@ Font open_font( string fontname, int size, int flags, int|void force )
   return Font( "fixed", size );
 }
 
-mapping list_fonts( )
-//! Returns a list of all the fonts as a mapping.
+mapping(string:array(mapping(string:mixed))) list_fonts( )
+//! Returns a list of all the fonts found in the font directories.
+//!
+//! @returns
+//!   A mapping from font family to an array with a mapping for each font
+//!   in it:
+//!   @mapping
+//!     @member int "style"
+//!       Bitwise or of the style flags, i.e. @[ITALIC] and @[BOLD].
+//!       Zero for bitmap fonts.
+//!     @member string "file"
+//!       The font file.
+//!     @member mapping "info"
+//!       The result from @[Font.info] for the font.
+//!   @endmapping
+//!
+//! @seealso
+//!   @[set_font_dirs], @[open_font]
 {
   return copy_value( fontlist );
 }
 
 void set_font_dirs( array(string) directories )
-//! Set the directories where fonts can be found.
+//! Set the directories where fonts can be found, and scan them for
+//! fonts. They replace the previous ones, including the default
+//! directories, which depend on the system. Subdirectories aren't
+//! searched.
+//!
+//! @seealso
+//!   @[list_fonts], @[open_font]
 {
   font_dirs = directories;
   rescan_fontlist();
