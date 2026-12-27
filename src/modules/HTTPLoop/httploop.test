@@ -158,6 +158,34 @@ void run_tests()
                    status->entries, status->num_request });
        }, ({ 1, 1, 0, 1, 2 }));
 
+  Server keepalive = Server(Request, reply, 0, 0, 0);
+  test("partial pipelined request", lambda() {
+      Stdio.File peer = keepalive->connect();
+      peer->write(simple + "GET /se");
+      string first = peer->read(sizeof(ok_reply));
+      peer->write("cond HTTP/1.1\r\nHost: h\r\n\r\n");
+      string second = peer->read(sizeof(ok_reply));
+      peer->close();
+      return ({ first, second });
+    }, ({ ok_reply, ok_reply }));
+
+  Server streamed = Server(Request, lambda(object r) {
+      results->write(sizeof(r->data));
+      r->reply(ok_reply);
+    }, 0, 0, 0);
+  test("body followed by keepalive request", lambda() {
+      Stdio.File peer = streamed->connect();
+      peer->write("POST / HTTP/1.1\r\nHost: h\r\n"
+                  "Content-Length: 9000\r\n\r\n");
+      peer->write("x" * 9000);
+      string first = peer->read(sizeof(ok_reply));
+      peer->write(simple);
+      string second = peer->read(sizeof(ok_reply));
+      peer->close();
+      return ({ first, second, results->read(), results->read() });
+    }, ({ ok_reply, ok_reply, 9000, 0 }));
+
+
   // Request variables.
   Server s = Server(Request, lambda(object r) {
       mapping res = ([]);
@@ -404,7 +432,7 @@ void run_tests()
   while (sizeof(results)) results->read();
   hd->get("POST / HTTP/1.1\r\ncontent-LENGTH:   3\r\n\r\nabcdef");
   test("content length", results->read, "abc");
-  foreach(({ "-1", "99999999999999999999" }), string len)
+  foreach(({ "-1", "99999999999999999999", "12x", "" }), string len)
     test("content length " + len, lambda() {
         return has_prefix(hd->get("POST / HTTP/1.1\r\nContent-Length: " + len +
                                   "\r\n\r\nabc"), "HTTP/1.0 500 ");

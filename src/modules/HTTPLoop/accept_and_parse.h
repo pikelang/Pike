@@ -37,6 +37,7 @@ struct res
 
   char *data;
   ptrdiff_t data_len;
+  ptrdiff_t data_capacity;
 };
 
 /* The url and host are stored directly after the struct. */

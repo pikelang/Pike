@@ -68,6 +68,9 @@ int yylex(YYSTYPE *yylval)
   struct lex *lex;
   CHECK_COMPILER();
   lex = &THIS_COMPILATION->lex;
+  /* TOK_LEX_EOF is a grammar token. Once it has been returned, use the
+   * parser's real EOF so error recovery cannot read it indefinitely. */
+  if (lex->prev_token == TOK_LEX_EOF) return 0;
 #if LEXDEBUG>8
   fprintf(stderr, "YYLEX: Calling lexer at 0x%08lx\n",
 	  (long)lex->current_lexer);

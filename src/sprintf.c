@@ -447,6 +447,7 @@ struct format_stack
 #define MULTI_LINE	(1<<11)
 #define WIDTH_OF_DATA	(1<<12)
 #define MULTI_LINE_BREAK (1<<13)
+#define LAST_COLUMN	(1<<14)
 
 #define MULTILINE (LINEBREAK | COLUMN_MODE | ROUGH_LINEBREAK | \
 		   INVERSE_COLUMN_MODE | MULTI_LINE | REPEAT)
@@ -709,11 +710,16 @@ static void fix_field(struct string_builder *r,
   /* Right-justification */
 
   if(pos_pad && EXTRACT_PCHARP(b)!='-') len++;
-  e=width-len;
-  if(e>0)
-  {
-    string_builder_fill(r, e, pad_string, pad_length, 0);
-    width-=e;
+
+  if (flags & LAST_COLUMN) {
+    width = MINIMUM(width, len);
+  } else {
+    e=width-len;
+    if(e>0)
+    {
+      string_builder_fill(r, e, pad_string, pad_length, 0);
+      width-=e;
+    }
   }
 
   if(pos_pad && EXTRACT_PCHARP(b)!='-' && len==width)
@@ -917,7 +923,7 @@ static int do_one(struct format_stack *fs,
     fix_field(r,
 	      f->b,
 	      lastspace,
-	      f->flags,
+              f->flags | LAST_COLUMN,
 	      f->width,
 	      f->pad_string,
 	      f->pad_length,

@@ -13,6 +13,7 @@
 
 #ifdef _REENTRANT
 #include <errno.h>
+#include <stdint.h>
 #ifdef HAVE_SYS_SOCKET_H
 #include <sys/socket.h>
 #endif
@@ -106,7 +107,7 @@ static char *header_value(char *line, char *end, const char *name,
     if(c != name[i]) return NULL;
   }
   line += len;
-  while(line < end && *line == ' ') line++;
+  while(line < end && (*line == ' ' || *line == '\t')) line++;
   return line;
 }
 #define HEADER_VALUE(NAME) header_value(line, end, NAME, sizeof(NAME)-1)
@@ -141,15 +142,18 @@ int aap_scan_headers(struct args *req, ptrdiff_t *host_start)
      case 'c': case 'C':
        if(!got_length && (value = HEADER_VALUE("content-length:")))
        {
-         INT64 len = 0;
+         ptrdiff_t len = 0;
          got_length = 1;
-         if(value < end && *value == '-') return 0;
+         if(value == end || *value < '0' || *value > '9') return 0;
          for(; value < end && *value >= '0' && *value <= '9'; value++)
          {
-           len = len*10 + (*value - '0');
-           if(len > INT_MAX) return 0;
+           int digit = *value - '0';
+           if(len > (PTRDIFF_MAX - digit)/10) return 0;
+           len = len*10 + digit;
          }
-         req->res.content_len = (ptrdiff_t)len;
+         while(value < end && (*value == ' ' || *value == '\t')) value++;
+         if(value != end || len > PTRDIFF_MAX - req->res.body_start) return 0;
+         req->res.content_len = len;
        }
        else if(!connection.str && (value = HEADER_VALUE("connection:")))
        {

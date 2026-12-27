@@ -389,36 +389,29 @@ static int parse(struct args *arg)
   if((arg->res.data_len - arg->res.body_start) < arg->res.content_len)
   {
     ptrdiff_t nr;
-    /* read the rest of the request.. OBS: This is done without any
-     * timeout right now. It is relatively easy to add one, though.
-     * The only problem is that this might be an upload of a _large_ file,
-     * if so the upload could take an hour or more. So there can be no
-     * sensible default timeout. The only option is to reshedule the timeout
-     * for each and every read.
-     *
-     * This code should probably not allocate infinite amounts of
-     * memory either...
-     *
-     * TODO: rewrite this to use a mmaped file if the size is bigger than
-     * 1Mb or so.
-     *
-     * This could cause trouble with the leftovers code below, so that
-     * would have to be changed as well.
-     */
-    /* NB: aap_handle_connection() relies on the buffer being at least
-     *     8192 bytes when it's reused for the next request. */
-    arg->res.data=xrealloc(arg->res.data,
-                           MAXIMUM(arg->res.body_start+arg->res.content_len,
-                                   8192));
-    while( arg->res.data_len < arg->res.body_start+arg->res.content_len)
+    ptrdiff_t total_len = arg->res.body_start + arg->res.content_len;
+    /* Read the rest of the request body. This has no timeout, since a
+     * large upload may legitimately take a long time. TODO: Use a mmaped
+     * file for large bodies, taking care with pipelined leftovers. */
+    while(arg->res.data_len < total_len)
     {
-      while(((nr = fd_read(arg->fd, arg->res.data+arg->res.data_len,
-			   (arg->res.body_start+arg->res.content_len)-
-			   arg->res.data_len)) < 0) && errno == EINTR);
+      if(arg->res.data_len == arg->res.data_capacity)
+      {
+        ptrdiff_t new_capacity = arg->res.data_capacity;
+        if(new_capacity > total_len/2) new_capacity = total_len;
+        else new_capacity *= 2;
+        arg->res.data = xrealloc(arg->res.data, new_capacity);
+        arg->res.data_capacity = new_capacity;
+      }
+      do {
+        nr = fd_read(arg->fd, arg->res.data+arg->res.data_len,
+                     MINIMUM(total_len-arg->res.data_len,
+                             arg->res.data_capacity-arg->res.data_len));
+      } while(nr < 0 && errno == EINTR);
       if(nr <= 0)
       {
-	failed(arg);
-	return 0;
+        failed(arg);
+        return 0;
       }
       arg->res.data_len += nr;
     }
@@ -503,14 +496,16 @@ void aap_handle_connection(struct args *arg)
   pos=0;
   buffer_len=8192;
 
-  if(arg->res.data && arg->res.data_len > 0)
+  if(arg->res.data)
   {
     p = buffer = arg->res.data;
-    buffer_len = MAXIMUM(arg->res.data_len,8192);
+    buffer_len = arg->res.data_capacity;
     arg->res.data=0;
   }
   else
     p = buffer = malloc(8192);
+
+  arg->res.data_capacity = buffer_len;
 
   if(!buffer)
   {
@@ -537,6 +532,14 @@ void aap_handle_connection(struct args *arg)
   while(1)
   {
     ptrdiff_t data_read;
+    if(pos >= MAXLEN) break;
+    if(pos >= buffer_len)
+    {
+      buffer_len = MINIMUM(buffer_len*2, MAXLEN);
+      buffer = xrealloc(buffer, buffer_len);
+      arg->res.data_capacity = buffer_len;
+      p = buffer+pos;
+    }
 #ifdef HAVE_TIMEOUTS
     if(arg->timeout && !wait_for_data(arg->fd, deadline))
     {
@@ -546,7 +549,8 @@ void aap_handle_connection(struct args *arg)
       return;
     }
 #endif /* HAVE_TIMEOUTS */
-    data_read = fd_read(arg->fd, p, buffer_len-pos);
+    data_read = fd_read(arg->fd, p,
+                        MINIMUM(buffer_len-pos, MAXLEN-pos));
     if(data_read <= 0)
     {
       DWERROR("AAP: Read error/eof.\n");
@@ -559,15 +563,6 @@ void aap_handle_connection(struct args *arg)
 			data_read+(p-3>buffer?3:0))))
       goto ok;
     p += data_read;
-    if(pos >= buffer_len)
-    {
-      buffer_len *= 2;
-      if(buffer_len > MAXLEN)
-	break;
-
-      buffer = xrealloc(buffer, buffer_len);
-      p = buffer+pos;
-    }
   }
 
   arg->res.data = buffer;
