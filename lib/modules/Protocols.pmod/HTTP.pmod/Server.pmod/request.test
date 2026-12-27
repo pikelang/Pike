@@ -253,6 +253,27 @@ void do_tests()
     return p;
   };
 
+  // "Expect: 100-continue" must be ignored in HTTP/1.0 requests.
+  void test_expect(string protocol, string expected)
+  {
+    Test() {
+      object fd = FDWrapper();
+      Concurrent.Promise p = Concurrent.Promise();
+      Request()->_attach_fd(fd->FD("POST / " + protocol + "\r\n"
+                                   "Expect: 100-Continue\r\n"
+                                   "Content-Length: 3\r\n\r\nfoo"), p);
+      p->then() {
+        Request r = __ARGS__[0];
+        test_eq(r->protocol, protocol);
+        test_eq(r->body_raw, "foo");
+        test_eq(fd->response, expected);
+      };
+      return p;
+    };
+  };
+  test_expect("HTTP/1.0", "");
+  test_expect("HTTP/1.1", "HTTP/1.1 100 Continue\r\n\r\n");
+
   //
   // --- End tests
   //
