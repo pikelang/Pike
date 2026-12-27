@@ -206,14 +206,10 @@ static void free_dead_loops(void)
       for(g = &aap_first_log; *g; g = &(*g)->next)
         if(*g == loop->log)
         {
-          struct log_entry *e = loop->log->log_head;
           *g = loop->log->next;
-          while(e)
-          {
-            struct log_entry *next = e->next;
-            free(e);
-            e = next;
-          }
+          mt_lock(&loop->log->log_lock);
+          aap_empty_log(loop->log);
+          mt_unlock(&loop->log->log_lock);
           mt_destroy(&loop->log->log_lock);
           free(loop->log);
           break;
@@ -1281,16 +1277,9 @@ PIKE_MODULE_EXIT
   {
     mt_lock( &log->log_lock ); /* This lock is _not_ unlocked again.. */
     {
-      struct log_entry *log_head = log->log_head;
       struct log *next = log->next;
-      while(log_head)
-      {
-	struct log_entry *l = log_head->next;
-	free(log_head);
-	log_head = l;
-      }
+      aap_empty_log(log);
       log->next = NULL;
-      log->log_head = log->log_tail = NULL;
       log = next;
     }
   }

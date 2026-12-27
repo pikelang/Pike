@@ -126,25 +126,39 @@ struct args
   struct log *log;
 };
 
+/* Followed by the request line and the headers. */
 struct log_entry
 {
-  struct log_entry *next;
+  size_t size;              /* To the next entry in the block. */
   time_t t;
   size_t sent_bytes;
-  unsigned int reply;
   size_t received_bytes;
-  struct pstring raw;
-  struct pstring url;
-  PIKE_SOCKADDR from;
-  struct pstring method;
+  size_t raw_len;
+  size_t url_start;         /* The url and method are parts of raw. */
+  size_t url_len;
+  size_t method_len;
   struct pike_string *protocol;
+  PIKE_SOCKADDR from;
+  int reply;
+};
+
+/* Followed by the entries. */
+struct log_block
+{
+  struct log_block *next;
+  size_t used;              /* Not including this struct. */
+  size_t size;              /* Ditto. */
 };
 
 struct log
 {
-  struct log *next;
-  struct log_entry *log_head;
-  struct log_entry *log_tail;
+  struct log *next;         /* Protected by the interpreter lock. */
+
+  /* These are protected by log_lock. */
+  struct log_block *first, *last;
+  struct log_block *unused; /* Kept to be reused. */
+  int num_unused;
+  size_t entries;
   PIKE_MUTEX_T log_lock;
 };
 
