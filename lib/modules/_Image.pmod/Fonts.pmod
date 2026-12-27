@@ -44,9 +44,9 @@ class FTFont
     xspacing = x;
   }
 
-  array text_extents( string what )
+  array text_extents( string ... what )
   {
-    Image.Image o = write( what );
+    Image.Image o = write( @what );
     return ({ o->xsize(), o->ysize() });
   }
 
@@ -203,9 +203,9 @@ class TTFont
 
   void set_xspacing( int x ) { }
 
-  array text_extents( string what )
+  array text_extents( string ... what )
   {
-    Image.Image o = write( what );
+    Image.Image o = write( @what );
     return ({ o->xsize(), o->ysize() });
   }
 
@@ -433,7 +433,7 @@ Font open_font( string fontname, int size, int flags, int|void force )
       if( cmpf( lower_case( fl-" " ), fontname ) ) // match.
 	foreach( fontlist[fl], mapping m )
 	{
-	  if( m->style&(BLACK|ITALIC) == (flags&(BLACK|ITALIC)) )
+          if( (m->style&(BLACK|ITALIC)) == (flags&(BLACK|ITALIC)) )
 	    return Font( m->file, size );
 	  if( !best )
 	  {
@@ -469,11 +469,13 @@ Font open_font( string fontname, int size, int flags, int|void force )
     return f;
   }
 
-  if( force && (fontname != "arial") )
+  if( !force )
+    return 0;
+
+  if( !(< "arial", "fixed" >)[fontname] )
     return open_font( "arial", size, flags, 1 );
 
-  if( force && (fontname != "fixed") )
-    return open_font( "fixed", size, flags );
+  return Font( "fixed", size );
 }
 
 mapping list_fonts( )
