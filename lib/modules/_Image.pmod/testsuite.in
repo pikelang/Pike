@@ -78,6 +78,28 @@ test_circle_layer([[9, 5, Image.Color.red]], [[9, 5, ({ 255, 0, 0 })]])
 test_circle_layer([[9, 1, 2, 3]], [[9, 9, ({ 1, 2, 3 })]])
 test_circle_layer([[9, 5, 1, 2, 3]], [[9, 5, ({ 1, 2, 3 })]])
 
+dnl The encoding in the .properties file is used by both functions.
+test_any_equal([[
+  string fn = combine_path(getcwd(), "image_fonts_test_" + getpid());
+  Stdio.write_file(fn, "not a font");
+  Stdio.write_file(fn + ".properties", "<encoding>utf-8</encoding>");
+  object f = Image.Fonts.Font(fn, 5);
+  mixed err = catch(f->info());  // Opens the font.
+  rm(fn);
+  rm(fn + ".properties");
+  if (err) throw(err);
+  f->font = class {
+      Image.Image write(string ... s) {
+        return Image.Image(max(@map(s, sizeof)), 5*sizeof(s));
+      }
+      array(int) text_extents(string ... s) {
+        return ({ max(@map(s, sizeof)), 5*sizeof(s) });
+      }
+    }();
+  Image.Image i = f->write("a", "\x1234b");
+  return ({ i->xsize(), i->ysize() }) + f->text_extents("a", "\x1234b");
+]], ({ 4, 10, 4, 10 }))
+
 dnl A font is always returned with force.
 test_false( Image.Fonts.open_font("no such font", 12, 0) )
 test_true( Image.Fonts.open_font("no such font", 12, 0, 1)->write("a") )
