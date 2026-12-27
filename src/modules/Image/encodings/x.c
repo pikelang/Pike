@@ -781,14 +781,65 @@ void image_x_encode_pseudocolor(INT32 args)
 	      vbpp);
 }
 
-/*
-**! method object decode_truecolor(string data,int width,int height,int bpp,int alignbits,int swapbytes,int rbits,int rshift,int gbits,int gshift,int bbits,int bshift)
-**! method object decode_truecolor_masks(string data,int width,int height,int bpp,int alignbits,int swapbytes,int rmask,int gmask,int bmask)
-**!    lazy support for truecolor ZPixmaps
-**!
-**! note:
-**!    currently, only byte-aligned masks are supported
-*/
+/* The number of bytes for every row in a ZPixmap. Rows always start with
+ * a whole byte.
+ */
+static size_t image_x_row_bytes(INT32 width, INT32 bpp, INT32 alignbits)
+{
+   UINT64 bits = (UINT64)width * bpp;
+   if (alignbits > 1)
+      bits = (bits + alignbits - 1) / alignbits * alignbits;
+   return (size_t)((bits + 7) / 8);
+}
+
+/* Scale a color with the given number of bits to 8 bits. */
+static COLORTYPE image_x_scale_color(unsigned INT32 value, int bits)
+{
+   int i, j = 0;
+   if (bits >= 8) return (COLORTYPE)(value >> (bits - 8));
+   for (i = 24 - bits; i > 0; i -= bits) j += 1<<i;
+   return (COLORTYPE)((j * value) >> 16);
+}
+
+/*! @decl Image.Image decode_truecolor(string(8bit) data, int width, @
+ *!                                    int height, int bpp, @
+ *!                                    int alignbits, int swapbytes, @
+ *!                                    int rbits, int rshift, @
+ *!                                    int gbits, int gshift, @
+ *!                                    int bbits, int bshift, @
+ *!                                    Image.Colortable|void ct)
+ *! @decl Image.Image decode_truecolor_masks(string(8bit) data, int width, @
+ *!                                          int height, int bpp, @
+ *!                                          int alignbits, int swapbytes, @
+ *!                                          int rmask, int gmask, @
+ *!                                          int bmask, @
+ *!                                          Image.Colortable|void ct)
+ *!
+ *! Decode a truecolor ZPixmap. This is the reverse of
+ *! @[encode_truecolor] and @[encode_truecolor_masks], and the arguments
+ *! have the same meaning.
+ *!
+ *! @param bpp
+ *!   Bits per pixel. Must be 8, 16, 24 or 32.
+ *!
+ *! @param alignbits
+ *!   Every row is padded to a multiple of this number of bits.
+ *!
+ *! @param swapbytes
+ *!   Zero if the most significant byte of a pixel is first, and one if the
+ *!   least significant byte is.
+ *!
+ *! @param ct
+ *!   Used for DirectColor. The red, green and blue values in the pixels
+ *!   are indices in this colortable.
+ *!
+ *! @note
+ *!   If there is too little data, the remaining pixels are black.
+ *!
+ *! @note
+ *!   @[swapbytes] had the opposite meaning for 24 and 32 bits per pixel,
+ *!   and @[alignbits] was ignored, in older releases.
+ */
 
 static void image_x_decode_truecolor(INT32 args)
 {
@@ -798,7 +849,6 @@ static void image_x_decode_truecolor(INT32 args)
    INT32 width,height,bpp,alignbits,swapbytes;
    INT32 rbits,rshift,gbits,gshift,bbits,bshift;
    int i;
-   INT32 n;
    rgb_group *d;
    struct neo_colortable *nct=NULL;
 
@@ -852,154 +902,77 @@ static void image_x_decode_truecolor(INT32 args)
 	 Pike_error("Image.X.decode_truecolor: colortable too small\n");
    }
 
-   if (bbits==8 && rbits==8 && gbits==8  &&
-       !((rshift|gshift|bshift|alignbits|bpp)&7))
-   {
-      int rpos=(rshift>>3);
-      int gpos=(gshift>>3);
-      int bpos=(bshift>>3);
-      int Bpp=(bpp>>3);
-      struct object *o;
-      struct image *img;
+   if (alignbits < 0)
+      Pike_error("Image.X.decode_truecolor: illegal alignment\n");
 
-      if (swapbytes)
-	 rpos=Bpp-1-rpos,
-	    gpos=Bpp-1-gpos,
-	    bpos=Bpp-1-bpos;
-
-      n=width*height;
-
-      if (n && ((rpos < 0 || gpos < 0 || bpos < 0) ||
-          !((size_t)rpos < len && (size_t)gpos < len && (size_t)bpos < len)))
-      {
-         Pike_error("Image.X.decode_trucolor: Malformed X image data\n");
-      }
-
-      push_int(width);
-      push_int(height);
-      o=clone_object(image_program,2);
-      img=get_storage(o,image_program);
-
-      d=img->img;
-
-      if (nct)
-	 while (n--)
-	 {
-	    d->r=nct->u.flat.entries[s[rpos]].color.r;
-	    d->g=nct->u.flat.entries[s[gpos]].color.g;
-	    d->b=nct->u.flat.entries[s[bpos]].color.b;
-	    d++;
-
-            /* Stop unless there is another complete pixel. */
-            if (len < 2*(size_t)Bpp)
-	       break;
-	    len-=Bpp;
-	    s+=Bpp;
-	 }
-      else
-	 while (n--)
-	 {
-	    d->r=s[rpos];
-	    d->g=s[gpos];
-	    d->b=s[bpos];
-	    d++;
-
-            /* Stop unless there is another complete pixel. */
-            if (len < 2*(size_t)Bpp)
-	       break;
-	    len-=Bpp;
-	    s+=Bpp;
-	 }
-
-      pop_n_elems(args);
-      push_object(o);
-   }
-   else if (bpp==16 && !(alignbits&15))
-   {
-      struct object *o;
-      struct image *img;
-      int rmask=(1<<rbits)-1;
-      int gmask=(1<<gbits)-1;
-      int bmask=(1<<bbits)-1;
-
-      push_int(width);
-      push_int(height);
-      o=clone_object(image_program,2);
-      img=get_storage(o,image_program);
-
-      if (nct)
-      {
-	 d=img->img;
-	 n=width*height;
-	 while (n-- && len>=2)
-	 {
-	    int x;
-	    if (swapbytes)
-	       x=s[0]+(((int)s[1])<<8);
-	    else
-	       x=s[1]+(((int)s[0])<<8);
-
-	    d->r=nct->u.flat.entries[(x>>rshift)&rmask].color.r;
-	    d->g=nct->u.flat.entries[(x>>gshift)&gmask].color.g;
-	    d->b=nct->u.flat.entries[(x>>bshift)&bmask].color.b;
-	    d++;
-
-	    len-=2;
-	    s+=2;
-	 }
-      }
-      else
-      {
-	 int i,j;
-	 COLORTYPE *rtbl;
-	 COLORTYPE *gtbl;
-	 COLORTYPE *btbl;
-
-	 if (!(rbits && gbits && bbits))
-	   Pike_error("Image.X.decode_truecolor: illegal colorshifts\n");
-
-	 check_c_stack((1 << rbits) + (1 << gbits) + (1 << bbits));
-
-	 rtbl = alloca(1<<rbits);
-	 gtbl = alloca(1<<gbits);
-	 btbl = alloca(1<<bbits);
-
-	 if (!rtbl || !gtbl || !btbl)
-	   SIMPLE_OUT_OF_MEMORY_ERROR("decode_truecolor",
-				      (1<<rbits)+(1<<rbits)+(1<<rbits));
-
-	 for (j=0,i=24-rbits; i>0; i-=rbits) j+=1<<i;
-	 for (i=0; i<(1<<rbits); i++) rtbl[i]=(j*i)>>16;
-	 for (j=0,i=24-gbits; i>0; i-=gbits) j+=1<<i;
-	 for (i=0; i<(1<<gbits); i++) gtbl[i]=(j*i)>>16;
-	 for (j=0,i=24-bbits; i>0; i-=bbits) j+=1<<i;
-	 for (i=0; i<(1<<bbits); i++) btbl[i]=(j*i)>>16;
-
-	 d=img->img;
-	 n=width*height;
-	 while (n-- && len>=2)
-	 {
-	    int x;
-	    if (swapbytes)
-	       x=s[0]+(((int)s[1])<<8);
-	    else
-	       x=s[1]+(((int)s[0])<<8);
-
-	    d->r=rtbl[(x>>rshift)&rmask];
-	    d->g=gtbl[(x>>gshift)&gmask];
-	    d->b=btbl[(x>>bshift)&bmask];
-	    d++;
-
-	    len-=2;
-	    s+=2;
-	 }
-      }
-      pop_n_elems(args);
-      push_object(o);
-   }
-   else
-   {
+   if (bpp != 8 && bpp != 16 && bpp != 24 && bpp != 32)
       Pike_error("Image.X.decode_truecolor: currently not supported non-byte ranges\n");
+
+   if (!nct && !(rbits && gbits && bbits))
+      Pike_error("Image.X.decode_truecolor: illegal colorbits\n");
+
+   {
+      struct image *img;
+      size_t row_bytes;
+      int Bpp = bpp>>3;
+      unsigned INT32 rmask = (1<<rbits)-1;
+      unsigned INT32 gmask = (1<<gbits)-1;
+      unsigned INT32 bmask = (1<<bbits)-1;
+      INT32 x, y;
+
+      push_int(width);
+      push_int(height);
+      push_object(clone_object(image_program,2));
+      img = get_storage(sp[-1].u.object,image_program);
+      d = img->img;
+      /* NB: The image isn't cleared when created, and there may be too
+       * little data. */
+      if (d) memset(d, 0, (size_t)width * height * sizeof(rgb_group));
+      row_bytes = image_x_row_bytes(width, bpp, alignbits);
+
+      if (width && height && len < (size_t)Bpp)
+         Pike_error("Image.X.decode_truecolor: Malformed X image data\n");
+
+      for (y = 0; y < height; y++)
+      {
+         unsigned char *p = s;
+         size_t left = len;
+
+         for (x = 0; x < width; x++)
+         {
+            unsigned INT32 v = 0;
+
+            /* Stop unless there is another complete pixel. */
+            if (left < (size_t)Bpp) break;
+
+            if (swapbytes)
+               for (i = Bpp; i--;) v = (v<<8) | p[i];
+            else
+               for (i = 0; i < Bpp; i++) v = (v<<8) | p[i];
+
+            if (nct)
+            {
+               d->r = nct->u.flat.entries[(v>>rshift)&rmask].color.r;
+               d->g = nct->u.flat.entries[(v>>gshift)&gmask].color.g;
+               d->b = nct->u.flat.entries[(v>>bshift)&bmask].color.b;
+            }
+            else
+            {
+               d->r = image_x_scale_color((v>>rshift)&rmask, rbits);
+               d->g = image_x_scale_color((v>>gshift)&gmask, gbits);
+               d->b = image_x_scale_color((v>>bshift)&bmask, bbits);
+            }
+            d++;
+            p += Bpp;
+            left -= Bpp;
+         }
+
+         if (len <= row_bytes) break;
+         len -= row_bytes;
+         s += row_bytes;
+      }
+
+      stack_pop_n_elems_keep_top(args);
    }
 }
 
@@ -1047,13 +1020,37 @@ void image_x_decode_truecolor_masks(INT32 args)
       image_x_decode_truecolor(12);
 }
 
-/*
-**! method object decode_pseudocolor(string data,int width,int height,int bpp,int alignbits,int swapbytes,object colortable)
-**!    lazy support for pseudocolor ZPixmaps
-**!
-**! note:
-**!    currently, only byte-aligned pixmaps are supported
-*/
+/*! @decl Image.Image decode_pseudocolor(string(8bit) data, int width, @
+ *!                                      int height, int bpp, @
+ *!                                      int alignbits, int swapbytes, @
+ *!                                      Image.Colortable colortable)
+ *!
+ *! Decode a pseudocolor ZPixmap, i.e. an image where the pixels are
+ *! indices in a colortable. This is the reverse of
+ *! @[encode_pseudocolor].
+ *!
+ *! @param bpp
+ *!   Bits per pixel, 1 to 8.
+ *!
+ *! @param alignbits
+ *!   Every row is padded to a multiple of this number of bits, and always
+ *!   to whole bytes.
+ *!
+ *! @param swapbytes
+ *!   If @[bpp] is less than 8, this is zero if the leftmost pixel is in
+ *!   the most significant bits of a byte, and one if it's in the least
+ *!   significant bits.
+ *!
+ *! @param colortable
+ *!   The colors. Must be a flat colortable. The first color is used for
+ *!   pixels that aren't in the table.
+ *!
+ *! @note
+ *!   If there is too little data, the remaining pixels are black.
+ *!
+ *! @note
+ *!   @[alignbits] and @[swapbytes] were ignored in older releases.
+ */
 
 void image_x_decode_pseudocolor(INT32 args)
 {
@@ -1062,10 +1059,8 @@ void image_x_decode_pseudocolor(INT32 args)
    size_t len;
    INT32 width,height,bpp,alignbits,swapbytes;
    int i;
-   INT32 n, m;
    rgb_group *d;
    struct neo_colortable *nct = NULL;
-   struct object *ncto = NULL;
 
    if (args<7)
       Pike_error("Image.X.decode_pseudocolor: too few arguments\n");
@@ -1075,14 +1070,14 @@ void image_x_decode_pseudocolor(INT32 args)
       if (TYPEOF(sp[i-args]) != T_INT)
 	 Pike_error("Image.X.decode_pseudocolor: illegal argument %d\n",i+1);
    if (TYPEOF(sp[6-args]) != T_OBJECT ||
-       !(nct=get_storage(ncto=sp[6-args].u.object,image_colortable_program)))
+       !(nct=get_storage(sp[6-args].u.object,image_colortable_program)))
       Pike_error("Image.X.decode_pseudocolor: illegal argument 7\n");
 
    if (nct->type!=NCT_FLAT)
       /* fix me some other day */
       Pike_error("Image.X.decode_pseudocolor: argument 7, colortable, needs to be a flat colortable\n");
 
-   add_ref(ps=sp[-args].u.string);
+   ps=sp[-args].u.string;
    s=(unsigned char*)ps->str;
    len = ps->len;
    width=sp[1-args].u.integer;
@@ -1091,95 +1086,98 @@ void image_x_decode_pseudocolor(INT32 args)
    alignbits=sp[4-args].u.integer;
    swapbytes=sp[5-args].u.integer;
 
-   add_ref(ncto);
+   if (alignbits < 0)
+      Pike_error("Image.X.decode_pseudocolor: illegal alignment\n");
 
-   pop_n_elems(args);
-
-   if (bpp==8)
-   {
-      struct object *o;
-      struct image *img;
-
-      push_int(width);
-      push_int(height);
-      o=clone_object(image_program,2);
-      img=get_storage(o,image_program);
-
-      d=img->img;
-      n=width*height;
-      while (n--)
-      {
-	 if (*s>=nct->u.flat.numentries)
-	    *d=nct->u.flat.entries[0].color;
-	 else
-	    *d=nct->u.flat.entries[*s].color;
-	 d++;
-
-	 if (n && len<=1)
-	    break;
-	 len--;
-	 s++;
-      }
-
-      free_string(ps);
-      free_object(ncto);
-      push_object(o);
-   }
-   else if (bpp>=0 && bpp<8)
-   {
-      struct object *o;
-      struct image *img;
-
-      push_int(width);
-      push_int(height);
-      o=clone_object(image_program,2);
-      img=get_storage(o,image_program);
-
-      d=img->img;
-      m=height;
-      while (m--)
-      {
-	int bits=0, x=0, p;
-	n=width;
-	while (n--)
-	{
-	  if(bits<bpp && len>0)
-	  {
-	    x = (x<<8)|(*s++);
-	    len--;
-	    bits += 8;
-	  }
-	  p = (x>>(bits-bpp))&((1<<bpp)-1);
-	  bits -= bpp;
-	  if (p>=nct->u.flat.numentries)
-	    *d=nct->u.flat.entries[0].color;
-	  else
-	    *d=nct->u.flat.entries[p].color;
-	  d++;
-	}
-      }
-      free_string(ps);
-      free_object(ncto);
-      push_object(o);
-   }
-   else
-   {
-      free_object(ncto);
-      free_string(ps);
+   if (bpp < 1 || bpp > 8)
       Pike_error("Image.X.decode_pseudocolor: currently not supported non-byte ranges\n");
+
+   {
+      struct image *img;
+      size_t row_bytes;
+      unsigned int mask = (1<<bpp)-1;
+      INT32 x, y;
+
+      push_int(width);
+      push_int(height);
+      push_object(clone_object(image_program,2));
+      img = get_storage(sp[-1].u.object,image_program);
+      d = img->img;
+      /* NB: The image isn't cleared when created, and there may be too
+       * little data. */
+      if (d) memset(d, 0, (size_t)width * height * sizeof(rgb_group));
+      row_bytes = image_x_row_bytes(width, bpp, alignbits);
+
+      for (y = 0; y < height; y++)
+      {
+         for (x = 0; x < width; x++)
+         {
+            size_t pos = (size_t)(((UINT64)x * bpp)>>3);
+            unsigned int bit = (unsigned int)(((UINT64)x * bpp)&7);
+            unsigned int v, next = 0;
+
+            if (pos >= len) break;
+            if (bit + bpp > 8)
+            {
+               /* The pixel continues in the next byte. */
+               if (pos + 1 >= len) break;
+               next = s[pos+1];
+            }
+
+            if (swapbytes)
+               v = (s[pos] | (next<<8)) >> bit;
+            else
+               v = ((s[pos]<<8) | next) >> (16 - bpp - bit);
+            v &= mask;
+
+            if ((ptrdiff_t)v >= (ptrdiff_t)nct->u.flat.numentries) v = 0;
+            *(d++) = nct->u.flat.entries[v].color;
+         }
+
+         if (len <= row_bytes) break;
+         len -= row_bytes;
+         s += row_bytes;
+      }
+
+      stack_pop_n_elems_keep_top(args);
    }
 }
 
-/*
-**! method string convert_xy_to_z(string data,int width,int height,int bpp,int|void alignbits,int|void bitmap_bit_order,int|void byte_order)
-**!    lazy support for converting XYPixmaps to ZPixmaps.
-**!
-**!    alignbits defaults to 8 bits (ie byte-aligned), bitmap_bit_order to
-**!    zero (ie LSBFirst) and byte_order to the same as bitmap_bit_order.
-**!
-**! note:
-**!    currently, only byte-aligned pixmaps are supported
-*/
+/*! @decl string(8bit) convert_xy_to_z(string(8bit) data, int width, @
+ *!                                    int height, int bpp, @
+ *!                                    int(1..)|void alignbits, @
+ *!                                    int(0..1)|void bitmap_bit_order, @
+ *!                                    int(0..1)|void byte_order)
+ *!
+ *! Convert an XYPixmap to a ZPixmap.
+ *!
+ *! @param data
+ *!   The bitplanes, with the most significant one first.
+ *!
+ *! @param bpp
+ *!   The number of bitplanes.
+ *!
+ *! @param alignbits
+ *!   Every row in a bitplane is padded to a multiple of this number of
+ *!   bits, and always to whole bytes. Defaults to 8.
+ *!
+ *! @param bitmap_bit_order
+ *!   One if the leftmost pixel is in the most significant bit (MSBFirst),
+ *!   and zero if it's in the least significant bit (LSBFirst), which is
+ *!   the default.
+ *!
+ *! @param byte_order
+ *!   The byte order in the result. One is MSBFirst and zero is LSBFirst.
+ *!   Defaults to the same as @[bitmap_bit_order].
+ *!
+ *! @returns
+ *!   The pixels, row by row without padding. Every pixel is a number in
+ *!   whole bytes, i.e. one byte if @[bpp] is 1 to 8.
+ *!
+ *! @note
+ *!   The pixels were in the most significant bits of the bytes if @[bpp]
+ *!   isn't a multiple of 8, in older releases.
+ */
 
 void image_x_convert_xy_to_z(INT32 args)
 {
@@ -1254,15 +1252,16 @@ void image_x_convert_xy_to_z(INT32 args)
          d -= bytes_per_16pixel>>1;
          d += bytes_per_pixel;
       }
+      /* NB: The bitmaps come with the most significant bitplane first. */
+      unsigned int plane = bits - b - 1;
       if (byte_order) {
          /* MSBFirst. */
-         boff = b>>3;
+         boff = ((bits + 7)>>3) - 1 - (plane>>3);
       } else {
          /* LSBFirst. */
-         boff = (bits - b - 1)>>3;
+         boff = plane>>3;
       }
-      /* NB: The bitmaps come with the most significant bitplane first. */
-      bit = 0x80 >> (b & 7);
+      bit = 1 << (plane & 7);
       for (y = 0; y < ysz; y++) {
          unsigned int x;
          unsigned char mask = 0;
@@ -1365,11 +1364,11 @@ void init_image_x(void)
 
    ADD_FUNCTION("decode_truecolor",image_x_decode_truecolor,
 		tFunc(tStr tInt tInt tInt tInt tInt tInt
-		      tInt tInt tInt tInt tInt, tObj), 0);
+                      tInt tInt tInt tInt tInt tOr(tObj,tVoid), tObj), 0);
 
    ADD_FUNCTION("decode_truecolor_masks",image_x_decode_truecolor_masks,
 		tFunc(tStr tInt tInt tInt tInt
-		      tInt tInt tInt tInt, tObj), 0);
+                      tInt tInt tInt tInt tOr(tObj,tVoid), tObj), 0);
 
    ADD_FUNCTION("decode_pseudocolor",image_x_decode_pseudocolor,
 		tFunc(tStr tInt tInt tInt tInt tInt tObj,tObj), 0);

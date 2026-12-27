@@ -56,26 +56,25 @@ void image_x_decode_truecolor_masks(INT32 args);
 void image_x_decode_pseudocolor(INT32 args);
 void image_x_convert_xy_to_z(INT32 args);
 
-/*
-**! method mapping _decode(string data)
-**! method mapping decode_header(string data)
-**!	Decodes XWD data and returns the result.
-**!
-**!	Supported XWD visual classes and encoding formats are
-**!		TrueColor / ZPixmap
-**!		DirectColor / ZPixmap
-**!		PseudoColor / ZPixmap
-**!
-**!	If someone sends me files of other formats, these formats
-**!	may be implemented. <tt>:)</tt> /<tt>mirar+pike@mirar.org</tt>
-**!
-**! see also: decode
-**!
-**! note
-**!	This function may throw errors upon illegal or unknown XWD data.
-**!
-**! returns the decoded image as an image object
-*/
+/*! @decl mapping _decode(string data)
+ *! @decl mapping decode_header(string data)
+ *!
+ *! Decodes XWD data and returns the result.
+ *!
+ *! All visual classes (StaticGray, GrayScale, StaticColor, PseudoColor,
+ *! TrueColor and DirectColor) and pixmap formats (XYBitmap, XYPixmap and
+ *! ZPixmap) are supported. Images with a colormap can have at most 8 bits
+ *! per pixel.
+ *!
+ *! @returns
+ *!   the decoded image as a mapping
+ *!
+ *! @note
+ *!   This function may throw errors upon illegal or unknown XWD data.
+ *!
+ *! @seealso
+ *!   @[decode]
+ */
 
 static inline unsigned long int_from_32bit(unsigned char *data)
 {
@@ -126,6 +125,88 @@ struct xwd_header
    unsigned INT32 window_y;         /* Window upper left Y coordinate */
    unsigned INT32 window_bdrwidth;  /* Window border width */
 };
+
+/* Convert the image data on the top of the stack, so that it can be decoded
+ * as a ZPixmap, and update the header accordingly.
+ */
+static void image_xwd_unpack(struct xwd_header *header)
+{
+   UINT64 row_bits;
+   int planes = header->pixmap_format != 2;
+
+   if (header->pixmap_format > 2)
+      Pike_error("Image.XWD._decode: Unknown pixmap format %u.\n",
+                 header->pixmap_format);
+
+   if (!header->pixmap_format)
+      header->pixmap_depth = 1;                 /* XYBitmap */
+
+   /* Use the real length of the rows if it's valid, since it doesn't
+    * always agree with bitmap_pad. */
+   row_bits = (UINT64)header->pixmap_width *
+      (planes ? 1 : header->bits_per_pixel);
+   if (header->bytes_per_line <= 0x0fffffff &&
+       header->bytes_per_line >= (row_bits + 7)/8 &&
+       header->bytes_per_line)
+      header->bitmap_pad = header->bytes_per_line * 8;
+   else if (!header->bitmap_pad || header->bitmap_pad > 0x7fffffff)
+      header->bitmap_pad = 8;
+
+   /* Bitmaps are stored in units of 8, 16 or 32 bits. The bytes in them are
+    * reversed if the byte order differs from the bit order. */
+   if ((planes || header->bits_per_pixel == 1) &&
+       (header->bitmap_unit == 16 || header->bitmap_unit == 32) &&
+       !header->byte_order != !header->bitmap_bit_order)
+   {
+      struct pike_string *data = sp[-1].u.string;
+      struct pike_string *res = begin_shared_string(data->len);
+      ptrdiff_t i, unit = header->bitmap_unit/8;
+      for (i = 0; i < data->len; i++)
+      {
+         ptrdiff_t from = i - i%unit + unit - 1 - i%unit;
+         STR0(res)[i] = from < data->len ? STR0(data)[from] : 0;
+      }
+      pop_stack();
+      push_string(end_shared_string(res));
+   }
+
+   if (planes)
+   {
+      push_int(header->pixmap_width);
+      push_int(header->pixmap_height);
+      push_int(header->pixmap_depth);
+      push_int(header->bitmap_pad);
+      push_int(header->bitmap_bit_order != 0);
+      push_int(header->byte_order != 0);
+      image_x_convert_xy_to_z(7);
+      header->pixmap_format = 2;
+      header->bits_per_pixel = (header->pixmap_depth + 7) & ~7;
+      header->bitmap_pad = 8;
+   }
+}
+
+/* Push a colortable from black to white, for grayscale images without a
+ * colormap. NB: 0 is white in images with only one bit.
+ */
+static void push_gray_colortable(unsigned INT32 depth)
+{
+   int i, n;
+   if (depth < 1 || depth > 8)
+      Pike_error("Image.XWD._decode: Unsupported depth %u.\n", depth);
+   n = 1<<depth;
+   check_stack(n + 3);
+   for (i = 0; i < n; i++)
+   {
+      int v = i*255/(n-1);
+      if (depth == 1) v = 255 - v;
+      push_int(v);
+      push_int(v);
+      push_int(v);
+      f_aggregate(3);
+   }
+   f_aggregate(n);
+   push_object(clone_object(image_colortable_program, 1));
+}
 
 void img_xwd__decode(INT32 args,int header_only,int skipcmap)
 {
@@ -329,75 +410,62 @@ void img_xwd__decode(INT32 args,int header_only,int skipcmap)
 
          push_string(make_shared_binary_string(s->str+offset,
                                                s->len-offset));
-         if (header.pixmap_format == 1) {
-            push_int(header.pixmap_width);
-            push_int(header.pixmap_height);
-            push_int(header.pixmap_depth);
-            push_int(header.bitmap_unit);
-            push_int(header.bitmap_bit_order != 0);
-            push_int(header.byte_order != 0);
-            image_x_convert_xy_to_z(7);
-            header.pixmap_format = 2;
-            header.bits_per_pixel = header.pixmap_depth;
-            header.bitmap_pad = 8;
-         }
+         image_xwd_unpack(&header);
       }
 
-      switch (header.visual_class*100+header.pixmap_format)
+      switch (header.visual_class)
       {
-	 /*
-	   #define StaticGray              0
-	   #define GrayScale               1
-	   #define StaticColor             2
-	   #define PseudoColor             3
-	   #define TrueColor               4
-	   #define DirectColor             5
-	 */
-	 case 402: /* TrueColor / ZPixmap */
-	    push_int(header.pixmap_width);
-	    push_int(header.pixmap_height);
-	    push_int(header.bits_per_pixel);
-	    push_int(header.bitmap_pad);
-	    push_int(header.byte_order==1);
-	    push_int(header.red_mask);
-	    push_int(header.green_mask);
-	    push_int(header.blue_mask);
-	    image_x_decode_truecolor_masks(9);
-	    break;
-	 case 502: /* DirectColor / ZPixmap */
-	    push_int(header.pixmap_width);
-	    push_int(header.pixmap_height);
-	    push_int(header.bits_per_pixel);
-	    push_int(header.bitmap_pad);
-	    push_int(header.byte_order==1);
-	    push_int(header.red_mask);
-	    push_int(header.green_mask);
-	    push_int(header.blue_mask);
-	    if (!co)
-	       image_x_decode_truecolor_masks(9);
-	    else
-	    {
-	       ref_push_object(co);
-	       image_x_decode_truecolor_masks(10);
-	    }
-	    break;
-	 case 302: /* PseudoColor / ZPixmap */
-	    push_int(header.pixmap_width);
-	    push_int(header.pixmap_height);
-	    push_int(header.bits_per_pixel);
-	    push_int(header.bitmap_pad);
-	    push_int(header.byte_order==1);
-	    if (!co)
-	       image_x_decode_pseudocolor(6);
-	    else
-	    {
-	       ref_push_object(co);
-	       image_x_decode_pseudocolor(7);
-	    }
-	    break;
-	 default:
-	    pop_stack();
-	    push_int(0);
+         /*
+           #define StaticGray              0
+           #define GrayScale               1
+           #define StaticColor             2
+           #define PseudoColor             3
+           #define TrueColor               4
+           #define DirectColor             5
+         */
+         case 4: /* TrueColor */
+         case 5: /* DirectColor */
+            push_int(header.pixmap_width);
+            push_int(header.pixmap_height);
+            push_int(header.bits_per_pixel);
+            push_int(header.bitmap_pad);
+            push_int(header.byte_order!=1);
+            push_int(header.red_mask);
+            push_int(header.green_mask);
+            push_int(header.blue_mask);
+            if (!co || header.visual_class == 4)
+               image_x_decode_truecolor_masks(9);
+            else
+            {
+               ref_push_object(co);
+               image_x_decode_truecolor_masks(10);
+            }
+            break;
+
+         case 0: /* StaticGray */
+         case 1: /* GrayScale */
+         case 2: /* StaticColor */
+         case 3: /* PseudoColor */
+            push_int(header.pixmap_width);
+            push_int(header.pixmap_height);
+            push_int(header.bits_per_pixel);
+            push_int(header.bitmap_pad);
+            if (header.bits_per_pixel == 1)
+               push_int(header.bitmap_bit_order!=1);
+            else
+               push_int(header.byte_order!=1);
+            if (co)
+               ref_push_object(co);
+            else if (header.visual_class <= 1)
+               push_gray_colortable(header.pixmap_depth);
+            else
+               Pike_error("Image.XWD._decode: No colormap.\n");
+            image_x_decode_pseudocolor(7);
+            break;
+
+         default:
+            Pike_error("Image.XWD._decode: Unknown visual class %u.\n",
+                       header.visual_class);
       }
    }
 
