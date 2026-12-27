@@ -208,7 +208,6 @@ constant SHUFFLER = 1;
 constant singular_headers = ({
     "content-length",
     "content-type",
-    "connection",
     "transfer-encoding",
     "if-modified-since",
     "date",
@@ -251,6 +250,9 @@ protected int flatten_headers()
     if( arrayp(request_headers[x]) )
       request_headers[x] = request_headers[x]*";";
 
+  // A list of tokens, that may be split over several headers.
+  if( arrayp(request_headers->connection) )
+    request_headers->connection *= ", ";
 
   ct = request_headers["content-length"];
   if( !bad && ct && !sizeof(array_sscanf(String.trim(ct), "%d")) ) {
