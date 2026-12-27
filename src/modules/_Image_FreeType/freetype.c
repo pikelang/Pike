@@ -32,13 +32,9 @@
 
 #ifndef HAVE_FT_FT2BUILD
 #include <freetype/freetype.h>
-#include <freetype/ftsnames.h>
-#include <freetype/ttnameid.h>
 #else
 #include <ft2build.h>
 #include FT_FREETYPE_H
-#include FT_SFNT_NAMES_H
-#include FT_TRUETYPE_IDS_H
 #endif
 
 #undef SIZEOF_LONG
@@ -109,6 +105,24 @@ static void image_ft_error(const char *msg, FT_Error errcode)
   Pike_error("%s: %s\n", msg, errmsg);
 }
 
+/* The face isn't set if create() hasn't been called, e.g. in a class that
+ * inherits Face, or if it failed.
+ */
+#define CHECK_FACE()                                    \
+  do {                                                  \
+    if( !TFACE ) Pike_error("No font is loaded.\n");    \
+  } while(0)
+
+/* Returns zero (the replacement character) for characters that aren't in
+ * the font. NB: FreeType truncates the character code to 32 bits.
+ */
+static FT_UInt get_char_index( INT_TYPE c )
+{
+  if( c < 0 || (UINT64)c > 0xffffffffU )
+    return 0;
+  return FT_Get_Char_Index( TFACE, (FT_ULong)c );
+}
+
 /*! @module Image */
 
 /*! @module FreeType
@@ -133,7 +147,8 @@ static void image_ft_face_init( struct object *UNUSED(o) )
 
 static void image_ft_face_free( struct object *UNUSED(o) )
 {
-  FT_Done_Face( TFACE );
+  if( TFACE )
+    FT_Done_Face( TFACE );
 }
 
 /*! @decl mapping(string:int|Image.Image) write_char(int char)
@@ -184,23 +199,32 @@ static void image_ft_face_free( struct object *UNUSED(o) )
  */
 static void image_ft_face_write_char( INT32 args )
 {
-  FT_GlyphSlot  slot = TFACE->glyph; /* optimize. */
-  int c, x, y;
+  FT_GlyphSlot slot;
+  FT_Error errcode;
+  INT_TYPE c;
+  int x, y;
   struct image *i;
   struct object *o;
   rgb_group *d;
 
-  if( TYPEOF(sp[-args]) != T_INT )
-    Pike_error("Bad argument 1 to write_char\n" );
+  get_all_args( NULL, args, "%i", &c );
+  CHECK_FACE();
 
-  c = sp[-args].u.integer;
+  /* NB: Bitmap fonts can be used without setting the size. */
+  if( FT_IS_SCALABLE( TFACE ) &&
+      !TFACE->size->metrics.x_ppem && !TFACE->size->metrics.y_ppem )
+    Pike_error("The size must be set with set_size() first.\n");
 
-  if( FT_Load_Char( TFACE, c, FT_LOAD_RENDER ) )
-    Pike_error("The character %d is not available\n", c );
+  if( (errcode = FT_Load_Glyph( TFACE, get_char_index( c ),
+                                FT_LOAD_RENDER )) )
+    image_ft_error("Failed to render the character", errcode);
+  slot = TFACE->glyph;
+  pop_n_elems( args );
 
+  push_static_text( "img" );
   push_int( slot->bitmap.width );
   push_int( slot->bitmap.rows );
-  o = clone_object( image_program, 2 );
+  push_object( o = clone_object( image_program, 2 ) );
   i = ((struct image *)o->storage);
   d = i->img;
   if( slot->bitmap.pixel_mode == ft_pixel_mode_grays )
@@ -235,7 +259,6 @@ static void image_ft_face_write_char( INT32 args )
   } else
     Pike_error("Unhandled bitmap format received from renderer\n");
 
-  push_static_text( "img" ); push_object( o );
   push_static_text( "x" )  ; push_int( slot->bitmap_left );
   push_static_text( "y" )  ; push_int( slot->bitmap_top );
   push_static_text( "advance" )  ; push_int( (slot->advance.x+62) >> 6 );
@@ -275,9 +298,9 @@ static void image_ft_face_get_kerning( INT32 args )
   INT_TYPE l, r;
   FT_Vector kern;
   get_all_args( NULL, args, "%i%i", &l, &r );
-  l = FT_Get_Char_Index( TFACE, l );
-  r = FT_Get_Char_Index( TFACE, r );
-  if( FT_Get_Kerning( TFACE, l, r, ft_kerning_default, &kern ) )
+  CHECK_FACE();
+  if( FT_Get_Kerning( TFACE, get_char_index( l ), get_char_index( r ),
+                      ft_kerning_default, &kern ) )
     kern.x = 0;
   pop_n_elems( args );
   push_int( kern.x );
@@ -304,11 +327,13 @@ static void image_ft_face_attach_file( INT32 args )
   char *path;
   FT_Error errcode;
   get_all_args( NULL, args, "%c", &path );
+  CHECK_FACE();
   if ((errcode = FT_Attach_File( TFACE, path )))
     image_ft_error("Failed to attach file", errcode);
+  pop_n_elems( args );
 }
 
-/*! @decl Face set_size(int width, int height)
+/*! @decl Face set_size(int(0..65535) width, int(0..65535) height)
  *!
  *! Set the size of the font. This must be done before @[write_char] and
  *! @[get_kerning] are used.
@@ -331,13 +356,19 @@ static void image_ft_face_attach_file( INT32 args )
  */
 static void image_ft_face_set_size( INT32 args )
 {
-  int w, h;
+  INT_TYPE w, h;
   FT_Error errcode;
   if( (args != 2) || (TYPEOF(sp[-args]) != TYPEOF(sp[1-args]))
       || (TYPEOF(sp[-args]) != T_INT) )
     Pike_error("Illegal arguments to set_size\n");
   w = sp[-2].u.integer;
   h = sp[-1].u.integer;
+  /* NB: FreeType limits larger sizes to 65535. */
+  if( w < 0 || w > 65535 )
+    SIMPLE_ARG_TYPE_ERROR("set_size", 1, "int(0..65535)");
+  if( h < 0 || h > 65535 )
+    SIMPLE_ARG_TYPE_ERROR("set_size", 2, "int(0..65535)");
+  CHECK_FACE();
 
   if((errcode = FT_Set_Pixel_Sizes( TFACE, w, h )))
     image_ft_error("Failed to set size", errcode);
@@ -362,6 +393,7 @@ static void image_ft_face_set_size( INT32 args )
 static void image_ft_face_list_encodings( INT32 args )
 {
   FT_Int enc_no;
+  CHECK_FACE();
   pop_n_elems( args );
   for(enc_no=0; enc_no<TFACE->num_charmaps; enc_no++) {
     FT_Encoding e = TFACE->charmaps[enc_no]->encoding;
@@ -399,8 +431,13 @@ static void image_ft_face_select_encoding( INT32 args )
   if( args != 1 || (TYPEOF(sp[-args]) != PIKE_T_INT &&
 		    TYPEOF(sp[-args]) != PIKE_T_STRING) )
     Pike_error("Illegal arguments to select_encoding\n");
-  if( TYPEOF(sp[-args]) == PIKE_T_INT )
-    e = (sp[-args].u.integer == 0? ft_encoding_none : sp[-args].u.integer);
+  CHECK_FACE();
+  if( TYPEOF(sp[-args]) == PIKE_T_INT ) {
+    INT_TYPE i = sp[-args].u.integer;
+    if( i < 0 || (UINT64)i > 0xffffffffU )
+      Pike_error("Character encoding not available in this font\n");
+    e = (i == 0? ft_encoding_none : (FT_Encoding)i);
+  }
   else if( sp[-args].u.string->len != 4 || sp[-args].u.string->size_shift )
     Pike_error("Invalid encoding name in select_encoding\n");
   else {
@@ -410,6 +447,7 @@ static void image_ft_face_select_encoding( INT32 args )
   er = FT_Select_Charmap(TFACE, e);
   if( er )
     image_ft_error("Character encoding not available in this font", er);
+  pop_n_elems( args );
 }
 
 /*! @decl mapping(string:string|int) info()
@@ -424,8 +462,8 @@ static void image_ft_face_select_encoding( INT32 args )
  *!       The name of the font style, e.g. @expr{"Bold Italic"@}, or
  *!       @expr{"unknown"@}.
  *!     @member string "ps_name"
- *!       The PostScript name of the font. Only present for TrueType and
- *!       OpenType fonts that have one.
+ *!       The PostScript name of the font. Only present if the font has
+ *!       one.
  *!     @member int "face_count"
  *!       The number of faces in the font file. See @[create].
  *!     @member int "face_flags"
@@ -440,7 +478,9 @@ static void image_ft_face_select_encoding( INT32 args )
 static void image_ft_face_info( INT32 args )
 {
   int element_count = 10;
+  const char *ps_name;
 
+  CHECK_FACE();
   pop_n_elems( args );
   push_static_text( "family" );
   if( TFACE->family_name )
@@ -457,34 +497,11 @@ static void image_ft_face_info( INT32 args )
   push_static_text( "face_flags" );  push_int( TFACE->face_flags );
   push_static_text( "style_flags" );  push_int( TFACE->style_flags );
 
-  if (1) /* get ps_name attribute also, if possible */
+  if( (ps_name = FT_Get_Postscript_Name( TFACE )) )
   {
-    int sfnt_count = FT_Get_Sfnt_Name_Count(TFACE);
-    char ps_name[64];
-    int i;
-
-    for(i = 0; i < sfnt_count; ++i)
-    {
-      FT_SfntName name;
-      unsigned int len;
-
-      if (FT_Get_Sfnt_Name(TFACE, i, &name) != 0)
-        continue; /* skip if getting name failed */
-      if (name.name_id != TT_NAME_ID_PS_NAME)
-        continue; /* skip if it isn't the interesting bit */
-
-      len = name.string_len;
-      if (len >= sizeof(ps_name))
-        len = sizeof(ps_name)-1;
-
-      memcpy(ps_name, name.string, len);
-      ps_name[len] = 0;
-      push_static_text("ps_name");
-      push_text(ps_name);
-      element_count += 2;
-      break;
-    }
-
+    push_static_text( "ps_name" );
+    push_text( ps_name );
+    element_count += 2;
   }
 
   f_aggregate_mapping( element_count );
@@ -513,24 +530,25 @@ static void image_ft_face_info( INT32 args )
  */
 static void image_ft_face_create( INT32 args )
 {
-  int er;
+  FT_Error er;
+  FT_Face face;
   char *font;
-  int face_number = 0;
+  INT_TYPE face_number = 0;
   FT_Encoding best_enc = ft_encoding_none;
   int enc_no, enc_score, best_enc_score = -2;
 
-  get_all_args(NULL, args, "%c.%d", &font, &face_number);
+  get_all_args(NULL, args, "%c.%i", &font, &face_number);
 
-  if (face_number < 0)
-    SIMPLE_ARG_TYPE_ERROR("create", 2, "int(0..)");
+  if (face_number < 0 || face_number > 0x7fffffff)
+    SIMPLE_ARG_TYPE_ERROR("create", 2, "int(0..2147483647)");
 
-  er = FT_New_Face( library, font, face_number, &TFACE );
+  er = FT_New_Face( library, font, (FT_Long)face_number, &face );
   if( er == FT_Err_Unknown_File_Format )
     Pike_error("Failed to parse the font file %s\n", font);
   else if( er )
     Pike_error("Failed to open the font file %s\n", font);
-  for(enc_no=0; enc_no<TFACE->num_charmaps; enc_no++) {
-    switch(TFACE->charmaps[enc_no]->encoding) {
+  for(enc_no=0; enc_no<face->num_charmaps; enc_no++) {
+    switch(face->charmaps[enc_no]->encoding) {
     case ft_encoding_symbol: enc_score = -1; break;
     case ft_encoding_unicode: enc_score = 2; break;
 #if HAVE_DECL_FT_ENCODING_LATIN_1
@@ -554,13 +572,20 @@ static void image_ft_face_create( INT32 args )
     }
     if(enc_score > best_enc_score) {
       best_enc_score = enc_score;
-      best_enc = TFACE->charmaps[enc_no]->encoding;
+      best_enc = face->charmaps[enc_no]->encoding;
     }
   }
-  er = FT_Select_Charmap(TFACE, best_enc);
-  if( er )
+  er = FT_Select_Charmap(face, best_enc);
+  if( er ) {
+    FT_Done_Face( face );
     Pike_error("Failed to set a character map for the font %pS\n",
-	       sp[-args].u.string);
+               sp[-args].u.string);
+  }
+
+  /* NB: create() may be called more than once. */
+  if( TFACE )
+    FT_Done_Face( TFACE );
+  TFACE = face;
 }
 
 /*! @endclass */
@@ -669,12 +694,14 @@ PIKE_MODULE_INIT
     ADD_STORAGE( struct face );
 
     ADD_FUNCTION("create",image_ft_face_create, tFunc(tStr8 tOr(tIntPos,tVoid),tVoid), 0 );
-    ADD_FUNCTION("set_size",image_ft_face_set_size,tFunc(tInt tInt,tObj),0);
-    ADD_FUNCTION("attach_file",image_ft_face_attach_file,tFunc(tString,tVoid),0);
-    ADD_FUNCTION("list_encodings",image_ft_face_list_encodings,tFunc(tNone,tArr(tOr(tString, tZero))),0);
-    ADD_FUNCTION("select_encoding",image_ft_face_select_encoding,tFunc(tOr(tString,tInt),tVoid),0);
-    ADD_FUNCTION("info",image_ft_face_info,tFunc(tVoid,tMapping),0);
-    ADD_FUNCTION("write_char",image_ft_face_write_char,tFunc(tInt,tObj),0);
+    ADD_FUNCTION("set_size",image_ft_face_set_size,tFunc(tInt16bit tInt16bit,tObj),0);
+    ADD_FUNCTION("attach_file",image_ft_face_attach_file,tFunc(tStr8,tVoid),0);
+    ADD_FUNCTION("list_encodings",image_ft_face_list_encodings,tFunc(tNone,tArr(tOr(tStr8, tZero))),0);
+    ADD_FUNCTION("select_encoding",image_ft_face_select_encoding,tFunc(tOr(tStr8,tInt),tVoid),0);
+    ADD_FUNCTION("info",image_ft_face_info,
+                 tFunc(tNone,tMap(tStr,tOr(tStr,tInt))),0);
+    ADD_FUNCTION("write_char",image_ft_face_write_char,
+                 tFunc(tInt,tMap(tStr,tOr(tInt,tObjImpl_IMAGE_IMAGE))),0);
     ADD_FUNCTION("get_kerning",image_ft_face_get_kerning,
                  tFunc(tInt tInt,tInt),0);
 
