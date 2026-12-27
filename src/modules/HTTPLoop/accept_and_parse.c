@@ -19,6 +19,11 @@
 
 #define PARSE_FAILED ("HTTP/1.0 500 Internal Server Error\r\nContent-Type: text/html\r\n\r\nRequest parsing failed.\r\n")
 
+#define BODY_TOO_LARGE ("HTTP/1.0 413 Content Too Large\r\nContent-Type: text/html\r\n\r\nThe request body is too large.\r\n")
+
+/* The default maximum size of the log, in bytes. */
+#define DEFAULT_MAX_LOG_SIZE (256*1024*1024)
+
 #include "global.h"
 /*! @module HTTPAccept
  *!
@@ -33,6 +38,12 @@
  *! @note
  *!   This module is only available if Pike has been compiled with
  *!   thread support.
+ */
+
+/*! @decl constant HAVE_BODY_TIMEOUTS = 1
+ *!
+ *! Defined if the timeout given to @[Loop] is also applied when reading
+ *! request bodies.
  */
 
 /*! @class Loop
@@ -83,6 +94,28 @@
 #ifdef HAVE_ARPA_INET_H
 #include <arpa/inet.h>
 #endif
+
+#ifndef HAVE_AND_USE_POLL
+#undef HAVE_POLL
+#endif /* !HAVE_AND_USE_POLL */
+
+#ifdef HAVE_POLL
+#ifdef HAVE_POLL_H
+#include <poll.h>
+#else /* !HAVE_POLL_H */
+#ifdef HAVE_SYS_POLL_H
+#include <sys/poll.h>
+#else  /* !HAVE_SYS_POLL_H */
+/* No <poll.h> or <sys/poll.h> */
+#undef HAVE_POLL
+#endif /* HAVE_SYS_POLL_H */
+#endif /* HAVE_POLL_H */
+
+#ifndef POLLRDBAND
+#define POLLRDBAND POLLPRI
+#endif
+
+#endif /* HAVE_POLL */
 
 #include "pike_netlib.h"
 #include "accept_and_parse.h"
@@ -351,6 +384,34 @@ static int parse_content_length(struct args *arg)
 }
 
 
+#if defined(HAVE_TIMEOUTS) && defined(HAVE_POLL)
+/* Wait until there is something to read, or the connection is closed.
+ * Returns false at the deadline, which is in get_real_time() units. */
+static int wait_for_data(int fd, cpu_time_t deadline)
+{
+  while(1)
+  {
+    struct pollfd pfd;
+    cpu_time_t ms;
+    int res;
+
+    /* Round up, to not wake up just before the deadline. */
+    ms = (deadline - get_real_time() + CPU_TIME_TICKS/1000 - 1) /
+      (CPU_TIME_TICKS/1000);
+    if(ms <= 0) return 0;
+
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    res = poll(&pfd, 1, (int)MINIMUM(ms, INT_MAX));
+    if(res > 0) return 1;
+    /* Let the read report any real error. */
+    if(res < 0 && errno != EINTR) return 1;
+  }
+}
+#endif /* HAVE_TIMEOUTS && HAVE_POLL */
+
+
 /* Parse a request. This function is somewhat obscure for performance
  * reasons.
  */
@@ -403,23 +464,19 @@ static int parse(struct args *arg)
     failed(arg);
     return 0;
   }
+  if(arg->max_body_size && arg->res.content_len > arg->max_body_size)
+  {
+    WRITE(arg->fd, BODY_TOO_LARGE, strlen(BODY_TOO_LARGE));
+    free_args(arg);
+    return 0;
+  }
   if((arg->res.data_len - arg->res.body_start) < arg->res.content_len)
   {
     ptrdiff_t nr;
     ptrdiff_t total_len = arg->res.body_start + arg->res.content_len;
-    /* read the rest of the request.. OBS: This is done without any
-     * timeout right now. It is relatively easy to add one, though.
-     * The only problem is that this might be an upload of a _large_ file,
-     * if so the upload could take an hour or more. So there can be no
-     * sensible default timeout. The only option is to reshedule the timeout
-     * for each and every read.
-     *
-     * TODO: rewrite this to use a mmaped file if the size is bigger than
-     * 1Mb or so.
-     *
-     * This could cause trouble with the leftovers code below, so that
-     * would have to be changed as well.
-     */
+    /* A large upload may take a long time. Apply the timeout to each
+     * part of the body where poll() is available. TODO: Use a mmaped
+     * file for large bodies, taking care with pipelined leftovers. */
     while(arg->res.data_len < total_len)
     {
       if(arg->res.data_len == arg->res.data_capacity)
@@ -430,6 +487,16 @@ static int parse(struct args *arg)
         arg->res.data = xrealloc(arg->res.data, new_capacity);
         arg->res.data_capacity = new_capacity;
       }
+#if defined(HAVE_TIMEOUTS) && defined(HAVE_POLL)
+      if(arg->timeout &&
+         !wait_for_data(arg->fd, get_real_time() +
+                        arg->timeout * (cpu_time_t)CPU_TIME_TICKS))
+      {
+        DWERROR("AAP: Timeout in the body.\n");
+        free_args(arg);
+        return 0;
+      }
+#endif /* HAVE_TIMEOUTS && HAVE_POLL */
       do {
         nr = fd_read(arg->fd, arg->res.data+arg->res.data_len,
                      MINIMUM(total_len-arg->res.data_len,
@@ -479,8 +546,10 @@ static int parse(struct args *arg)
 			      arg->cache,0, NULL, NULL)) && ce->data)
 	{
 	  ptrdiff_t len = WRITE(arg->fd, ce->data->str, ce->data->len);
-	  LOG(len, arg, atoi(ce->data->str+MINIMUM(ce->data->len, 9)));
-	  simple_aap_free_cache_entry( arg->cache, ce );
+          if(arg->log)
+            aap_log_append(len, arg,
+                           atoi(ce->data->str+MINIMUM(ce->data->len, 9)));
+          aap_count_request(arg->cache, ce, len, REQUEST_SIZE(arg));
 	  /* if keepalive... */
           if(!arg->loop->stopped &&
              ((arg->res.protocol==s_http_11)
@@ -625,28 +694,6 @@ void aap_handle_connection(struct args *arg)
   }
 }
 
-#ifndef HAVE_AND_USE_POLL
-#undef HAVE_POLL
-#endif /* !HAVE_AND_USE_POLL */
-
-#ifdef HAVE_POLL
-#ifdef HAVE_POLL_H
-#include <poll.h>
-#else /* !HAVE_POLL_H */
-#ifdef HAVE_SYS_POLL_H
-#include <sys/poll.h>
-#else  /* !HAVE_SYS_POLL_H */
-/* No <poll.h> or <sys/poll.h> */
-#undef HAVE_POLL
-#endif /* HAVE_SYS_POLL_H */
-#endif /* HAVE_POLL_H */
-
-#ifndef POLLRDBAND
-#define POLLRDBAND	POLLPRI
-#endif /* !POLLRDBAND */
-
-#endif /* HAVE_POLL */
-
 /* Has a reference to the loop. */
 static void low_accept_loop(struct loop *loop)
 {
@@ -681,6 +728,7 @@ static void low_accept_loop(struct loop *loop)
     arg->cache = loop->cache;
     arg->log = loop->log;
     arg->timeout = loop->timeout;
+    arg->max_body_size = loop->max_body_size;
     add_loop_ref(loop);
     arg->loop = loop;
     th_farm((void (*)(void *))aap_handle_connection, arg);
@@ -747,7 +795,8 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
 /*! @decl void create( Stdio.Port port, RequestProgram program, @
  *!                    function(RequestProgram, mixed:void) request_handler, @
  *!                    mixed arg, int cache_size, @
- *!                    bool keep_log, int timeout )
+ *!                    bool keep_log, int timeout, @
+ *!                    int|void max_body_size, int|void max_log_size )
  *!
  *! Create a new @[Loop].
  *!
@@ -780,7 +829,19 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
  *! @param timeout
  *!   If non-zero, the approximate number of seconds that a client has
  *!   to send the headers of a request before the connection is closed.
- *!   It does not apply to the body of the request.
+ *!   On systems with @tt{poll()@}, the connection is also closed if nothing
+ *!   arrives for this long while the body is read. There is no limit to
+ *!   the total time for the body.
+ *!
+ *! @param max_body_size
+ *!   The maximum size of the body of a request, in bytes. Larger
+ *!   requests get a @tt{413@} reply, and the connection is closed.
+ *!   Zero or omitted disables this limit.
+ *!
+ *! @param max_log_size
+ *!   The approximate maximum size of the log, in bytes of memory. The
+ *!   oldest entries are removed when it's full, see @[log_dropped()].
+ *!   Zero means no limit. The default is 256 MB.
  *!
  *! @note
  *!   @[timeout] is ignored on Windows.
@@ -788,15 +849,15 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
 static void f_accept_with_http_parse(INT32 nargs)
 {
   INT_TYPE ms, dolog;
-  INT_TYPE to;
+  INT_TYPE to, max_body = 0, max_log = DEFAULT_MAX_LOG_SIZE;
   int fd, port_fd, i;
   struct object *port;
   struct svalue *fun, *cb, *program;
   struct program *request_program;
   struct loop *loop;
   struct args *args = LTHIS;
-  get_all_args(NULL, nargs, "%o%*%*%*%i%i%i", &port, &program,
-	       &fun, &cb, &ms, &dolog, &to);
+  get_all_args(NULL, nargs, "%o%*%*%*%i%i%i.%i%i", &port, &program,
+               &fun, &cb, &ms, &dolog, &to, &max_body, &max_log);
   if(args->loop)
     Pike_error("Already started.\n");
   request_program = program_from_svalue( program );
@@ -817,6 +878,7 @@ static void f_accept_with_http_parse(INT32 nargs)
   {
     struct log *log = xcalloc(1, sizeof(struct log));
     mt_init(&log->log_lock);
+    log->max_size = max_log > 0 ? max_log : 0;
     loop->log = log;
     log->next = aap_first_log;
     aap_first_log = log;
@@ -833,6 +895,7 @@ static void f_accept_with_http_parse(INT32 nargs)
 #ifdef HAVE_TIMEOUTS
   loop->timeout = to;
 #endif
+  loop->max_body_size = max_body > 0 ? max_body : 0;
   assign_svalue_no_free(&loop->cb, fun);
   assign_svalue_no_free(&loop->arg, cb);
   loop->program = request_program;
@@ -896,6 +959,13 @@ static void exit_accept_loop(struct object *UNUSED(o))
  *! Returns the number of entries in the log.
  */
 
+/*! @decl int log_dropped()
+ *!
+ *! Returns the number of entries that have been removed from the log
+ *! since the start because it was full. The log should be emptied more
+ *! often, or be allowed to be larger, if this increases.
+ */
+
 /*! @decl mapping(string:int) cache_status()
  *!
  *! Returns information about the cache.
@@ -928,27 +998,40 @@ static void exit_accept_loop(struct object *UNUSED(o))
 static void f_cache_status(INT32 args)
 {
   struct cache *c = LTHIS->cache;
+  UINT64 hits, misses, stale, size, entries, sent, requests, received;
   pop_n_elems(args);
+
+  mt_lock(&c->mutex);
+  hits = c->hits;
+  misses = c->misses;
+  stale = c->stale;
+  size = c->size;
+  entries = c->entries;
+  /* Relative from last call */
+  sent = c->sent_data;
+  requests = c->num_requests;
+  received = c->received_data;
+  c->sent_data = c->num_requests = c->received_data = 0;
+  mt_unlock(&c->mutex);
+
   push_static_text("hits");
-  push_int64(c->hits);
+  push_int64(hits);
   push_static_text("misses");
-  push_int64(c->misses);
+  push_int64(misses);
   push_static_text("stale");
-  push_int64(c->stale);
+  push_int64(stale);
   push_static_text("size");
-  push_int64(c->size);
+  push_int64(size);
   push_static_text("entries");
-  push_int64(c->entries);
+  push_int64(entries);
   push_static_text("max_size");
   push_int64(c->max_size);
-
-  /* Relative from last call */
   push_static_text("sent_bytes");
-  push_int(c->sent_data);        c->sent_data=0;
+  push_int64(sent);
   push_static_text("num_request");
-  push_int(c->num_requests);    c->num_requests=0;
+  push_int64(requests);
   push_static_text("received_bytes");
-  push_int(c->received_data);c->received_data=0;
+  push_int64(received);
   f_aggregate_mapping( 18 );
 }
 /*! @endclass
@@ -1165,16 +1248,22 @@ PIKE_MODULE_INIT
   aap_init_timeouts();
 #endif
 
+#if defined(HAVE_TIMEOUTS) && defined(HAVE_POLL)
+  add_integer_constant("HAVE_BODY_TIMEOUTS", 1, 0);
+#endif
+
   start_new_program();
   ADD_STORAGE(struct args);
   ADD_FUNCTION("create", f_accept_with_http_parse,
-               tFunc(tObj tPrg(tObj) tFunction tMix tInt tInt tInt, tVoid), 0);
+               tFunc(tObj tPrg(tObj) tFunction tMix tInt tInt tInt
+                     tOr(tInt,tVoid) tOr(tInt,tVoid), tVoid), 0);
   ADD_FUNCTION("cache_status", f_cache_status,tFunc(tVoid,tMapping), 0);
   ADD_FUNCTION("log_as_array",f_aap_log_as_array,tFunc(tVoid,tArr(tObj)),0);
   ADD_FUNCTION("log_as_commonlog_to_file", f_aap_log_as_commonlog_to_file,
                tFunc(tObj,tInt), 0);
 
   ADD_FUNCTION("log_size", f_aap_log_size, tFunc(tVoid,tInt), 0);
+  ADD_FUNCTION("log_dropped", f_aap_log_dropped, tFunc(tVoid,tInt), 0);
   ADD_FUNCTION("logp", f_aap_log_exists, tFunc(tVoid,tInt), 0);
 
   set_exit_callback( exit_accept_loop );

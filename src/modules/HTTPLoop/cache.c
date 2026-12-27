@@ -199,6 +199,19 @@ void simple_aap_free_cache_entry(struct cache *c, struct cache_entry *e)
   mt_unlock( &c->mutex );
 }
 
+/* Update the counters for a completed request. Cache hits also release
+ * their reference to the entry after counting the reply. */
+void aap_count_request(struct cache *c, struct cache_entry *e,
+                       size_t sent, size_t received)
+{
+  mt_lock(&c->mutex);
+  c->num_requests++;
+  c->sent_data += sent;
+  c->received_data += received;
+  mt_unlock(&c->mutex);
+  if(e) simple_aap_free_cache_entry(c, e);
+}
+
 
 void aap_cache_insert(struct cache_entry *ce, struct cache *c)
 {

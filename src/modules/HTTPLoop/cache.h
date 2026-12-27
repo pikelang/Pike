@@ -10,6 +10,9 @@ struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
 				     struct cache_entry **p,
 				     size_t *hv);
 
+void aap_count_request(struct cache *c, struct cache_entry *e,
+                       size_t sent, size_t received);
+
 
 void aap_free_cache_entry(struct cache *c, struct cache_entry *e,
 		      struct cache_entry *prev, size_t b);

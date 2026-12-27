@@ -82,7 +82,7 @@ struct cache
   struct cache_entry *htable[CACHE_HTABLE_SIZE];
   UINT64 size, entries, max_size;
   UINT64 hits, misses, stale;
-  size_t num_requests, sent_data, received_data;
+  UINT64 num_requests, sent_data, received_data;
 };
 
 /* The state shared between a Loop object, its accept threads and its
@@ -110,6 +110,7 @@ struct loop
   struct cache *cache;
   struct log *log;
   int timeout;
+  ptrdiff_t max_body_size;  /* Zero if there is no limit. */
 };
 
 struct args
@@ -118,6 +119,7 @@ struct args
   struct args *next;
   struct res res;
   int timeout;
+  ptrdiff_t max_body_size;
 
   struct loop *loop; /* Counted reference, may be NULL. */
   PIKE_SOCKADDR from;
@@ -148,6 +150,7 @@ struct log_block
   struct log_block *next;
   size_t used;              /* Not including this struct. */
   size_t size;              /* Ditto. */
+  size_t entries;
 };
 
 struct log
@@ -159,7 +162,11 @@ struct log
   struct log_block *unused; /* Kept to be reused. */
   int num_unused;
   size_t entries;
+  size_t size;              /* Of the blocks from first to last. */
+  UINT64 dropped;           /* Entries removed since it was full. */
   PIKE_MUTEX_T log_lock;
+
+  size_t max_size;          /* Constant. Zero if there is no limit. */
 };
 
 
@@ -185,16 +192,8 @@ struct c_request_object
   int headers_parsed;
 };
 
-#define LOG(X,Y,Z) do { \
-    if((Y)->cache) {\
-      (Y)->cache->num_requests++;\
-      (Y)->cache->sent_data+=(X);\
-      (Y)->cache->received_data+=(Y)->res.data_len;\
-    }\
-    if ((Y)->log) { \
-      aap_log_append((X),(Y),(Z)); \
-    }\
-  } while(0)
+/* Not including any pipelined requests after it. */
+#define REQUEST_SIZE(A) ((A)->res.body_start + (A)->res.content_len)
 
 #define WRITE(X,Y,Z) aap_swrite(X,Y,Z)
 #undef THIS
