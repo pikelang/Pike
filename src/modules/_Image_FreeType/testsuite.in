@@ -1,1 +1,209 @@
+START_MARKER
 
+dnl NB: There are several blocks since m4 may limit arguments to 4096 characters.
+cond_resolv( Image.FreeType.Face, [[
+
+dnl A bitmap font with the character A, 8x8 pixels, where the lower left
+dnl half is set.
+test_do(add_constant("FT_BDF", #"STARTFONT 2.1
+FONT -t-Test-Medium-R-Normal--8-80-75-75-C-80-ISO10646-1
+SIZE 8 75 75
+FONTBOUNDINGBOX 8 8 0 0
+STARTPROPERTIES 4
+FONT_ASCENT 8
+FONT_DESCENT 0
+CHARSET_REGISTRY \"ISO10646\"
+CHARSET_ENCODING \"1\"
+ENDPROPERTIES
+CHARS 1
+STARTCHAR A
+ENCODING 65
+SWIDTH 500 0
+DWIDTH 8 0
+BBX 8 8 0 0
+BITMAP
+80
+C0
+E0
+F0
+F8
+FC
+FE
+FF
+ENDCHAR
+ENDFONT
+"))
+
+dnl A TrueType font with 1000 units/em and the characters A and B, that are
+dnl squares of 500x500 units with the advance 600. There is kerning of -100
+dnl units for AB, and the PostScript name is stored as UTF-16.
+test_do([[
+  string glyph = sprintf("%2c%2c%2c%2c%2c%2c%2c", 1, 0, 0, 500, 500, 3, 0) +
+    "\1"*4 + sprintf("%2c"*8, 0, 0, 500, 0, 0, 500, 0, 65036) + "\0\0";
+  string ps_name = string_to_unicode("PikeTest-Regular");
+  mapping(string:string) tables = ([
+    "cmap": sprintf("%2c%2c%2c%2c%4c%2c%2c%4c%4c%4c%4c%4c%4c",
+                    0, 1, 3, 10, 12, 12, 0, 28, 0, 1, 'A', 'B', 1),
+    "glyf": glyph*2,
+    "head": sprintf("%4c%4c%4c%4c%2c%2c%16s%2c%2c%2c%2c%2c%2c%2c%2c%2c",
+                    0x10000, 0, 0, 0x5f0f3cf5, 0, 1000, "\0"*16,
+                    0, 0, 500, 500, 0, 8, 2, 1, 0),
+    "hhea": sprintf("%4c%2c%2c%2c%2c%22s%2c", 0x10000, 800, 65336, 0, 600,
+                    "\0"*22, 3),
+    "hmtx": sprintf("%2c%2c", 600, 0)*3,
+    "kern": sprintf("%2c"*12, 0, 1, 0, 20, 1, 1, 6, 0, 0, 1, 2, 65436),
+    "loca": sprintf("%4c%4c%4c%4c", 0, 0, sizeof(glyph), sizeof(glyph)*2),
+    "maxp": sprintf("%4c%2c%2c%2c%22s", 0x10000, 3, 4, 1, "\0"*22),
+    "name": sprintf("%2c"*9, 0, 1, 18, 3, 1, 0x409, 6, sizeof(ps_name), 0) +
+            ps_name,
+  ]);
+  string dir = "", data = "";
+  foreach (sort(indices(tables)), string tag) {
+    dir += sprintf("%s%4c%4c%4c", tag, 0, 12 + 16*sizeof(tables) + sizeof(data),
+                   sizeof(tables[tag]));
+    data += tables[tag] + "\0"*(-sizeof(tables[tag]) & 3);
+  }
+  add_constant("FT_TTF", sprintf("%4c%2c%2c%2c%2c", 0x10000, sizeof(tables),
+                                 128, 3, 16) + dir + data);
+]])
+
+test_do([[
+  add_constant("ft_face", lambda(string data) {
+      string fn = combine_path(getcwd(), "freetype_test_" + getpid());
+      Stdio.write_file(fn, data);
+      mixed err = catch {
+        object f = Image.FreeType.Face(fn);
+        rm(fn);
+        return f;
+      };
+      rm(fn);
+      throw(err);
+    });
+]])
+
+]])
+
+cond_resolv( Image.FreeType.Face, [[
+
+dnl Bitmap font.
+test_any_equal([[
+  mapping m = ft_face(FT_BDF)->set_size(0, 8)->write_char('A');
+  Image.Image i = m_delete(m, "img");
+  array res = ({});
+  for (int y = 0; y < i->ysize(); y++)
+    for (int x = 0; x < i->xsize(); x++)
+      if (i->getpixel(x, y)[0] != (x <= y && 255))
+        res += ({ ({ x, y }) });
+  return ({ m, i->xsize(), i->ysize(), res });
+]], ({ ([ "advance":8, "ascender":8, "descender":0, "height":8,
+          "x":0, "y":8 ]), 8, 8, ({}) }))
+test_eval_error( ft_face(FT_BDF)->set_size(0, 9) )
+
+dnl TrueType font.
+test_any_equal([[
+  mapping m = ft_face(FT_TTF)->set_size(0, 100)->write_char('A');
+  Image.Image i = m_delete(m, "img");
+  return ({ m, i->xsize(), i->ysize(), i->min(), i->max() });
+]], ({ ([ "advance":60, "ascender":80, "descender":-20, "height":100,
+          "x":0, "y":50 ]), 50, 50, ({ 255, 255, 255 }), ({ 255, 255, 255 }) }))
+test_eq( ft_face(FT_TTF)->set_size(100, 0)->write_char('B')->img->ysize(), 50 )
+test_eq( ft_face(FT_TTF)->set_size(0, 100)->get_kerning('A', 'B'), -640 )
+test_eq( ft_face(FT_TTF)->set_size(0, 100)->get_kerning('B', 'A'), 0 )
+test_equal( ft_face(FT_TTF)->list_encodings(), ({ "unic" }) )
+test_any([[ object f = ft_face(FT_TTF); return f->set_size(0, 10) == f; ]], 1)
+
+dnl The name used to be empty when stored as UTF-16.
+test_eq( ft_face(FT_TTF)->info()->ps_name, "PikeTest-Regular" )
+test_equal( ft_face(FT_TTF)->info() - ({ "face_flags", "ps_name" }),
+            ([ "family":"unknown", "style":"unknown", "face_count":1,
+               "style_flags":0 ]) )
+test_eq( ft_face(FT_TTF)->info()->face_flags &
+         (Image.FreeType.FACE_FLAG_SCALABLE | Image.FreeType.FACE_FLAG_SFNT |
+          Image.FreeType.FACE_FLAG_KERNING | Image.FreeType.FACE_FLAG_VERTICAL),
+         Image.FreeType.FACE_FLAG_SCALABLE | Image.FreeType.FACE_FLAG_SFNT |
+         Image.FreeType.FACE_FLAG_KERNING )
+
+dnl Missing characters give the replacement character, that is empty here.
+dnl Large codes used to be truncated.
+define(test_missing_char,[[
+  test_eq( ft_face(FT_TTF)->set_size(0, 100)->write_char($1)->img->xsize(), 0 )
+  test_eq( ft_face(FT_TTF)->set_size(0, 100)->get_kerning($1, 'B'), 0 )
+]])
+test_missing_char('C')
+test_missing_char(-1)
+test_missing_char((1<<32) + 'A')
+
+]])
+
+cond_resolv( Image.FreeType.Face, [[
+
+dnl Encodings.
+test_any([[ return ft_face(FT_TTF)->select_encoding("unic"); ]], 0)
+test_any([[ return ft_face(FT_TTF)->select_encoding(0x756e6963); ]], 0)
+test_eval_error( ft_face(FT_TTF)->select_encoding((1<<32) + 0x756e6963) )
+test_eval_error( ft_face(FT_TTF)->select_encoding("armn") )
+test_eval_error( ft_face(FT_TTF)->select_encoding("uni") )
+test_eval_error( ft_face(FT_TTF)->select_encoding() )
+
+dnl Bad arguments.
+test_eval_error( ft_face(FT_TTF)->set_size(0, 100)->write_char() )
+test_eval_error( ft_face(FT_TTF)->set_size(0, 100)->write_char("A") )
+test_eval_error( ft_face(FT_TTF)->set_size(0, -1) )
+test_eval_error( ft_face(FT_TTF)->set_size(-1, 0) )
+test_eval_error( ft_face(FT_TTF)->set_size(0, (1<<32) + 10) )
+test_eval_error( ft_face(FT_TTF)->attach_file("/nonexistent/file") )
+test_eval_error( ft_face("not a font") )
+test_eval_error( Image.FreeType.Face("/nonexistent/file") )
+
+dnl The error for a missing size used to be about the character.
+test_true([[
+  has_value(describe_error(catch(ft_face(FT_TTF)->write_char('A'))), "set_size")
+]])
+
+dnl create() can be called again, and keeps the old font if it fails.
+test_any_equal([[
+  string fn = combine_path(getcwd(), "freetype_test2_" + getpid());
+  Stdio.write_file(fn, FT_TTF);
+  object f = Image.FreeType.Face(fn);
+  array res = ({});
+  mixed err = catch {
+    foreach (({ -1, 1, 1<<32 }), int face_number)
+      res += ({ !!catch(f->create(fn, face_number)) });
+    for (int i = 0; i < 10; i++) f->create(fn);
+    // The old fonts must be freed. FreeType maps the files on most systems.
+    string maps = Stdio.exist("/proc/self/maps") &&
+      Stdio.read_file("/proc/self/maps");
+    res += ({ sizeof((maps || "")/fn) <= 2 });
+    f->create("/nonexistent/file");
+  };
+  rm(fn);
+  return res + ({ !!err, f->info()->ps_name });
+]], ({ 1, 1, 1, 1, 1, "PikeTest-Regular" }))
+
+dnl Functions used to crash when there is no font.
+define(test_no_font,[[
+  test_true([[
+    has_value(describe_error(catch {
+        class Test {
+          inherit Image.FreeType.Face;
+          protected void create() {}
+        };
+        Test()->$1;
+      }), "No font")
+  ]])
+]])
+test_no_font([[info()]])
+test_no_font([[write_char('A')]])
+test_no_font([[get_kerning('A', 'B')]])
+test_no_font([[attach_file("file")]])
+test_no_font([[set_size(0, 10)]])
+test_no_font([[list_encodings()]])
+test_no_font([[select_encoding("unic")]])
+
+test_do(add_constant("ft_face"))
+test_do(add_constant("FT_BDF"))
+test_do(add_constant("FT_TTF"))
+
+]])
+
+END_MARKER
