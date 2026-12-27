@@ -52,7 +52,12 @@ class FTFont
 
   int height( )
   {
-    if( !line_height ) write_row( "fx1!" );
+    if( !line_height )
+    {
+      object key = lock->lock();
+      catch( face->set_size( 0, size ) );
+      write_row( "fx1!" );
+    }
     return line_height;
   }
 
@@ -120,6 +125,8 @@ class FTFont
 
   int advance( int character )
   {
+    object key = lock->lock();
+    catch( face->set_size( 0, size ) );
     mapping m = do_write_char( character );
     if( m )
       return m->advance;
@@ -297,7 +304,12 @@ class Font( protected string file,
 	if(!font) catch( font = TTFont( Image.TTF( file )(), size ) );
 #endif
 	if( !font )
-	  catch( font = Image.Font( file ) );
+        {
+          // NB: Image.Font( file ) doesn't fail for other files.
+          object bitmap = Image.Font();
+          if( bitmap->load( file ) )
+            font = bitmap;
+        }
 
 	if( !font )
 	  error("%s is not a font-file in any known format\n", file );
@@ -436,6 +448,17 @@ protected void rescan_fontlist()
   }
 }
 
+// How different a font style is from the wanted one. Zero is no
+// difference. The slant is more important than the weight, and a too
+// heavy font is better than a too light one.
+protected int style_difference( int style, int wanted )
+{
+  int weight( int s ) { return (s & BLACK) == BLACK ? 2 : !!(s & BOLD); };
+  int diff = weight( style ) - weight( wanted );
+  return ((style ^ wanted) & ITALIC ? 4 : 0) +
+    (diff < 0 ? 1 - 2*diff : 2*diff);
+}
+
 Font|zero open_font( string fontname, int size, int flags, int|void force )
 //! Find a suitable font in the directories specified with
 //! @[set_font_dirs].
@@ -451,8 +474,9 @@ Font|zero open_font( string fontname, int size, int flags, int|void force )
 //! @param flags
 //!   A bitwise or of 0 or more of @[ITALIC], @[BOLD], @[BLACK] and
 //!   @[NO_FAKE]. If the family doesn't have the style, the closest one
-//!   is used, and made bold or italic when the text is rendered unless
-//!   @[NO_FAKE] is given.
+//!   is used, e.g. bold instead of black. It is then made bold or
+//!   italic when the text is rendered, if needed, unless @[NO_FAKE] is
+//!   given.
 //!
 //! @param force
 //!   If true, a font is always returned (defaulting to arial or the pike
@@ -466,7 +490,7 @@ Font|zero open_font( string fontname, int size, int flags, int|void force )
 //!   @[list_fonts], @[set_font_dirs]
 {
   mapping res;
-  int best;
+  int best;     // Zero is a perfect match.
   fontname = lower_case( fontname )-" ";
 
   foreach( ({ equal, has_prefix }), function cmpf )
@@ -477,27 +501,15 @@ Font|zero open_font( string fontname, int size, int flags, int|void force )
       if( cmpf( lower_case( fl-" " ), fontname ) ) // match.
 	foreach( fontlist[fl], mapping m )
 	{
-          if( (m->style&(BLACK|ITALIC)) == (flags&(BLACK|ITALIC)) )
-	    return Font( m->file, size );
-	  if( !best )
-	  {
-	    res = m;
-	    best =
-	      ((m->style & BLACK) == (flags&BLACK)) +
-	      ((m->style & ITALIC) == (flags&ITALIC));
-	  }
-	  else
-	  {
-	    int t;
-	    if( (t=((m->style & BLACK) == (flags&BLACK)) +
-		 ((m->style & ITALIC) == (flags&ITALIC)))
-		> best )
-	    {
-	      best = t;
-	      res = m;
-	    }
-	  }
-	}
+          int diff = style_difference( m->style, flags );
+          if( !diff )
+            return Font( m->file, size );
+          if( !res || diff < best )
+          {
+            best = diff;
+            res = m;
+          }
+        }
   }
 
   if( res )

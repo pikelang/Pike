@@ -78,27 +78,49 @@ test_circle_layer([[9, 5, Image.Color.red]], [[9, 5, ({ 255, 0, 0 })]])
 test_circle_layer([[9, 1, 2, 3]], [[9, 9, ({ 1, 2, 3 })]])
 test_circle_layer([[9, 5, 1, 2, 3]], [[9, 5, ({ 1, 2, 3 })]])
 
+dnl A bitmap font with 256 equal characters, 3x4 pixels.
+test_do(add_constant("BITMAP_FONT", "FONT" + sprintf("%4c", ({1, 256, 4, 3})[*])*"" +
+  sprintf("%4c", 20 + 256*4)*256 + sprintf("%4c%4c", 3, 3) + "\xff"*12))
+
 dnl The encoding in the .properties file is used by both functions.
 test_any_equal([[
   string fn = combine_path(getcwd(), "image_fonts_test_" + getpid());
-  Stdio.write_file(fn, "not a font");
+  Stdio.write_file(fn, BITMAP_FONT);
   Stdio.write_file(fn + ".properties", "<encoding>utf-8</encoding>");
   object f = Image.Fonts.Font(fn, 5);
   mixed err = catch(f->info());  // Opens the font.
+  Image.Font bitmap = Image.Font(fn);
   rm(fn);
   rm(fn + ".properties");
   if (err) throw(err);
-  f->font = class {
-      Image.Image write(string ... s) {
-        return Image.Image(max(@map(s, sizeof)), 5*sizeof(s));
-      }
-      array(int) text_extents(string ... s) {
-        return ({ max(@map(s, sizeof)), 5*sizeof(s) });
-      }
-    }();
+  array expect = bitmap->text_extents("a", string_to_utf8("\x1234b"));
   Image.Image i = f->write("a", "\x1234b");
-  return ({ i->xsize(), i->ysize() }) + f->text_extents("a", "\x1234b");
-]], ({ 4, 10, 4, 10 }))
+  return ({ equal(({ i->xsize(), i->ysize() }), expect),
+            equal(f->text_extents("a", "\x1234b"), expect),
+            equal(bitmap->text_extents("a", "\x1234b"), expect) });
+]], ({ 1, 1, 0 }))
+
+dnl Only files that are fonts are listed.
+test_any_equal([[
+  string dir = combine_path(getcwd(), "image_fonts_test_" + getpid());
+  mkdir(dir);
+  Stdio.write_file(dir + "/bitmap", BITMAP_FONT);
+  Stdio.write_file(dir + "/junk", "not a font");
+  object fonts = class { inherit Image.Fonts; }();
+  mixed err = catch {
+    fonts->set_font_dirs(({ dir }));
+    array res = map(indices(fonts->list_fonts()), basename);
+    foreach (({ "info", "text_extents", "write" }), string func)
+      res += ({ has_value(describe_error(catch {
+          fonts->Font(dir + "/junk", 5)[func]();
+        }), "not a font-file") });
+    Stdio.recursive_rm(dir);
+    return res;
+  };
+  Stdio.recursive_rm(dir);
+  throw(err);
+]], ({ "bitmap", 1, 1, 1 }))
+test_do(add_constant("BITMAP_FONT"))
 
 dnl A font is always returned with force.
 test_false( Image.Fonts.open_font("no such font", 12, 0) )
@@ -133,6 +155,60 @@ test_any_equal([[
                             ({ i->xsize(), i->ysize() }));
              });
 ]], ({ 1, 1, 1, 1, 1, 1, 1 }))
+
+dnl The closest style is used, independent of the order.
+define(test_closest_style,[[
+test_any([[
+  object fonts = class {
+      inherit Image.Fonts;
+      string file(int wanted, array(int) styles) {
+        fontlist = ([ "Foo":map(styles, lambda(int s) {
+                                          return (["style":s, "file":"f"+s]);
+                                        }) ]);
+        sscanf(sprintf("%O", open_font("foo", 12, wanted)),
+               "%*sFont(\"f%s\"", string file);
+        return file;
+      }
+    }();
+  for (int i = 0; i < 24; i++) {
+    array(int) styles = Array.permute($2, i);
+    if (fonts->file($1, styles) != "$3")
+      return sprintf("%O: %O", styles, fonts->file($1, styles));
+  }
+  return 0;
+]], 0)
+]])
+dnl The styles are 1: italic, 2: bold, 3: bold italic, 6: black.
+test_closest_style(6, [[({ 0, 1, 2, 3 })]], 2)
+test_closest_style(7, [[({ 0, 1, 2, 3 })]], 3)
+test_closest_style(7, [[({ 0, 1, 2 })]], 1)
+test_closest_style(3, [[({ 0, 1, 2 })]], 1)
+test_closest_style(2, [[({ 0, 1, 6 })]], 6)
+test_closest_style(2, [[({ 0, 1, 3 })]], 0)
+test_closest_style(1, [[({ 0, 2, 6 })]], 0)
+test_closest_style(0, [[({ 1, 2, 3, 6 })]], 2)
+
+dnl The height is known before anything is written.
+cond([[ master()->resolv("Image.Fonts.FTFont") ]],
+[[
+  test_any_equal([[
+    object face = class {
+        int size;
+        void set_size(int w, int h) { size = h; }
+        mapping write_char(int c) {
+          return (["img":Image.Image(size, size), "x":0, "y":size,
+                   "advance":size, "ascender":size, "descender":0,
+                   "height":size+2 ]);
+        }
+        int get_kerning(int a, int b) { return 0; }
+      }();
+    program FTFont = master()->resolv("Image.Fonts.FTFont");
+    object f = FTFont(face, 10, "");
+    return ({ f->height(), FTFont(face, 20, "")->height(),
+              FTFont(face, 20, "")->write()->ysize(),
+              FTFont(face, 30, "")->advance('a'), f->write("a")->ysize() });
+  ]], ({ 12, 22, 22, 30, 10 }))
+]])
 
 cond([[ master()->resolv("Image.Fonts.TTFont") ]],
 [[
