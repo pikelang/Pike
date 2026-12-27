@@ -100,7 +100,7 @@ class Proxify
         }
         else
         {
-           rid->response_and_finish( (["error":"500",
+           rid->response_and_finish( (["error":500,
                                        "type":"text/html",
                                        "data":"500 Internal error (Proxy) "
                                        "can't understand URL (not http?)"]) );
@@ -122,7 +122,7 @@ class Proxify
 
       if (search(v[0],ourvia)!=-1)
       {
-	 rid->response_and_finish( (["error":"500",
+         rid->response_and_finish( (["error":500,
 				     "type":"text/html",
 				     "data":"500 Internal error (Proxy) "
 				     "proxy is recursing"]) );
