@@ -186,14 +186,16 @@ void attach_fd(Stdio.NonblockingStream _fd, object(Port)|zero server,
    headerparser = .HeaderParser();
    request_callback=_request_callback;
    error_callback = _error_callback;
-   if (already_data && strlen(already_data)) {
-      read_cb(0,already_data);
-   }
+   my_fd->set_nonblocking(read_cb,0,close_cb);
    if (my_fd) {
-      my_fd->set_nonblocking(read_cb,0,close_cb);
       my_fd->set_nodelay(1);
       call_out(connection_timeout,connection_timeout_delay);
    }
+   // NB: This must be done last, as it may replace the callbacks and
+   //     remove the timeout set above, e.g. if already_data contains
+   //     a complete request.
+   if (my_fd && already_data && strlen(already_data))
+      read_cb(0,already_data);
 }
 
 //! Flag for @[set_mode()] to enable @[Shuffler] mode.
