@@ -112,6 +112,32 @@ void run_tests()
                                   }, 1024 * 1024, 1, 0);
   test("cached 1", lambda() { return cached->get(simple); }, ok_reply);
   test("cached 2", lambda() { return cached->get(simple); }, ok_reply);
+  Server keepalive = Server(Request, reply, 0, 0, 0);
+  test("partial pipelined request", lambda() {
+      Stdio.File peer = keepalive->connect();
+      peer->write(simple + "GET /se");
+      string first = peer->read(sizeof(ok_reply));
+      peer->write("cond HTTP/1.1\r\nHost: h\r\n\r\n");
+      string second = peer->read(sizeof(ok_reply));
+      peer->close();
+      return ({ first, second });
+    }, ({ ok_reply, ok_reply }));
+
+  Server streamed = Server(Request, lambda(object r) {
+      results->write(sizeof(r->data));
+      r->reply(ok_reply);
+    }, 0, 0, 0);
+  test("body followed by keepalive request", lambda() {
+      Stdio.File peer = streamed->connect();
+      peer->write("POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 9000\r\n\r\n");
+      peer->write("x" * 9000);
+      string first = peer->read(sizeof(ok_reply));
+      peer->write(simple);
+      string second = peer->read(sizeof(ok_reply));
+      peer->close();
+      return ({ first, second, results->read(), results->read() });
+    }, ({ ok_reply, ok_reply, 9000, 0 }));
+
   cached->wait_for_log(2);
   mapping status = cached->loop->cache_status();
   test("cache status",

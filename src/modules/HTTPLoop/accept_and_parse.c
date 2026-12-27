@@ -400,6 +400,7 @@ static int parse(struct args *arg)
      */
     arg->res.data=xrealloc(arg->res.data,
                            arg->res.body_start+arg->res.content_len);
+    arg->res.data_capacity = arg->res.body_start+arg->res.content_len;
     while( arg->res.data_len < arg->res.body_start+arg->res.content_len)
     {
       while(((nr = fd_read(arg->fd, arg->res.data+arg->res.data_len,
@@ -478,14 +479,16 @@ void aap_handle_connection(struct args *arg)
   pos=0;
   buffer_len=8192;
 
-  if(arg->res.data && arg->res.data_len > 0)
+  if(arg->res.data)
   {
     p = buffer = arg->res.data;
-    buffer_len = MAXIMUM(arg->res.data_len,8192);
+    buffer_len = arg->res.data_capacity;
     arg->res.data=0;
   }
   else
     p = buffer = malloc(8192);
+
+  arg->res.data_capacity = buffer_len;
 
   if(!buffer)
   {
@@ -496,8 +499,7 @@ void aap_handle_connection(struct args *arg)
 
   if(arg->res.leftovers && arg->res.leftovers_len)
   {
-    buffer_len = arg->res.leftovers_len;
-    memcpy(buffer, arg->res.leftovers, arg->res.leftovers_len);
+    memmove(buffer, arg->res.leftovers, arg->res.leftovers_len);
     pos = arg->res.leftovers_len;
     arg->res.leftovers=0;
     if((tmp = my_memmem("\r\n\r\n", 4, buffer, pos)))
@@ -513,7 +515,17 @@ void aap_handle_connection(struct args *arg)
   while(1)
 #endif /* HAVE_TIMEOUTS */
   {
-    ptrdiff_t data_read = fd_read(arg->fd, p, buffer_len-pos);
+    ptrdiff_t data_read;
+    if(pos >= MAXLEN) break;
+    if(pos >= buffer_len)
+    {
+      buffer_len = MINIMUM(buffer_len*2, MAXLEN);
+      buffer = xrealloc(buffer, buffer_len);
+      arg->res.data_capacity = buffer_len;
+      p = buffer+pos;
+    }
+    data_read = fd_read(arg->fd, p,
+                        MINIMUM(buffer_len-pos, MAXLEN-pos));
     if(data_read <= 0)
     {
       DWERROR("AAP: Read error/eof.\n");
@@ -533,15 +545,6 @@ void aap_handle_connection(struct args *arg)
 			data_read+(p-3>buffer?3:0))))
       goto ok;
     p += data_read;
-    if(pos >= buffer_len)
-    {
-      buffer_len *= 2;
-      if(buffer_len > MAXLEN)
-	break;
-
-      buffer = xrealloc(buffer, buffer_len);
-      p = buffer+pos;
-    }
   }
 
   arg->res.data = buffer;
