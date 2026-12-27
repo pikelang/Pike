@@ -1042,6 +1042,17 @@ dnl The lightness is unchanged.
 test_layer_mode(hls_saturate, [[150,120,110]], [[255,0,0]], [[255,67,4]])
 test_layer_mode(hls_desaturate, [[255,0,0]], [[150,120,110]], [[147,107,107]])
 
+dnl The other components are unchanged, i.e. from the bottom layer (S).
+define(test_layer_description,[[
+test_any([[
+  Image.Layer l = Image.Layer();
+  return mkmapping(l->available_modes(), l->descriptions())["$1"];
+]], [["$2"]])
+]])
+test_layer_description(hue, [[Dh=Lh apply with alpha, Dsv=Ssv, aD=aS]])
+test_layer_description(hls_hue, [[Dh=Lh apply with alpha, Dls=Sls, aD=aS]])
+test_layer_description(hls_color, [[Dhs=Lhs apply with alpha, Dl=Sl, aD=aS]])
+
 dnl NEO images have a fixed size.
 test_any_equal([[
   object i = Image.Image(320, 200, 32, 64, 96);
