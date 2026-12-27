@@ -49,7 +49,7 @@ struct buffer
   char *str;
 };
 
-struct pcx_header /* All fields are in ~NBO */
+struct pcx_header /* All fields are little endian. */
 {
   unsigned char manufacturer;
   unsigned char version;
@@ -115,7 +115,9 @@ void get_rle_decoded_from_data( unsigned char *dest, struct buffer * source,
 
   while (nelems--)
   {
-    if(state->nitems == 0)
+    /* NB: There are files with runs of length zero. get_char() returns
+     *     zero at the end of the data, i.e. a run of length one. */
+    while(state->nitems == 0)
     {
       unsigned char nb;
       nb = get_char( source );
@@ -160,41 +162,81 @@ static void load_rgb_pcx( struct pcx_header *hdr, struct buffer *b,
   IMAGE_THREADS_DISALLOW();
 }
 
-static void load_mono_pcx( struct pcx_header *hdr, struct buffer *b,
-                           rgb_group *dest)
-{
-  unsigned char *line = xalloc(hdr->bytesperline*hdr->planes);
-  struct rle_state state;
-  int width, height;
-  int x, y;
-  IMAGE_THREADS_ALLOW();
-  state.nitems = 0;
-  state.value = 0;
-  width = hdr->x2 - hdr->x1 + 1;
-  height = hdr->y2 - hdr->y1 + 1;
+/* The standard colors of CGA and EGA. */
+static const rgb_group ega_palette[16] = {
+  {0x00,0x00,0x00}, {0x00,0x00,0xaa}, {0x00,0xaa,0x00}, {0x00,0xaa,0xaa},
+  {0xaa,0x00,0x00}, {0xaa,0x00,0xaa}, {0xaa,0x55,0x00}, {0xaa,0xaa,0xaa},
+  {0x55,0x55,0x55}, {0x55,0x55,0xff}, {0x55,0xff,0x55}, {0x55,0xff,0xff},
+  {0xff,0x55,0x55}, {0xff,0x55,0xff}, {0xff,0xff,0x55}, {0xff,0xff,0xff},
+};
 
-  for(y=0; y<height; y++)
+/* Get the palette for an image with at most 4 bits per pixel. */
+static void get_header_palette( struct pcx_header *hdr, rgb_group *palette )
+{
+  int bits = hdr->bpp * hdr->planes;
+  int width = hdr->x2 - hdr->x1 + 1;
+  int height = hdr->y2 - hdr->y1 + 1;
+  unsigned char *p = hdr->palette;
+  /* The header doesn't have a palette in these versions. */
+  int no_palette = hdr->version == 0 || hdr->version == 3;
+  int i;
+
+  if( bits == 1 )
   {
-    get_rle_decoded_from_data(line,b,hdr->bytesperline*hdr->planes,hdr,&state );
-    for(x=0; x<width; x++)
-    {
-      if(line[x>>3]&(128>>(x%8)))
-        dest->r = dest->g = dest->b = 255;
-      dest++;
-    }
+    /* The palette is often wrong in black and white images. */
+    palette[0] = ega_palette[0];
+    palette[1] = ega_palette[15];
+    return;
   }
-  free(line);
-  IMAGE_THREADS_DISALLOW();
+
+  /* PC Paintbrush stores the settings of the CGA hardware instead of
+   * colors for CGA images. There is no flag for it, so look for a full CGA
+   * screen where the last two colors are unset. */
+  if( hdr->bpp == 2 && hdr->planes == 1 &&
+      (no_palette ||
+       (width == 320 && height == 200 &&
+        !(p[6] | p[7] | p[8] | p[9] | p[10] | p[11]))) )
+  {
+    int cyan, bright;
+    if( hdr->color && !no_palette )
+    {
+      /* PC Paintbrush IV and later. */
+      cyan = p[4] <= p[5];
+      bright = p[4] > 200 || p[5] > 200;
+    }
+    else
+    {
+      cyan = p[3] & 0x40;
+      bright = p[3] & 0x20;
+    }
+    palette[0] = ega_palette[p[0]>>4];
+    /* Green, red and brown, or cyan, magenta and white. */
+    for( i=1; i<4; i++ )
+      palette[i] = ega_palette[i*2 + !!cyan + (bright ? 8 : 0)];
+    return;
+  }
+
+  if( no_palette )
+    memcpy( palette, ega_palette, sizeof(ega_palette) );
+  else
+    for( i=0; i<16; i++ )
+    {
+      palette[i].r = p[i*3];
+      palette[i].g = p[i*3+1];
+      palette[i].b = p[i*3+2];
+    }
 }
 
-static void load_planar_palette_pcx( struct pcx_header *hdr, struct buffer *b,
-                                     rgb_group *dest)
+/* Load an image with at most 4 bits per pixel, in one or more planes. */
+static void load_low_palette_pcx( struct pcx_header *hdr, struct buffer *b,
+                                  rgb_group *dest )
 {
   unsigned char *line = xalloc(hdr->bytesperline*hdr->planes);
   struct rle_state state;
-  rgb_group * palette = (rgb_group *)hdr->palette;
+  rgb_group palette[16];
   int width, height;
   int x, y;
+  get_header_palette( hdr, palette );
   IMAGE_THREADS_ALLOW();
   state.nitems = 0;
   state.value = 0;
@@ -206,17 +248,20 @@ static void load_planar_palette_pcx( struct pcx_header *hdr, struct buffer *b,
     get_rle_decoded_from_data(line,b,hdr->bytesperline*hdr->planes,hdr,&state );
     for(x=0; x<width; x++)
     {
-      unsigned char pixel = ((line[x>>3]&(128>>(x%8)) ? 1 : 0) +
-                             (line[(x>>3)+hdr->bytesperline]&(128>>(x%8)) ? 2 : 0) +
-                             (line[(x>>3)+hdr->bytesperline*2]&(128>>(x%8))?4 : 0) +
-                             (line[(x>>3)+hdr->bytesperline*3]&(128>>(x%8))?8 : 0));
+      int bit = x * hdr->bpp;
+      int shift = 8 - hdr->bpp - (bit & 7);
+      int mask = (1 << hdr->bpp) - 1;
+      int pixel = 0, plane;
+      /* The least significant plane is first. */
+      for(plane=0; plane<hdr->planes; plane++)
+        pixel |= ((line[(bit>>3) + plane*hdr->bytesperline] >> shift) & mask)
+          << (plane*hdr->bpp);
       *(dest++) = palette[pixel];
     }
   }
   free(line);
   IMAGE_THREADS_DISALLOW();
 }
-
 
 static void load_palette_pcx( struct pcx_header *hdr, struct buffer *b,
                              rgb_group *dest)
@@ -232,6 +277,11 @@ static void load_palette_pcx( struct pcx_header *hdr, struct buffer *b,
   state.value = 0;
   width = hdr->x2 - hdr->x1 + 1;
   height = hdr->y2 - hdr->y1 + 1;
+
+  /* Don't use the palette as pixels if there is too little data. */
+  b->len -= 256*3;
+  if( b->len && ((unsigned char *)b->str)[b->len-1] == 0x0c )
+    b->len--;
 
   for(y=0; y<height; y++)
   {
@@ -257,7 +307,7 @@ static struct object *low_pcx_decode( struct pike_string *data )
   if(b.len < sizeof(struct pcx_header))
     Pike_error("There is not enough data available for this to be a PCX image\n");
   memcpy(&pcx_header, get_chunk(&b,sizeof(struct pcx_header)), sizeof(struct pcx_header));
-#if PIKE_BYTEORDER == 1234
+#if PIKE_BYTEORDER == 4321
   pcx_header.x1 = SWAP_S(pcx_header.x1);
   pcx_header.x2 = SWAP_S(pcx_header.x2);
   pcx_header.y1 = SWAP_S(pcx_header.y1);
@@ -266,12 +316,12 @@ static struct object *low_pcx_decode( struct pike_string *data )
   pcx_header.color = SWAP_S(pcx_header.color);
 #endif
 
-  if((pcx_header.manufacturer != 10) || (pcx_header.reserved) ||
-     (pcx_header.rle_encoded & ~1))
+  /* NB: The reserved byte should be zero, but isn't always. */
+  if((pcx_header.manufacturer != 10) || (pcx_header.rle_encoded & ~1))
     Pike_error("This is not a known type of PCX\n");
 
-  if ((pcx_header.bpp != 8) &&
-      (pcx_header.bpp != 1)) {
+  if ((pcx_header.bpp != 8) && (pcx_header.bpp != 4) &&
+      (pcx_header.bpp != 2) && (pcx_header.bpp != 1)) {
     Pike_error("Unsupported bits per plane: %d\n", pcx_header.bpp);
   }
 
@@ -316,22 +366,14 @@ static struct object *low_pcx_decode( struct pike_string *data )
      }
      break;
    case 1:
-     switch(pcx_header.planes)
-     {
-      case 1:
-	if (pcx_header.bytesperline <= ((width - 1) >> 3))
-	  Pike_error("Malformed PCX Image.\n");
-        load_mono_pcx( &pcx_header, &b, dest );
-        break;
-      case 4: /* palette 16 bpl planar image!? */
-	if (pcx_header.bytesperline <= ((width - 1) >> 3))
-	  Pike_error("Malformed PCX Image.\n");
-        load_planar_palette_pcx( &pcx_header, &b, dest );
-        break;
-      default:
-        Pike_error("Unsupported number of planes for %d bpp image: %d\n",
-              pcx_header.bpp, pcx_header.planes);
-     }
+   case 2:
+   case 4:
+     if (pcx_header.bpp * pcx_header.planes > 4)
+       Pike_error("Unsupported number of planes for %d bpp image: %d\n",
+                  pcx_header.bpp, pcx_header.planes);
+     if (pcx_header.bytesperline < (width * pcx_header.bpp + 7) >> 3)
+       Pike_error("Malformed PCX Image.\n");
+     load_low_palette_pcx( &pcx_header, &b, dest );
      break;
    default:
      Pike_error("Unsupported bits per plane: %d\n", pcx_header.bpp);
@@ -341,13 +383,16 @@ static struct object *low_pcx_decode( struct pike_string *data )
 }
 
 
-/*
-**! method object decode(string data)
-**! 	Decodes a PCX image.
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl object decode(string data)
+ *!
+ *! Decodes a PCX image.
+ *!
+ *! Images with 1 to 4 bits per pixel, in one or more color planes, 8 bits
+ *! per pixel with a palette, and 24 bits per pixel are supported.
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 void image_pcx_decode( INT32 args )
 {
   struct pike_string *data;
@@ -416,14 +461,17 @@ struct options
 };
 
 
-static void f_rle_encode( INT32 args )
+/* RLE encode the string on the top of the stack. Runs don't continue
+ * between the lines, which are line_len bytes in every color plane.
+ */
+static void rle_encode( ptrdiff_t line_len )
 {
   struct pike_string *data;
   struct string_builder result;
   unsigned char value, *source;
   unsigned char nelems;
-  int i;
-  get_all_args( NULL, args, "%n", &data );
+  ptrdiff_t i;
+  data = sp[-1].u.string;
   init_string_builder( &result, 0 );
 
   source = (unsigned char *)data->str;
@@ -432,7 +480,7 @@ static void f_rle_encode( INT32 args )
     value = *(source++);
     nelems = 1;
     i++;
-    while( i<data->len && nelems<63 && *source == value)
+    while( i<data->len && i%line_len && nelems<63 && *source == value)
     {
       nelems++;
       source++;
@@ -451,7 +499,7 @@ static void f_rle_encode( INT32 args )
   fprintf(stderr, "RLE encode source len = %d;  dest len = %d\n",
           sp[-1].u.string->len, result.s->len );
 #endif
-  pop_n_elems( args );
+  pop_stack();
   push_string( finish_string_builder( &result ));
 }
 
@@ -486,7 +534,7 @@ static struct pike_string *encode_pcx_24( struct pcx_header *pcx_header,
   free(buffer);
 
   if(pcx_header->rle_encoded)
-    f_rle_encode( 1 );
+    rle_encode( data->xsize );
 
   f_add( 2 );
   b = sp[-1].u.string;
@@ -514,7 +562,7 @@ static struct pike_string *encode_pcx_8( struct pcx_header *pcx_header,
   free(buffer);
 
   if(pcx_header->rle_encoded)
-    f_rle_encode( 1 );
+    rle_encode( data->xsize );
 
   {
     char data[256*3+1];
@@ -547,7 +595,7 @@ static struct pike_string *low_pcx_encode(struct image *data,struct options *opt
   memset(pcx_header.palette, 0, 48);
   memset(pcx_header.filler, 0, 58);
   pcx_header.color = 1;
-#if PIKE_BYTEORDER == 1234
+#if PIKE_BYTEORDER == 4321
   pcx_header.hdpi = SWAP_S(pcx_header.hdpi);
   pcx_header.vdpi = SWAP_S(pcx_header.vdpi);
   pcx_header.x1 = SWAP_S(pcx_header.x1);
