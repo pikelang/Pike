@@ -23,17 +23,22 @@ static ptrdiff_t low_parse_iff(unsigned char *data, ptrdiff_t len,
 			       struct mapping *m, unsigned char *stopchunk)
 {
   ptrdiff_t clen;
-  clen = (EXTRACT_CHAR(hdr+4)<<24)|(hdr[5]<<16)|(hdr[6]<<8)|hdr[7];
+  clen = ((unsigned INT32)hdr[4]<<24)|(hdr[5]<<16)|(hdr[6]<<8)|hdr[7];
 
   if((clen & 0xffffffff) == 0xffffffff)
     clen = len;
   else {
     if(!memcmp(hdr, "FORM", 4))
       clen -= 4;
-    if(clen > len)
-      Pike_error("truncated file\n");
-    else if(clen < 0)
+    if(clen < 0)
       Pike_error("invalid chunk length\n");
+    if(clen > len) {
+      /* Use what there is of a truncated file, if the interesting part
+       * of it has started. */
+      if(memcmp(hdr, "FORM", 4) && memcmp(hdr, stopchunk, 4))
+        Pike_error("truncated file\n");
+      clen = len;
+    }
   }
 
   if((!memcmp(hdr, "FORM", 4)) || (!memcmp(hdr, "LIST", 4))) {

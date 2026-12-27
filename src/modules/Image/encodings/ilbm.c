@@ -25,6 +25,14 @@
  *!
  *! The format was commonly used for images on the Amiga.
  *!
+ *! The related PBM type of IFF files, with one byte per pixel, can be
+ *! decoded as well. It was used by PC programs, often with the
+ *! extension @tt{.lbm@}.
+ *!
+ *! Images where the palette changes between the lines can be decoded
+ *! if the changes are stored in a @tt{SHAM@}, @tt{CTBL@} or
+ *! @tt{PCHG@} chunk.
+ *!
  *! @seealso
  *!   @[Image], @[Image.Image], @[Image.Colortable]
  */
@@ -75,6 +83,7 @@ struct BMHD {
 
 #define cmpNone                 0
 #define cmpByteRun1             1
+#define cmpVertical             2
 
 #define CAMG_HAM 0x800
 #define CAMG_EHB 0x080
@@ -91,7 +100,8 @@ struct BMHD {
  *!   void|string colortable,   // 3: opt. colortable chunk (CMAP)
  *!   void|string colormode,    // 4: opt. colormode chunk (CAMG)
  *!   string body,              // 5: BODY chunk
- *!   mapping more_chunks})     // 6: mapping with other chunks
+ *!   mapping more_chunks,      // 6: mapping with other chunks
+ *!   string type})             // 7: "ILBM", or "PBM " for chunky pixels
  *! @}
  *!
  *! @returns
@@ -108,6 +118,7 @@ static void image_ilbm___decode(INT32 args)
    struct pike_string *str;
    struct mapping *m;
    int n;
+   char *id = "ILBM";
    extern void parse_iff(char *, unsigned char *, ptrdiff_t,
 			 struct mapping *, char *);
 
@@ -121,7 +132,10 @@ static void image_ilbm___decode(INT32 args)
      push_int(0);
    push_mapping(m = allocate_mapping(4));
 
-   parse_iff("ILBM", s, len, m, "BODY");
+   if(len >= 12 && !memcmp(s+8, "PBM ", 4))
+     id = "PBM ";
+
+   parse_iff(id, s, len, m, "BODY");
 
    mapping_index_no_free(sp-5, m, &string_[string_BMHD]);
    mapping_index_no_free(sp-4, m, &string_[string_CMAP]);
@@ -150,7 +164,61 @@ static void image_ilbm___decode(INT32 args)
    SET_SVAL(sp[-7], T_INT, NUMBER_NUMBER, integer, (s[0]<<8)|s[1]);
    SET_SVAL(sp[-6], T_INT, NUMBER_NUMBER, integer, (s[2]<<8)|s[3]);
 
-   f_aggregate(7);
+   push_text(id);
+
+   f_aggregate(8);
+}
+
+
+/*! @decl mapping decode_header(string data)
+ *!
+ *! Decodes the header of an ILBM image file. Only the start of the
+ *! file, up to and including the @tt{BMHD@} chunk, is needed.
+ *!
+ *! @returns
+ *!   @mapping
+ *!     @member string "type"
+ *!       The MIME type, @expr{"image/x-ilbm"@}.
+ *!     @member int "xsize"
+ *!     @member int "ysize"
+ *!       The size of the image.
+ *!   @endmapping
+ */
+void image_ilbm_decode_header(INT32 args)
+{
+   struct pike_string *str;
+   struct mapping *m;
+   struct svalue *sv;
+   unsigned char *s;
+   int w, h;
+   extern void parse_iff(char *, unsigned char *, ptrdiff_t,
+                         struct mapping *, char *);
+
+   get_all_args(NULL, args, "%n", &str);
+   pop_n_elems(args-1);
+   s = (unsigned char *)str->str;
+
+   push_mapping(m = allocate_mapping(4));
+   parse_iff((str->len >= 12 && !memcmp(s+8, "PBM ", 4))? "PBM " : "ILBM",
+             s, str->len, m, "BMHD");
+
+   sv = low_mapping_lookup(m, &string_[string_BMHD]);
+   if(!sv)
+     Pike_error("Missing BMHD chunk\n");
+   if(sv->u.string->len < 20)
+     Pike_error("Short BMHD chunk\n");
+   s = STR0(sv->u.string);
+   w = (s[0]<<8)|s[1];
+   h = (s[2]<<8)|s[3];
+   pop_n_elems(2);
+
+   push_static_text("type");
+   push_static_text("image/x-ilbm");
+   push_static_text("xsize");
+   push_int(w);
+   push_static_text("ysize");
+   push_int(h);
+   f_aggregate_mapping(6);
 }
 
 
@@ -169,7 +237,15 @@ static void image_ilbm___decode(INT32 args)
  *! ])
  *! @}
  *!
- *! @tt{image@} is the stored image.
+ *! @tt{image@} is the stored image. Images without a palette, and with
+ *! at most 8 bitplanes, are greyscale.
+ *!
+ *! @tt{palette@} is the palette in the @tt{CMAP@} chunk, also when the
+ *! image has a palette that changes between the lines.
+ *!
+ *! @note
+ *!   If the image data ends too early, the missing part of the image
+ *!   is black. An error is thrown only if all of it is missing.
  */
 
 static void parse_bmhd(struct BMHD *bmhd, unsigned char *s, ptrdiff_t len)
@@ -201,42 +277,341 @@ static void parse_bmhd(struct BMHD *bmhd, unsigned char *s, ptrdiff_t len)
 #endif
 }
 
-static ptrdiff_t unpackByteRun1(unsigned char *src, ptrdiff_t srclen,
-				unsigned char *dest, int destlen, int depth)
-{
-  unsigned char d, *src0 = src;
+/* State for reading the BODY chunk. Runs may continue in the next
+ * plane or line. */
+struct body_reader {
+  unsigned char *src;
+  ptrdiff_t len;        /* Bytes left in src. */
+  int compressed;
+  int left;             /* Bytes left in the current run. */
+  int repeat;           /* The current run repeats the byte at src. */
+};
 
-  while(depth>0) {
-    int c, left = destlen;
-    while(left>0) {
-      if(srclen<=0)
-	return src+1-src0;
-      if((c=EXTRACT_CHAR(src++))>=0) {
-	if(srclen<c+2)
-	  return src+2+c-src0;
-	srclen -= c+2;
-	if(1+c>left) {
-	  c = left-1;
-	  left = 0;
-	} else
-	  left -= c+1;
-	do { *dest++ = *src++; } while(c--);
-      } else if(c!=-128) {
-	if(srclen<2)
-	  return src+2-src0;
-	d = *src++;
-	srclen -= 2;
-	if(1-c>left) {
-	  c = 1-left;
-	  left = 0;
-	} else
-	  left -= 1-c;
-	do { *dest++ = d; } while(c++);
+/* Reads len bytes to dest. If there is too little data, the rest of
+ * dest is cleared. Returns the number of bytes read. */
+static ptrdiff_t read_body(struct body_reader *r, unsigned char *dest,
+                           ptrdiff_t len)
+{
+  ptrdiff_t left = len;
+
+  while(left > 0 && r->len > 0) {
+    ptrdiff_t n;
+
+    if(!r->compressed) {
+      n = MINIMUM(left, r->len);
+      memcpy(dest, r->src, n);
+      r->src += n;
+      r->len -= n;
+    } else if(!r->left) {
+      int c = *r->src++;
+      r->len--;
+      if(c != 128) {
+        r->repeat = c > 128;
+        r->left = r->repeat? 257-c : c+1;
+      }
+      continue;
+    } else {
+      n = MINIMUM(left, r->left);
+      if(r->repeat) {
+        memset(dest, *r->src, n);
+        if(!(r->left -= n)) {
+          r->src++;
+          r->len--;
+        }
+      } else {
+        n = MINIMUM(n, r->len);
+        memcpy(dest, r->src, n);
+        r->src += n;
+        r->len -= n;
+        r->left -= n;
       }
     }
-    --depth;
+    dest += n;
+    left -= n;
   }
-  return src-src0;
+
+  if(left > 0)
+    memset(dest, 0, left);
+  return len - left;
+}
+
+#define GET16(P) (((P)[0]<<8)|(P)[1])
+#define GET32(P) (((unsigned INT32)GET16(P)<<16)|GET16((P)+2))
+
+/* Unpacks a BODY with vertical runs, as used on the Atari ST, and
+ * pushes the result, which has the same layout as an uncompressed
+ * BODY. There is one VDAT chunk for each plane, where the image is
+ * stored as columns of 16 bit words. */
+static void push_vertical_body(unsigned char *src, ptrdiff_t len,
+                               int rbyt, int eplanes, int h)
+{
+  ptrdiff_t linelen = (ptrdiff_t)rbyt*eplanes;
+  struct pike_string *str = begin_shared_string(linelen*h);
+  int p;
+
+  memset(str->str, 0, linelen*h);
+
+  for(p=0; p<eplanes && len>=10 && !memcmp(src, "VDAT", 4); p++) {
+    ptrdiff_t clen = GET32(src+4), cend, cmd, data;
+    int x = 0, y = 0;
+
+    src += 8;
+    len -= 8;
+    if(clen > len)
+      clen = len;
+    if(clen < 2)
+      break;
+
+    cend = data = GET16(src);
+    for(cmd=2; cmd<cend && cmd<clen && x<rbyt; cmd++) {
+      int c = src[cmd], n, repeat;
+
+      if(c < 2) {
+        if(data+2 > clen)
+          break;
+        n = GET16(src+data);
+        data += 2;
+        repeat = c;
+      } else {
+        repeat = c < 128;
+        n = repeat? c : 256-c;
+      }
+
+      while(n-- && x<rbyt) {
+        unsigned char *d = (unsigned char *)str->str + y*linelen + p*rbyt + x;
+        if(data+2 > clen)
+          break;
+        d[0] = src[data];
+        d[1] = src[data+1];
+        if(!repeat)
+          data += 2;
+        if(++y == h) {
+          y = 0;
+          x += 2;
+        }
+      }
+      if(repeat)
+        data += 2;
+    }
+
+    clen += clen & 1;
+    if(clen > len)
+      clen = len;
+    src += clen;
+    len -= clen;
+  }
+
+  push_string(end_shared_string(str));
+}
+
+/* The colors to use, and how they change between the lines. */
+struct line_palette {
+  rgb_group *colors;
+  int size;             /* Always at least 256. */
+  int half;             /* First half-brite color, or 0. */
+
+  unsigned char *data;
+  ptrdiff_t len;
+  enum { PAL_FIXED, PAL_TABLE, PAL_PCHG12, PAL_PCHG32 } type;
+
+  int step;             /* PAL_TABLE: Lines per palette. */
+
+  unsigned char *mask;  /* PCHG: Bitmap of the lines with changes. */
+  int next, start, count;
+};
+
+static void set_color(struct line_palette *pal, int n, int r, int g, int b)
+{
+  rgb_group *c;
+  if(n >= pal->size)
+    return;
+  c = pal->colors + n;
+  c->r = r;
+  c->g = g;
+  c->b = b;
+  if(n < pal->half) {
+    c += pal->half;
+    c->r = r>>1;
+    c->g = g>>1;
+    c->b = b>>1;
+  }
+}
+
+static void set_color12(struct line_palette *pal, int n, unsigned char *s)
+{
+  set_color(pal, n, (s[0]&15)*17, (s[1]>>4)*17, (s[1]&15)*17);
+}
+
+/* Updates the palette for line y. Called once for each line. */
+static void next_line_palette(struct line_palette *pal, int y)
+{
+  int i, n;
+
+  switch(pal->type) {
+  case PAL_FIXED:
+    break;
+
+  case PAL_TABLE:
+    if(!(y % pal->step) && pal->len >= 32) {
+      for(i=0; i<16; i++)
+        set_color12(pal, i, pal->data + i*2);
+      pal->data += 32;
+      pal->len -= 32;
+    }
+    break;
+
+  case PAL_PCHG12:
+  case PAL_PCHG32:
+    for(; pal->next < pal->count && pal->next + pal->start <= y; pal->next++) {
+      if(!(pal->mask[pal->next>>3] & (0x80 >> (pal->next&7))))
+        continue;
+      if(pal->len < 2) {
+        pal->count = 0;
+        break;
+      }
+      if(pal->type == PAL_PCHG12) {
+        int low = pal->data[0];
+        n = low + pal->data[1];
+        pal->data += 2;
+        pal->len -= 2;
+        for(i=0; i<n && pal->len >= 2; i++) {
+          set_color12(pal, (pal->data[0]>>4) + (i<low? 0 : 16), pal->data);
+          pal->data += 2;
+          pal->len -= 2;
+        }
+      } else {
+        n = GET16(pal->data);
+        pal->data += 2;
+        pal->len -= 2;
+        for(i=0; i<n && pal->len >= 6; i++) {
+          /* The order is alpha, red, blue, green. */
+          set_color(pal, GET16(pal->data),
+                    pal->data[3], pal->data[5], pal->data[4]);
+          pal->data += 6;
+          pal->len -= 6;
+        }
+      }
+    }
+    break;
+  }
+}
+
+/* Unpacks Huffman compressed PCHG data and pushes the result. The
+ * tree is an array of 16 bit words, which is read from the end. */
+static void push_unpacked_pchg(unsigned char *src, ptrdiff_t len)
+{
+  ptrdiff_t treelen, size, root, pos, n = 0, i;
+  unsigned char *tree;
+  struct pike_string *str;
+
+  if(len < 8)
+    Pike_error("Short PCHG chunk\n");
+  treelen = GET32(src);
+  size = GET32(src+4);
+  src += 8;
+  len -= 8;
+  if(treelen < 2 || treelen > len || (treelen & 1))
+    Pike_error("Invalid PCHG chunk\n");
+  tree = src;
+  src += treelen;
+  len -= treelen;
+  /* Every byte needs at least one bit. */
+  if(size > len*8)
+    size = len*8;
+
+  str = begin_shared_string(size);
+  pos = root = treelen-2;
+  for(i=0; n<size && i<len*8; i++) {
+    int v;
+    if(src[i>>3] & (0x80 >> (i&7))) {
+      v = GET16(tree+pos);
+      if(v & 0x8000) {
+        pos += v - 0x10000;
+        if(pos < 0 || (pos & 1))
+          break;
+        continue;
+      }
+    } else {
+      pos -= 2;
+      if(pos < 0)
+        break;
+      v = GET16(tree+pos);
+      if((v & 0x8000) || !(v & 0x100))
+        continue;
+    }
+    str->str[n++] = v;
+    pos = root;
+  }
+  memset(str->str+n, 0, size-n);
+  push_string(end_shared_string(str));
+}
+
+/* Finds the chunk with palette changes, if any. Pushes one value. */
+static void init_line_palette(struct line_palette *pal, struct mapping *m,
+                              int h)
+{
+  struct svalue *sv;
+  unsigned char *s;
+  ptrdiff_t len;
+
+  pal->type = PAL_FIXED;
+
+  if((sv = simple_mapping_string_lookup(m, "PCHG")) &&
+     TYPEOF(*sv) == T_STRING && !sv->u.string->size_shift &&
+     sv->u.string->len >= 20) {
+    int compression, flags;
+    ptrdiff_t masklen;
+
+    s = STR0(sv->u.string);
+    len = sv->u.string->len - 20;
+    compression = GET16(s);
+    flags = GET16(s+2);
+    pal->start = (INT16)GET16(s+4);
+    pal->count = GET16(s+6);
+    pal->next = 0;
+    s += 20;
+
+    if(compression == 1) {
+      push_unpacked_pchg(s, len);
+      s = STR0(sp[-1].u.string);
+      len = sp[-1].u.string->len;
+    } else if(compression)
+      Pike_error("Unsupported PCHG compression %d\n", compression);
+    else
+      push_int(0);
+
+    masklen = ((pal->count+31)>>5)*4;
+    if(masklen > len)
+      return;
+    pal->mask = s;
+    pal->data = s + masklen;
+    pal->len = len - masklen;
+    if(flags & 1)
+      pal->type = PAL_PCHG12;
+    else if(flags & 2)
+      pal->type = PAL_PCHG32;
+    return;
+  }
+
+  push_int(0);
+
+  if((sv = simple_mapping_string_lookup(m, "SHAM")) &&
+     TYPEOF(*sv) == T_STRING && !sv->u.string->size_shift &&
+     sv->u.string->len >= 34) {
+    /* Starts with a version number. */
+    pal->data = STR0(sv->u.string) + 2;
+    pal->len = sv->u.string->len - 2;
+  } else if((sv = simple_mapping_string_lookup(m, "CTBL")) &&
+            TYPEOF(*sv) == T_STRING && !sv->u.string->size_shift &&
+            sv->u.string->len >= 32) {
+    pal->data = STR0(sv->u.string);
+    pal->len = sv->u.string->len;
+  } else
+    return;
+
+  pal->type = PAL_TABLE;
+  /* Interlaced images have one palette for every two lines. */
+  pal->step = (pal->len/32*2 <= h? 2 : 1);
 }
 
 static void planar2chunky(unsigned char *src, int srcmod, int depth,
@@ -248,7 +623,7 @@ static void planar2chunky(unsigned char *src, int srcmod, int depth,
     INT32 pix = 0;
     for(p=0; p<depth; p++)
       if(src[p*srcmod]&bit)
-	pix |= 1<<p;
+        pix |= 1U<<p;
     *dest++ = pix;
     if(!(bit>>=1)) {
       bit = 0x80;
@@ -258,203 +633,117 @@ static void planar2chunky(unsigned char *src, int srcmod, int depth,
 }
 
 static void parse_body(struct BMHD *bmhd, unsigned char *body, ptrdiff_t blen,
-		       struct image *img, struct image *alpha,
-		       struct neo_colortable *ctable, int ham)
+                       struct image *img, struct image *alpha,
+                       struct line_palette *pal, int ham, int chunky)
 {
-  unsigned int x, y;
-  int rbyt = ((bmhd->w+15)&~15)>>3;
-  int eplanes = (bmhd->masking == mskHasMask? bmhd->nPlanes+1:bmhd->nPlanes);
-  unsigned char *line=0;
-  unsigned INT32 *cptr, *cline;
-  ptrdiff_t suse=0;
+  int x, y, w = bmhd->w;
+  int rbyt = chunky? w+(w&1) : ((w+15)&~15)>>3;
+  int eplanes = chunky? 1 :
+    (bmhd->masking == mskHasMask? bmhd->nPlanes+1 : bmhd->nPlanes);
+  ptrdiff_t linelen = (ptrdiff_t)rbyt*eplanes;
+  unsigned char *line;
+  unsigned INT32 *cline;
+  struct body_reader reader;
   rgb_group *dest = img->img;
   rgb_group *adest = (alpha==NULL? NULL : alpha->img);
 
-  check_c_stack((rbyt<<3)*sizeof(unsigned INT32));
-  cline = alloca((rbyt<<3)*sizeof(unsigned INT32));
+  if(!w || !bmhd->h)
+    return;
+  if(linelen && !blen)
+    Pike_error("Empty BODY chunk\n");
 
-  if(ctable != NULL && ctable->type != NCT_FLAT)
-    ctable = NULL;
+  reader.src = body;
+  reader.len = blen;
+  reader.compressed = bmhd->compression == cmpByteRun1;
+  reader.left = reader.repeat = 0;
 
-  switch(bmhd->compression) {
-  case cmpNone:
-    break;
-  case cmpByteRun1:
-    check_c_stack(rbyt*eplanes);
-    line = alloca(rbyt*eplanes);
-    break;
-  default:
-    Pike_error("Unsupported ILBM compression %d\n", bmhd->compression);
-  }
-
-  switch(bmhd->masking) {
-  case mskNone:
-  case mskHasMask:
-  case mskHasTransparentColor:
-    break;
-  case mskLasso:
-    Pike_error("Lasso masking not supported\n");
-  default:
-    Pike_error("Unsupported ILBM masking %d\n", bmhd->masking);
-  }
+  check_c_stack(w*sizeof(unsigned INT32) + linelen);
+  cline = alloca(w*sizeof(unsigned INT32));
+  line = alloca(linelen+1);
 
   IMAGE_THREADS_ALLOW();
 
   for(y=0; y<bmhd->h; y++) {
-    switch(bmhd->compression) {
-    case cmpNone:
-      line = body;
-      suse = rbyt*eplanes;
-      break;
-    case cmpByteRun1:
-      suse = unpackByteRun1(body, blen, line, rbyt, eplanes);
+    if(linelen && !read_body(&reader, line, linelen)) {
+      /* No more data. */
+      ptrdiff_t left = (ptrdiff_t)(bmhd->h-y)*w;
+      memset(dest, 0, left*sizeof(rgb_group));
+      if(adest)
+        memset(adest, 0, left*sizeof(rgb_group));
       break;
     }
-    body += suse;
-    if((blen -= suse)<0)
-      break;
-    planar2chunky(line, rbyt, bmhd->nPlanes, bmhd->w, (INT32 *)(cptr=cline));
-    if(alpha != NULL)
-      switch(bmhd->masking) {
-      case mskNone:
-	memset(adest, ~0, bmhd->w*sizeof(*adest));
-	adest += bmhd->w;
-	break;
-      case mskHasMask:
-	{
-	  int bit=0x80;
-	  unsigned char *src = line+bmhd->nPlanes*rbyt;
-	  unsigned char ss = *src++;
-	  for(x=0; x<bmhd->w; x++) {
-	    if(ss&bit) {
-	      adest->r = adest->g = adest->b = 0xff;
-	    } else {
-	      adest->r = adest->g = adest->b = 0;
-	    }
-	    if(!(bit>>=1)) {
-	      bit = 0x80;
-	      ss = *src++;
-	    }
-	  }
-	}
-	break;
-      case mskHasTransparentColor:
-	for(x=0; x<bmhd->w; x++) {
-	  if(cline[x] == bmhd->transparentColor)
-	    adest->r = adest->g = adest->b = 0;
-	  else
-	    adest->r = adest->g = adest->b = 0xff;
-	  adest++;
-	}
-	break;
-      }
-    if(ctable != NULL)
-      if(ham)
-	if(bmhd->nPlanes>6) {
-	  /* HAM7/HAM8 */
-	  rgb_group hold;
-	  int clr;
-	  size_t numcolors = ctable->u.flat.numentries;
-	  struct nct_flat_entry *entries = ctable->u.flat.entries;
-	  hold.r = hold.g = hold.b = 0;
-	  for(x=0; x<bmhd->w; x++)
-	    switch((*cptr)&0xc0) {
-	    case 0x00:
-	      if(*cptr<numcolors)
-		*dest++ = hold = entries[*cptr++].color;
-	      else {
-		*dest++ = hold;
-		cptr++;
-	      }
-	      break;
-	    case 0x80:
-	      clr = (*cptr++)&0x3f;
-	      hold.r = (clr<<2)|(clr>>4);
-	      *dest++ = hold;
-	      break;
-	    case 0xc0:
-	      clr = (*cptr++)&0x3f;
-	      hold.g = (clr<<2)|(clr>>4);
-	      *dest++ = hold;
-	      break;
-	    case 0x40:
-	      clr = (*cptr++)&0x3f;
-	      hold.b = (clr<<2)|(clr>>4);
-	      *dest++ = hold;
-	      break;
-	    }
-	} else {
-	  /* HAM5/HAM6 */
-	  rgb_group hold;
-	  int clr;
-	  size_t numcolors = ctable->u.flat.numentries;
-	  struct nct_flat_entry *entries = ctable->u.flat.entries;
-	  hold.r = hold.g = hold.b = 0;
-	  for(x=0; x<bmhd->w; x++)
-	    switch((*cptr)&0x30) {
-	    case 0x00:
-	      if(*cptr<numcolors)
-		*dest++ = hold = entries[*cptr++].color;
-	      else {
-		*dest++ = hold;
-		cptr++;
-	      }
-	      break;
-	    case 0x20:
-	      clr = (*cptr++)&0xf;
-	      hold.r = (clr<<4)|clr;
-	      *dest++ = hold;
-	      break;
-	    case 0x30:
-	      clr = (*cptr++)&0xf;
-	      hold.g = (clr<<4)|clr;
-	      *dest++ = hold;
-	      break;
-	    case 0x10:
-	      clr = (*cptr++)&0xf;
-	      hold.b = (clr<<4)|clr;
-	      *dest++ = hold;
-	      break;
-	    }
-	}
-      else {
-	/* normal palette */
-	size_t numcolors = ctable->u.flat.numentries;
-	struct nct_flat_entry *entries = ctable->u.flat.entries;
-	for(x=0; x<bmhd->w; x++)
-	  if(*cptr<numcolors)
-	    *dest++ = entries[*cptr++].color;
-	  else {
-	    dest++;
-	    cptr++;
-	  }
-      }
+
+    if(chunky)
+      for(x=0; x<w; x++)
+        cline[x] = line[x];
     else
-      for(x=0; x<bmhd->w; x++) {
-	/* ILBM-24 */
-	dest->b = ((*cptr)&0xff0000)>>16;
-	dest->g = ((*cptr)&0x00ff00)>>8;
-	dest->r = ((*cptr)&0x0000ff);
-	cptr++;
-	dest++;
+      planar2chunky(line, rbyt, bmhd->nPlanes, w, (INT32 *)cline);
+
+    if(adest) {
+      unsigned char *mask = line + (ptrdiff_t)bmhd->nPlanes*rbyt;
+      for(x=0; x<w; x++, adest++) {
+        int opaque;
+        if(bmhd->masking == mskHasMask)
+          opaque = mask[x>>3] & (0x80 >> (x&7));
+        else
+          opaque = cline[x] != bmhd->transparentColor;
+        adest->r = adest->g = adest->b = opaque? 0xff : 0;
       }
+    }
+
+    if(!pal) {
+      /* ILBM-24 */
+      for(x=0; x<w; x++, dest++) {
+        dest->r = cline[x] & 0xff;
+        dest->g = (cline[x]>>8) & 0xff;
+        dest->b = (cline[x]>>16) & 0xff;
+      }
+      continue;
+    }
+
+    next_line_palette(pal, y);
+
+    if(ham) {
+      /* HAM5/HAM6 have 4 bits of data, and HAM7/HAM8 have 6. Every line
+       * starts with the background color. */
+      int bits = bmhd->nPlanes>6? 6 : 4;
+      rgb_group hold = pal->colors[0];
+      for(x=0; x<w; x++) {
+        int v = cline[x] & ((1<<bits)-1);
+        int level = bits==6? (v<<2)|(v>>4) : v*17;
+        switch((cline[x]>>bits) & 3) {
+        case 0: hold = pal->colors[v]; break;
+        case 1: hold.b = level; break;
+        case 2: hold.r = level; break;
+        case 3: hold.g = level; break;
+        }
+        *dest++ = hold;
+      }
+    } else {
+      for(x=0; x<w; x++, dest++)
+        if(cline[x] < (unsigned INT32)pal->size)
+          *dest = pal->colors[cline[x]];
+        else
+          dest->r = dest->g = dest->b = 0;
+    }
   }
 
   IMAGE_THREADS_DISALLOW();
-
-  if(blen<0)
-    Pike_error("truncated or corrupt BODY chunk\n");
 }
 
-static void image_ilbm__decode(INT32 args)
+void image_ilbm__decode(INT32 args)
 {
   struct array *arr;
   struct object *o;
   struct image *img, *alpha = NULL;
   struct BMHD bmhd;
-  struct neo_colortable *ctable = NULL;
-  int n = 0;
+  struct line_palette pal;
+  unsigned char *body;
+  ptrdiff_t blen, ncol = 0;
+  INT32 col, mcol;
+  int n = 0, chunky, ham, ehb;
   INT32 camg = 0;
+  ONERROR err;
 
   if(args>0 && TYPEOF(sp[-args]) == T_STRING) {
     image_ilbm___decode(args);
@@ -475,6 +764,34 @@ static void image_ilbm__decode(INT32 args)
 
   parse_bmhd(&bmhd, STR0(ITEM(arr)[2].u.string), ITEM(arr)[2].u.string->len);
 
+  chunky = arr->size > 7 && TYPEOF(ITEM(arr)[7]) == T_STRING &&
+    ITEM(arr)[7].u.string->size_shift == 0 &&
+    ITEM(arr)[7].u.string->len == 4 &&
+    !memcmp(ITEM(arr)[7].u.string->str, "PBM ", 4);
+
+  if(chunky) {
+    if(bmhd.nPlanes != 8)
+      Pike_error("Unsupported PBM depth %d\n", bmhd.nPlanes);
+    /* There are no planes, and hence no mask plane. */
+    if(bmhd.masking == mskHasMask)
+      bmhd.masking = mskNone;
+  } else if(bmhd.nPlanes > 32)
+    Pike_error("Unsupported number of ILBM planes %d\n", bmhd.nPlanes);
+
+  if(bmhd.compression > (chunky? cmpByteRun1 : cmpVertical))
+    Pike_error("Unsupported ILBM compression %d\n", bmhd.compression);
+
+  switch(bmhd.masking) {
+  case mskNone:
+  case mskHasMask:
+  case mskHasTransparentColor:
+    break;
+  case mskLasso:
+    Pike_error("Lasso masking not supported\n");
+  default:
+    Pike_error("Unsupported ILBM masking %d\n", bmhd.masking);
+  }
+
   push_static_text("image");
   push_int(bmhd.w);
   push_int(bmhd.h);
@@ -493,12 +810,16 @@ static void image_ilbm__decode(INT32 args)
     n++;
   }
 
-  if(TYPEOF(ITEM(arr)[4]) == T_STRING &&
+  /* The display modes only make sense for bitplanes. */
+  if(!chunky && TYPEOF(ITEM(arr)[4]) == T_STRING &&
      ITEM(arr)[4].u.string->size_shift == 0 &&
-     ITEM(arr)[4].u.string->len>=4) {
-    unsigned char *camgp = STR0(ITEM(arr)[4].u.string);
-    camg = (camgp[0]<<24)|(camgp[1]<<16)|(camgp[2]<<8)|camgp[3];
-  }
+     ITEM(arr)[4].u.string->len>=4)
+    camg = GET32(STR0(ITEM(arr)[4].u.string));
+  else if(!chunky && bmhd.nPlanes == 6 &&
+          TYPEOF(ITEM(arr)[3]) == T_STRING &&
+          ITEM(arr)[3].u.string->len <= 32*3)
+    /* Extra Half-Brite is the only mode with 32 colors and 6 planes. */
+    camg = CAMG_EHB;
 
   if((camg & CAMG_HAM)) {
     push_static_text("ham");
@@ -511,49 +832,85 @@ static void image_ilbm__decode(INT32 args)
     n++;
   }
 
+  ham = !!(camg & CAMG_HAM);
+  ehb = !ham && (camg & CAMG_EHB) && bmhd.nPlanes && bmhd.nPlanes <= 8;
+
+  if(ham)
+    mcol = bmhd.nPlanes>6? 64 : 16;
+  else if(bmhd.nPlanes >= 24)
+    mcol = 256;
+  else
+    mcol = 1<<(bmhd.nPlanes-ehb);
+
   if(TYPEOF(ITEM(arr)[3]) == T_STRING &&
-     ITEM(arr)[3].u.string->size_shift == 0) {
-    unsigned char *pal = STR0(ITEM(arr)[3].u.string);
-    INT32 col, mcol = 1<<bmhd.nPlanes;
-    ptrdiff_t ncol = ITEM(arr)[3].u.string->len/3;
-    if((camg & CAMG_HAM))
-      mcol = (bmhd.nPlanes>6? 64:16);
-    else if((camg & CAMG_EHB))
-      mcol >>= 1;
-    if(ncol>mcol)
-      ncol = mcol;
+     ITEM(arr)[3].u.string->size_shift == 0)
+    ncol = MINIMUM(ITEM(arr)[3].u.string->len/3, mcol);
+  if(!ncol)
+    ehb = 0;
+
+  pal.size = MAXIMUM(ncol, 256);
+  pal.half = ehb? mcol : 0;
+  pal.type = PAL_FIXED;
+  pal.colors = xcalloc(pal.size, sizeof(rgb_group));
+  SET_ONERROR(err, free, pal.colors);
+
+  if(ncol) {
+    unsigned char *s = STR0(ITEM(arr)[3].u.string);
+    for(col=0; col<ncol; col++, s+=3)
+      set_color(&pal, col, s[0], s[1], s[2]);
+    if(ehb)
+      ncol = mcol*2;
+
     push_static_text("palette");
+    check_stack(ncol+16);
     for(col=0; col<ncol; col++) {
-      push_int(*pal++);
-      push_int(*pal++);
-      push_int(*pal++);
+      push_int(pal.colors[col].r);
+      push_int(pal.colors[col].g);
+      push_int(pal.colors[col].b);
       f_aggregate(3);
     }
-    if((camg & CAMG_EHB) && !(camg & CAMG_HAM)) {
-      for(col=0; col<ncol; col++) {
-	struct svalue *old = ITEM(sp[-ncol].u.array);
-	push_int(old[0].u.integer>>1);
-	push_int(old[1].u.integer>>1);
-	push_int(old[2].u.integer>>1);
-	f_aggregate(3);
-      }
-      ncol <<= 1;
-    }
-    f_aggregate((INT32)ncol);
+    f_aggregate(ncol);
     push_object(clone_object(image_colortable_program,1));
-    ctable=get_storage(sp[-1].u.object,
-					       image_colortable_program);
     n++;
+  } else if(bmhd.nPlanes <= 8) {
+    /* No palette. */
+    for(col=0; col<mcol; col++) {
+      int v = mcol>1? col*255/(mcol-1) : 0;
+      set_color(&pal, col, v, v, v);
+    }
   }
 
-  parse_body(&bmhd, STR0(ITEM(arr)[5].u.string), ITEM(arr)[5].u.string->len,
-	     img, alpha, ctable, !!(camg & CAMG_HAM));
-
   f_aggregate_mapping(2*n);
+
+  body = STR0(ITEM(arr)[5].u.string);
+  blen = ITEM(arr)[5].u.string->len;
+
+  /* Two temporary values on the stack: */
+  if(bmhd.compression == cmpVertical) {
+    if(blen < 10 || memcmp(body, "VDAT", 4))
+      Pike_error("Missing VDAT chunk\n");
+    push_vertical_body(body, blen, ((bmhd.w+15)&~15)>>3,
+                       bmhd.nPlanes + (bmhd.masking == mskHasMask), bmhd.h);
+    body = STR0(sp[-1].u.string);
+    blen = sp[-1].u.string->len;
+  } else
+    push_int(0);
+
+  if(arr->size > 6 && TYPEOF(ITEM(arr)[6]) == T_MAPPING)
+    init_line_palette(&pal, ITEM(arr)[6].u.mapping, bmhd.h);
+  else
+    push_int(0);
+
+  parse_body(&bmhd, body, blen, img, alpha,
+             (ham || ncol || bmhd.nPlanes <= 8) && bmhd.nPlanes < 24?
+             &pal : NULL, ham, chunky);
+
+  pop_n_elems(2);
+  CALL_AND_UNSET_ONERROR(err);
+
   stack_swap();
   pop_stack();
 }
-
 
 /*! @decl object decode(string data)
  *! @decl object decode(mapping _decoded)
@@ -617,7 +974,8 @@ void img_ilbm_decode(INT32 args)
  *! @pre{
  *! normal options:
  *!     "alpha":image object
- *!         Use this image as mask
+ *!         Use this image as mask. It must have the same size as
+ *!         the image.
  *!         (Note: ILBM mask is boolean.
  *!          The values are calculated by (r+2g+b)/4>=128.)
  *!
@@ -714,7 +1072,7 @@ static void chunky2planar(INT32 *src, int w,
 }
 
 static struct pike_string *make_body(struct BMHD *bmhd,
-				     struct image *img, struct image *UNUSED(alpha),
+                                     struct image *img, struct image *alpha,
 				     struct neo_colortable *ctable)
 {
   unsigned int x, y;
@@ -723,6 +1081,7 @@ static struct pike_string *make_body(struct BMHD *bmhd,
   unsigned char *line = xcalloc(rbyt, eplanes);
   INT32 *cptr, *cline = alloca((rbyt<<3)*sizeof(INT32));
   rgb_group *src = img->img;
+  rgb_group *asrc = alpha? alpha->img : NULL;
   struct string_builder bldr;
   struct nct_dither dith;
   void (*ctfunc)(rgb_group *, unsigned INT32 *, int,
@@ -747,6 +1106,13 @@ static struct pike_string *make_body(struct BMHD *bmhd,
       }
     }
     chunky2planar(cline, bmhd->w, line, rbyt, bmhd->nPlanes);
+    if(bmhd->masking == mskHasMask) {
+      unsigned char *mask = line + bmhd->nPlanes*rbyt;
+      memset(mask, 0, rbyt);
+      for(x=0; x<bmhd->w; x++, asrc++)
+        if((asrc->r + 2*asrc->g + asrc->b)/4 >= 128)
+          mask[x>>3] |= 0x80 >> (x&7);
+    }
     if(bmhd->compression == cmpByteRun1)
       packByteRun1(line, rbyt, eplanes, &bldr);
     else
@@ -793,6 +1159,8 @@ static void image_ilbm_encode(INT32 args)
     Pike_error("Image.ILBM.encode: no image\n");
   if (alpha && !alpha->img)
     Pike_error("Image.ILBM.encode: no alpha image\n");
+  if (alpha && (alpha->xsize != img->xsize || alpha->ysize != img->ysize))
+    Pike_error("Image.ILBM.encode: alpha and image differ in size\n");
 
   if(ct && ct->type == NCT_NONE)
     ct = NULL;
@@ -807,7 +1175,7 @@ static void image_ilbm_encode(INT32 args)
   bmhd.h = img->ysize;
   bmhd.x = bmhd.y = 0;
   bmhd.nPlanes = bpp;
-  bmhd.masking = mskNone;
+  bmhd.masking = alpha? mskHasMask : mskNone;
   bmhd.compression = (img->xsize>32? cmpByteRun1:cmpNone);
   bmhd.pad1 = 0;
   bmhd.transparentColor = 0;
@@ -860,6 +1228,8 @@ void init_image_ilbm(void)
    ADD_FUNCTION("_decode",image_ilbm__decode,
 		tFunc(tOr(tStr,tArray),tMapping),0);
    ADD_FUNCTION("decode",img_ilbm_decode,tFunc(tOr(tStr,tArray),tObj),0);
+   ADD_FUNCTION("decode_header",image_ilbm_decode_header,
+                tFunc(tStr,tMapping),0);
    ADD_FUNCTION("encode",image_ilbm_encode,
 		tFunc(tObj tOr(tVoid,tMap(tStr,tMix)),tStr),0);
 }

@@ -159,9 +159,11 @@ void image_any__decode(INT32 args)
 
       case CHAR2('F','O'):
 	 /* ILBM (probably) */
-	 img_ilbm_decode(1);
-	 push_static_text("image/x-ilbm");
-	 goto simple_image;
+         image_ilbm__decode(1);
+         push_static_text("image/x-ilbm");
+         mapping_string_insert(sp[-2].u.mapping, literal_type_string, sp-1);
+         pop_stack();
+         return;
 
       case CHAR2('I','I'):	/* Little endian. */
       case CHAR2('M','M'):	/* Big endian. */
@@ -263,8 +265,8 @@ simple_image:
  *! @endmapping
  *!
  *! @note
- *!   Throws upon failure. This includes the formats ILBM, PCX, PNM, PSD
- *!   and RAS, for which header decoding isn't implemented.
+ *!   Throws upon failure. This includes the formats PCX, PNM, PSD and
+ *!   RAS, for which header decoding isn't implemented.
  */
 void image_any_decode_header(INT32 args)
 {
@@ -308,7 +310,9 @@ void image_any_decode_header(INT32 args)
 	 return;
 
       case CHAR2('F','O'):
-	 Pike_error("Image.ANY.decode: decoding of ILBM header unimplemented\n");
+         /* ILBM (probably) */
+         image_ilbm_decode_header(1);
+         return;
 
       case CHAR2('I','I'):	/* Little endian. */
       case CHAR2('M','M'):	/* Big endian. */
