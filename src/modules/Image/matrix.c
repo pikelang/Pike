@@ -1124,6 +1124,27 @@ void image_rotate_expand(INT32 args)
    img_rotate(args,1);
 }
 
+/*! @decl object translate(int|float x,int|float y)
+ *! @decl object translate_expand(int|float x,int|float y)
+ *!
+ *! Moves the image a fraction of a pixel to the right and down, by
+ *! mixing the colors of neighbouring pixels.
+ *!
+ *! The "expand" variant stretches the image border pixels rather than
+ *! filling with the current color.
+ *!
+ *! @param x
+ *! @param y
+ *!   The distance in pixels. Only the fractional part is used, so an
+ *!   integer has no effect.
+ *!
+ *! @returns
+ *!   the new image object. It is one pixel wider if @[x] has a
+ *!   fractional part, and one pixel higher if @[y] has one.
+ *!
+ *! @seealso
+ *!   @[copy], @[paste], @[skewx], @[skewy]
+  */
 void img_translate(INT32 args,int expand)
 {
    double xt = 0.0, yt = 0.0;
@@ -1134,6 +1155,9 @@ void img_translate(INT32 args,int expand)
 
    if (args<2)
      Pike_error("illegal number of arguments to image->translate()\n");
+
+   if (!THIS->img)
+     Pike_error("Called Image.Image object is not initialized\n");
 
    if (TYPEOF(sp[-args]) == T_FLOAT) xt=sp[-args].u.float_number;
    else if (TYPEOF(sp[-args]) == T_INT) xt=sp[-args].u.integer;
@@ -1150,11 +1174,14 @@ void img_translate(INT32 args,int expand)
    xt-=floor(xt);
    yt-=floor(yt);
 
+   /* There are no pixels to mix in an empty image. */
+   if (!THIS->xsize || !THIS->ysize) xt=yt=0.0;
+
    o=clone_object(image_program,0);
    img=(struct image*)o->storage;
 
    img->xsize=THIS->xsize+(xt!=0);
-   img->ysize=THIS->ysize+(xt!=0);
+   img->ysize=THIS->ysize+(yt!=0);
 
    if (!(img->img=malloc(sizeof(rgb_group)*img->xsize*img->ysize+RGB_VEC_PAD)))
    {
@@ -1174,65 +1201,61 @@ void img_translate(INT32 args,int expand)
       d=img->img;
       s=THIS->img;
 
-      for (y=0; y<img->ysize; y++)
+      for (y=0; y<THIS->ysize; y++)
       {
-	 x=THIS->xsize-1;
-	 if (!expand)
-	    d->r=ROUND(THIS->rgb.r*xt+s->r*xn),
-	    d->g=ROUND(THIS->rgb.g*xt+s->g*xn),
-	    d->b=ROUND(THIS->rgb.b*xt+s->b*xn);
-	 else
-	    d->r=s->r, d->g=s->g, d->b=s->b;
-	 d++; s++;
-	 while (x--)
-	 {
-	    d->r=ROUND(s->r*xn+s[1].r*xt),
-	    d->g=ROUND(s->g*xn+s[1].g*xt),
-	    d->b=ROUND(s->b*xn+s[1].b*xt);
-	    d++; s++;
-	 }
-	 if (!expand)
-	    d->r=ROUND(s->r*xn+THIS->rgb.r*xt),
-	    d->g=ROUND(s->g*xn+THIS->rgb.g*xt),
-	    d->b=ROUND(s->b*xn+THIS->rgb.b*xt);
-	 else
-	    d->r=s->r, d->g=s->g, d->b=s->b;
-	 d++;
+         x=THIS->xsize-1;
+         if (!expand)
+            d->r=ROUND(THIS->rgb.r*xt+s->r*xn),
+            d->g=ROUND(THIS->rgb.g*xt+s->g*xn),
+            d->b=ROUND(THIS->rgb.b*xt+s->b*xn);
+         else
+            *d=*s;
+         d++; s++;
+         while (x--)
+         {
+            d->r=ROUND(s[-1].r*xt+s->r*xn),
+            d->g=ROUND(s[-1].g*xt+s->g*xn),
+            d->b=ROUND(s[-1].b*xt+s->b*xn);
+            d++; s++;
+         }
+         if (!expand)
+            d->r=ROUND(s[-1].r*xt+THIS->rgb.r*xn),
+            d->g=ROUND(s[-1].g*xt+THIS->rgb.g*xn),
+            d->b=ROUND(s[-1].b*xt+THIS->rgb.b*xn);
+         else
+            *d=s[-1];
+         d++;
       }
    }
 
    if (yt)
    {
       double yn = 1.0 - yt;
-      int xsz=img->xsize;
+      ptrdiff_t xsz=img->xsize;
 
-      d=s=img->img;
-
+      /* This is done in place, so go from the bottom and up, to read
+       * each row before it's overwritten. */
       for (x=0; x<img->xsize; x++)
       {
-	 y=THIS->ysize-1;
-	 if (!expand)
-	    d->r=ROUND(THIS->rgb.r*yt+s->r*yn),
-	    d->g=ROUND(THIS->rgb.g*yt+s->g*yn),
-	    d->b=ROUND(THIS->rgb.b*yt+s->b*yn);
-	 else
-	    d->r=s->r, d->g=s->g, d->b=s->b;
-	 d+=xsz; s+=xsz;
-	 while (y--)
-	 {
-	    d->r=ROUND(s->r*yn+s[xsz].r*yt),
-	    d->g=ROUND(s->g*yn+s[xsz].g*yt),
-	    d->b=ROUND(s->b*yn+s[xsz].b*yt);
-	    d+=xsz; s+=xsz;
-	 }
-	 if (!expand)
-	    d->r=ROUND(s->r*yn+THIS->rgb.r*yt),
-	    d->g=ROUND(s->g*yn+THIS->rgb.g*yt),
-	    d->b=ROUND(s->b*yn+THIS->rgb.b*yt);
-	 else
-	    d->r=s->r, d->g=s->g, d->b=s->b;
-	 d-=xsz*(img->ysize-1)-1;
-	 s-=xsz*THIS->ysize-1;
+         d=img->img+xsz*THIS->ysize+x;
+         if (!expand)
+            d->r=ROUND(d[-xsz].r*yt+THIS->rgb.r*yn),
+            d->g=ROUND(d[-xsz].g*yt+THIS->rgb.g*yn),
+            d->b=ROUND(d[-xsz].b*yt+THIS->rgb.b*yn);
+         else
+            *d=d[-xsz];
+         d-=xsz;
+         for (y=THIS->ysize-1; y>0; y--)
+         {
+            d->r=ROUND(d[-xsz].r*yt+d->r*yn),
+            d->g=ROUND(d[-xsz].g*yt+d->g*yn),
+            d->b=ROUND(d[-xsz].b*yt+d->b*yn);
+            d-=xsz;
+         }
+         if (!expand)
+            d->r=ROUND(THIS->rgb.r*yt+d->r*yn),
+            d->g=ROUND(THIS->rgb.g*yt+d->g*yn),
+            d->b=ROUND(THIS->rgb.b*yt+d->b*yn);
       }
    }
 

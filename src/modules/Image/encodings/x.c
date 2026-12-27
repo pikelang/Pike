@@ -881,7 +881,8 @@ static void image_x_decode_truecolor(INT32 args)
 	    d->b=nct->u.flat.entries[s[bpos]].color.b;
 	    d++;
 
-	    if (n && (unsigned long)Bpp>=len)
+            /* Stop unless there is another complete pixel. */
+            if (len < 2*(size_t)Bpp)
 	       break;
 	    len-=Bpp;
 	    s+=Bpp;
@@ -894,7 +895,8 @@ static void image_x_decode_truecolor(INT32 args)
 	    d->b=s[bpos];
 	    d++;
 
-	    if (n && (unsigned long)Bpp>=len)
+            /* Stop unless there is another complete pixel. */
+            if (len < 2*(size_t)Bpp)
 	       break;
 	    len-=Bpp;
 	    s+=Bpp;
@@ -1114,7 +1116,7 @@ void image_x_decode_pseudocolor(INT32 args)
       free_object(ncto);
       push_object(o);
    }
-   else if (bpp<8)
+   else if (bpp>=0 && bpp<8)
    {
       struct object *o;
       struct image *img;
@@ -1196,13 +1198,30 @@ void image_x_convert_xy_to_z(INT32 args)
    }
    align = (b + 7)>>3;		/* Number of pad bytes per scan line. */
 
-   b = ((xsz>>3) + align) * ysz;
-   if (data->len + align < b) {
-      /* NB: No need for pad bytes for the last scan line. */
+   if (!xsz || !ysz || !bits) {
+      pop_n_elems(args);
+      push_empty_string();
+      return;
+   }
+
+   if (bits > 0xffff) {
+      Pike_error("Image.X.convert_xy_to_z: Invalid number of bitplanes.\n");
+   }
+
+   /* Every bitplane has ysz scan lines. Divide, since the product may
+    * overflow.
+    *
+    * NB: No need for pad bytes for the last scan line.
+    */
+   if ((size_t)(xsz>>3) + !!(xsz & 7) + align >
+       ((size_t)data->len + align) / ysz / bits) {
       Pike_error("Image.X.convert_xy_to_z: Insufficient bitplane data.\n");
    }
 
    bytes_per_pixel = (bits + 7)>>3;
+   if (xsz > (unsigned int)0x7fffffff / bytes_per_pixel / ysz) {
+      Pike_error("Image.X.convert_xy_to_z: Image too large.\n");
+   }
    bytes_per_line = xsz * bytes_per_pixel;
    res = begin_shared_string(ysz * bytes_per_line);
 

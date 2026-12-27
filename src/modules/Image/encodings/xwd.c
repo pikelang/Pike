@@ -136,6 +136,7 @@ void img_xwd__decode(INT32 args,int header_only,int skipcmap)
    struct xwd_header header;
 
    int n=0;
+   int cmap_fits;
 
    ONERROR uwp;
 
@@ -257,7 +258,9 @@ void img_xwd__decode(INT32 args,int header_only,int skipcmap)
       push_int(0);
    n++;
 
-   /* header.ncolors XWDColor structs */
+   /* header.ncolors XWDColor structs. Divide, since the size of them
+    * may overflow. */
+   cmap_fits = header.ncolors <= ((size_t)s->len-header.header_size)/12;
 
    /* NB: The cmap needs to be decoded if the image is to be decoded. */
    if (!skipcmap || !header_only ||
@@ -266,9 +269,11 @@ void img_xwd__decode(INT32 args,int header_only,int skipcmap)
    {
       if (header.ncolors) {
          push_static_text("colors");
-         if (s->len-header.header_size>=12*header.ncolors)
+         if (cmap_fits)
          {
             unsigned long i;
+
+            check_stack((ptrdiff_t)header.ncolors+10);
 
             if (skipcmap)
                push_int(0);
@@ -316,12 +321,14 @@ void img_xwd__decode(INT32 args,int header_only,int skipcmap)
       n++;
       push_static_text("image");
 
-      if ((size_t)s->len < (header.header_size+header.ncolors*12))
+      if (!cmap_fits)
 	 push_empty_string();
       else {
-	 push_string(make_shared_binary_string(
-	    s->str+(header.header_size+header.ncolors*12),
-	    s->len-(header.header_size+header.ncolors*12)));
+         size_t offset = (size_t)header.header_size +
+           (size_t)header.ncolors*12;
+
+         push_string(make_shared_binary_string(s->str+offset,
+                                               s->len-offset));
          if (header.pixmap_format == 1) {
             push_int(header.pixmap_width);
             push_int(header.pixmap_height);
