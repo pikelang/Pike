@@ -307,6 +307,14 @@ void do_tests()
   test_connection("HTTP/1.0", "not-keep-alive", "close");
   test_connection("HTTP/1.0", "keep-alive, close", "close");
 
+  // Several Connection headers are equivalent to a single list.
+  test_connection("HTTP/1.1", "close\r\nConnection: TE", "close");
+  test_connection("HTTP/1.1", "TE\r\nConnection: close", "close");
+  test_connection("HTTP/1.1", "TE\r\nConnection: foo", "keep-alive");
+  test_connection("HTTP/1.0", "keep-alive\r\nConnection: TE", "keep-alive");
+  test_connection("HTTP/1.0", "keep-alive\r\nConnection: TE\r\n"
+                  "Connection: close", "close");
+
   //
   // --- End tests
   //
