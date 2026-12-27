@@ -200,6 +200,15 @@ static void exit_font_struct(struct object *UNUSED(obj))
 
 /***************** internals ***********************************/
 
+/* The height of an image with the given number of lines. */
+static int font_text_height(struct font *this, int lines)
+{
+  if (lines < 2) return this->height;
+  return (int)(this->height+
+               ((double)this->height*(double)(lines-1)*
+                (double)this->yspacing_scale)+1);
+}
+
 static inline int char_space(struct font *this, INT32 c)
 {
   if(c==0x20)
@@ -594,12 +603,7 @@ void font_write(INT32 args)
    o = clone_object(image_program,0);
    img = ((struct image*)o->storage);
    img->xsize = maxwidth2;
-   if(args>1)
-     img->ysize = (int)(this->height+
-                        ((double)this->height*(double)(args-1)*
-                         (double)this->yspacing_scale)+1);
-   else
-     img->ysize = this->height;
+   img->ysize = font_text_height(this, args);
    img->rgb.r=img->rgb.g=img->rgb.b=255;
    img->img=malloc(img->xsize*img->ysize*sizeof(rgb_group)+RGB_VEC_PAD);
 
@@ -737,11 +741,11 @@ void font_height(INT32 args)
 
 void font_text_extents(INT32 args)
 {
-  INT32 xsize,i,maxwidth2,j;
+  INT32 xsize,i,maxwidth2,j,lines;
 
   if (!THIS) Pike_error("font->text_extents: no font loaded\n");
 
-  maxwidth2=0;
+  maxwidth2=1;
 
   if (args==0)
   {
@@ -767,6 +771,7 @@ void font_text_extents(INT32 args)
 	to_write0 = STR0(sp[j-args].u.string);
 	for (i = 0; i < to_write_len; i++)
 	{
+          if (to_write0[i] >= (INT32)THIS->chars) continue;
 	  if (xsize+char_width(THIS,to_write0[i]) > max)
 	    max=xsize+char_width(THIS,to_write0[i]);
 	  xsize += char_space(THIS,to_write0[i]);
@@ -777,6 +782,7 @@ void font_text_extents(INT32 args)
 	to_write1 = STR1(sp[j-args].u.string);
 	for (i = 0; i < to_write_len; i++)
 	{
+          if (to_write1[i] >= (INT32)THIS->chars) continue;
 	  if (xsize+char_width(THIS,to_write1[i]) > max)
 	    max=xsize+char_width(THIS,to_write1[i]);
 	  xsize += char_space(THIS,to_write1[i]);
@@ -787,6 +793,7 @@ void font_text_extents(INT32 args)
 	to_write2 = STR2(sp[j-args].u.string);
 	for (i = 0; i < to_write_len; i++)
 	{
+          if ((unsigned INT32)to_write2[i] >= THIS->chars) continue;
 	  if (xsize+char_width(THIS,to_write2[i]) > max)
 	    max=xsize+char_width(THIS,to_write2[i]);
 	  xsize += char_space(THIS,to_write2[i]);
@@ -797,9 +804,10 @@ void font_text_extents(INT32 args)
      if (max>maxwidth2) maxwidth2=max;
   }
 
+  lines = args;
   pop_n_elems(args);
   push_int(maxwidth2);
-  push_int64((INT64)(args * THIS->height * THIS->yspacing_scale));
+  push_int(font_text_height(THIS, lines));
   f_aggregate(2);
 }
 

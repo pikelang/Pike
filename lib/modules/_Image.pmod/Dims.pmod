@@ -29,16 +29,25 @@
 #define M_COM   0xFE		/* COMment */
 #define M_APP1  0xE1
 
-protected int(0..255) read_1_byte(Stdio.Stream f)
+// Returns -1 at the end of the file.
+protected int(-1..255) read_1_byte(Stdio.Stream f)
 {
-  return f->read(1)[0];
+  string s = f->read(1);
+  return sizeof(s||"") ? s[0] : -1;
 }
 
 protected int(0..65535) read_2_bytes(Stdio.Stream f)
 {
   int c;
-  sscanf( f->read(2), "%2c", c );
+  sscanf( f->read(2)||"", "%2c", c );
   return c;
+}
+
+// Reads len bytes with two integers. Returns 0 if they aren't there.
+protected array(int)|zero read_dims(Stdio.Stream f, int len, string fmt)
+{
+  array(int) res = array_sscanf(f->read(len)||"", fmt);
+  return sizeof(res) == 2 && res;
 }
 
 
@@ -54,8 +63,8 @@ protected int first_marker(Stdio.Stream f)
 {
   int c1, c2;
 
-  sscanf(f->read(2), "%c%c", c1, c2);
-  if (c1==0xFF||c2==M_SOI) return 1;
+  sscanf(f->read(2)||"", "%c%c", c1, c2);
+  if (c1==0xFF && c2==M_SOI) return 1;
   return 0;
 }
 
@@ -73,7 +82,7 @@ protected int next_marker(Stdio.Stream f)
 {
   // Find 0xFF byte; count and skip any non-FFs.
   int c = read_1_byte(f);
-  while (c != 0xFF)
+  while (c != 0xFF && c != -1)
     c = read_1_byte(f);
 
   // Get marker code byte, swallowing any duplicate FF bytes.  Extra FFs
@@ -120,7 +129,9 @@ protected mapping|zero get_JPEG_internal(Stdio.BlockFile f)
     case M_SOF14:		/* Differential progressive, arithmetic */
     case M_SOF15:		/* Differential lossless, arithmetic */
       int image_height, image_width;
-      sscanf(f->read(7), "%*3s%2c%2c", image_height, image_width);
+      if (sscanf(f->read(7)||"", "%*3s%2c%2c",
+                 image_height, image_width) != 3)
+        return 0;
       return ([ "width": image_width, "height": image_height, "exif": exif ]);
       break;
 
@@ -139,6 +150,9 @@ protected mapping|zero get_JPEG_internal(Stdio.BlockFile f)
       return 0;
 
     case M_EOI:			/* in case it's a tables-only JPEG stream */
+      return 0;
+
+    case -1:                    /* Truncated file. */
       return 0;
 
     default:			/* Anything else just gets skipped */
@@ -201,7 +215,7 @@ array(int)|zero get_GIF(Stdio.BlockFile f)
 {
   if(f->read(3)!="GIF") return 0;
   f->seek(3, Stdio.SEEK_CUR);
-  return array_sscanf(f->read(4), "%-2c%-2c");
+  return read_dims(f, 4, "%-2c%-2c");
 }
 
 //! Reads the dimensions from a PNG file and returns an array with
@@ -212,7 +226,7 @@ array(int)|zero get_PNG(Stdio.BlockFile f)
   if(f->read(6)!="\211PNG\r\n") return 0;
   f->seek(6, Stdio.SEEK_CUR);
   if(f->read(4)!="IHDR") return 0;
-  return array_sscanf(f->read(8), "%4c%4c");
+  return read_dims(f, 8, "%4c%4c");
 }
 
 //! Reads the dimensions from a TIFF file and returns an array with
@@ -244,7 +258,7 @@ array(int)|zero get_TIFF(Stdio.BlockFile f)
    return 0;
  }
 
- sscanf(f->read(2), bo2b, buf);
+ sscanf(f->read(2)||"", bo2b, buf);
  if(buf != 42)
  {
    /* Wrong magic number */
@@ -252,33 +266,40 @@ array(int)|zero get_TIFF(Stdio.BlockFile f)
  }
 
  /* offset to first IFD */
- sscanf(f->read(4), bo4b, buf);
+ if(sscanf(f->read(4)||"", bo4b, buf) != 1)
+   return 0;
  f->seek(buf);
 
  /* number of entries */
- sscanf(f->read(2), bo2b, entries);
+ sscanf(f->read(2)||"", bo2b, entries);
 
  for(int i = 0; i < entries; i++)
  {
-   sscanf(f->read(2), bo2b, int tag);
+   int tag, count;
+   if(sscanf(f->read(2)||"", bo2b, tag) != 1)
+     return 0;
    if(tag == 256 || tag == 257)
    {
-     sscanf(f->read(2), bo2b, buf);
+     if(sscanf(f->read(2)||"", bo2b, buf) != 1)
+       return 0;
      /* Count value must be one(1) */
-     sscanf(f->read(4), bo4b, int count);
+     if(sscanf(f->read(4)||"", bo4b, count) != 1)
+       return 0;
      if(count == 1)
      {
        if(buf == 3)
        {
 	 /* Type short */
-	 sscanf(f->read(2), bo2b, buf);
+         if(sscanf(f->read(2)||"", bo2b, buf) != 1)
+           return 0;
 	 /* Skip to the end of the entry */
          f->seek(2, Stdio.SEEK_CUR);
        }
        else if(buf == 4)
        {
 	 /* Type long */
-	 sscanf(f->read(4), bo4b, buf);
+         if(sscanf(f->read(4)||"", bo4b, buf) != 1)
+           return 0;
        }
        else
        {
@@ -331,7 +352,8 @@ array(int)|zero get_PSD(Stdio.BlockFile f)
   f->read(8);
 
   //  4 bytes height, 4 bytes width (big-endian)
-  return reverse(array_sscanf(f->read(8), "%4c%4c"));
+  array(int) dims = read_dims(f, 8, "%4c%4c");
+  return dims && reverse(dims);
 }
 
 //! Reads the dimensions from a WebP file and returns an array with
@@ -351,7 +373,8 @@ array(int)|zero get_WebP(Stdio.BlockFile f)
     if(f->read(3)!="\x9d\x01\x2a") return 0;
     // Ignore the scaling factor, as it is upscaling and not actual
     // image information.
-    return array_sscanf(f->read(4), "%-2c%-2c")[*] & 0x3fff;
+    array(int) dims = read_dims(f, 4, "%-2c%-2c");
+    return dims && (dims[*] & 0x3fff);
     break;
   case "VP8L":
     /* Lossless coding */
@@ -359,6 +382,7 @@ array(int)|zero get_WebP(Stdio.BlockFile f)
     if( f->read(1) != "/" ) return 0;
 
     string data = f->read(4);
+    if( sizeof(data||"") != 4 ) return 0;
     int width = (data[0] | (data[1] & 0x3f)<<8) + 1;
     int height = (data[1]>>6 | data[2]<<2 | (data[3] & 0x0f)<<10) + 1;
     return ({ width, height });
@@ -367,7 +391,8 @@ array(int)|zero get_WebP(Stdio.BlockFile f)
     /* Extended VP8 */
     f->read(4);
     f->read(4); // flags and reserved
-    return array_sscanf(f->read(6), "%-3c%-3c")[*]+1;
+    array(int) size = read_dims(f, 6, "%-3c%-3c");
+    return size && (size[*]+1);
     break;
   }
   return 0;
@@ -400,14 +425,18 @@ array(int|string)|zero get(string|Stdio.BlockFile file, int(0..1)|void exif) {
   {
   case "GI":
     if( (< "F87a", "F89a" >)[file->read(4)] )
-      return array_sscanf(file->read(4), "%-2c%-2c") + ({ "gif" });
+    {
+      ret = read_dims(file, 4, "%-2c%-2c");
+      if(ret) return ret + ({ "gif" });
+    }
     break;
 
   case "\x89P":
     if(file->read(4)=="NG\r\n")
     {
       file->read(6+4); // offset+IHDR
-      return array_sscanf(file->read(8), "%4c%4c") + ({ "png" });
+      ret = read_dims(file, 8, "%4c%4c");
+      if(ret) return ret + ({ "png" });
     }
     break;
 
@@ -421,7 +450,8 @@ array(int|string)|zero get(string|Stdio.BlockFile file, int(0..1)|void exif) {
       //  2 bytes channel count
       file->read(6+2);
       //  4 bytes height, 4 bytes width (big-endian)
-      return reverse(array_sscanf(file->read(8), "%4c%4c")) + ({ "psd" });
+      ret = read_dims(file, 8, "%4c%4c");
+      if(ret) return reverse(ret) + ({ "psd" });
     }
     break;
 

@@ -16,6 +16,7 @@ protected constant fmts = ([
   "image/x-tim" : "TIM",
   "image/x-xwd" : "XWD",
   "image/x-pcx" : "PCX",
+  "image/x-neo" : "NEO",
   "application/x-photoshop" : "PSD",
 ]);
 
@@ -259,9 +260,13 @@ string read_file(string file)
   {
     object f = Stdio.File();
     object p=f->pipe(Stdio.PROP_IPC);
-    Process.create_process(({dcc,"-c","-d",file}),(["stdout":p]));
+    object proc =
+      Process.create_process(({dcc,"-c","-d",file}),(["stdout":p]));
     destruct( p );
-    return f->read();
+    string data = f->read();
+    if( proc->wait() && !sizeof( data||"" ) )
+      return 0;
+    return data;
   }
   return Stdio.read_file( file );
 }
@@ -373,9 +378,11 @@ Image.Layer filled_circle_layer(int xd,int|Image.Color.Color ...args)
 	 break;
       case 2:
 	 [yd,c]=args;
+         break;
       case 1:
 	 if (objectp(args[0])) c=args[0];
 	 else yd=args[0],c=Image.Color.white;
+         break;
       default:
 	 c=Image.Color.white;
    }
