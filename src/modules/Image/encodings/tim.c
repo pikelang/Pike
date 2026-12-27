@@ -46,26 +46,31 @@ extern struct program *image_program;
  *   https://jackrobinson.co.nz/blog/tim-image-parsing/
  */
 
-/*
-**! method object decode(string data)
-**! method object decode_alpha(string data)
-**! method mapping decode_header(string data)
-**! method mapping _decode(string data)
-**!	decodes a TIM image
-**!
-**!	The <ref>decode_header</ref> and <ref>_decode</ref>
-**!	has these elements:
-**!
-**!	<pre>
-**!        "image":object            - image object    \- not decode_header
-**!	   "alpha":object            - decoded alpha   /
-**!
-**!	   "type":"image/x-tim"      - image type
-**!	   "xsize":int               - horisontal size in pixels
-**!	   "ysize":int               - vertical size in pixels
-**!	   "attr":int		     - texture attributes
-**!	</pre>
-*/
+/*! @decl object decode(string data)
+ *! @decl object decode_alpha(string data)
+ *! @decl mapping decode_header(string data)
+ *! @decl mapping _decode(string data)
+ *!
+ *! decodes a TIM image
+ *!
+ *! The @[decode_header] and @[_decode]
+ *! has these elements:
+ *!
+ *! @pre{
+ *!    "image":object            - image object    \- not decode_header
+ *!    "alpha":object            - decoded alpha   /
+ *!
+ *!    "type":"image/x-tim"      - image type
+ *!    "xsize":int               - horizontal size in pixels
+ *!    "ysize":int               - vertical size in pixels
+ *!    "attr":int                - texture attributes
+ *! @}
+ *!
+ *! The alpha is black for transparent pixels, white for opaque pixels
+ *! and @expr{0x7f@} grey for pixels that are semi transparent when
+ *! they are drawn with semi transparency. Images with 24 bit color
+ *! have no alpha.
+ */
 
 #define MODE_CLUT4              0
 #define MODE_CLUT8              1
@@ -77,7 +82,8 @@ extern struct program *image_program;
 
 static void tim_decode_rect(INT32 attr, unsigned char *src, rgb_group *dst,
 			    unsigned char *clut, int clutlength,
-                            unsigned int h, unsigned int w)
+                            unsigned int h, unsigned int w,
+                            unsigned int linelen)
 {
   INT32 cnt = h * w;
   switch(attr&7) {
@@ -93,20 +99,16 @@ static void tim_decode_rect(INT32 attr, unsigned char *src, rgb_group *dst,
      break;
    case MODE_DC24:
      {
-       INT32 remaining = 0;
-       /* Convert width to scanline bytes including pad. */
-       w = w*3 + (w & 1);
-       while(cnt--) {
-         if (remaining < 3) {
-           /* Skip the end of scanline pad byte. */
-           src += remaining;
-           remaining = w;
+       unsigned int x;
+       while(h--) {
+         unsigned char *line = src;
+         for(x=0; x<w; x++) {
+           dst->r = *line++;
+           dst->g = *line++;
+           dst->b = *line++;
+           dst++;
          }
-         dst->r = *src++;
-         dst->g = *src++;
-         dst->b = *src++;
-         dst++;
-         remaining -= 3;
+         src += linelen;
        }
      }
      break;
@@ -154,16 +156,18 @@ static void tim_decode_rect(INT32 attr, unsigned char *src, rgb_group *dst,
   }
 }
 
-/* NB: a is the high byte of the 16bit color below. */
-#define ALPHA(a) if(!a)               /* Transparent */           \
-	           dst->b = dst->g = dst->r = 0;                  \
-                 else if(!(a&0x80))  /* Not transparent */        \
-	           dst->b = dst->g = dst->r = 0xff;               \
-                 else if(!(a&0x7f))  /* Non-transparent black */  \
-	           dst->b = dst->g = dst->r = 0xff;               \
-                 else                /* Semi transparent */       \
-	           dst->b = dst->g = dst->r = 0x7f
+/* p is the 16 bit color. The high bit is the semi transparency flag. */
+static void set_alpha(rgb_group *dst, unsigned int p)
+{
+  if(!p)                                  /* Transparent */
+    dst->r = dst->g = dst->b = 0;
+  else if((p&0x8000) && (p&0x7fff))       /* Semi transparent */
+    dst->r = dst->g = dst->b = 0x7f;
+  else                                    /* Opaque, including 0x8000, black */
+    dst->r = dst->g = dst->b = 0xff;
+}
 
+#define CLUT_COLOR(i) (clut[(i)*2]|(clut[(i)*2+1]<<8))
 
 static void tim_decode_alpha_rect(INT32 attr, unsigned char *src,
 				  rgb_group *dst, unsigned char *clut,
@@ -178,7 +182,7 @@ static void tim_decode_alpha_rect(INT32 attr, unsigned char *src,
   switch(attr&7) {
    case MODE_DC15:
      while(cnt--) {
-       ALPHA(src[1]);
+       set_alpha(dst, src[0]|(src[1]<<8));
        src+=2;
        dst++;
      }
@@ -186,16 +190,16 @@ static void tim_decode_alpha_rect(INT32 attr, unsigned char *src,
    case MODE_CLUT4:
      cnt = cnt/2;
      while(cnt--) {
-       ALPHA( clut[(src[0]&0xf)*2] );
+       set_alpha(dst, CLUT_COLOR(src[0]&0xf));
        dst++;
-       ALPHA( clut[(src[0]>>4)*2] );
+       set_alpha(dst, CLUT_COLOR(src[0]>>4));
        src++;
        dst++;
      }
      break;
    case MODE_CLUT8:
      while(cnt--) {
-       ALPHA( clut[(src[0])*2] );
+       set_alpha(dst, CLUT_COLOR(src[0]));
        src++;
        dst++;
      }
@@ -206,15 +210,14 @@ static void tim_decode_alpha_rect(INT32 attr, unsigned char *src,
 void img_tim_decode(INT32 args, int header_only)
 {
   struct pike_string *str;
-  unsigned char *s, *clut;
-  int n=0, hasalpha=0, bitpp=0, bsize=0;
+  unsigned char *s, *clut = NULL;
+  int n=0, hasalpha=0, bsize=0, clutlength=0;
   ptrdiff_t len;
   INT32 attr;
-  unsigned int h=0, w=0;
+  unsigned int h=0, w=0, linelen;
 
   get_all_args(NULL, args, "%n", &str);
-  clut=s=(unsigned char *)str->str;
-  clut+=20;
+  s=(unsigned char *)str->str;
   len = str->len;
   pop_n_elems(args-1);
 
@@ -229,9 +232,9 @@ void img_tim_decode(INT32 args, int header_only)
   push_static_text("image/x-tim");
   n++;
 
-  attr = s[0]|(s[1]<<8)|(s[2]<<16)|(s[3]<<24);
-  if(attr&0xfffffff0)
-    Pike_error("unknown flags in TIM texture\n");
+  /* The other bits should be zero, but there are files where they
+   * aren't. */
+  attr = s[0]&0xf;
 
   s += 4; len -= 4;
 
@@ -241,19 +244,27 @@ void img_tim_decode(INT32 args, int header_only)
 
   if(attr&FLAG_CLUT) {
     bsize = s[0]|(s[1]<<8)|(s[2]<<16)|(s[3]<<24);
-    if (bsize > len || bsize < 0)
+    /* The size includes the 12 bytes of header. */
+    if (bsize > len || bsize < 12)
       Pike_error("Malformed TIM.\n");
+    clut = s + 12;
+    clutlength = bsize - 12;
 #ifdef TIM_DEBUG
     fprintf(stderr, "bsize: %d\n", bsize);
 #endif
     s += bsize; len -= bsize;
   }
 
-  /* FIXME: Unknown what this comes from */
+  if (len < 12)
+    Pike_error("Malformed TIM.\n");
+
+  /* The size of the image data, including the 12 bytes of header. It
+   * is wrong in some files, so it isn't used as the size. */
+  bsize = s[0]|(s[1]<<8)|(s[2]<<16)|(s[3]<<24);
   s += 4; len -= 4;
 
-  if (len < 8)
-    Pike_error("Malformed TIM.\n");
+  /* The width is in units of 16 bits in all modes. */
+  linelen = (s[4]|(s[5]<<8))*2;
 
   switch(attr&7) {
    case MODE_DC15:
@@ -265,7 +276,6 @@ void img_tim_decode(INT32 args, int header_only)
      w = s[0]|(s[1]<<8);
      h = s[2]|(s[3]<<8);
      s += 4; len -= 4;
-     bitpp = 16;
      hasalpha = 1;
      break;
    case MODE_DC24:
@@ -276,7 +286,11 @@ void img_tim_decode(INT32 args, int header_only)
      w = s[0]|(s[1]<<8);
      h = s[2]|(s[3]<<8);
      s += 4; len -= 4;
-     bitpp = 24;
+     if (h && (INT64)bsize == (INT64)(w*3 + (w&1))*h + 12) {
+       /* Written by an old version of Pike, with the width in pixels. */
+       linelen = w*3 + (w&1);
+     } else
+       w = linelen/3;
      hasalpha = 0;
      break;
    case MODE_CLUT4:
@@ -292,7 +306,6 @@ void img_tim_decode(INT32 args, int header_only)
      w = (s[0]|(s[1]<<8))*4;
      h = s[2]|(s[3]<<8);
      s += 4; len -= 4;
-     bitpp = 4;
      hasalpha = 1;
      break;
    case MODE_CLUT8:
@@ -307,7 +320,6 @@ void img_tim_decode(INT32 args, int header_only)
      w = (s[0]|(s[1]<<8))*2;
      h = s[2]|(s[3]<<8);
      s += 4; len -= 4;
-     bitpp = 8;
      hasalpha = 1;
      break;
    case MODE_MIXED:
@@ -333,19 +345,15 @@ void img_tim_decode(INT32 args, int header_only)
   if(!header_only) {
     struct object *o;
     struct image *img;
-    INT32 bytes_needed = 0;
+    INT32 pixels = 0;
+    INT64 bytes_needed = (INT64)linelen * h;
 
-    if ((INT32)h < 0 || (INT32)w < 0
-        || DO_INT32_MUL_OVERFLOW(h, w, &bytes_needed)
-        || DO_INT32_MUL_OVERFLOW(bytes_needed, bitpp, &bytes_needed))
-    {
+    if (DO_INT32_MUL_OVERFLOW(h, w, &pixels))
       Pike_error("TIM Image too large.\n");
-    }
-
-    bytes_needed >>= 3;	/* Adjust unit from bits to bytes. */
 
     if(len < bytes_needed)
-      Pike_error("short pixel data (%ld < %d)\n", (long)len, bytes_needed);
+      Pike_error("short pixel data (%ld < %ld)\n",
+                 (long)len, (long)bytes_needed);
 
     push_static_text("image");
     push_int(w);
@@ -355,7 +363,7 @@ void img_tim_decode(INT32 args, int header_only)
     push_object(o);
     n++;
 
-    tim_decode_rect(attr, s, img->img, clut, bsize, h, w);
+    tim_decode_rect(attr, s, img->img, clut, clutlength, h, w, linelen);
 
     if(hasalpha) {
       push_static_text("alpha");
@@ -408,7 +416,7 @@ static void image_tim_f_encode(INT32 args)
   struct pike_string *res = NULL;
   p_wchar0 *pos;
   int encoding = MODE_DC15;
-  size_t image_size = 0;
+  size_t image_size = 0, width;
 
   if (!args) {
      SIMPLE_WRONG_NUM_ARGS_ERROR("encode", 1);
@@ -436,22 +444,31 @@ static void image_tim_f_encode(INT32 args)
     encoding = Pike_sp[1-args].u.integer;
   }
 
+  /* The width in the header is in units of 16 bits. */
+  width = img->xsize;
+  if (encoding == MODE_DC24) {
+    width = (width*3 + 1)/2;
+    if (width > 0xffff)
+      PIKE_ERROR("encode", "Invalid dimensions.\n", Pike_sp, args);
+  }
+
   if (encoding == MODE_DC24) {
     /* 12 bytes of header.
      * 3 bytes per pixel
      * 1 byte padding per line if the width is odd.
      */
-    image_size = (img->xsize * 3 + (img->xsize & 1)) * img->ysize + 12;
+    image_size = width * 2 * img->ysize + 12;
   } else {
     /* MODE_DC15
      *
      * 12 bytes of header.
      * 2 bytes per pixel
      */
-    image_size = img->xsize * 2 * img->ysize + 12;
+    image_size = width * 2 * img->ysize + 12;
   }
 
-  res = begin_shared_string(image_size + 16);
+  /* 8 bytes of file header. */
+  res = begin_shared_string(image_size + 8);
   pos = STR0(res);
 
   *pos++ = 0x10;
@@ -478,9 +495,8 @@ static void image_tim_f_encode(INT32 args)
   *pos++ = 0x00;
 
   /* Texture width (16bit). */
-  x = (size_t)img->xsize;
-  *pos++ = x & 0xff;
-  *pos++ = (x>>8) & 0xff;
+  *pos++ = width & 0xff;
+  *pos++ = (width>>8) & 0xff;
 
   /* Texture height (16bit). */
   y = (size_t)img->ysize;

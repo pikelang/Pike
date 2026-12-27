@@ -1156,7 +1156,7 @@ define(test_image_any,[[
   ]])
 ]])
 
-; Missing tests for XCF, PSD, TIM, XWD
+; Missing tests for XCF, PSD, XWD
 test_image_any(PNM)
 test_image_any(JPEG)
 test_image_any(PNG)
@@ -1166,6 +1166,7 @@ test_image_any(BMP)
 test_image_any(RAS)
 test_image_any(PVR)
 test_image_any(PCX)
+test_image_any(TIM)
 
 define(test_layer_mode,[[
 test_any_equal([[
@@ -1690,6 +1691,86 @@ test_encoding(TIM,[[
   }
 ]],[[,2]])
 test_encoding(TIM,,[[,3]])
+
+dnl TIM. The data is in hexadecimal.
+
+test_do([[
+  add_constant("tim", lambda(int attr, string data) {
+    return "\x10\0\0\0" + sprintf("%-4c", attr) +
+      String.hex2string(data - " ");
+  });
+]])
+
+dnl test_tim(attr, data, function, pixels)
+define(test_tim,[[
+  test_eq( String.string2hex((string)Image.TIM.$3(tim($1, $2))),
+           $4 - " " )
+]])
+
+dnl The colors 0000, 8000, 0010, 03e0 and 801f in all modes. The first is
+dnl transparent, and the last semi transparent.
+define(tim_colors, "000000 000000 840000 00ff00 ff0000")
+define(tim_alpha, "000000 ffffff ffffff ffffff 7f7f7f")
+define(tim_clut, "16000000 00000000 0500 0100 0000 0080 1000 e003 1f80")
+test_tim(2, "16000000 00000000 0500 0100 0000 0080 1000 e003 1f80",
+         decode, tim_colors)
+test_tim(2, "16000000 00000000 0500 0100 0000 0080 1000 e003 1f80",
+         decode_alpha, tim_alpha)
+test_tim(8, tim_clut + "0e000000 00000000 0100 0200 1032 0404",
+         decode, "000000 000000 840000 00ff00 ff0000 000000 ff0000 000000")
+test_tim(8, tim_clut + "0e000000 00000000 0100 0200 1032 0404",
+         decode_alpha, "000000 ffffff ffffff ffffff 7f7f7f 000000 7f7f7f 000000")
+test_tim(9, tim_clut + "12000000 00000000 0300 0100 0001 0203 0400",
+         decode, tim_colors + "000000")
+test_tim(9, tim_clut + "12000000 00000000 0300 0100 0001 0203 0400",
+         decode_alpha, tim_alpha + "000000")
+
+dnl Colors outside the palette.
+test_eval_error(
+  Image.TIM.decode(tim(8, tim_clut + "0e000000 00000000 0100 0100 5000")) )
+test_eval_error(
+  Image.TIM.decode(tim(9, tim_clut + "0e000000 00000000 0100 0100 0005")) )
+test_eval_error( Image.TIM.decode(tim(8, "00000000 00000000 0100 0100 0000")) )
+test_eval_error( Image.TIM.decode(tim(0, "0e000000 00000000 0100 0100 0000")) )
+
+dnl 24 bits. The width in the header is in units of 16 bits.
+test_tim(3, "18000000 00000000 0300 0200 010203 040506 070809 0a0b0c",
+         decode, "010203 040506 070809 0a0b0c")
+test_tim(3, "1c000000 00000000 0200 0200 010203 ff 040506 ff",
+         decode, "010203 040506")
+test_equal( Image.TIM.decode_header(tim(3, "0c840300 00000000 e001 f000")),
+            ([ "type":"image/x-tim", "attr":3, "xsize":320, "ysize":240 ]) )
+test_false( has_index(Image.TIM._decode(tim(3, "0c000000 00000000 0000 0000")),
+                      "alpha") )
+test_eval_error(
+  Image.TIM.decode(tim(3, "18000000 00000000 0300 0200 010203 040506 070809")) )
+dnl Written by old versions of Pike, with the width in pixels.
+test_tim(3, "14000000 00000000 0100 0200 010203 00 040506 00",
+         decode, "010203 040506")
+test_tim(3, "12000000 00000000 0200 0100 010203 040506",
+         decode, "010203 040506")
+
+dnl Other bits in the flags are ignored.
+test_tim(0x28f602, "0e000000 00000000 0100 0100 1f00", decode, "ff0000")
+test_eq( Image.TIM.decode_header(tim(0x28f602,
+           "0e000000 00000000 0100 0100 1f00"))->attr, 2 )
+
+test_eq( Image.TIM.encode(Image.Image(1, 2, 1, 2, 3), 3),
+         tim(3, "14000000 00000000 0200 0200 01020300 01020300") )
+test_eq( Image.TIM.encode(Image.Image(2, 1, 1, 2, 3), 3),
+         tim(3, "12000000 00000000 0300 0100 010203 010203") )
+test_any([[
+  for(int w = 1; w < 9; w++) {
+    Image.Image img = Image.Image(w, 3)->test(w);
+    if(Image.TIM.decode(Image.TIM.encode(img, 3)) != img) return w;
+  }
+  return 0;
+]], 0)
+test_eq( Image.TIM.decode(Image.TIM.encode(Image.Image(43690, 1), 3))->xsize(),
+         43690 )
+test_eval_error( Image.TIM.encode(Image.Image(43691, 1), 3) )
+
+test_do( add_constant("tim") )
 test_encoding(WBMP,[[
   object c=Image.Colortable(({Image.Color.white,Image.Color.black}));
   img=c*img;
