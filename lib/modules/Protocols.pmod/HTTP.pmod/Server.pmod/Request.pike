@@ -513,10 +513,11 @@ protected int parse_variables()
     return 0;
   }
 
-  if ( request_headers->expect )
+  // RFC 9110 10.1.1: Expect must be ignored in HTTP/1.0 requests.
+  if ( request_headers->expect && protocol == "HTTP/1.1" )
   {
     if ( lower_case(request_headers->expect) == "100-continue" )
-	my_fd->write(protocol + " 100 Continue\r\n\r\n");
+      my_fd->write("HTTP/1.1 100 Continue\r\n\r\n");
   }
 
   if( request_headers["transfer-encoding"] &&
