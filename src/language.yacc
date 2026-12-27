@@ -200,6 +200,7 @@ static void compiler_add_generic(struct pike_string *name,
                                  struct pike_type *default_type);
 static void compiler_define_implicit___create__(void);
 static void compiler_end_class(int has___create__, int parent_constant_id);
+static node *mk_assoc_pair(node *key, node *value);
 static int compiler_declare_prototype(int modifiers,
                                       struct pike_string *identifier,
                                       int num_args, int num_create_args,
@@ -3525,7 +3526,7 @@ m_expr_list2: assoc_pair { $$ = reverse_arg_list($1); }
 
 assoc_pair:  assignment_expr expected_colon assignment_expr
   {
-    $$=mkarglist($1,$3);
+    $$ = mk_assoc_pair($1, $3);
   }
   | assignment_expr expected_colon error { free_node($1); $$=0; }
   ;
@@ -5413,6 +5414,17 @@ static void compiler_end_class(int has___create__, int parent_constant_id)
     /* Make sure code in this class is aware that something went wrong. */
     Pike_compiler->num_parse_error = 1;
   }
+}
+
+/* Make the two argument list cells for an entry in a mapping literal.
+ * NB: key and value are NULL if they had compilation errors. They are
+ *     replaced here, as m_expr_list2 needs both of the cells.
+ */
+static node *mk_assoc_pair(node *key, node *value)
+{
+  if (!key) key = mkintnode(0);
+  if (!value) value = mkintnode(0);
+  return mknode(F_ARG_LIST, key, mknode(F_ARG_LIST, value, NULL));
 }
 
 static int compiler_declare_prototype(int modifiers,

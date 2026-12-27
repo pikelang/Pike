@@ -1617,6 +1617,17 @@ test_any_equal([[
   return ({seen, result});
 ]], ({({1, 2, 3, 4, 5, 6}), ([1:2, 3:4, 5:6])}))
 
+dnl Errors in any part of a mapping entry must not crash the compiler.
+test_compile_error([[ mapping m = ([ undefined_id:1, 2:3 ]); ]])
+test_compile_error([[ mapping m = ([ 1:undefined_id, 2:3 ]); ]])
+test_compile_error([[ mapping m = ([ 1:2, undefined_id:3 ]); ]])
+test_compile_error([[ mapping m = ([ 1:2, 3:undefined_id ]); ]])
+test_compile_error([[ mapping m = ([ 1:2, 3:undefined_id, 4:5 ]); ]])
+test_compile_error([[ mapping m = ([ 1:2, 3:undefined_id + 1, 4:5 ]); ]])
+test_compile_error([[
+  mapping m = ([ 1:undefined_id, undefined_id:undefined_id, 4:5 ]);
+]])
+
 dnl Repeated keys retain the last value after flattening.
 test_any_equal([[
   string key(string s) { return s; }
