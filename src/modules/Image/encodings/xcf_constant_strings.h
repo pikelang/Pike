@@ -16,3 +16,5 @@ STRING(properties);
 STRING(tiles);
 STRING(type);
 STRING(width);
+STRING(version);
+STRING(precision);

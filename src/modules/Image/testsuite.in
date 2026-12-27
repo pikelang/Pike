@@ -1156,7 +1156,6 @@ define(test_image_any,[[
   ]])
 ]])
 
-; Missing tests for XCF, XWD
 test_image_any(PNM)
 test_image_any(JPEG)
 test_image_any(PNG)
@@ -2099,7 +2098,396 @@ cond_resolv(Image.XCF.decode, [[
                 "xsize": 67,
                 "ysize": 17,
              ]))
+  test_eq(Image.XCF.decode(TestImage)->xsize(), 67)
   test_do([[ add_constant("TestImage"); ]])
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl Makes XCF files. The data is in hexadecimal, and is one tile.
+  test_do([[
+    add_constant("xcf_x", lambda(string s) {
+      return String.hex2string(s - " ");
+    });
+  ]])
+  test_do([[
+    // Properties are ({ type, data }).
+    add_constant("xcf_props", lambda(array|zero props) {
+      string s = "";
+      foreach(props || ({}), [int type, string data])
+        s += sprintf("%4c%4H", type, data);
+      return s + "\0"*8;
+    });
+  ]])
+  test_do([[
+    // The pixels of a layer or a mask, at the position pos.
+    add_constant("xcf_pixels", lambda(int v, int pos, int w, int h, int bpp,
+                                      array(string) tiles) {
+      string ptr = v > 10? "%8c" : "%4c";
+      int size = v > 10? 8 : 4;
+      int level = pos + 12 + size*2;
+      int data = level + 8 + size*(sizeof(tiles)+1);
+      string s = sprintf("%4c%4c%4c"+ptr+ptr+"%4c%4c", w, h, bpp, level, 0,
+                         w, h);
+      foreach(tiles, string t) {
+        s += sprintf(ptr, data);
+        data += sizeof(t);
+      }
+      return s + sprintf(ptr, 0) + tiles*"";
+    });
+  ]])
+  test_do([[
+    // hdr is ({ version, type, precision, compression, width, height }).
+    // Layers are ({ width, height, type, bpp, data, properties, mask }),
+    // with the topmost first.
+    add_constant("xcf", lambda(array hdr, array|zero props, array layers) {
+      [int v, int type, int prec, int comp, int w, int h] = hdr;
+      string ptr = v > 10? "%8c" : "%4c";
+      int size = v > 10? 8 : 4;
+      string s = (v? sprintf("gimp xcf v%03d\0", v) : "gimp xcf file\0") +
+        sprintf("%4c%4c%4c", w, h, type) + (v > 3? sprintf("%4c", prec) : "")+
+        xcf_props(({ ({ 17, sprintf("%c", comp) }) }) + (props || ({})));
+      int pos = sizeof(s) + size*(sizeof(layers) + 2);
+      string data = "";
+      foreach(layers, array l) {
+        l += ({ 0 })*7;
+        s += sprintf(ptr, pos);
+        string d = sprintf("%4c%4c%4c%4cL\0", l[0], l[1], l[2], 2) +
+          xcf_props(l[5]);
+        int start = pos + sizeof(d) + size*3;
+        string img = xcf_pixels(v, start, l[0], l[1], l[3],
+                                map(Array.arrayify(l[4]), xcf_x)), mask = "";
+        int mpos;
+        if(l[6]) {
+          mpos = start + sizeof(img);
+          mask = sprintf("%4c%4c%4cM\0", l[0], l[1], 2) + "\0"*8;
+          mask += sprintf(ptr, mpos + sizeof(mask) + size);
+          mask += xcf_pixels(v, mpos + sizeof(mask), l[0], l[1],
+                             sizeof(xcf_x(l[6]))/(l[0]*l[1]),
+                             ({ xcf_x(l[6]) }));
+        }
+        d += sprintf(ptr+ptr+ptr, start, mpos, 0) + img + mask;
+        data += d;
+        pos += sizeof(d);
+      }
+      return s + sprintf(ptr+ptr, 0, 0) + data;
+    });
+  ]])
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl test_xcf(hdr, properties, layers, options, pixels, alpha)
+  define(test_xcf,[[
+    test_any_equal([[
+      mapping m = Image.XCF._decode(xcf($1, $2, $3), $4);
+      return ({ String.string2hex((string)m->image),
+                String.string2hex((string)m->alpha) });
+    ]], ({ $5 - " ", $6 - " " }))
+  ]])
+
+  dnl All versions, types and kinds of compression.
+  test_xcf([[({0,0,0,0,2,1})]], 0, [[({ ({2,1,0,3,"010203 040506"}) })]], 0,
+           "010203 040506", "ffffff ffffff")
+  test_xcf([[({0,0,0,1,2,1})]], 0,
+           [[({ ({2,1,1,4,"010a fe0b0c 7f00020d fe8001"}) })]], 0,
+           "0a0b0d 0a0c0d", "808080 010101")
+  test_xcf([[({0,0,0,1,2,1})]], 0,
+           [[({ ({2,1,1,4,"800002 0a0b 010c 010d 01ff"}) })]], 0,
+           "0a0c0d 0b0c0d", "ffffff ffffff")
+  test_xcf([[({3,1,0,0,2,1})]], 0, [[({ ({2,1,3,2,"0180 02ff"}) })]], 0,
+           "010101 020202", "808080 ffffff")
+  test_xcf([[({10,0,150,0,2,1})]], 0, [[({ ({2,1,0,3,"010203 040506"}) })]],
+           0, "010203 040506", "ffffff ffffff")
+  test_xcf([[({11,0,150,0,2,1})]], 0, [[({ ({2,1,0,3,"010203 040506"}) })]],
+           0, "010203 040506", "ffffff ffffff")
+  test_xcf([[({14,1,150,0,2,1})]], 0, [[({ ({2,1,2,1,"01 02"}) })]], 0,
+           "010101 020202", "ffffff ffffff")
+  test_xcf([[({1,2,0,0,3,1})]], [[({ ({1, "\0\0\0\2\1\2\3\4\5\6"}) })]],
+           [[({ ({3,1,4,1,"00 01 02"}) })]], 0,
+           "010203 040506 000000", "ffffff ffffff ffffff")
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl Precisions. The linear ones are converted to sRGB, but not the alpha.
+  test_xcf([[({12,1,100,0,2,1})]], 0, [[({ ({2,1,3,2,"8080 ffff"}) })]], 0,
+           "bcbcbc ffffff", "808080 ffffff")
+  test_xcf([[({12,1,250,0,2,1})]], 0,
+           [[({ ({2,1,3,4,"80808080 ffff4040"}) })]], 0,
+           "808080 ffffff", "808080 404040")
+  test_xcf([[({12,1,250,1,2,1})]], 0,
+           [[({ ({2,1,2,2,"ff80ffff ff80ffff"}) })]], 0,
+           "808080 ffffff", "ffffff ffffff")
+  test_xcf([[({12,1,200,0,2,1})]], 0,
+           [[({ ({2,1,3,4,"80808080 00000000"}) })]], 0,
+           "bcbcbc 000000", "808080 000000")
+  test_xcf([[({12,1,350,0,2,1})]], 0,
+           [[({ ({2,1,2,4,"80808080 01010101"}) })]], 0,
+           "808080 010101", "ffffff ffffff")
+  test_xcf([[({12,1,500,0,4,1})]], 0,
+           [[({ ({4,1,2,2,"3800 3c00 bc00 7e00"}) })]], 0,
+           "bcbcbc ffffff 000000 000000", "ffffff ffffff ffffff ffffff")
+  test_xcf([[({12,1,550,0,2,1})]], 0, [[({ ({2,1,2,2,"3800 4000"}) })]], 0,
+           "808080 ffffff", "ffffff ffffff")
+  test_xcf([[({12,0,600,0,2,1})]], 0,
+           [[({ ({2,1,0,12,"3f000000 3f800000 00000000"
+                           "40000000 bf800000 7fc00000"}) })]], 0,
+           "bcff00 ff0000", "ffffff ffffff")
+  test_xcf([[({12,1,750,0,1,1})]], 0,
+           [[({ ({1,1,2,8,"3fe0000000000000"}) })]], 0, "808080", "ffffff")
+  test_xcf([[({7,1,250,0,1,1})]], 0, [[({ ({1,1,2,2,"0080"}) })]], 0,
+           "808080", "ffffff")
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl Two tiles, and damaged data.
+  test_any([[
+    string f = xcf(({11,1,150,1,65,1}), 0,
+                   ({ ({65,1,2,1,({ "3f11", "0022" })}) }));
+    return String.string2hex((string)Image.XCF.decode(f));
+  ]], "111111"*64 + "222222")
+  test_xcf([[({0,1,0,1,3,1})]], 0, [[({ ({3,1,2,1,"0111"}) })]], 0,
+           "111111 111111 000000", "ffffff ffffff ffffff")
+  test_eval_error([[
+    Image.XCF.decode(xcf(({12,1,150,0,1,1}), 0, ({ ({1,1,2,2130706433,"00"}) })))
+  ]])
+  test_eval_error( Image.XCF.decode(xcf(({12,1,170,0,1,1}), 0,
+                                        ({ ({1,1,2,1,"00"}) }))) )
+  test_eval_error( Image.XCF.decode(xcf(({12,1,150,3,1,1}), 0,
+                                        ({ ({1,1,2,1,"00"}) }))) )
+  dnl This hung after an error in the tile decoder.
+  test_eq( Image.Image(10, 10)->xsize(), 10 )
+
+  cond_resolv( Gz.deflate, [[
+    test_any([[
+      string z(string s) {
+        return String.string2hex(Gz.deflate()->deflate(xcf_x(s)));
+      };
+      return String.string2hex((string)Image.XCF.decode(
+        xcf(({11,0,150,2,65,1}), 0,
+            ({ ({65,1,0,3,({ z("010203"*64), z("040506") })}) }))));
+    ]], "010203"*64 + "040506")
+  ]])
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl Opacity, offsets, visibility and masks.
+  test_do([[
+    add_constant("xcf_prop", lambda(int type, int value) {
+      return ({ type, sprintf("%4c", value) });
+    });
+  ]])
+  test_xcf([[({0,1,0,0,2,1})]], 0,
+           [[({ ({1,1,2,1,"ff", ({ xcf_prop(6, 128),
+                                  ({ 15, "\0\0\0\1\0\0\0\0" }) }) }),
+                ({2,1,2,1,"0000"}) })]], 0, "000000 808080", "ffffff ffffff")
+  test_xcf([[({0,1,0,0,2,1})]], 0,
+           [[({ ({1,1,2,1,"ff", ({ xcf_prop(6, 128) }) }) })]], 0,
+           "ffffff 000000", "808080 000000")
+  test_xcf([[({11,1,150,0,1,1})]], 0,
+           [[({ ({1,1,2,1,"11", ({ xcf_prop(6, 128),
+                                  ({ 33, sprintf("%4F", 0.25) }) }) }) })]],
+           0, "111111", "404040")
+  test_xcf([[({0,1,0,0,2,1})]], 0,
+           [[({ ({2,1,2,1,"1122", ({ xcf_prop(8, 0) })}),
+                ({2,1,2,1,"3344", ({}), "80ff"}) })]], 0,
+           "333333 444444", "808080 ffffff")
+  test_xcf([[({0,1,0,0,2,1})]], 0,
+           [[({ ({2,1,2,1,"1122", ({ xcf_prop(8, 0) })}),
+                ({2,1,2,1,"3344", ({}), "80ff"}) })]],
+           [[([ "draw_all_layers":1 ])]], "111111 222222", "ffffff ffffff")
+  test_xcf([[({0,1,0,0,2,1})]], 0,
+           [[({ ({2,1,2,1,"3344", ({ xcf_prop(11, 0) }), "80ff"}) })]], 0,
+           "333333 444444", "ffffff ffffff")
+  dnl The palette isn't used for masks, and not the modes either.
+  test_xcf([[({1,2,0,0,2,1})]], [[({ ({1, "\0\0\0\2\1\2\3\4\5\6"}) })]],
+           [[({ ({2,1,4,1,"0001", ({ xcf_prop(7, 7) }), "00ff"}),
+                ({2,1,4,1,"0101"}) })]], 0, "040506 040506", "ffffff ffffff")
+  dnl The mask is linear too.
+  test_xcf([[({12,1,200,0,1,1})]], 0,
+           [[({ ({1,1,2,2,"ffff", ({}), "8080"}) })]], 0, "ffffff", "808080")
+  test_xcf([[({0,1,0,0,2,1})]], 0, [[({ ({1,1,2,1,"ff"}) })]],
+           [[([ "background":Image.Color.red ])]], "ffffff ff0000",
+           "ffffff ffffff")
+  test_xcf([[({0,1,0,0,2,1})]], 0, [[({ })]], 0, "000000 000000",
+           "000000 000000")
+  test_xcf([[({0,1,0,0,4,1})]], 0, [[({ ({4,1,2,1,"11223344"}) })]],
+           [[([ "shrink_fact":3 ])]], "111111", "ffffff")
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl Groups. The pixels of the group itself (99) are never used.
+  test_do([[
+    add_constant("xcf_group", lambda(array ... props) {
+      return ({ 1, 1, 2, 1, "99", ({ ({ 29, "" }) }) + props });
+    });
+  ]])
+  test_do([[
+    add_constant("xcf_path", lambda(int ... path) {
+      return ({ 30, sprintf("%{%4c%}", path) });
+    });
+  ]])
+  test_xcf([[({3,1,0,0,1,1})]], 0,
+           [[({ xcf_group(xcf_prop(6, 128)),
+                ({1,1,2,1,"ff", ({ xcf_path(0,0) })}),
+                ({1,1,2,1,"20", ({ xcf_path(0,1) })}),
+                ({1,1,2,1,"00"}) })]], 0, "808080", "ffffff")
+  test_xcf([[({3,1,0,0,1,1})]], 0,
+           [[({ xcf_group(xcf_prop(8, 0)),
+                ({1,1,2,1,"ff", ({ xcf_path(0,0) })}),
+                ({1,1,2,1,"11"}) })]], 0, "111111", "ffffff")
+  dnl Addition only sees what is in the group, unless it passes through.
+  test_xcf([[({11,1,150,0,1,1})]], 0,
+           [[({ xcf_group(xcf_prop(7, 28)),
+                ({1,1,2,1,"20", ({ xcf_path(0,0), xcf_prop(7, 7) })}),
+                ({1,1,2,1,"11"}) })]], 0, "202020", "ffffff")
+  test_xcf([[({11,1,150,0,1,1})]], 0,
+           [[({ xcf_group(xcf_prop(7, 61)),
+                ({1,1,2,1,"20", ({ xcf_path(0,0), xcf_prop(7, 7) })}),
+                ({1,1,2,1,"11"}) })]], 0, "313131", "ffffff")
+  test_xcf([[({11,1,150,0,1,1})]], 0,
+           [[({ xcf_group(xcf_prop(7, 61), ({ 33, sprintf("%4F", 0.5) })),
+                ({1,1,2,1,"ff", ({ xcf_path(0,0) })}),
+                ({1,1,2,1,"00"}) })]], 0, "bcbcbc", "ffffff")
+  test_any_equal([[
+    array l = Image.XCF.decode_layers(xcf(({3,1,0,0,1,1}), 0,
+      ({ xcf_group(xcf_prop(8, 0)),
+         ({1,1,2,1,"ff", ({ xcf_path(0,0), xcf_prop(6, 128) })}),
+         ({1,1,2,1,"11"}) })), ([ "draw_all_layers":1 ]));
+    return ({ l->get_misc_value("visible"),
+              map(l->alpha(), lambda(Image.Image|zero a) {
+                                return a && a->getpixel(0,0)[0];
+                              }) });
+  ]], ({ ({ 1, 0 }), ({ 0, 128 }) }))
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl Paths, parasites and guides.
+  test_any_equal([[
+    string path = sprintf("%4Hp1\0%4c%c%4c%4c%4c%4c", "", 0, 0, 0, 0, 0, 0);
+    path = sprintf("%4H%4c%c%4c%4c%4c%4c%4c%4F%4F%4c%4F%4F", "p1\0", 0, 4, 1,
+                   2, 2, 1, 0, 1.5, 2.5, 1, 3.0, 4.0);
+    object i = Image.XCF.__decode(xcf(({0,1,0,0,1,1}), ({
+      ({ 23, sprintf("%4c%4c", 0, 5) + path + path }),
+      ({ 21, sprintf("%4H%4c%4H%4H%4c%4H", "a\0", 1, "foo", "bc\0", 0, "") }),
+      ({ 18, sprintf("%4c%c", 7, 1) }) }), ({})));
+    return ({ i->paths->name, i->paths->closed, i->paths[1]->points->x,
+              i->paths[1]->points->type, i->parasites->name,
+              i->parasites->data, i->guides->pos });
+  ]], ({ ({ "p1", "p1" }), ({ 1, 1 }), ({ 1.5, 3.0 }), ({ 0, 1 }),
+         ({ "a", "bc" }), ({ "foo", "" }), ({ 7 }) }))
+  test_any_equal([[
+    object i = Image.XCF.__decode(xcf(({0,1,0,0,1,1}), ({
+      ({ 25, sprintf("%4c%4c%4c%4H%4c%4c%4c%4c%4c", 1, 0, 1, "v\0", 3, 1, 0,
+                     0, 2) +
+         sprintf("%4c%4c%4c%4c%4c%4F%4F%4F", 1, 0, 3, 1, 0, 1.0, 2.0, 0.5) +
+         sprintf("%4c%4c%4c%4c%4c%4F%4F", 1, 1, 2, 1, 1, 3.0, 4.0) }) }),
+      ({})));
+    return ({ i->paths->name, i->paths[0]->points->y,
+              sizeof(i->paths[0]->strokes) });
+  ]], ({ ({ "v" }), ({ 2.0, 4.0 }), 2 }))
+  dnl Billions of paths used all memory.
+  test_eq(sizeof(Image.XCF.__decode(xcf(({0,1,0,0,1,1}),
+    ({ ({ 23, "\0\0\0\0\377\377\377\377" }) }), ({})))->paths), 0)
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl Layer modes, with (90,180,30) on (200,100,40). The results are from
+  dnl a separate implementation. They can differ by one, due to rounding.
+  define(test_xcf_modes,[[
+    test_any_equal([[
+      mapping bad = ([]);
+      foreach(([
+$1
+      ]); int mode; string want) {
+        array got = Image.XCF.decode(xcf(({11,0,150,0,1,1}), 0,
+          ({ ({1,1,0,3,"5ab41e", ({ ({ 7, sprintf("%4c", mode) }) })}),
+             ({1,1,0,3,"c86428"}) })))->getpixel(0,0);
+        array diff = map(got[*] - ((array)xcf_x(want))[*], abs);
+        if(max(@diff) > 1) bad[mode] = sprintf("%02x%02x%02x", @got);
+      }
+      return bad;
+    ]], ([]))
+  ]])
+  test_xcf_modes([[
+      3:"474705", 4:"dbd141", 5:"bb7d0e", 6:"6e500a",
+      7:"ffff46", 8:"6e000a", 9:"5a641e", 10:"c8b428",
+      11:"68c828", 12:"c86021", 13:"67ce22", 14:"b45a24",
+      15:"ff8dff", 16:"ffff2d", 17:"642400", 18:"8da409",
+      19:"bb7d0e", 20:"ee2f8a", 21:"a39900",
+  ]])
+  test_xcf_modes([[
+      23:"b88d09", 30:"454401", 31:"dbd141", 32:"6e500a",
+      33:"d7c934", 34:"b70016", 35:"5a641e", 36:"c8b428",
+      37:"68c828", 38:"c86021", 39:"67ce22", 40:"b45a24",
+      41:"ff90ff", 42:"ffff2d", 43:"632300", 44:"8da409",
+      45:"bb7d0e", 46:"ee2f8a", 47:"a39900", 48:"b1aa00",
+      49:"b46928", 50:"7dcd00", 51:"ffff00", 52:"958b3d",
+      53:"231900", 54:"c86428", 55:"5ab41e", 56:"f57c33",
+  ]])
+
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl The other modes, on a half transparent layer and on nothing. Most
+  dnl modes only change what is below. New ones blend linear values.
+  define(test_xcf_mode,[[
+    test_xcf([[({11,1,150,0,2,1})]], 0,
+             [[({ ({2,1,3,2,"ff80 ff80", ({ xcf_prop(7, $1) })}),
+                  ({2,1,3,2,"0000 00ff"}) })]], 0, $2, $3)
+  ]])
+  test_xcf_mode(0, "ffffff 808080", "808080 ffffff")
+  test_xcf_mode(28, "ffffff bcbcbc", "808080 ffffff")
+  test_xcf_mode(7, "000000 808080", "000000 ffffff")
+  test_xcf_mode(33, "000000 bcbcbc", "000000 ffffff")
+  test_xcf_mode(2, "ffffff 000000", "808080 ffffff")
+  test_xcf_mode(29, "ffffff 000000", "808080 ffffff")
+  test_xcf_mode(58, "000000 000000", "000000 7f7f7f")
+  test_xcf_mode(60, "000000 000000", "000000 7f7f7f")
+  test_xcf_mode(59, "ffffff bcbcbc", "808080 ffffff")
+  test_xcf_mode([[7), ({ 35, "\377\377\377\376" }]], "000000 808080",
+                "000000 ffffff")
+  test_xcf_mode([[28), ({ 35, "\0\0\0\2" }]], "000000 bcbcbc",
+                "000000 ffffff")
+  test_xcf_mode([[28), ({ 35, "\0\0\0\3" }]], "ffffff ffffff",
+                "808080 808080")
+  test_xcf_mode([[28), ({ 35, "\0\0\0\4" }]], "000000 ffffff",
+                "000000 808080")
+  test_xcf_mode([[28), ({ 36, "\0\0\0\2" }]], "ffffff 808080",
+                "808080 ffffff")
+  dnl The LCH modes change nothing if both layers have the same color.
+  test_any([[
+    foreach(({ 24, 25, 26, 27 }), int mode) {
+      array c = Image.XCF.decode(xcf(({11,0,150,0,1,1}), 0,
+        ({ ({1,1,0,3,"c86428", ({ xcf_prop(7, mode) })}),
+           ({1,1,0,3,"c86428"}) })))->getpixel(0,0);
+      if(max(@map(c[*] - ({ 200, 100, 40 })[*], abs)) > 1) return c;
+    }
+    return 1;
+  ]], 1)
+  dnl The lowest layer is always normal. Dissolve has no half pixels.
+  test_xcf([[({0,1,0,0,1,1})]], 0,
+           [[({ ({1,1,2,1,"33", ({ xcf_prop(7, 8) })}) })]], 0, "333333",
+           "ffffff")
+  test_any([[
+    mapping m = Image.XCF._decode(xcf(({0,1,0,0,64,64}), 0,
+      ({ ({64,64,3,2,"ff80"*4096, ({ xcf_prop(7, 1) })}) })));
+    multiset values = (multiset)(array)(string)m->alpha;
+    float avg = m->alpha->average()[0];
+    return !sizeof(values - (< 0, 255 >)) && avg > 115 && avg < 141;
+  ]], 1)
+
+  test_do([[
+    foreach(({ "xcf", "xcf_x", "xcf_props", "xcf_pixels",
+               "xcf_prop", "xcf_group", "xcf_path" }), string n)
+      add_constant(n);
+  ]])
 ]])
 
 test_encoding(XWD,,)

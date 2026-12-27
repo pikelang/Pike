@@ -590,7 +590,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/Image/encodings/wbf.c mixed_indent
 /src/modules/Image/encodings/x.c mixed_indent
 /src/modules/Image/encodings/xbm.c mixed_indent
-/src/modules/Image/encodings/xcf.c mixed_indent
 /src/modules/Image/encodings/xwd.c mixed_indent
 /src/modules/Image/font.c mixed_indent
 /src/modules/Image/image.c mixed_indent
