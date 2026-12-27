@@ -86,9 +86,6 @@ int aap_get_header(struct args *req, char *header, int operation, void *res)
 	   {
 	    case H_EXISTS:
 	      return 1;
-	    case H_INT:
-	      *((int *)res) = atoi(in+i+1);
-	      return 1;
 	    case H_STRING:
 	      os = i+1;
 	      for(j=os;j<l;j++) if(in[j] == '\r') break;

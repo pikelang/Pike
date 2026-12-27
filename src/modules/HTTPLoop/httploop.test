@@ -138,6 +138,21 @@ void run_tests()
       return ({ first, second, results->read(), results->read() });
     }, ({ ok_reply, ok_reply, 9000, 0 }));
 
+  test("invalid content length", lambda() {
+      Stdio.File peer = keepalive->connect();
+      peer->write("POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n");
+      string response = peer->read();
+      peer->close();
+      return has_prefix(response, "HTTP/1.0 500 Internal Server Error");
+    }, 1);
+  test("overflowing content length", lambda() {
+      Stdio.File peer = keepalive->connect();
+      peer->write("POST / HTTP/1.1\r\n"
+                  "Content-Length: 99999999999999999999\r\n\r\n");
+      string response = peer->read();
+      peer->close();
+      return has_prefix(response, "HTTP/1.0 500 Internal Server Error");
+    }, 1);
   cached->wait_for_log(2);
   mapping status = cached->loop->cache_status();
   test("cache status",

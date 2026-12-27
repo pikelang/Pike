@@ -73,6 +73,7 @@
 
 #ifdef _REENTRANT
 #include <errno.h>
+#include <stdint.h>
 #ifdef HAVE_SYS_SOCKET_H
 #include <sys/socket.h>
 #endif
@@ -329,6 +330,30 @@ static void failed(struct args *arg)
   free_args( arg );
 }
 
+static int parse_content_length(struct args *arg)
+{
+  struct pstring value;
+  ptrdiff_t i = 0, length = 0;
+
+  arg->res.content_len = 0;
+  if(!aap_get_header(arg, "content-length", H_STRING, &value)) return 1;
+
+  while(i < value.len && (value.str[i] == ' ' || value.str[i] == '\t')) i++;
+  if(i == value.len || value.str[i] < '0' || value.str[i] > '9') return 0;
+
+  do {
+    int digit = value.str[i++] - '0';
+    if(length > (PTRDIFF_MAX - digit)/10) return 0;
+    length = length*10 + digit;
+  } while(i < value.len && value.str[i] >= '0' && value.str[i] <= '9');
+
+  while(i < value.len && (value.str[i] == ' ' || value.str[i] == '\t')) i++;
+  if(i != value.len || length > PTRDIFF_MAX - arg->res.body_start) return 0;
+
+  arg->res.content_len = length;
+  return 1;
+}
+
 
 /* Parse a request. This function is somewhat obscure for performance
  * reasons.
@@ -377,11 +402,15 @@ static int parse(struct args *arg)
 
 
   /* find content */
-  arg->res.content_len=0;
-  aap_get_header(arg, "content-length", H_INT, &arg->res.content_len);
+  if(!parse_content_length(arg))
+  {
+    failed(arg);
+    return 0;
+  }
   if((arg->res.data_len - arg->res.body_start) < arg->res.content_len)
   {
     ptrdiff_t nr;
+    ptrdiff_t total_len = arg->res.body_start + arg->res.content_len;
     /* read the rest of the request.. OBS: This is done without any
      * timeout right now. It is relatively easy to add one, though.
      * The only problem is that this might be an upload of a _large_ file,
@@ -389,23 +418,27 @@ static int parse(struct args *arg)
      * sensible default timeout. The only option is to reshedule the timeout
      * for each and every read.
      *
-     * This code should probably not allocate infinite amounts of
-     * memory either...
-     *
      * TODO: rewrite this to use a mmaped file if the size is bigger than
      * 1Mb or so.
      *
      * This could cause trouble with the leftovers code below, so that
      * would have to be changed as well.
      */
-    arg->res.data=xrealloc(arg->res.data,
-                           arg->res.body_start+arg->res.content_len);
-    arg->res.data_capacity = arg->res.body_start+arg->res.content_len;
-    while( arg->res.data_len < arg->res.body_start+arg->res.content_len)
+    while(arg->res.data_len < total_len)
     {
-      while(((nr = fd_read(arg->fd, arg->res.data+arg->res.data_len,
-			   (arg->res.body_start+arg->res.content_len)-
-			   arg->res.data_len)) < 0) && errno == EINTR);
+      if(arg->res.data_len == arg->res.data_capacity)
+      {
+        ptrdiff_t new_capacity = arg->res.data_capacity;
+        if(new_capacity > total_len/2) new_capacity = total_len;
+        else new_capacity *= 2;
+        arg->res.data = xrealloc(arg->res.data, new_capacity);
+        arg->res.data_capacity = new_capacity;
+      }
+      do {
+        nr = fd_read(arg->fd, arg->res.data+arg->res.data_len,
+                     MINIMUM(total_len-arg->res.data_len,
+                             arg->res.data_capacity-arg->res.data_len));
+      } while(nr < 0 && errno == EINTR);
       if(nr <= 0)
       {
 	failed(arg);
