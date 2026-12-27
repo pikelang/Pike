@@ -274,6 +274,39 @@ void do_tests()
   test_expect("HTTP/1.0", "");
   test_expect("HTTP/1.1", "HTTP/1.1 100 Continue\r\n\r\n");
 
+  // The Connection header is a list of case-insensitive tokens.
+  void test_connection(string protocol, string|zero header, string expected)
+  {
+    Test() {
+      object fd = FDWrapper();
+      Concurrent.Promise p = Concurrent.Promise();
+      Request()->_attach_fd(fd->FD("GET / " + protocol + "\r\n" +
+                                   (header ? "Connection: " + header + "\r\n"
+                                    : "") + "\r\n"), p);
+      p->then() {
+        Request r = __ARGS__[0];
+        string name = sprintf("%s %O: ", protocol, header);
+        array v = _Roxen.HeaderParser()->
+          feed(r->make_response_header(([ "data": "" ])));
+        test_eq(name + v[2]->connection, name + expected);
+        r->response_and_finish(([ "data": "" ]));
+        test_eq(name + fd->get_response()[2]->connection, name + expected);
+      };
+      return p;
+    };
+  };
+  test_connection("HTTP/1.1", 0, "keep-alive");
+  test_connection("HTTP/1.1", "close", "close");
+  test_connection("HTTP/1.1", "Close", "close");
+  test_connection("HTTP/1.1", "TE , close", "close");
+  test_connection("HTTP/1.1", "disclose", "keep-alive");
+  test_connection("HTTP/1.1", "keep-alive, close", "close");
+  test_connection("HTTP/1.0", 0, "close");
+  test_connection("HTTP/1.0", "Keep-Alive", "keep-alive");
+  test_connection("HTTP/1.0", "keep-alive, TE", "keep-alive");
+  test_connection("HTTP/1.0", "not-keep-alive", "close");
+  test_connection("HTTP/1.0", "keep-alive, close", "close");
+
   //
   // --- End tests
   //

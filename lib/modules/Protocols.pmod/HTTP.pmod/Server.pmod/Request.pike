@@ -653,6 +653,16 @@ protected string _sprintf(int t)
 // ----------------------------------------------------------------
 function log_cb;
 
+// Returns 1 if the connection can be kept open after this request,
+// according to RFC 9112 9.3.
+protected int(0..1) client_keep_alive()
+{
+  array(string) tokens =
+    map(lower_case(request_headers->connection||"")/",", String.trim_whites);
+  return !has_value(tokens, "close") &&
+    (protocol == "HTTP/1.1" || has_value(tokens, "keep-alive"));
+}
+
 //! Make an HTTP response header block from a response mapping.
 //!
 //! @param m
@@ -787,11 +797,7 @@ Stdio.Buffer low_make_response_header(mapping m, Stdio.Buffer res)
             radd(String.capitalize(name),": ",value);
 
 // FIXME: insert cookies here?
-   array(string) cc_tokens =
-     map(lower_case(request_headers["connection"]||"")/",", String.trim_whites);
-
-   if( (protocol=="HTTP/1.1" && !has_value(cc_tokens,"close")) ||
-       has_value(cc_tokens,"keep-alive") )
+   if( client_keep_alive() )
    {
        radd("Connection: keep-alive");
        keep_alive=1;
@@ -1023,8 +1029,7 @@ void response_and_finish(mapping m, function|void _log_cb)
    }
 
    if (!extra->connection) {
-     string cc = lower_case(request_headers["connection"]||"");
-     if (protocol=="HTTP/1.1" && !has_value(cc, "close") || cc == "keep-alive")
+     if (client_keep_alive())
      {
        radd("Connection: keep-alive");
        keep_alive=1;
