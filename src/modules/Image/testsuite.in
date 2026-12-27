@@ -839,7 +839,7 @@ dnl Only one of 24 bitplanes.
 test_xwd([[2:1, 4:256, 5:64]], "x" * 2048, !!err)
 test_xwd([[2:1, 4:8, 5:1, 3:0x7fffffff]], "x" * 2048, !!err)
 dnl All 24 bitplanes of an 8x1 image.
-test_xwd([[2:1, 4:8, 5:1, 8:8]], "\xff" * 8 + "\0" * 8 + "\x80" * 8,
+test_xwd([[2:1, 4:8, 5:1, 8:8, 12:1]], "\xff" * 8 + "\0" * 8 + "\x80" * 8,
   !err && equal(res->image->getpixel(0, 0), ({ 255, 0, 255 })) &&
   equal(res->image->getpixel(1, 0), ({ 255, 0, 0 })))
 
@@ -849,7 +849,7 @@ define(test_xy_to_z,[[
     int width = $1, align = $2, bytes = $3;
     string row = "\x80" + "\0" * (bytes - 1);
     string res = Image.X.convert_xy_to_z(row * 6, width, 3, 2, align, 1, 1);
-    return res == ("\xc0" + "\0" * (width - 1)) * 3;
+    return res == ("\3" + "\0" * (width - 1)) * 3;
   ]], 1)
 ]])
 test_xy_to_z(1, 32, 4)
@@ -865,6 +865,144 @@ test_xy_to_z(8, 16, 2)
 test_xy_to_z(9, 16, 2)
 test_xy_to_z(8, 8, 1)
 test_xy_to_z(9, 8, 2)
+
+dnl Depths that aren't whole bytes, with the most significant bitplane
+dnl first. The pixels are 0x801 and 0x002.
+test_equal( Image.X.convert_xy_to_z("\x80" + "\0"*9 + "\x40\x80",
+                                    2, 1, 12, 8, 1, 1), "\x08\x01\x00\x02" )
+test_equal( Image.X.convert_xy_to_z("\x80" + "\0"*9 + "\x40\x80",
+                                    2, 1, 12, 8, 1, 0), "\x01\x08\x02\x00" )
+
+dnl Decoding must be the reverse of encoding, also with padding.
+define(test_x_truecolor,[[
+  test_any([[
+    Image.Image i = Image.Image(5, 3, 255, 0, 0)->setpixel(4, 0, 0, 255, 0)
+      ->setpixel(0, 1, 0, 0, 255)->setpixel(4, 2, 255, 255, 255);
+    foreach (({ 8, 16, 32, 64 }), int align)
+      foreach (({ 0, 1 }), int swap) {
+        string data = Image.X.encode_truecolor_masks(i, $1, align, swap, $2);
+        if (Image.X.decode_truecolor_masks(data, 5, 3, $1, align, swap, $2)
+            != i)
+          return sprintf("Align %d, swap %d: %O", align, swap, data);
+      }
+    return 0;
+  ]], 0)
+]])
+test_x_truecolor(8, [[0xe0, 0x1c, 0x03]])
+test_x_truecolor(16, [[0x7c00, 0x3e0, 0x1f]])
+test_x_truecolor(16, [[0xf800, 0x7e0, 0x1f]])
+test_x_truecolor(24, [[0xff0000, 0xff00, 0xff]])
+test_x_truecolor(32, [[0xff0000, 0xff00, 0xff]])
+test_x_truecolor(32, [[0xff, 0xff00, 0xff0000]])
+
+test_any([[
+  array(array(int)) colors = map(enumerate(256), lambda(int i) {
+                                                   return ({ i, 255-i, i });
+                                                 });
+  for (int bpp = 1; bpp <= 8; bpp++) {
+    Image.Colortable ct = Image.Colortable(colors[..(1<<bpp)-1]);
+    Image.Image i = Image.Image(11, 3);
+    for (int x = 0; x < 11; x++)
+      for (int y = 0; y < 3; y++)
+        i->setpixel(x, y, @colors[(x*37 + y*101) & ((1<<bpp)-1)]);
+    foreach (({ 8, 16, 32 }), int align) {
+      string data = Image.X.encode_pseudocolor(i, bpp, align, bpp, ct);
+      if (Image.X.decode_pseudocolor(data, 11, 3, bpp, align, 0, ct) != i)
+        return sprintf("Bpp %d, align %d: %O", bpp, align, data);
+    }
+  }
+  return 0;
+]], 0)
+
+dnl The least significant bits first. The pixels are 1, 2, 3 and 4.
+test_equal([[
+  (string)Image.X.decode_pseudocolor("\xd1\x08", 4, 1, 3, 8, 1,
+    Image.Colortable(map(enumerate(8), lambda(int i) { return ({ i })*3; })))
+]], "\1\1\1\2\2\2\3\3\3\4\4\4")
+
+dnl Too little data.
+test_eq( (string)Image.X.decode_truecolor("\1\2\3", 50, 50, 24, 8, 0,
+                                          8, 16, 8, 8, 8, 0),
+         "\1\2\3" + "\0"*7497 )
+test_eq( (string)Image.X.decode_pseudocolor("\1", 2, 2, 8, 32, 0,
+           Image.Colortable(({ ({ 1, 1, 1 }), ({ 2, 3, 4 }) }))),
+         "\2\3\4" + "\0"*9 )
+test_eq( (string)Image.X.decode_truecolor("\1\2\3\0\4\5", 1, 2, 24, 32, 0,
+                                          8, 16, 8, 8, 8, 0), "\1\2\3\0\0\0" )
+test_eval_error( Image.X.decode_truecolor("\1\2\3", 1, 1, 24, -8, 0,
+                                          8, 16, 8, 8, 8, 0) )
+test_eval_error( Image.X.decode_truecolor("\1\2\3", 1, 1, 12, 8, 0,
+                                          4, 8, 4, 4, 4, 0) )
+
+dnl XWD files with different layouts. The arguments are header fields that
+dnl differ from a 10x2 image with 1 bit, the data after the header, and the
+dnl pixels as numbers in the colormap.
+test_do(add_constant("XWD_COLORS", sprintf("%4c%2c%2c%2c%2c"*2,
+  0, 0x0101, 0x0202, 0x0303, 0x700, 1, 0x0404, 0x0505, 0x0606, 0x700)))
+define(test_xwd_layout,[[
+  test_any_equal([[
+    array h = ({ 100, 7, 2, 1, 10, 2, 0, 1, 8, 1, 8, 1, 2, 3,
+                 0, 0, 0, 8, 2, 2, 10, 2, 0, 0, 0 });
+    foreach (([ $1 ]); int k; int v) h[k] = v;
+    Image.Image i = Image.XWD.decode(sprintf("%{%4c%}", h) + $2);
+    return ({ i->xsize(), i->ysize(), (string)i });
+  ]], [[ ({ 10, 2, replace("10000000110100000001", $3) }) ]])
+]])
+define(test_xwd_1bit,[[
+  test_xwd_layout([[$1]], [[XWD_COLORS + $2]],
+                  [[([ "0":"\1\2\3", "1":"\4\5\6" ])]])
+]])
+dnl All visual classes with a colormap, as ZPixmap.
+test_xwd_1bit([[13:0]], "\x80\xc0\x40\x40")
+test_xwd_1bit([[13:1]], "\x80\xc0\x40\x40")
+test_xwd_1bit([[13:2]], "\x80\xc0\x40\x40")
+test_xwd_1bit([[13:3]], "\x80\xc0\x40\x40")
+dnl XYBitmap and XYPixmap.
+test_xwd_1bit([[2:0]], "\x80\xc0\x40\x40")
+test_xwd_1bit([[2:1]], "\x80\xc0\x40\x40")
+dnl Bit order, byte order and bitmap unit.
+test_xwd_1bit([[7:0, 9:0, 8:32, 10:32, 12:4]], "\1\3\0\0\2\2\0\0")
+test_xwd_1bit([[7:0, 9:1, 8:32, 10:32, 12:4]],
+              "\0\0\xc0\x80\0\0\x40\x40")
+test_xwd_1bit([[7:1, 9:0, 8:16, 10:16]], "\3\1\2\2")
+test_xwd_1bit([[2:0, 7:0, 9:1, 8:32, 10:32, 12:4]],
+              "\0\0\xc0\x80\0\0\x40\x40")
+dnl Grayscale without a colormap.
+test_xwd_layout([[13:0, 18:0, 19:0]], "\x80\xc0\x40\x40",
+                [[([ "0":"\xff\xff\xff", "1":"\0\0\0" ])]])
+test_xwd_layout([[3:8, 10:32, 11:8, 12:12, 13:0, 18:0, 19:0]],
+                "\7\0\0\0\0\0\0\0\7\7xx\0\7\0\0\0\0\0\0\0\7xx",
+                [[([ "0":"\0\0\0", "1":"\7\7\7" ])]])
+dnl More than one bit.
+test_xwd_1bit([[3:4, 10:32, 11:4, 12:8]],
+              "\x10\0\0\0\x11xxx\1\0\0\0\1xxx")
+test_xwd_1bit([[3:4, 7:0, 9:0, 10:32, 11:4, 12:8]],
+              "\1\0\0\0\x11xxx\x10\0\0\0\x10xxx")
+test_xwd_1bit([[3:8, 10:32, 11:8, 12:12]],
+              "\1\0\0\0\0\0\0\0\1\1xx\0\1\0\0\0\0\0\0\0\1xx")
+test_xwd_1bit([[2:1, 3:2]], "\0\0\0\0\x80\xc0\x40\x40")
+dnl Truecolor with 16 bits, in both byte orders.
+test_xwd_layout([[3:16, 10:32, 11:16, 12:24, 13:4, 14:0xf800, 15:0x7e0,
+                  16:0x1f, 18:0, 19:0]],
+  replace("1000000011xxxx0100000001xxxx", ([ "0":"\xf8\0", "1":"\0\x1f" ])),
+  [[([ "0":"\xff\0\0", "1":"\0\0\xff" ])]])
+test_xwd_layout([[3:16, 7:0, 10:32, 11:16, 12:24, 13:4, 14:0xf800, 15:0x7e0,
+                  16:0x1f, 18:0, 19:0]],
+  replace("1000000011xxxx0100000001xxxx", ([ "0":"\0\xf8", "1":"\x1f\0" ])),
+  [[([ "0":"\xff\0\0", "1":"\0\0\xff" ])]])
+dnl The length of the rows is right even if it doesn't agree with the
+dnl padding.
+test_xwd_layout([[3:24, 11:24, 12:40, 13:4, 14:0xff0000, 15:0xff00, 16:0xff,
+                  18:0, 19:0]],
+  replace("1000000011" "xxxxxxxxxx" "0100000001" "xxxxxxxxxx",
+          ([ "0":"\1\2\3", "1":"\4\5\6" ])),
+  [[([ "0":"\1\2\3", "1":"\4\5\6" ])]])
+test_do(add_constant("XWD_COLORS"))
+dnl Unsupported images used to give 0.
+test_xwd([[13:6]], "\0"*48, !!err)
+test_xwd([[2:3]], "\0"*48, !!err)
+test_xwd([[13:3, 11:8, 12:4]], "\0"*16, !!err)
+test_xwd([[13:0, 11:16, 3:16, 12:8]], "\0"*32, !!err)
 
 dnl Truncated XWD headers.
 test_eval_error( Image.ANY._decode("\0\0\0d") )
