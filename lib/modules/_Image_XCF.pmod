@@ -2,11 +2,13 @@
 
 //! @appears Image.XCF
 //! eXperimental Computing Facility (aka GIMP native) format.
+//!
+//! Files from all versions of GIMP can be decoded. The colors are
+//! converted to 8 bits per channel. ICC profiles aren't used, and
+//! neither are the layer effects and vector layers in GIMP 3.
 
 //!
 inherit Image._XCF;
-
-#define SIGNED(X) if(X>=(1<<31)) X=-((1<<32)-X)
 
 
 //! @decl constant NORMAL_MODE;
@@ -25,10 +27,58 @@ inherit Image._XCF;
 //! @decl constant COLOR_MODE;
 //! @decl constant VALUE_MODE;
 //! @decl constant DIVIDE_MODE;
-//! @decl constant REPLACE_MODE;
+//! @decl constant DODGE_MODE;
+//! @decl constant BURN_MODE;
+//! @decl constant HARDLIGHT_MODE;
+//! @decl constant SOFTLIGHT_MODE;
+//! @decl constant GRAIN_EXTRACT_MODE;
+//! @decl constant GRAIN_MERGE_MODE;
+//! @decl constant COLOR_ERASE_MODE;
+//! @decl constant NEW_OVERLAY_MODE;
+//! @decl constant LCH_HUE_MODE;
+//! @decl constant LCH_CHROMA_MODE;
+//! @decl constant LCH_COLOR_MODE;
+//! @decl constant LCH_LIGHTNESS_MODE;
+//! @decl constant NEW_NORMAL_MODE;
+//! @decl constant NEW_BEHIND_MODE;
+//! @decl constant NEW_MULTIPLY_MODE;
+//! @decl constant NEW_SCREEN_MODE;
+//! @decl constant NEW_DIFFERENCE_MODE;
+//! @decl constant NEW_ADDITION_MODE;
+//! @decl constant NEW_SUBTRACT_MODE;
+//! @decl constant NEW_DARKEN_ONLY_MODE;
+//! @decl constant NEW_LIGHTEN_ONLY_MODE;
+//! @decl constant NEW_HUE_MODE;
+//! @decl constant NEW_SATURATION_MODE;
+//! @decl constant NEW_COLOR_MODE;
+//! @decl constant NEW_VALUE_MODE;
+//! @decl constant NEW_DIVIDE_MODE;
+//! @decl constant NEW_DODGE_MODE;
+//! @decl constant NEW_BURN_MODE;
+//! @decl constant NEW_HARDLIGHT_MODE;
+//! @decl constant NEW_SOFTLIGHT_MODE;
+//! @decl constant NEW_GRAIN_EXTRACT_MODE;
+//! @decl constant NEW_GRAIN_MERGE_MODE;
+//! @decl constant VIVID_LIGHT_MODE;
+//! @decl constant PIN_LIGHT_MODE;
+//! @decl constant LINEAR_LIGHT_MODE;
+//! @decl constant HARD_MIX_MODE;
+//! @decl constant EXCLUSION_MODE;
+//! @decl constant LINEAR_BURN_MODE;
+//! @decl constant LUMA_DARKEN_ONLY_MODE;
+//! @decl constant LUMA_LIGHTEN_ONLY_MODE;
+//! @decl constant LUMINANCE_MODE;
+//! @decl constant NEW_COLOR_ERASE_MODE;
 //! @decl constant ERASE_MODE;
+//! @decl constant MERGE_MODE;
+//! @decl constant SPLIT_MODE;
+//! @decl constant PASS_THROUGH_MODE;
+//! @decl constant REPLACE_MODE;
 //!
-//! The GIMP image layer modes
+//! The GIMP image layer modes. The first ones, up to
+//! @[COLOR_ERASE_MODE], are called legacy modes since GIMP 2.10. Note
+//! that the normal mode is @[NEW_NORMAL_MODE] in files from newer
+//! versions.
 
 //! @decl constant Red;
 //! @decl constant Green;
@@ -75,8 +125,17 @@ class Path
   int locked;
 //!
 
-  array (PathPoint) points = ({});
+  int visible;
 //!
+
+  array (Parasite) parasites = ({});
+//!
+
+  array (PathPoint) points = ({});
+//! All points in the path.
+
+  array (array(PathPoint)) strokes = ({});
+//! The points again, with one array for every stroke.
 }
 
 class Guide
@@ -90,28 +149,38 @@ class Guide
 
   protected void create(string data)
   {
-    sscanf(data, "%4c%c", pos,vertical);vertical--;
-    SIGNED(pos);
+    sscanf(data, "%+4c%c", pos,vertical);vertical--;
   }
 }
 
 //!
 class Parasite( string name, int flags, string data ) { }
 
+protected string read_string( Stdio.Buffer b )
+{
+  // The length includes the ending NUL.
+  int len = b->read_int32();
+  if( !len ) return "";
+  return b->read(len)[..<1];
+}
+
+protected Parasite read_parasite( Stdio.Buffer b )
+{
+  string name = read_string( b );
+  int flags = b->read_int32();
+  return Parasite( name, flags, b->read_hstring(4) );
+}
+
 array(Parasite) decode_parasites( mixed data )
 {
   array res = ({});
-  data = (string)data;
-  while(sizeof(data))
-  {
-    int slen, flags;
-    sscanf(data, "%4c", slen);
-    string name = data[..slen-2];
-    data = data[slen..];
-    sscanf(data, "%4c%4c", flags, slen);
-    res += ({ Parasite( name,flags,data[8..slen+8-1] ) });
-    data = data[slen+8..];
-  }
+  Stdio.Buffer b = Stdio.Buffer( (string)data );
+  b->set_error_mode(1);
+  // Ignore what's left if the data is damaged.
+  catch {
+    while( sizeof( b ) )
+      res += ({ read_parasite( b ) });
+  };
   return res;
 }
 
@@ -119,9 +188,23 @@ array(Parasite) decode_parasites( mixed data )
 #define INT(X,Y) case PROP_##X:  Y = p->data->get_uint( 0 ); break;
 #define SINT(X,Y) case PROP_##X: Y = p->data->get_int( 0 ); break;
 
+// Tiles can't be decompressed by the C code.
+protected string(8bit) inflate( object|string(8bit) tile )
+{
+#if constant(Gz.inflate)
+  string(8bit) res;
+  if( catch( res = Gz.inflate()->inflate( (string)tile ) ) )
+    return ""; // Damaged. The tile becomes transparent.
+  return res;
+#else
+  error("ZLIB compression requires the Gz module.\n");
+#endif
+}
+
 //!
 class Hierarchy( int width, int height, int bpp, array tiles,
-                 int compression, Image.Colortable ct )
+                 int compression, Image.Colortable|zero ct,
+                 int|void precision, int|void version )
 {
 
 //!
@@ -130,20 +213,36 @@ class Hierarchy( int width, int height, int bpp, array tiles,
     Image.Image img, alpha;
     if(!shrink)
       shrink = 1;
-    img = Image.Image( width/shrink, height/shrink );
-    if( !(bpp & 1 ) )
-      alpha = Image.Image( width/shrink, height/shrink );
-    _decode_tiles( img,alpha,tiles,compression,bpp,ct, shrink,width,height );
+    int w = max( width/shrink, 1 ), h = max( height/shrink, 1 );
+    img = Image.Image( w, h );
+
+    int type = precision || 150;
+    int size = ([ 2:2, 3:4, 5:2, 6:4, 7:8 ])[type/100] || 1;
+    if( !(bpp/size & 1) )
+      alpha = Image.Image( w, h );
+
+    array data = tiles;
+    int method = compression;
+    if( method == COMPRESS_ZLIB )
+    {
+      data = map( tiles, inflate );
+      method = COMPRESS_NONE;
+    }
+    _decode_tiles( img, alpha, data, method, bpp, ct, shrink, width, height,
+                   type, version );
     return Image.Layer( img, alpha );
   }
 }
 
-Hierarchy decode_image_data( mapping what, object i )
+Hierarchy decode_image_data( mapping what, object i, int|void is_mask )
 {
-  Hierarchy h =
-    Hierarchy( what->width, what->height, what->bpp,
-               what->tiles, i->compression, i->colormap );
-  return h;
+  int precision = i->precision;
+  // Masks and channels have no gamma, and no palette.
+  if( is_mask && precision && !(precision % 100) )
+    precision += 50;
+  return Hierarchy( what->width, what->height, what->bpp,
+                    what->tiles, i->compression,
+                    !is_mask && i->colormap, precision, i->version );
 }
 
 class Channel
@@ -156,7 +255,7 @@ class Channel
   int height;
 //!
 
-  int opacity;
+  int opacity = 255;
 //!
 
   int r, g, b;
@@ -215,7 +314,7 @@ class Channel
     name = (string)d->name;
     width = d->width;
     height = d->height;
-    image_data = decode_image_data( d->image_data, parent );
+    image_data = decode_image_data( d->image_data, parent, 1 );
     if(d->properties) decode_properties( d->properties );
   }
 }
@@ -233,20 +332,44 @@ class Layer
 //!
   string name;
 
-//!
-  int opacity;
+//! Opacity between 0 and 255.
+  int opacity = 255;
+
+//! Opacity between 0.0 and 1.0. More exact than @[opacity] in files
+//! from GIMP 2.10 and later.
+  float float_opacity = 1.0;
 
 //!
   int type;
 
-//!
+//! One of the layer modes, eg @[NORMAL_MODE].
   int mode;
+
+//! How the layer is combined with the ones below, and in which color
+//! spaces. The values are the same as in the file. They are negative if
+//! they are the defaults for the mode, and zero in old files.
+  int composite_mode;
+  int composite_space;
+  int blend_space;
+
+//! Set if the layer is a group.
+  int is_group;
+
+//! Position in the groups that the layer is in, or zero if it isn't in
+//! a group.
+  array(int)|zero path;
+
+//! The layers in the group, bottom to top.
+  array(Layer) layers = ({});
+
+//! The group that the layer is in.
+  Layer|zero group;
 
 //!
   int tattoo;
 
 //!
-  mapping(string:int) flags = ([]);
+  mapping(string:int) flags = ([ "visible":1, "apply_mask":1 ]);
 
 //!
   int width, height;
@@ -266,8 +389,15 @@ class Layer
 //!
   GimpImage parent;
 
+//! Returns 1 if the layer and all groups that it's in are visible.
+  int(0..1) is_visible()
+  {
+    return flags->visible && (!group || group->is_visible());
+  }
+
   void decode_properties( array properties )
   {
+    int has_float;
     foreach( properties, mapping p)
     {
       switch(p->type)
@@ -282,6 +412,22 @@ class Layer
          xoffset = p->data->get_int( 0 );
          yoffset = p->data->get_int( 1 );
          break;
+       case PROP_FLOAT_OPACITY:
+         if( sscanf( (string)p->data, "%4F", float f ) && f >= 0.0 )
+         {
+           float_opacity = min( f, 1.0 );
+           has_float = 1;
+         }
+         break;
+       case PROP_GROUP_ITEM:
+         is_group = 1;
+         break;
+       case PROP_ITEM_PATH:
+         path = array_sscanf( (string)p->data, "%{%4c%}" )[0]*({});
+         break;
+       SINT(COMPOSITE_MODE,composite_mode);
+       SINT(COMPOSITE_SPACE,composite_space);
+       SINT(BLEND_SPACE,blend_space);
        INT(OPACITY,opacity);
        FLAG(VISIBLE,visible);
        FLAG(LINKED,linked);
@@ -296,6 +442,9 @@ class Layer
          break;
       }
     }
+    opacity = limit( 0, opacity, 255 );
+    if( !has_float )
+      float_opacity = opacity/255.0;
   }
 
   protected void create( mapping data, object pa )
@@ -326,6 +475,15 @@ class GimpImage
   int type;
 //!
 
+  int version;
+//! Version of the file format. 0 is the first version.
+
+  int precision;
+//! How the values are stored. The type and the number of bits is the
+//! value divided by 100: 1 is 8 bits, 2 is 16 bits, 3 is 32 bits, 5 is
+//! 16 bit floats, 6 is 32 bit floats and 7 is 64 bit floats. The rest is
+//! 0 if the values are linear and 50 if they have a gamma.
+
   int tattoo_state;
 //!
 
@@ -343,7 +501,11 @@ class GimpImage
 //!
 
   array(Layer) layers = ({});            // bottom-to-top
-//!
+//! All layers, bottom to top. The layers in a group are before the
+//! group.
+
+  array(Layer) top_layers = ({});
+//! The layers that aren't in a group, bottom to top.
 
   array(Channel) channels = ({});       // unspecified order, really
 //!
@@ -366,70 +528,102 @@ class GimpImage
   Channel selection;
 //!
 
-  protected string read_point_bz1( string data, Path path )
+  protected Path read_path( Stdio.Buffer b )
   {
-    object p = PathPoint( );
-    int x, y;
-    sscanf(data, "%4c%4c%4c%s", p->type, x, y, data);
-    SIGNED(x);
-    SIGNED(y);
-    p->x = (float)x;
-    p->y = (float)y;
-    return data;
+    Path path = Path();
+    path->name = read_string( b );
+    path->locked = b->read_int32();
+    path->state = b->read_int8();
+    path->closed = b->read_int32();
+    int num_points = b->read_int32();
+    int version = b->read_int32();
+    if( version < 1 || version > 3 )
+      error( "Unknown path version.\n" );
+    if( version > 1 )
+      path->ptype = b->read_int32();
+    if( version > 2 )
+      path->tattoo = b->read_int32();
+    path->points = read_points( b, num_points, 2, version == 1 );
+    path->strokes = ({ path->points });
+    return path;
   }
 
-  protected string read_point_bz2( string data, Path path )
+  protected array(PathPoint) read_points( Stdio.Buffer b, int num, int values,
+                                          int|void integers )
   {
-    object p = PathPoint( );
-    sscanf(data, "%4c%4F%4F%s", p->type, p->x, p->y, data);
-    return data;
-  }
-
-  protected string decode_one_path( string data, Path path )
-  {
-    int nlen, version, num_points;
-    sscanf(data, "%4c", nlen );
-    path->name = data[..nlen-2];
-    data = data[nlen..];
-    sscanf(data, "%4c%4c%4c%4c%4c",
-           path->locked, path->state, path->closed, num_points, version);
-    switch(version)
+    int size = 4 + values*4;
+    if( num*size > sizeof( b ) )
+      error( "Too few points.\n" );
+    array(PathPoint) res = allocate( num );
+    for( int i; i<num; i++ )
     {
-     case 1:
-       while(num_points--)
-         data = read_point_bz1( data, path );
-       break;
-     case 2:
-       sscanf(data, "%4c%s", path->ptype, data );
-       while(num_points--)
-         data = read_point_bz2( data, path );
-       break;
-     case 3:
-       sscanf(data, "%4c%4c%s", path->ptype, path->tattoo, data );
-       while(num_points--)
-         data = read_point_bz2( data, path );
-       break;
-     default:
-       data ="";
+      PathPoint p = res[i] = PathPoint();
+      string data = b->read( size );
+      if( integers )
+      {
+        sscanf( data, "%4c%+4c%+4c", p->type, int x, int y );
+        p->x = (float)x;
+        p->y = (float)y;
+      }
+      else
+        sscanf( data, "%4c%4F%4F", p->type, p->x, p->y );
     }
-    return data;
+    return res;
   }
 
   array(Path) decode_paths( string data )
   {
-    int last_selected_row;
-    int num_paths;
     array res = ({});
-    if( stringp( data ) )
-    {
-      sscanf( data, "%4c%4c%s", last_selected_row, num_paths, data );
-      while(num_paths--)
+    if( !stringp( data ) )
+      return res;
+    Stdio.Buffer b = Stdio.Buffer( data );
+    b->set_error_mode(1);
+    // Ignore what's left if the data is damaged.
+    catch {
+      b->read_int32(); // Last selected row
+      int num_paths = b->read_int32();
+      while( num_paths-- )
+        res += ({ read_path( b ) });
+    };
+    return res;
+  }
+
+  // Newer than the above, and used if any path has several strokes.
+  protected array(Path) decode_vectors( string data )
+  {
+    array res = ({});
+    Stdio.Buffer b = Stdio.Buffer( data );
+    b->set_error_mode(1);
+    catch {
+      if( b->read_int32() != 1 ) // Version
+        return res;
+      b->read_int32(); // Active path
+      int num_paths = b->read_int32();
+      while( num_paths-- )
       {
         Path path = Path();
-        data = decode_one_path( data, path );
+        path->name = read_string( b );
+        path->tattoo = b->read_int32();
+        path->visible = b->read_int32();
+        path->locked = b->read_int32();
+        int num_parasites = b->read_int32();
+        int num_strokes = b->read_int32();
+        while( num_parasites-- )
+          path->parasites += ({ read_parasite( b ) });
+        while( num_strokes-- )
+        {
+          path->ptype = b->read_int32();
+          path->closed = b->read_int32();
+          int values = b->read_int32();
+          int num_points = b->read_int32();
+          if( values < 2 || values > 6 )
+            error( "Bad path.\n" );
+          path->strokes += ({ read_points( b, num_points, values ) });
+        }
+        path->points = path->strokes * ({});
         res += ({ path });
       }
-    }
+    };
     return res;
   }
 
@@ -440,6 +634,8 @@ class GimpImage
       switch(p->type)
       {
        case PROP_COLORMAP:
+         if(sizeof((string)p->data) < 3)
+           break;
          if(type == INDEXED)
            meta_colormap = colormap = Image.Colortable( (string)p->data );
          else
@@ -468,6 +664,9 @@ class GimpImage
        case PROP_PATHS:
          paths = decode_paths( (string)p->data );
          break;
+       case PROP_VECTORS:
+         paths = decode_vectors( (string)p->data );
+         break;
        case PROP_USER_UNIT:
          /* NYI */
          break;
@@ -475,14 +674,38 @@ class GimpImage
     }
   }
 
+  // Find out which layers there are in the groups. Every group is
+  // followed by its layers in the file, which begins with the topmost.
+  protected void decode_groups()
+  {
+    array(Layer) groups = ({});
+    foreach( reverse( layers ), Layer l )
+    {
+      int depth = l->path? sizeof( l->path )-1 : 0;
+      groups = groups[..min( depth, sizeof( groups ) )-1];
+      if( sizeof( groups ) )
+      {
+        l->group = groups[-1];
+        l->group->layers = ({ l }) + l->group->layers;
+      }
+      else
+        top_layers = ({ l }) + top_layers;
+      if( l->is_group )
+        groups += ({ l });
+    }
+  }
+
   protected void create( mapping data )
   {
     type = data->type;
+    version = data->version;
+    precision = data->precision;
     decode_properties( data->properties );
     width = data->width;
     height = data->height;
     foreach(data->layers, mapping l )
       layers += ({ Layer( l, this ) });
+    decode_groups();
     foreach(data->channels, mapping c )
       channels += ({ Channel( c, this ) });
   }
@@ -512,31 +735,133 @@ mapping decode_header( string|mapping|object(GimpImage) data )
   ]);
 }
 
-//! Convert a GIMP layer mode to an @[Image.Layer] layer mode
+//! Convert a GIMP layer mode to an @[Image.Layer] layer mode. The modes
+//! without a counterpart become @expr{"normal"@}, and a warning is
+//! written to stderr.
 string translate_mode( int mode )
 {
   switch( mode )
   {
-   case NORMAL_MODE:      return "normal";
-   case MULTIPLY_MODE:    return "multiply";
-   case ADDITION_MODE:    return "add";
-   case DIFFERENCE_MODE:  return "difference";
-   case SUBTRACT_MODE:    return "subtract";
-   case DIVIDE_MODE:      return "divide";
-   case DISSOLVE_MODE:    return "dissolve";
-   case DARKEN_ONLY_MODE: return "min";
-   case LIGHTEN_ONLY_MODE:return "max";
-   case HUE_MODE:         return "hue";
-   case SATURATION_MODE:  return "saturation";
-   case COLOR_MODE:       return "color";
-   case VALUE_MODE:       return "value";
-   case SCREEN_MODE:      return "screen";
-   case OVERLAY_MODE:     return "overlay";
+   case NORMAL_MODE:
+   case NEW_NORMAL_MODE:
+   case PASS_THROUGH_MODE:       return "normal";
+   case MULTIPLY_MODE:
+   case NEW_MULTIPLY_MODE:       return "multiply";
+   case ADDITION_MODE:
+   case NEW_ADDITION_MODE:       return "add";
+   case DIFFERENCE_MODE:
+   case NEW_DIFFERENCE_MODE:     return "difference";
+   case SUBTRACT_MODE:
+   case NEW_SUBTRACT_MODE:       return "subtract";
+   case DIVIDE_MODE:
+   case NEW_DIVIDE_MODE:         return "divide";
+   case DISSOLVE_MODE:           return "dissolve";
+   case BEHIND_MODE:
+   case NEW_BEHIND_MODE:         return "behind";
+   case ERASE_MODE:              return "erase";
+   case DARKEN_ONLY_MODE:
+   case NEW_DARKEN_ONLY_MODE:    return "min";
+   case LIGHTEN_ONLY_MODE:
+   case NEW_LIGHTEN_ONLY_MODE:   return "max";
+   case HUE_MODE:
+   case NEW_HUE_MODE:            return "hue";
+   case SATURATION_MODE:
+   case NEW_SATURATION_MODE:     return "saturation";
+   case COLOR_MODE:
+   case NEW_COLOR_MODE:          return "color";
+   case VALUE_MODE:
+   case NEW_VALUE_MODE:          return "value";
+   case SCREEN_MODE:
+   case NEW_SCREEN_MODE:         return "screen";
+   case HARDLIGHT_MODE:
+   case NEW_HARDLIGHT_MODE:      return "hardlight";
+   case OVERLAY_MODE:
+   case NEW_OVERLAY_MODE:        return "overlay";
 
    default:
      werror("WARNING: XCF: Unsupported mode: "+mode+"\n");
      return "normal";
   }
+}
+
+// The mask of a layer in the same size as its image, or zero.
+protected Image.Image|zero get_mask( Layer l, Image.Image img, int shrink )
+{
+  if( !l->mask || !l->flags->apply_mask )
+    return 0;
+  Image.Image mask = l->mask->image_data->get_layer( shrink )->image();
+  if( mask->xsize() != img->xsize() || mask->ysize() != img->ysize() )
+    mask = mask->copy( 0, 0, img->xsize()-1, img->ysize()-1, 255, 255, 255 );
+  return mask;
+}
+
+// Draws layers on an image. Returns 1 if anything was drawn.
+protected int(0..1) compose_layers( GimpImage data, array(Layer) layers,
+                                    Image.Image img, Image.Image alpha,
+                                    int shrink, int all, int not_empty )
+{
+  foreach( layers, Layer l )
+  {
+    if( !l->flags->visible && !all )
+      continue;
+
+    int mode = l->mode;
+    // Indexed images have no modes.
+    if( data->type == INDEXED && mode != PASS_THROUGH_MODE )
+      mode = NORMAL_MODE;
+
+    int x = l->xoffset/shrink, y = l->yoffset/shrink;
+    int xsize = img->xsize(), ysize = img->ysize();
+    if( l->is_group )
+    {
+      Image.Image mask;
+      if( l->mask && l->flags->apply_mask )
+        mask = l->mask->image_data->get_layer( shrink )->image()
+          ->copy( -x, -y, xsize-1-x, ysize-1-y, 255, 255, 255 );
+
+      if( mode == PASS_THROUGH_MODE )
+      {
+        // The layers are drawn directly on what is below the group.
+        if( !mask && l->float_opacity >= 1.0 )
+        {
+          not_empty |= compose_layers( data, l->layers, img, alpha, shrink,
+                                       all, not_empty );
+          continue;
+        }
+        Image.Image gimg = img->clone(), galpha = alpha->clone();
+        if( compose_layers( data, l->layers, gimg, galpha, shrink, all,
+                            not_empty ) )
+        {
+          _compose( img, alpha, gimg, galpha, mask, 0, 0, REPLACE_MODE,
+                    l->float_opacity );
+          not_empty = 1;
+        }
+        continue;
+      }
+
+      Image.Image gimg = Image.Image( xsize, ysize );
+      Image.Image galpha = Image.Image( xsize, ysize );
+      if( !compose_layers( data, l->layers, gimg, galpha, shrink, all, 0 ) )
+        continue;
+      _compose( img, alpha, gimg, galpha, mask, 0, 0,
+                not_empty? mode : NORMAL_MODE, l->float_opacity,
+                not_empty && l->composite_mode, l->blend_space,
+                l->composite_space );
+      not_empty = 1;
+      continue;
+    }
+
+    // The lowest layer has no mode, except dissolve.
+    if( !not_empty && mode != DISSOLVE_MODE )
+      mode = NORMAL_MODE;
+    Image.Layer lay = l->image->get_layer( shrink );
+    _compose( img, alpha, lay->image(), lay->alpha(),
+              get_mask( l, lay->image(), shrink ), x, y, mode,
+              l->float_opacity, not_empty && l->composite_mode,
+              l->blend_space, l->composite_space );
+    not_empty = 1;
+  }
+  return not_empty;
 }
 
 //! @decl array(Image.Layer) decode_layers( string gimp_image_data, mapping(string:mixed)|void opts )
@@ -547,6 +872,14 @@ string translate_mode( int mode )
 //! string, it is a gimp image file.
 //!
 //! If it is a mapping it is the value you get when calling @[___decode()]
+//!
+//! There are no layers for the groups in the result, only for the
+//! layers in them. A layer in a hidden group is hidden. The opacity,
+//! mask and mode of the groups aren't used.
+//!
+//! @note
+//!   Combining the layers with @[Image.lay] doesn't always give the same
+//!   image as in GIMP. Use @[decode] or @[_decode] for that.
 //!
 //! The options can contain one or more of these options:
 //! @mapping
@@ -595,38 +928,25 @@ array(Image.Layer) decode_layers( string|GimpImage|mapping what, mapping|void op
   }
 
   foreach(what->layers, object l)
-    if((l->flags->visible && l->opacity > 0) || opts->draw_all_layers)
+    if(!l->is_group &&
+       ((l->is_visible() && l->opacity > 0) || opts->draw_all_layers))
     {
       Image.Layer lay = l->image->get_layer( shrink );
-      lay->set_mode( translate_mode( l->mode ) );
-      if( l->opacity != 255 )
+      lay->set_mode( what->type == INDEXED? "normal" :
+                     translate_mode( l->mode ) );
+
+      Image.Image alpha = lay->alpha();
+      if( Image.Image mask = get_mask( l, lay->image(), shrink ) )
+        alpha = alpha? alpha*mask : mask;
+      if( l->float_opacity < 1.0 )
       {
-        if( lay->alpha() )
-          lay->set_image( lay->image(), lay->alpha()*(l->opacity/255.0) );
-        else
-          lay->set_image( lay->image(), Image.Image( lay->xsize(),
-                                                     lay->yszize(),
-                                                     l->opacity,
-                                                     l->opacity,
-                                                     l->opacity));
+        if( !alpha )
+          alpha = Image.Image( lay->xsize(), lay->ysize(), 255, 255, 255 );
+        alpha *= l->float_opacity;
       }
+      lay->set_image( lay->image(), alpha );
       lay->set_offset( l->xoffset/shrink, l->yoffset/shrink );
 
-      if(l->mask && l->flags->apply_mask)
-      {
-        object a = lay->alpha();
-        object a2 =l->mask->image_data->get_layer(shrink)->image();
-        int x = lay->image()->xsize( );
-        int y = lay->image()->ysize( );
-        if( a2->xsize() != x || a2->ysize() != y )
-          a2 = a2->copy( 0,0, x, y, 255,255,255 );
-
-        if(a)
-          a *= l->mask->image_data->get_layer(shrink)->image();
-        else
-          a = a2;
-        lay->set_image( lay->image(), a );
-      }
       layers += ({ lay });
 
 
@@ -644,7 +964,7 @@ array(Image.Layer) decode_layers( string|GimpImage|mapping what, mapping|void op
         lay->set_misc_value( "name", l->name );
         lay->set_misc_value( "tattoo", l->tattoo );
         lay->set_misc_value( "parasites", l->parasites );
-        lay->set_misc_value( "visible", l->flags->visible );
+        lay->set_misc_value( "visible", l->is_visible() );
         if( l == l->parent->active_layer )
           lay->set_misc_value( "active", 1 );
       }
@@ -667,6 +987,9 @@ array(Image.Layer) decode_layers( string|GimpImage|mapping what, mapping|void op
 //! @mapping
 //! @member bool "draw_all_layers"
 //!   If included, all layers will be decoded, even the non-visible ones.
+//! @member Image.Color "background"
+//!   If included, the image is drawn on a background with the given
+//!   color.
 //! @member int "shrink_fact"
 //!   Shrink the image by a factor of X. Useful for previews.
 //! @member bool "draw_guides"
@@ -683,7 +1006,7 @@ array(Image.Layer) decode_layers( string|GimpImage|mapping what, mapping|void op
 //! @mapping
 //! @member string "type"
 //! "image/x-gimp-image"
-//! @member Image.Image "img"
+//! @member Image.Image "image"
 //! The image
 //! @member Image.Image "alpha"
 //! The alpha channel
@@ -699,12 +1022,21 @@ mapping(string:string|Image.Image) _decode( string|mapping|GimpImage what, mappi
   what = "";
 
   int shrink = (opts->shrink_fact||1);
-  object(Image.Layer)|zero res;
-  res = Image.lay(decode_layers( data, opts, 1 ),
-                  0,0,data->width/shrink,data->height/shrink );
-  Image.Image img = res->image();
-  Image.Image alpha = res->alpha();
-  res = 0;
+  int xsize = max( data->width/shrink, 1 );
+  int ysize = max( data->height/shrink, 1 );
+  Image.Image img, alpha;
+  if( opts->background )
+  {
+    img = Image.Image( xsize, ysize, opts->background );
+    alpha = Image.Image( xsize, ysize, 255, 255, 255 );
+  }
+  else
+  {
+    img = Image.Image( xsize, ysize );
+    alpha = Image.Image( xsize, ysize );
+  }
+  compose_layers( data, data->top_layers, img, alpha, shrink,
+                  opts->draw_all_layers, !!opts->background );
 
   if(opts->draw_guides)
     foreach( data->guides, Guide g )
@@ -731,7 +1063,7 @@ mapping(string:string|Image.Image) _decode( string|mapping|GimpImage what, mappi
   {
     foreach(data->layers, Layer l)
     {
-      if(l->flags->visible || opts->draw_all_layers)
+      if(l->is_visible() || opts->draw_all_layers)
       {
         int x1 = l->xoffset/shrink;
         int x2 = (l->xoffset+l->width)/shrink;
@@ -758,7 +1090,7 @@ mapping(string:string|Image.Image) _decode( string|mapping|GimpImage what, mappi
   {
     foreach(data->layers, Layer l)
     {
-      if(l->flags->visible || opts->draw_all_layers)
+      if(l->is_visible() || opts->draw_all_layers)
       {
         int x, y;
         int x1 = l->xoffset/shrink;
