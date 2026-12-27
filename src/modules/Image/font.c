@@ -804,7 +804,7 @@ void font_set_xspacing_scale(INT32 args)
 {
   FLOAT_TYPE f;
 
-  if(!THIS) Pike_error("font->set_xspacing_scale(): No font loaded.\n");
+  if(!THIS) Pike_error("font->set_x_spacing(): No font loaded.\n");
   get_all_args(NULL, args, "%f", &f);
 
   if (f < 0.0) f = (FLOAT_TYPE)0.1;
@@ -816,7 +816,7 @@ void font_set_yspacing_scale(INT32 args)
 {
   FLOAT_TYPE f;
 
-  if(!THIS) Pike_error("font->set_yspacing_scale(): No font loaded.\n");
+  if(!THIS) Pike_error("font->set_y_spacing(): No font loaded.\n");
   get_all_args(NULL, args, "%f", &f);
 
   if (f <= 0.0) f = (FLOAT_TYPE)0.1;
