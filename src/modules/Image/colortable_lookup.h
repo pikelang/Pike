@@ -465,10 +465,11 @@ void NCTLU_CUBE_NAME(rgb_group *s,
 	       if (i<0) i=0; else if (i>=sc->steps) i=sc->steps-1;
 	       if (sc->no[i]>=nc)
 	       {
-		  double f= i * sc->mqsteps;
-                  int drgbr = sc->low.r + (int)(sc->vector.r*f);
-                  int drgbg = sc->low.g + (int)(sc->vector.g*f);
-                  int drgbb = sc->low.b + (int)(sc->vector.b*f);
+                  /* Same as in _img_nct_cube_to_flat(). */
+                  int j = sc->steps-i-1;
+                  int drgbr = (sc->high.r*i+sc->low.r*j)/(sc->steps-1);
+                  int drgbg = (sc->high.g*i+sc->low.g*j)/(sc->steps-1);
+                  int drgbb = (sc->high.b*i+sc->low.b*j)/(sc->steps-1);
 
 		  int ldist=sf.r*SQ(val.r-drgbr)+
 		     sf.g*SQ(val.g-drgbg)+sf.b*SQ(val.b-drgbb);

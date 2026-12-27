@@ -129,10 +129,9 @@ static void image_x_encode_truecolor(INT32 args)
    struct neo_colortable *nct=NULL;
    int rbits=0, rshift=0, gbits=0, gshift=0, bbits=0, bshift=0;
    int bpp=0, alignbits=0;
-   unsigned long rfmask,gfmask,bfmask;
    unsigned char *d;
    struct pike_string *dest;
-   ptrdiff_t x,y;
+   ptrdiff_t x,y,linebits,size;
    rgb_group *s,*tmp=NULL;
    int swap_bytes=0;
 
@@ -194,6 +193,15 @@ static void image_x_encode_truecolor(INT32 args)
    else
       bshift=sp[9-args].u.integer;
 
+   if (bpp<1 || bpp>64)
+      Pike_error("Image.X.encode_truecolor: illegal argument 2 (expected 1 to 64 bits per pixel)\n");
+   if (alignbits<0)
+      Pike_error("Image.X.encode_truecolor: illegal argument 3 (expected a non-negative integer)\n");
+   if (rbits<0 || rshift<0 || rbits>64 || rshift>64-rbits ||
+       gbits<0 || gshift<0 || gbits>64 || gshift>64-gbits ||
+       bbits<0 || bshift<0 || bbits>64 || bshift>64-bbits)
+      Pike_error("Image.X.encode_truecolor: illegal bits or shift (outside of 64 bits)\n");
+
    if (nct)
    {
       tmp=xalloc(sizeof(rgb_group)*img->xsize*img->ysize +RGB_VEC_PAD);
@@ -209,8 +217,11 @@ static void image_x_encode_truecolor(INT32 args)
       s=img->img;
 
 
-   dest=begin_shared_string(( ( (img->xsize*bpp+alignbits-1) / alignbits )
-			      * alignbits*img->ysize  +7 ) / 8);
+   /* The number of bits in each line, including the padding. */
+   linebits=((ptrdiff_t)img->xsize*bpp+alignbits-1)/alignbits*alignbits;
+   size=(linebits*img->ysize+7)/8;
+
+   dest=begin_shared_string(size);
    d=(unsigned char*)(dest->str);
    *d=0;
 
@@ -221,13 +232,15 @@ static void image_x_encode_truecolor(INT32 args)
    if (!(rshift&7) && !(gshift&7) && !(bshift&7)
        && sizeof(COLORTYPE)==1
        && rbits==8 && gbits==8 && bbits==8 && !(bpp&7)
+       && rshift<bpp && gshift<bpp && bshift<bpp
+       && rshift!=gshift && gshift!=bshift && rshift!=bshift
        && (!(alignbits&7) || !(bpp%alignbits)) )
    {
       INT32 Bpp=bpp>>3;
       INT32 rpos=-(rshift>>3)-1;
       INT32 gpos=-(gshift>>3)-1;
       INT32 bpos=-(bshift>>3)-1;
-      INT32 linemod=(alignbits-((img->xsize*bpp+alignbits-1)%alignbits)-1)>>3;
+      ptrdiff_t linemod=(linebits-(ptrdiff_t)img->xsize*bpp)>>3;
 
       if (!linemod && Bpp==4 && rpos!=gpos && gpos!=bpos)
       {
@@ -253,8 +266,7 @@ static void image_x_encode_truecolor(INT32 args)
       }
       else
       {
-	 memset(d,0,( ( (img->xsize*bpp+alignbits-1) / alignbits )
-		      * alignbits*img->ysize  +7 ) / 8);
+         memset(d,0,size);
 	 while (y--)
 	 {
 	    x=img->xsize;
@@ -269,50 +281,54 @@ static void image_x_encode_truecolor(INT32 args)
    {
       ptrdiff_t rfshift,gfshift,bfshift,rzshift,gzshift,bzshift;
       ptrdiff_t bpshift,blinemod,bit;
+      unsigned INT64 rfmask,gfmask,bfmask;
 
-      rfshift = rshift-(sizeof(COLORTYPE)*8-rbits);
-      gfshift = gshift-(sizeof(COLORTYPE)*8-gbits);
-      bfshift = bshift-(sizeof(COLORTYPE)*8-bbits);
+      rfshift = rshift-(8-rbits);
+      gfshift = gshift-(8-gbits);
+      bfshift = bshift-(8-bbits);
       if (rfshift<0) rzshift=-rfshift,rfshift=0; else rzshift=0;
       if (gfshift<0) gzshift=-gfshift,gfshift=0; else gzshift=0;
       if (bfshift<0) bzshift=-bfshift,bfshift=0; else bzshift=0;
 
-      rfmask=(((1<<rbits)-1)<<(sizeof(COLORTYPE)*8-rbits));
-      gfmask=(((1<<gbits)-1)<<(sizeof(COLORTYPE)*8-gbits));
-      bfmask=(((1<<bbits)-1)<<(sizeof(COLORTYPE)*8-bbits));
-      bpshift=sizeof(unsigned long)*8-bpp;
-      blinemod=alignbits-( (img->xsize*bpp+alignbits-1) % alignbits)-1;
+      /* The highest bits of the 8 bits in each channel. */
+      rfmask = rbits<8 ? 0xff & (0xff00>>rbits) : 0xff;
+      gfmask = gbits<8 ? 0xff & (0xff00>>gbits) : 0xff;
+      bfmask = bbits<8 ? 0xff & (0xff00>>bbits) : 0xff;
+
+      /* The pixel is placed in the highest bits of a 64 bit integer. */
+      bpshift=64-bpp;
+      blinemod=linebits-(ptrdiff_t)img->xsize*bpp;
 
       bit=0;
 
       while (y--)
       {
-	 ptrdiff_t bp;
+         ptrdiff_t bp;
 
-	 x=img->xsize;
-	 while (x--) /* write bits from this line */
-	 {
-	    unsigned long b =
-	       ((((s->r&rfmask)>>rzshift)<<rfshift)|
-		(((s->g&gfmask)>>gzshift)<<gfshift)|
-		(((s->b&bfmask)>>bzshift)<<bfshift))<<bpshift;
-	    bp = bpp;
-	    while (bp>8-bit)
-	    {
-	       *d|=(unsigned char)(b>>(24+bit));
-	       b<<=8-bit;
-	       bp-=8-bit;
-	       *(++d)=0; bit=0;
-	    }
-	    *d|=b>>(24+bit);
-	    bit+=bp;
-	    if (bit==8) *(++d)=0,bit=0;
-	    s++;
-	 }
-	 bp=blinemod;
-	 while (bp>8-bit) *(++d)=0,bp-=8-bit,bit=0;
-	 bit+=bp;
-	 if (bit==8) *(++d)=0,bit=0;
+         x=img->xsize;
+         while (x--) /* write bits from this line */
+         {
+            unsigned INT64 b =
+               ((((s->r&rfmask)>>rzshift)<<rfshift)|
+                (((s->g&gfmask)>>gzshift)<<gfshift)|
+                (((s->b&bfmask)>>bzshift)<<bfshift))<<bpshift;
+            bp = bpp;
+            while (bp>8-bit)
+            {
+               *d|=(unsigned char)(b>>(56+bit));
+               b<<=8-bit;
+               bp-=8-bit;
+               *(++d)=0; bit=0;
+            }
+            *d|=(unsigned char)(b>>(56+bit));
+            bit+=bp;
+            if (bit==8) *(++d)=0,bit=0;
+            s++;
+         }
+         bp=blinemod;
+         while (bp>8-bit) *(++d)=0,bp-=8-bit,bit=0;
+         bit+=bp;
+         if (bit==8) *(++d)=0,bit=0;
       }
    }
 
@@ -320,37 +336,30 @@ static void image_x_encode_truecolor(INT32 args)
    if (swap_bytes)
    {
       d=(unsigned char*)dest->str;
-      x=dest->len;
-      switch (bpp)
+
+      if (bpp==1)
       {
-         case 32:
-	    while (x>=4)
-	    {
-	       d[0]^=d[3],d[3]^=d[0],d[0]^=d[3];
-	       d[1]^=d[2],d[2]^=d[1],d[1]^=d[2];
-	       d+=4;
-	       x-=4;
-	    }
-	    break;
-         case 24:
-	    while (x>=3)
-	    {
-	       d[0]^=d[2],d[2]^=d[0],d[0]^=d[2];
-	       d+=3;
-	       x-=3;
-	    }
-	    break;
-         case 16:
-	    while (x>=3)
-	    {
-	       d[0]^=d[1],d[1]^=d[0],d[0]^=d[1];
-	       d+=2;
-	       x-=2;
-	    }
-	    break;
-         case 1:
-	   while (x--) { *d=swap_bits[*d]; d++; } /* Hope this is correct - Hubbe */
-	   break;
+         x=size;
+         while (x--) { *d=swap_bits[*d]; d++; } /* Hope this is correct - Hubbe */
+      }
+      else if ((bpp==16 || bpp==24 || bpp==32) && !(linebits&7))
+      {
+         ptrdiff_t Bpp=bpp>>3;
+         ptrdiff_t linemod=(linebits>>3)-img->xsize*Bpp;
+
+         y=img->ysize;
+         while (y--)
+         {
+            x=img->xsize;
+            while (x--)
+            {
+               unsigned char t=d[0];
+               d[0]=d[Bpp-1]; d[Bpp-1]=t;
+               if (Bpp==4) t=d[1],d[1]=d[2],d[2]=t;
+               d+=Bpp;
+            }
+            d+=linemod;
+         }
       }
    }
 

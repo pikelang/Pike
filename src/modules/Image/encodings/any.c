@@ -36,6 +36,16 @@
 #define sp Pike_sp
 #define CHAR2(a,b) ((((unsigned char)(a))<<8)|((unsigned char)(b)))
 
+/* XWD version 7. The caller has checked that the first two bytes are
+ * zero. */
+static int is_xwd(struct pike_string *s)
+{
+   return s->len >= 8 &&
+      CHAR2(s->str[2], s->str[3]) >= 100 &&     /* Header size. */
+      CHAR2(s->str[4], s->str[5]) == 0 &&
+      CHAR2(s->str[6], s->str[7]) == 7;
+}
+
 /* PNG module uses "type" for something else than what we want to use
    it for.  Rename "type" to "_type", and insert our own "type"...  */
 
@@ -183,23 +193,20 @@ void image_any__decode(INT32 args)
 	break;
 
       case CHAR2(0,0):
-         if ((sp[-args].u.string->len >= 8) &&
-             (CHAR2(sp[-args].u.string->str[2],
-                    sp[-args].u.string->str[3]) >= CHAR2(0, 100)) &&
-             (CHAR2(sp[-args].u.string->str[4], sp[-args].u.string->str[5]) ==
-              CHAR2(0, 0)) &&
-             (CHAR2(sp[-args].u.string->str[6],
-                    sp[-args].u.string->str[7]) == CHAR2(0, 7))) {
-            /* XWD version 7. */
+         if (is_xwd(sp[-args].u.string)) {
             image_xwd__decode(1);
             return; /* done */
 	 }
 
          if ((CHAR2(sp[-args].u.string->str[2],
-                    sp[-args].u.string->str[2]) < 3) &&
+                    sp[-args].u.string->str[3]) < 3) &&
              (sp[-args].u.string->len == 32128)) {
             /* NEOchrome image. */
-            image_neo_f_decode(1);
+            image_neo_f__decode(1);
+            push_static_text("image/x-neo");
+            mapping_string_insert(sp[-2].u.mapping, literal_type_string,
+                                  sp-1);
+            pop_stack();
             return; /* done */
          }
 
@@ -331,13 +338,10 @@ void image_any_decode_header(INT32 args)
         return;
 
       case CHAR2(0,0):
-	 switch (CHAR2(sp[-args].u.string->str[2],sp[-args].u.string->str[3]))
-	 {
-	    case CHAR2(0,'k'):
-	       /* XWD */
-	       image_xwd_decode_header(1);
-	       return; /* done */
-	 }
+         if (is_xwd(sp[-args].u.string)) {
+            image_xwd_decode_header(1);
+            return; /* done */
+         }
 
 	 goto unknown_format;
 

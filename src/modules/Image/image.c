@@ -2661,73 +2661,96 @@ void image_threshold(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object rgb_to_hsv()
-**! method object hsv_to_rgb()
-**!    Converts RGB data to HSV data, or the other way around.
-**!    When converting to HSV, the resulting data is stored like this:
-**!     pixel.r = h; pixel.g = s; pixel.b = v;
-**!
-**!    When converting to RGB, the input data is asumed to be placed in
-**!    the pixels as above.
-**!
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->hsv_to_rgb(); </illustration></td>
-**!	<td><illustration> return lena()->rgb_to_hsv(); </illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>original</td>
-**!	<td>->hsv_to_rgb();</td>
-**!	<td>->rgb_to_hsv();</td>
-**!	</tr><tr valign=center>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}));
-**!	</illustration></td>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->hsv_to_rgb();
-**!	</illustration></td>
-**!	<td><illustration>
-**!     return Image.Image(67,67)->tuned_box(0,0, 67,67,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->rgb_to_hsv();
-**!	</illustration></td>
-**!	</tr><tr valign=center>
-**!	<td>tuned box (below)</td>
-**!	<td>the rainbow (below)</td>
-**!	<td>same, but rgb_to_hsv()</td>
-**!	</tr></table>
-**!
-**!
-**!    HSV to RGB calculation:
-**!    <pre>
-**!    in = input pixel
-**!    out = destination pixel
-**!    h=-pos*c_angle*3.1415/(float)NUM_SQUARES;
-**!    out.r=(in.b+in.g*cos(in.r));
-**!    out.g=(in.b+in.g*cos(in.r + pi*2/3));
-**!    out.b=(in.b+in.g*cos(in.r + pi*4/3));
-**!    </pre>
-**!
-**!    RGB to HSV calculation: Hmm.
-**!    <pre>
-**!    </pre>
-**!
-**!     Example: Nice rainbow.
-**!     <pre>
-**!     object i = Image.Image(200,200);
-**!     i = i->tuned_box(0,0, 200,200,
-**!                      ({ ({ 255,255,128 }), ({ 0,255,128 }),
-**!                         ({ 255,255,255 }), ({ 0,255,255 })}))
-**!          ->hsv_to_rgb();
-**!	</pre>
-**! returns the new image object
-*/
+/*! @decl object rgb_to_hsv()
+ *! @decl object hsv_to_rgb()
+ *!
+ *! Converts RGB data to HSV data, or the other way around.
+ *! When converting to HSV, the resulting data is stored like this:
+ *! pixel.r = h; pixel.g = s; pixel.b = v;
+ *!
+ *! When converting to RGB, the input data is assumed to be placed in
+ *! the pixels as above.
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->hsv_to_rgb(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->rgb_to_hsv(); @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->hsv_to_rgb();@xml{</td>@}
+ *! @xml{<td>@}->rgb_to_hsv();@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}));
+ *!     @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->hsv_to_rgb();
+ *!     @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{
+ *!  return Image.Image(67,67)->tuned_box(0,0, 67,67,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->rgb_to_hsv();
+ *!     @}@xml{</td>@}
+ *! @xml{</tr><tr valign='center'>@}
+ *! @xml{<td>@}tuned box@xml{</td>@}
+ *! @xml{<td>@}the rainbow@xml{</td>@}
+ *! @xml{<td>@}same, but rgb_to_hsv()@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! HSV to RGB calculation:
+ *! @pre{
+ *! in = input pixel
+ *! out = destination pixel
+ *! h = in.r*6/255                  (0..6, the sector of the color wheel)
+ *! s = in.g/255
+ *! v = in.b
+ *! f = h-floor(h)
+ *! p = v*(1-s)
+ *! q = v*(1-s*f)
+ *! t = v*(1-s*(1-f))
+ *!
+ *! floor(h)   out.r  out.g  out.b
+ *!  0, 6        v      t      p
+ *!  1           q      v      p
+ *!  2           p      v      t
+ *!  3           p      q      v
+ *!  4           t      p      v
+ *!  5           v      p      q
+ *! @}
+ *!
+ *! RGB to HSV calculation:
+ *! @pre{
+ *! in = input pixel
+ *! out = destination pixel
+ *! v = max(in.r,in.g,in.b)
+ *! d = v-min(in.r,in.g,in.b)
+ *! h = (in.g-in.b)/d               if in.r is the largest
+ *!     2+(in.b-in.r)/d             if in.g is the largest
+ *!     4+(in.r-in.g)/d             if in.b is the largest
+ *!     0                           if d is 0 (black, grey and white)
+ *! out.r = h*255/6                 (plus 255 if negative)
+ *! out.g = 255*d/v                 (0 if v is 0)
+ *! out.b = v
+ *! @}
+ *!
+ *! Example: Nice rainbow.
+ *! @pre{
+ *!  object i = Image.Image(200,200);
+ *!  i = i->tuned_box(0,0, 200,200,
+ *!                   ({ ({ 255,255,128 }), ({ 0,255,128 }),
+ *!                      ({ 255,255,255 }), ({ 0,255,255 })}))
+ *!       ->hsv_to_rgb();
+ *!  @}
+ *!
+ *! @returns
+ *!   the new image object
+ */
 
 void image_hsv_to_rgb(INT32 args)
 {
@@ -2852,14 +2875,15 @@ void image_rgb_to_hsv(INT32 args)
       v = MAX3(r,g,b);
       delta = v - MIN3(r,g,b);
 
-      if(r==v)      h = (int)(((g-b)/(double)delta)*(255.0/6.0));
+      if(!delta)    h = 0; /* Grey. */
+      else if(r==v) h = (int)(((g-b)/(double)delta)*(255.0/6.0));
       else if(g==v) h = (int)((2.0+(b-r)/(double)delta)*(255.0/6.0));
       else h = (int)((4.0+(r-g)/(double)delta)*(255.0/6.0));
       if(h<0) h+=255;
 
       /*     printf("hsv={ %d,%d,%d }\n", h, (int)((delta/(float)v)*255), v);*/
       d->r = (int)h;
-      d->g = (int)((delta/(double)v)*255.0);
+      d->g = v ? (int)((delta/(double)v)*255.0) : 0;
       d->b = v;
       s++; d++;
    }
@@ -3368,6 +3392,9 @@ void image_bitscale( INT32 args )
   int x, y;
   struct object *ro;
   rgb_group *s, *d;
+
+  CHECK_INIT();
+
   oldx = THIS->xsize;
   oldy = THIS->ysize;
 
@@ -3386,7 +3413,25 @@ void image_bitscale( INT32 args )
     if( TYPEOF(sp[-1]) != TYPEOF(sp[-2]) )
       Pike_error("Wrong type of argument\n");
     if( TYPEOF(sp[-2]) == T_INT )
-      (newx = sp[-2].u.integer),(newy = sp[-1].u.integer);
+    {
+      INT_TYPE nx = sp[-2].u.integer, ny = sp[-1].u.integer;
+
+      if( nx > 65536 || ny > 65536 )
+        Pike_error("Image too big.\n");
+      if( nx < 0 ) nx = 1;
+      if( ny < 0 ) ny = 1;
+
+      /* Keep the aspect ratio if one of the sizes is zero. */
+      if( !nx )
+        nx = (INT_TYPE)((double)ny * oldx / oldy);
+      else if( !ny )
+        ny = (INT_TYPE)((double)nx * oldy / oldx);
+
+      if( nx > 65536 || ny > 65536 )
+        Pike_error("Image too big.\n");
+      newx = (int)nx;
+      newy = (int)ny;
+    }
     else if( TYPEOF(sp[-2]) == T_FLOAT )
     {
       newx = (int)(oldx*sp[-2].u.float_number);
@@ -3412,9 +3457,9 @@ void image_bitscale( INT32 args )
 
   for( y = 0; y<newy; y++ )
   {
-    s = THIS->img + (y * oldy / newy) * THIS->xsize;
+    s = THIS->img + (ptrdiff_t)((INT64)y * oldy / newy) * oldx;
     for( x = 0; x<newx; x++ )
-      *(d++) = *(s+x*oldx/newx);
+      *(d++) = *(s+(INT64)x*oldx/newx);
   }
   push_object( ro );
 }

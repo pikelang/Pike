@@ -780,26 +780,20 @@ void image_operator_greater(INT32 args)
 }
 
 
-/*
-**! method array(float) average()
-**! method array(int) min()
-**! method array(int) max()
-**! method array(int) sum()
-**! method array(float) sumf()
-**!     Gives back the average, minimum, maximum color value,
-**!	and the sum of all pixel's color value.
-**!
-**! note:
-**!	sum() values can wrap! Most systems only have 31 bits
-**!	available for positive integers. (Meaning, be careful
-**!	with images that have more than 8425104 pixels.)
-**!
-**!	average() and sumf() may also wrap, but on a line basis.
-**!	(Meaning, be careful with images that are wider
-**!      than 8425104 pixels.) These functions may have a precision
-**!	problem instead, during to limits in the 'double' C type and/or
-**!	'float' Pike type.
-*/
+/*! @decl array(float) average()
+ *! @decl array(int) min()
+ *! @decl array(int) max()
+ *! @decl array(int) sum()
+ *! @decl array(float) sumf()
+ *!
+ *! Gives back the average, minimum, maximum color value,
+ *! and the sum of all pixel's color value.
+ *!
+ *! @note
+ *!   average() and sumf() may have a precision problem for large
+ *!   images, due to limits in the 'double' C type and/or 'float'
+ *!   Pike type.
+ */
 
 void image_average(INT32 args)
 {
@@ -818,7 +812,7 @@ void image_average(INT32 args)
    IMAGE_THREADS_ALLOW();
    while (y--)
    {
-      rgbl_group sumx={0,0,0};
+      struct { INT64 r,g,b; } sumx={0,0,0};
       x=xz;
       while (x--)
       {
@@ -856,7 +850,7 @@ void image_sumf(INT32 args)
    IMAGE_THREADS_ALLOW();
    while (y--)
    {
-      rgbl_group sumx={0,0,0};
+      struct { INT64 r,g,b; } sumx={0,0,0};
       x=xz;
       while (x--)
       {
@@ -865,9 +859,9 @@ void image_sumf(INT32 args)
 	 sumx.b+=s->b;
 	 s++;
       }
-      sumy.r+=(float)sumx.r;
-      sumy.g+=(float)sumx.g;
-      sumy.b+=(float)sumx.b;
+      sumy.r+=(double)sumx.r;
+      sumy.g+=(double)sumx.g;
+      sumy.b+=(double)sumx.b;
    }
    IMAGE_THREADS_DISALLOW();
 
@@ -880,15 +874,15 @@ void image_sumf(INT32 args)
 
 void image_sum(INT32 args)
 {
-   unsigned long n;
+   size_t n;
    rgb_group *s=THIS->img;
-   rgbl_group sum={0,0,0};
+   struct { INT64 r,g,b; } sum={0,0,0};
 
    pop_n_elems(args);
 
    CHECK_INIT();
 
-   n=THIS->ysize*THIS->xsize;
+   n=(size_t)THIS->ysize*THIS->xsize;
    IMAGE_THREADS_ALLOW();
    while (n--)
    {
@@ -899,9 +893,9 @@ void image_sum(INT32 args)
    }
    IMAGE_THREADS_DISALLOW();
 
-   push_int(sum.r);
-   push_int(sum.g);
-   push_int(sum.b);
+   push_int64(sum.r);
+   push_int64(sum.g);
+   push_int64(sum.b);
 
    f_aggregate(3);
 }

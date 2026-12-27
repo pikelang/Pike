@@ -283,7 +283,8 @@ static void image_png___decode(INT32 args)
 
       if (x+4>len) break;
 
-      if( int_from_32bit((unsigned char *)data) == 0x49454e44 ) /* IEND */
+      /* The chunk type is just before the data. */
+      if( int_from_32bit(data-4) == 0x49454e44 ) /* IEND */
         break;
 
       len-=x+4;

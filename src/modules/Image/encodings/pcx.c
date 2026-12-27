@@ -378,29 +378,34 @@ void image_pcx__decode( INT32 args )
 
 static struct pike_string *opt_raw,  *opt_dpy,  *opt_xdpy,  *opt_colortable,
                           *opt_ydpy,  *opt_xoffset, *opt_yoffset;
-/*
-**! method string encode(object image)
-**! method string encode(object image, mapping options)
-**! method string _encode(object image)
-**! method string _encode(object image, mapping options)
-**! 	Encodes a PCX image.  The _encode and the encode functions are identical
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero or more encoding options:
-**!
-**!	<pre>
-**!	normal options:
-**!	    "raw":1
-**!		Do not RLE encode the image
-**!	    "dpy":int
-**!	    "xdpy":int
-**!	    "ydpy":int
-**!		Image resolution (in pixels/inch, integer numbers)
-**!	    "xoffset":int
-**!	    "yoffset":int
-**!		Image offset (not used by most programs, but gimp uses it)
-**!	</pre>
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode(object image, mapping options)
+ *! @decl string _encode(object image)
+ *! @decl string _encode(object image, mapping options)
+ *!
+ *! Encodes a PCX image.  The _encode and the encode functions are identical.
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero or more encoding options:
+ *!
+ *! @pre{
+ *! normal options:
+ *!     "raw":1
+ *!         Do not RLE encode the image
+ *!     "dpy":int
+ *!     "xdpy":int
+ *!     "ydpy":int
+ *!         Image resolution (in pixels/inch, integer numbers).
+ *!         "dpy" sets both directions. Default is 150
+ *!     "xoffset":int
+ *!     "yoffset":int
+ *!         Image offset (not used by most programs, but gimp uses it)
+ *!     "colortable":colortable object
+ *!         Encode the image with this palette, 8 bits per pixel. It
+ *!         must have 1 to 256 colors.
+ *!         Default is a 24 bit truecolor image
+ *! @}
+ */
 
 struct options
 {
@@ -588,10 +593,9 @@ void image_pcx_encode( INT32 args )
 
   get_all_args( NULL, args, "%o", &i );
 
-  if(TYPEOF(Pike_sp[-1]) != PIKE_T_OBJECT)
-    Pike_error("Invalid object argument to Image.PCX.encode\n");
-
   img = get_storage( i, image_program );
+  if(!img || !img->img)
+    SIMPLE_ARG_TYPE_ERROR("encode", 1, "Image.Image");
 
   memset(&c, 0, sizeof(c));
   c.hdpi = 150;
@@ -611,7 +615,12 @@ void image_pcx_encode( INT32 args )
     parameter_int( sp-args+1, opt_ydpy, &c.vdpi );
     parameter_int( sp-args+1, opt_xoffset, &c.offset_x );
     parameter_int( sp-args+1, opt_yoffset, &c.offset_y );
-    parameter_colortable( sp-args+1, opt_colortable, &c.colortable );
+    if(parameter_colortable( sp-args+1, opt_colortable, &c.colortable ))
+    {
+      ptrdiff_t colors = image_colortable_size( c.colortable );
+      if(colors < 1 || colors > 256)
+        Pike_error("The colortable must have 1 to 256 colors.\n");
+    }
   }
   res = low_pcx_encode( img, &c );
   pop_n_elems( args );

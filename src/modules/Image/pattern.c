@@ -334,29 +334,37 @@ static void init_colorrange(rgb_group *cr,struct svalue *s,char *where)
 	      : ( Pike_error("illegal argument(s) to %s\n", where), 0 ) ) ) \
       : def )
 
-/*
-**! method void noise(array(float|int|array(int)) colorrange)
-**! method void noise(array(float|int|array(int)) colorrange,float scale,float xdiff,float ydiff,float cscale)
-**! 	Gives a new image with the old image's size,
-**!	filled width a 'noise' pattern.
-**!
-**!	The random seed may be different with each instance of pike.
-**!
-**!	Example:
-**!	<tt>->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );</tt>
-**!	<br><illustration>return Image.Image(200,100)->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );</illustration>
-**!
-**! arg array(float|int|array(int)) colorrange
-**! 	colorrange table
-**! arg float scale
-**!	default value is 0.1
-**! arg float xdiff
-**! arg float ydiff
-**!	default value is 0,0
-**! arg float cscale
-**!	default value is 1
-**! see also: turbulence
-*/
+/*! @decl object noise(array(float|int|array(int)) colorrange)
+ *! @decl object noise(array(float|int|array(int)) colorrange,float scale,float xdiff,float ydiff,float cscale)
+ *!
+ *! Gives a new image with the old image's size,
+ *! filled with a 'noise' pattern.
+ *!
+ *! The random seed may be different with each instance of pike.
+ *!
+ *! Example:
+ *! @tt{->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );@}
+ *!
+ *! @illustration{return Image.Image(200,100)->noise( ({0,({255,0,0}), 0.3,({0,255,0}), 0.6,({0,0,255}), 0.8,({255,255,0})}), 0.2,0.0,0.0,1.0 );@}
+ *!
+ *! @param colorrange
+ *!   colorrange table: an array of alternating positions, usually
+ *!   between 0 and 1, and the colors at those positions
+ *!
+ *! @param scale
+ *!   default value is 0.1
+ *!
+ *! @param xdiff
+ *! @param ydiff
+ *!   how many pixels to move the pattern to the left and upwards,
+ *!   default value is 0,0
+ *!
+ *! @param cscale
+ *!   default value is 1
+ *!
+ *! @seealso
+ *!   @[turbulence]
+ */
 
 void image_noise(INT32 args)
 {
@@ -389,11 +397,12 @@ void image_noise(INT32 args)
    cscale*=COLORRANGE_LEVELS;
 
    d=img->img;
-   for (y=THIS->ysize,xp=xdiff; y--; xp+=1.0)
-      for (x=THIS->xsize,yp=ydiff; x--; yp+=1.0)
+   /* The pattern starts in the lower right corner. */
+   for (y=THIS->ysize,yp=y-1-ydiff; y--; yp-=1.0)
+      for (x=THIS->xsize,xp=x-1-xdiff; x--; xp-=1.0)
       {
 	 *(d++)=
-	    cr[(int)((noise((double)x*scale,(double)y*scale,noise_p1)
+            cr[(int)((noise(xp*scale,yp*scale,noise_p1)
 /* 		      +noise((double)(x*0.5+y*0.8660254037844386)*scale, */
 /* 			     (double)(-y*0.5+x*0.8660254037844386)*scale, */
 /* 			     noise_p2) */
@@ -405,31 +414,42 @@ void image_noise(INT32 args)
    push_object(o);
 }
 
-/*
-**! method void turbulence(array(float|int|array(int)) colorrange)
-**! method void turbulence(array(float|int|array(int)) colorrange,int octaves,float scale,float xdiff,float ydiff,float cscale)
-**! 	gives a new image with the old image's size,
-**!	filled width a 'turbulence' pattern
-**!
-**!	The random seed may be different with each instance of pike.
-**!
-**!	Example: <br>
-**!	<tt>->turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Color.black}) );</tt>
-**!	<br><illustration>return Image.Image(200,100)->
-**!     turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Image.Color.black}));</illustration>
-**! arg array(float|int|array(int)) colorrange
-**! 	colorrange table
-**! arg int octaves
-**!	default value is 3
-**! arg float scale
-**!	default value is 0.1
-**! arg float xdiff
-**! arg float ydiff
-**!	default value is 0,0
-**! arg float cscale
-**!	default value is 1
-**! see also: noise, Image.Color
-*/
+/*! @decl object turbulence(array(float|int|array(int)) colorrange)
+ *! @decl object turbulence(array(float|int|array(int)) colorrange,int octaves,float scale,float xdiff,float ydiff,float cscale)
+ *!
+ *! gives a new image with the old image's size,
+ *! filled with a 'turbulence' pattern
+ *!
+ *! The random seed may be different with each instance of pike.
+ *!
+ *! Example:
+ *!
+ *! @tt{->turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Color.black}) );@}
+ *!
+ *! @illustration{return Image.Image(200,100)->
+ *! turbulence( ({0,({229,204,204}), 0.9,({229,20,20}), 0.9,Image.Color.black}));@}
+ *!
+ *! @param colorrange
+ *!   colorrange table: an array of alternating positions, usually
+ *!   between 0 and 1, and the colors at those positions
+ *!
+ *! @param octaves
+ *!   default value is 3
+ *!
+ *! @param scale
+ *!   default value is 0.1
+ *!
+ *! @param xdiff
+ *! @param ydiff
+ *!   how many pixels to move the pattern to the left and upwards,
+ *!   default value is 0,0
+ *!
+ *! @param cscale
+ *!   default value is 2
+ *!
+ *! @seealso
+ *!   @[noise], @[Image.Color]
+ */
 
 void image_turbulence(INT32 args)
 {
@@ -470,21 +490,22 @@ void image_turbulence(INT32 args)
    cscale*=COLORRANGE_LEVELS;
 
    d=img->img;
-   for (y=THIS->ysize,xp=xdiff; y--; xp+=1.0)
-      for (x=THIS->xsize,yp=ydiff; x--; yp+=1.0)
+   /* The first coordinate of the pattern is the vertical one. */
+   for (y=THIS->ysize,yp=ydiff; y--; yp+=1.0)
+      for (x=THIS->xsize,xp=xdiff; x--; xp+=1.0)
       {
 #if 0
 	 if (y==0 && x<10)
 	 {
 	    fprintf(stderr,"%g*%g=%d => %d\n",
-		    turbulence(xp*scale,yp*scale,octaves),
+                    turbulence(yp*scale,xp*scale,octaves),
 		    cscale,
-		    (INT32)(turbulence(xp*scale,yp*scale,octaves)*cscale),
-		    (INT32)(turbulence(xp*scale,yp*scale,octaves)*cscale)&(COLORRANGE_LEVELS)-1 );
+                    (INT32)(turbulence(yp*scale,xp*scale,octaves)*cscale),
+                    (INT32)(turbulence(yp*scale,xp*scale,octaves)*cscale)&(COLORRANGE_LEVELS)-1 );
 	 }
 #endif
 	 *(d++)=
-	    cr[(int)(turbulence(xp*scale,yp*scale,octaves)*cscale)
+            cr[(int)(turbulence(yp*scale,xp*scale,octaves)*cscale)
 	       & (COLORRANGE_LEVELS-1)];
       }
 
