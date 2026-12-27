@@ -544,6 +544,30 @@ mixed mount(object fs, function(string:mixed) action,
   return res;
 }
 
+// Calls @[f] with stderr redirected, and returns its result. The
+// output is dropped if it contains @[expected], and otherwise passed
+// on. NB: File descriptor 2 is redirected, since libfuse writes to it
+// directly.
+mixed expect_stderr(string expected, function(:mixed) f)
+{
+  string path = combine_path(getcwd(),
+                             sprintf("pike_fuse_test_%d.stderr", getpid()));
+  Stdio.File out = Stdio.File(path, "rwct");
+  rm(path);
+  Stdio.File saved = Stdio.stderr->dup();
+  out->dup2(Stdio.stderr);
+  mixed res;
+  mixed err = catch { res = f(); };
+  saved->dup2(Stdio.stderr);
+  saved->close();
+  out->seek(0);
+  string output = out->read();
+  out->close();
+  if (!has_value(output, expected)) werror("%s", output);
+  if (err) throw(err);
+  return res;
+}
+
 // Writes "hello" to @[path] (opened with @[mode]), and returns the
 // result and the errno.
 array(int) write_hello(string path, string|void mode)
@@ -741,14 +765,17 @@ void test_minimal()
         }
       };
       // NB: The error thrown by mkdir("/throw") is written to stderr.
-      return expect(mount(ErrorFS(), lambda(string mnt) {
-                        return map(({ "errno", "type", "throw" }),
-                                   lambda(string n) {
-                                     mkdir(mnt + "/" + n);
-                                     return errno();
-                                   }) +
-                          ({ (file_stat(mnt + "/zero"), errno()) });
-                      }),
+      array res = expect_stderr("Deliberate error.\n", lambda() {
+          return mount(ErrorFS(), lambda(string mnt) {
+              return map(({ "errno", "type", "throw" }),
+                         lambda(string n) {
+                           mkdir(mnt + "/" + n);
+                           return errno();
+                         }) +
+                ({ (file_stat(mnt + "/zero"), errno()) });
+            });
+        });
+      return expect(res,
                     ({ System.EPERM, System.ENOENT, System.EIO,
                        System.ENOENT }));
     });
@@ -886,13 +913,15 @@ void test_minimal()
       //     (see "a short read() ends the file").
       array res;
       mixed err = catch {
-          res = mount(fs, lambda(string mnt) {
-              Stdio.File f = Stdio.File(mnt + "/f", "r");
-              string first = f->read(1000, 1);
-              string rest = f->read();
-              f->close();
-              return ({ sizeof(first), first + rest });
-            }, 0, ({ "-o", "direct_io" }));
+          res = expect_stderr("unknown option(s)", lambda() {
+              return mount(fs, lambda(string mnt) {
+                  Stdio.File f = Stdio.File(mnt + "/f", "r");
+                  string first = f->read(1000, 1);
+                  string rest = f->read();
+                  f->close();
+                  return ({ sizeof(first), first + rest });
+                }, 0, ({ "-o", "direct_io" }));
+            });
         };
       // NB: Some versions of libfuse 3 (e.g. 3.10) don't accept the
       //     direct_io option, and fail with "unknown option(s)".
@@ -1392,19 +1421,22 @@ void test_full()
       fs->nodes["/l"] = 0120777;
       // NB: The error thrown by the readdir() callback is written to
       //     stderr.
-      return expect(mount(fs, lambda(string mnt) {
-                        string f = mnt + "/f";
-                        Stdio.File file = Stdio.File(f, "r");
-                        array res = ({ ({ file->read(), file->errno() }) });
-                        file->close();
-                        catch { predef::readlink(mnt + "/l"); };
-                        return res + ({
-                          errno(),
-                          ({ getxattr(f, "user.pike"), errno() }),
-                          ({ listxattr(f), errno() }),
-                          ({ get_dir(mnt), errno() }),
-                        });
-                      }),
+      array res = expect_stderr("Expected string(1..255)", lambda() {
+          return mount(fs, lambda(string mnt) {
+              string f = mnt + "/f";
+              Stdio.File file = Stdio.File(f, "r");
+              array res = ({ ({ file->read(), file->errno() }) });
+              file->close();
+              catch { predef::readlink(mnt + "/l"); };
+              return res + ({
+                errno(),
+                ({ getxattr(f, "user.pike"), errno() }),
+                ({ listxattr(f), errno() }),
+                ({ get_dir(mnt), errno() }),
+              });
+            });
+        });
+      return expect(res,
                     ({ ({ 0, System.EIO }), System.EIO,
                        ({ 0, System.ENOENT }), ({ 0, System.ENOENT }),
                        ({ 0, System.EIO }) }));

@@ -3962,13 +3962,19 @@ test_compile_error([[
 test_compile_error([[ default ; ]])
 test_compile_error([[ 0999; ]])
 // Incomplete type syntax and imports must stop at end of source.
-test_true([[ !!catch(compile_string("string(")) ]])
-test_true([[ !!catch(compile_string("int(")) ]])
-test_true([[ !!catch(compile_string("string(0")) ]])
-test_true([[ !!catch(compile_string("array(")) ]])
-test_true([[ !!catch(compile_string("program(")) ]])
-test_true([[ !!catch(compile_string("object(")) ]])
-test_true([[ !!catch(compile_string("import")) ]])
+// The handler keeps the expected errors out of the test output.
+define(test_incomplete_source,[[
+test_true([[ !!catch(compile_string($1, UNDEFINED, class {
+  void compile_error(string file, int line, string err) { }
+}())) ]])
+]])
+test_incomplete_source([["string("]])
+test_incomplete_source([["int("]])
+test_incomplete_source([["string(0"]])
+test_incomplete_source([["array("]])
+test_incomplete_source([["program("]])
+test_incomplete_source([["object("]])
+test_incomplete_source([["import"]])
 test_compile_error([[ int a,b; [a,b]++; ]])
 test_compile_error([[
 array(int) x;
@@ -5201,7 +5207,11 @@ test_any_equal([[
     "constant FOO = enum { A = 17 };",
     "constant program FOO = class {};"
   }), string source) {
-    result += ({ sort(indices(compile_string(source)())) });
+    // The handler hides the warning about the unused private enum constant.
+    program p = compile_string(source, UNDEFINED, class {
+      void compile_warning(string file, int line, string err) { }
+    }());
+    result += ({ sort(indices(p())) });
   }
   return result;
 ]], ({ ({ "FOO" }), ({ "FOO" }), ({ "FOO" }),
@@ -18560,24 +18570,6 @@ test_tests([[
 array a()
 {
   return Tools.Testsuite.run_script ("]]SRCDIR[[/test_resolve.pike");
-}
-]])
-
-// Inheritance dependencies on declarations and completed programs (#7703).
-test_tests([[
-array a()
-{
-  return Tools.Testsuite.run_script (
-    "]]SRCDIR[[/test_inherit_dependencies.test");
-}
-]])
-
-// Source context for unfinished inheritance dependencies (#7703).
-test_tests([[
-array a()
-{
-  return Tools.Testsuite.run_script (
-    "]]SRCDIR[[/inherit_diagnostics.test");
 }
 ]])
 

@@ -1,3 +1,4 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
 #charset utf-8
 // Source context for unfinished inheritance errors (#7703).
 // Use 9.0 mode: native 9.1 can defer some of these inheritance dependencies.
