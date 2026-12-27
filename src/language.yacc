@@ -202,6 +202,7 @@ static void compiler_define_implicit___create__(void);
 static void compiler_end_class(int has___create__, int parent_constant_id);
 static void push_identifier_type(node *n);
 static node *make_ignored_lvalue(struct pike_type *type);
+static node *mk_assoc_pair(node *key, node *value);
 static int compiler_declare_prototype(int modifiers,
                                       struct pike_string *identifier,
                                       int num_args, int num_create_args,
@@ -3510,7 +3511,7 @@ m_expr_list2: mapping_lvalue { $$ = reverse_arg_list($1); }
 
 assoc_pair:  assignment_expr expected_colon assignment_expr
   {
-    $$=mkarglist($1,$3);
+    $$ = mk_assoc_pair($1, $3);
   }
   | assignment_expr expected_colon error { free_node($1); $$=0; }
   ;
@@ -4905,10 +4906,10 @@ multi_assign_lvalue: low_lvalue_list
  */
 mapping_lvalue: assoc_pair
   | assignment_expr expected_colon declared_lvalue
-  { $$ = mkarglist($1, mknode(F_VAL_LVAL, NULL, $3)); }
+  { $$ = mk_assoc_pair($1, mknode(F_VAL_LVAL, NULL, $3)); }
   | assignment_expr expected_colon open_bracket_with_line_info multi_assign_lvalue
   {
-    $$ = mkarglist($1, mknode(F_VAL_LVAL, NULL, $4));
+    $$ = mk_assoc_pair($1, mknode(F_VAL_LVAL, NULL, $4));
     free_node($3);
   }
   ;
@@ -5579,6 +5580,17 @@ static node *make_ignored_lvalue(struct pike_type *type)
   if (id < 0) return NULL;
   Pike_compiler->compiler_frame->local_names[id].flags |= LOCAL_VAR_IS_USED;
   return mknode(F_CLEAR_LOCAL, mklocalnode(id, 0), NULL);
+}
+
+/* Make the two argument list cells for an entry in a mapping literal.
+ * NB: key and value are NULL if they had compilation errors. They are
+ *     replaced here, as m_expr_list2 needs both of the cells.
+ */
+static node *mk_assoc_pair(node *key, node *value)
+{
+  if (!key) key = mkintnode(0);
+  if (!value) value = mkintnode(0);
+  return mknode(F_ARG_LIST, key, mknode(F_ARG_LIST, value, NULL));
 }
 
 /* Push a type named by an expression, including generic bindings. */
