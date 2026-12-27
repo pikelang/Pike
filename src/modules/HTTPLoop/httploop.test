@@ -286,6 +286,44 @@ void run_tests()
       return line;
     }, sizeof(ok_reply));
 
+  // Many log entries of different sizes, one of them larger than the
+  // blocks that they are stored in.
+  array(string) log_urls = ({});
+  Stdio.File many = l->connect();
+  for (int i = 0; i < 1000; i++) {
+    string url = "/" + i + "x" * (i == 500 ? 100000 : i % 300);
+    log_urls += ({ url });
+    many->write("GET " + url + " HTTP/1.1\r\nX: " + i + "\r\n\r\n");
+    many->read(sizeof(ok_reply));
+  }
+  test("many entries", lambda() { return l->wait_for_log(1000); }, 1000);
+  log = l->loop->log_as_array();
+  test("many log urls", lambda() { return equal(log->url, log_urls); }, 1);
+  test("many log raws", lambda() {
+      foreach(log; int i; object e)
+        if (e->raw != "GET " + log_urls[i] + " HTTP/1.1\r\nX: " + i ||
+            e->method != "GET" || e->from != "127.0.0.1" ||
+            e->received_bytes != sizeof(e->raw) + 4) return i;
+      return -1;
+    }, -1);
+  // The request line isn't followed by anything here.
+  foreach(({ "/first", "/second" }), string url)
+    many->write("GET " + url + " HTTP/1.1\r\n\r\n");
+  many->read(sizeof(ok_reply) * 2);
+  many->close();
+  l->wait_for_log(2);
+  out = Stdio.File();
+  in = out->pipe();
+  test("log lines to file",
+       lambda() { return l->loop->log_as_commonlog_to_file(out); }, 2);
+  out->close();
+  test("log lines", lambda() {
+      return map(in->read() / "\n", lambda(string line) {
+                                      return (line / "] ")[1..] * "] ";
+                                    });
+    }, ({ "\"GET /first HTTP/1.1\" 200 " + sizeof(ok_reply),
+          "\"GET /second HTTP/1.1\" 200 " + sizeof(ok_reply), "" }));
+
   // Stopping servers, with and without a log and a cache.
   foreach(({ 0, 1 }), int flag) {
     Server c = Server(Request, reply, flag * 10000, flag, 0);
