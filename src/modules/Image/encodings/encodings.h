@@ -36,6 +36,8 @@ IMG_DECODE_HEADER_PROTOTYPE(bmp, _);
 IMAGE_PROTOTYPE(dsi);
 IMAGE_PROTOTYPE(hrz);
 IMG_DECODE_PROTOTYPE(ilbm, EMPTY_SYMBOL);
+void image_ilbm__decode(INT32 args);
+void image_ilbm_decode_header(INT32 args);
 IMAGE_DECODE_PROTOTYPE(neo, _f_);
 IMAGE_DECODE_PROTOTYPE(pcx, EMPTY_SYMBOL);
 IMAGE_PROTOTYPE(png);
