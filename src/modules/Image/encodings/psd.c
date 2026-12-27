@@ -6,6 +6,7 @@
 
 #include "global.h"
 #include "image_machine.h"
+#include <math.h>
 
 #include "pike_macros.h"
 #include "object.h"
@@ -97,9 +98,12 @@ static unsigned char psd_read_uchar( struct buffer *from )
   return res;
 }
 
-static int psd_read_schar(struct buffer *from)
+/* Lengths are 64 bits in some places in PSB files. */
+static size_t psd_read_length( struct buffer *from, int is_64bit )
 {
-  return (signed char)psd_read_uchar(from);
+  if( is_64bit && psd_read_uint( from ) )
+    Pike_error("Too large block in PSD file.\n");
+  return psd_read_uint( from );
 }
 
 static char *psd_read_data( struct buffer * from, size_t len )
@@ -113,14 +117,12 @@ static char *psd_read_data( struct buffer * from, size_t len )
   return res;
 }
 
-static struct buffer psd_read_string( struct buffer *data )
+/* Reads a block that starts with its length. */
+static struct buffer psd_read_block( struct buffer *data, int is_64bit )
 {
   struct buffer res;
-  res.len = psd_read_int( data );
+  res.len = psd_read_length( data, is_64bit );
   res.str = (unsigned char *)psd_read_data( data, res.len );
-  if(res.len > 0) res.len--; /* len includes ending \0 */
-  if(!res.str)
-    Pike_error("String read failed\n");
   return res;
 }
 
@@ -129,8 +131,6 @@ static struct buffer psd_read_pstring( struct buffer *data )
   struct buffer res;
   res.len = psd_read_uchar( data );
   res.str = (unsigned char *)psd_read_data( data, res.len );
-  if(!res.str)
-    Pike_error("PString read failed\n");
   return res;
 }
 
@@ -147,8 +147,14 @@ enum image_mode
 };
 
 
+/* The most channels an image can have according to the specification,
+ * and some more for the masks in the layers. */
+#define MAX_CHANNELS 60
+
 struct psd_image
 {
+  int version;          /* 1 for PSD and 2 for PSB. */
+  int transparency;     /* The first extra channel is the alpha. */
   unsigned short num_channels;
   unsigned int rows;
   unsigned int columns;
@@ -190,35 +196,107 @@ struct layer
   unsigned int num_channels;
   unsigned int clipping;
   unsigned int flags;
-  struct channel_info channel_info[24];
+  unsigned int section;
+  struct channel_info channel_info[MAX_CHANNELS];
   struct buffer mode;
   struct buffer extra_data;
   struct buffer name;
 };
 
-static void decode_layers_and_masks( struct psd_image *dst,
-                                     struct buffer *src )
+/* The keys of the blocks that have a 64 bit length in PSB files. */
+static int has_64bit_length( const unsigned char *key )
 {
-  short count, first_alpha_is_magic;
-  struct layer *layer = NULL;
-  ptrdiff_t exp_offset;
-  if(!src->len)
+  static const char keys[][5] = {
+    "LMsk", "Lr16", "Lr32", "Layr", "Mt16", "Mt32", "Mtrn", "Alph",
+    "FMsk", "lnk2", "FEid", "FXid", "PxSD",
+  };
+  size_t i;
+  for( i=0; i<NELEM(keys); i++ )
+    if( !memcmp( key, keys[i], 4 ) )
+      return 1;
+  return 0;
+}
+
+/* Reads a block of additional layer information. Returns zero if there
+ * are no more. */
+static int psd_read_extra_block( struct buffer *src, int version,
+                                 unsigned char **key, struct buffer *data )
+{
+  int is_64bit;
+  if( src->len < 12 || src->str[0] != '8' || src->str[1] != 'B' )
+    return 0;
+  *key = src->str + 4;
+  is_64bit = version == 2 && has_64bit_length( *key );
+  psd_read_data( src, 8 );
+  if( src->len < (is_64bit? 8 : 4) )
+    return 0;
+  data->len = psd_read_length( src, is_64bit );
+  if( data->len > src->len )
+    return 0;
+  data->str = (unsigned char *)psd_read_data( src, data->len );
+  return 1;
+}
+
+static void decode_layer_extra_data( struct layer *layer, int version )
+{
+  struct buffer tmp = layer->extra_data;
+  struct buffer tmp2;
+  unsigned char *key;
+  size_t pad;
+
+  if( !tmp.len )
     return;
 
-  exp_offset = src->len-psd_read_int( src ); /* size of layer region */
+  tmp2 = psd_read_block( &tmp, 0 );
+  if( tmp2.len )
+  {
+    layer->mask_top    = psd_read_int( &tmp2 );
+    layer->mask_left   = psd_read_int( &tmp2 );
+    layer->mask_bottom = psd_read_int( &tmp2 );
+    layer->mask_right  = psd_read_int( &tmp2 );
+    layer->mask_default_color = psd_read_uchar( &tmp2 );
+    layer->mask_flags = psd_read_uchar( &tmp2 );
+  }
+  psd_read_block( &tmp, 0 ); /* Layer blending ranges data */
+  layer->name = psd_read_pstring( &tmp );
+
+  /* The name is padded to a multiple of 4 bytes. */
+  pad = 3 - (layer->name.len & 3);
+  if( pad > tmp.len )
+    return;
+  psd_read_data( &tmp, pad );
+  while( psd_read_extra_block( &tmp, version, &key, &tmp2 ) )
+  {
+    if( (!memcmp( key, "lsct", 4 ) || !memcmp( key, "lsdk", 4 )) &&
+        tmp2.len >= 4 )
+      layer->section = psd_read_uint( &tmp2 );
+    if( tmp2.len & 1 )
+      psd_read_uchar( &tmp );
+  }
+}
+
+static void decode_layers( struct psd_image *dst, struct buffer *src )
+{
+  int count;
+  struct layer *layer = NULL;
+
+  if( src->len < 2 )
+    return;
+
   count = psd_read_short( src );
 
   if( count < 0 )
   {
-    if (DO_INT16_NEG_OVERFLOW(count, &count))
-        Pike_error("overflow\n");
-    first_alpha_is_magic = 1;
-  } else if(count == 0)
+    count = -count;
+    dst->transparency = 1;
+  }
+  if( !count )
     return;
+
   while( count-- )
   {
     unsigned int cnt;
-    struct layer *l = layer = xcalloc( sizeof( struct layer ), 1);
+    layer = xcalloc( sizeof( struct layer ), 1);
     layer->next = dst->first_layer;
     if(dst->first_layer) dst->first_layer->prev = layer;
     dst->first_layer = layer;
@@ -227,17 +305,16 @@ static void decode_layers_and_masks( struct psd_image *dst,
     layer->bottom = psd_read_int( src );
     layer->right = psd_read_int( src );
     layer->num_channels = psd_read_ushort( src );
-    if (layer->num_channels * 6 > src->len)
-      Pike_error("Too many channels.\n");
-
-    if (layer->num_channels > 24)
-      Pike_error("Cannot process PSDs with more than 24 layers (PSD claims to have: %d).\n",
-		 layer->num_channels);
+    if (layer->num_channels > MAX_CHANNELS)
+      Pike_error("Cannot process layers with more than %d channels "
+                 "(PSD claims to have: %d).\n",
+                 MAX_CHANNELS, layer->num_channels);
 
     for(cnt=0; cnt<layer->num_channels; cnt++)
     {
       layer->channel_info[cnt].id = psd_read_ushort(src);
-      layer->channel_info[cnt].data.len = psd_read_uint(src);
+      layer->channel_info[cnt].data.len =
+        psd_read_length(src, dst->version == 2);
     }
     psd_read_uint( src ); /* '8BIM' */
     layer->mode.len = 4;
@@ -246,29 +323,8 @@ static void decode_layers_and_masks( struct psd_image *dst,
     layer->clipping = psd_read_uchar( src );
     layer->flags = psd_read_uchar( src );
     psd_read_uchar( src ); /* filler byte */
-    layer->extra_data = psd_read_string( src );
-    layer->extra_data.len++;
-    if(layer->extra_data.len)
-    {
-      struct buffer tmp = layer->extra_data;
-      struct buffer tmp2;
-      tmp2 = psd_read_string( &tmp );
-      if( tmp2.len )
-      {
-        layer->mask_top    = psd_read_int( &tmp2 );
-        layer->mask_left   = psd_read_int( &tmp2 );
-        layer->mask_bottom = psd_read_int( &tmp2 );
-        layer->mask_right  = psd_read_int( &tmp2 );
-        layer->mask_default_color = psd_read_uchar( &tmp2 );
-        layer->mask_flags = psd_read_uchar( &tmp2 );
-      }
-      tmp2 = psd_read_string( &tmp );
-      if( tmp2.len )
-      {
-	/* Layer blending ranges data */
-      }
-      layer->name = psd_read_pstring( &tmp );
-    }
+    layer->extra_data = psd_read_block( src, 0 );
+    decode_layer_extra_data( layer, dst->version );
   }
   while(layer->next)
     layer = layer->next;
@@ -285,153 +341,426 @@ static void decode_layers_and_masks( struct psd_image *dst,
   }
 }
 
-
-static struct buffer
-packbitsdecode(struct buffer src,
-               struct buffer dst,
-               size_t nbytes)
+static void decode_layers_and_masks( struct psd_image *dst,
+                                     struct buffer *src )
 {
-  int n;
+  struct buffer data;
+  unsigned char *key;
 
-  while( nbytes--  )
+  if(!src->len)
+    return;
+
+  data = psd_read_block( src, dst->version == 2 );
+  if( data.len )
   {
-    n = psd_read_schar( &src );
-    if (n > 0)
-    {
-      ++n;
-      while(n--)
-      {
-        if(dst.len)
-        {
-          *(dst.str++) = psd_read_uchar( &src );
-          dst.len--;
-        } else
-          return src;
-      }
-    } else if( n == -128 ){
-      /* noop */
-    } else {
-      unsigned char val;
-      n = -n+1;
-      val = psd_read_uchar( &src );
-      while(n--)
-      {
-        if(dst.len)
-        {
-          *(dst.str++) = val;
-          dst.len--;
-        } else
-          return src;
-      }
-    }
+    decode_layers( dst, &data );
+    return;
   }
-  if(dst.len)
-    fprintf(stderr, "%ld bytes left to write! (should be 0)\n",
-            (long)dst.len);
-  return src;
+
+  /* Files with 16 or 32 bits per channel have the layers in a block
+   * after the global layer mask instead. */
+  if( src->len < 4 )
+    return;
+  psd_read_block( src, 0 );
+  while( psd_read_extra_block( src, dst->version, &key, &data ) )
+  {
+    size_t pad = (4 - (data.len & 3)) & 3;
+    if( !memcmp( key, "Lr16", 4 ) || !memcmp( key, "Lr32", 4 ) ||
+        !memcmp( key, "Layr", 4 ) )
+    {
+      decode_layers( dst, &data );
+      return;
+    }
+    if( pad > src->len )
+      return;
+    psd_read_data( src, pad );
+  }
 }
 
-static void f_decode_packbits_encoded(INT32 args)
+/* Unpacks one line of PackBits data. Missing data becomes zero. */
+static void unpack_line( unsigned char *src, size_t len,
+                         unsigned char *dst, size_t left )
 {
-  struct pike_string *src = NULL;
-  int nelems = 0;
-  int width = 0;
-  int multiplier = 1;
-  struct pike_string *dest;
-  int compression = -1;
-  struct buffer b, ob, d;
-  if(TYPEOF(sp[-args]) != T_STRING)
-    Pike_error("Internal argument error.\n");
-
-  get_all_args(NULL, args,
-	       "%T%d%d.%d%d",
-	       &src, &nelems, &width,
-	       &multiplier, &compression);
-
-  if (nelems <= 0 || width <= 0 || multiplier <= 0)
-    Pike_error("Malformed Photoshop PSD file.\n");
-
-  nelems *= multiplier;
-  b.str = (unsigned char *)src->str;
-  b.len = src->len;
-  if (compression < 0) {
-    compression = psd_read_ushort(&b);
-  }
-
-  pop_n_elems(args-1);
-
-  if (nelems < 0 || b.len < (size_t)nelems*2)
-    Pike_error("Not enough space for %d short integers.\n", nelems);
-
-  ob = b;
-  ob.str += nelems*2;
-  ob.len -= nelems*2;
-
-  switch(compression)
+  while( len > 1 && left )
   {
-   case 1:
-     d.len = width * nelems;
-     dest = begin_shared_string( d.len );
-     d.str = (unsigned char *)dest->str;
-     packbitsdecode( ob, d, d.len );
-     push_string( end_shared_string( dest ) );
-     break;
-   case 0:
-     push_string( make_shared_binary_string((char *)b.str,b.len));
-     break;
-   default:
-     Pike_error("Unsupported compression (%d)!\n", compression);
+    size_t n = *src++;
+    len--;
+    if( n < 128 )
+    {
+      n = MINIMUM( MINIMUM( n+1, len ), left );
+      memcpy( dst, src, n );
+      src += n;
+      len -= n;
+    }
+    else if( n > 128 )
+    {
+      n = MINIMUM( 257-n, left );
+      memset( dst, *src++, n );
+      len--;
+    }
+    else
+      continue;
+    dst += n;
+    left -= n;
   }
-  stack_swap();
-  pop_stack();
-  return;
+  memset( dst, 0, left );
+}
+
+/* Undoes the prediction in a line of ZIP compressed data. */
+static void undo_prediction( unsigned char *line, int w, int depth,
+                             unsigned char *tmp )
+{
+  int x;
+  switch( depth )
+  {
+    case 8:
+      for( x=1; x<w; x++ )
+        line[x] += line[x-1];
+      break;
+    case 16:
+      for( x=1; x<w; x++ )
+      {
+        unsigned int v = ((line[x*2]<<8)|line[x*2+1]) +
+          ((line[x*2-2]<<8)|line[x*2-1]);
+        line[x*2] = v>>8;
+        line[x*2+1] = v;
+      }
+      break;
+    case 32:
+      /* The most significant bytes of all pixels are first. */
+      for( x=1; x<w*4; x++ )
+        line[x] += line[x-1];
+      memcpy( tmp, line, (size_t)w*4 );
+      for( x=0; x<w; x++ )
+      {
+        line[x*4] = tmp[x];
+        line[x*4+1] = tmp[x+w];
+        line[x*4+2] = tmp[x+w*2];
+        line[x*4+3] = tmp[x+(size_t)w*3];
+      }
+      break;
+  }
+}
+
+/* Converts a line to 8 bits per pixel. */
+static void convert_line( unsigned char *src, unsigned char *dst, int w,
+                          int depth, int is_color )
+{
+  int x;
+  switch( depth )
+  {
+    case 1:
+      for( x=0; x<w; x++ )
+        dst[x] = (src[x>>3] & (0x80>>(x&7)))? 0 : 255;
+      break;
+    case 8:
+      memcpy( dst, src, w );
+      break;
+    case 16:
+      for( x=0; x<w; x++ )
+        dst[x] = (((src[x*2]<<8)|src[x*2+1])*255U + 32767) / 65535;
+      break;
+    case 32:
+      for( x=0; x<w; x++ )
+      {
+        union { unsigned INT32 i; float f; } u;
+        double v;
+        u.i = ((unsigned INT32)src[x*4]<<24)|(src[x*4+1]<<16)|
+          (src[x*4+2]<<8)|src[x*4+3];
+        v = u.f;
+        if( !(v > 0.0) )        /* Also NaN. */
+          v = 0.0;
+        else if( v > 1.0 )
+          v = 1.0;
+        else if( is_color )     /* The colors are linear. */
+          v = v <= 0.0031308? v*12.92 : 1.055*pow( v, 1/2.4 ) - 0.055;
+        dst[x] = (unsigned char)(v*255.0 + 0.5);
+      }
+      break;
+  }
+}
+
+/* Decodes the planes first to first+count-1 to a string with 8 bits
+ * per pixel, and pushes it. ZIP compressed data must be inflated
+ * already. */
+static void push_planes( struct buffer src, int compression, int depth,
+                         int version, INT_TYPE w, INT_TYPE h, int planes,
+                         int first, int count, int is_color )
+{
+  struct pike_string *res;
+  unsigned char *dst, *line, *tmp;
+  size_t linelen, y, lines, skip;
+  int entry = version == 2? 4 : 2;
+
+  if( w <= 0 || h <= 0 || w > 300000 || h > 300000 || planes <= 0 )
+    Pike_error("Malformed Photoshop PSD file.\n");
+  if( depth != 1 && depth != 8 && depth != 16 && depth != 32 )
+    Pike_error("Unsupported depth (%d)!\n", depth);
+  if( (INT64)w*h*count > 0x7fffffff )
+    Pike_error("Too large image.\n");
+
+  linelen = depth == 1? ((size_t)w+7)/8 : (size_t)w*(depth/8);
+  lines = (size_t)h*count;
+  skip = (size_t)h*first;
+
+  switch( compression )
+  {
+    case 1:
+      if( src.len/entry < (size_t)h*planes )
+        Pike_error("Not enough space for %ld line lengths.\n",
+                   (long)h*planes);
+      break;
+    case 0:
+    case 2:
+    case 3:
+      if( src.len/linelen < skip+lines )
+        Pike_error("Not enough data in string for this channel\n");
+      break;
+    default:
+      Pike_error("Unsupported compression (%d)!\n", compression);
+  }
+
+  line = xalloc( linelen*2 );
+  tmp = line + linelen;
+  res = begin_shared_string( (size_t)w*lines );
+  dst = (unsigned char *)res->str;
+
+  if( compression == 1 )
+  {
+    struct buffer lengths = src;
+    size_t pos = (size_t)h*planes*entry;
+    for( y=0; y<skip+lines; y++ )
+    {
+      size_t len = lengths.str[y*entry]<<8|lengths.str[y*entry+1];
+      if( entry == 4 )
+        len = len<<16|lengths.str[y*4+2]<<8|lengths.str[y*4+3];
+      if( len > src.len-pos )
+        len = src.len-pos;
+      if( y >= skip )
+      {
+        unpack_line( src.str+pos, len, line, linelen );
+        convert_line( line, dst, w, depth, is_color );
+        dst += w;
+      }
+      pos += len;
+    }
+  }
+  else
+  {
+    src.str += skip*linelen;
+    for( y=0; y<lines; y++ )
+    {
+      memcpy( line, src.str, linelen );
+      if( compression == 3 )
+        undo_prediction( line, w, depth, tmp );
+      convert_line( line, dst, w, depth, is_color );
+      src.str += linelen;
+      dst += w;
+    }
+  }
+  free( line );
+  push_string( end_shared_string( res ) );
+}
+
+/* The number of planes with colors. */
+static int color_planes( int mode, int channels )
+{
+  switch( mode )
+  {
+    case Bitmap:
+    case Greyscale:
+    case Indexed:
+    case Duotone:
+      return 1;
+    case RGB:
+    case Lab:
+      return 3;
+    case CMYK:
+      return 4;
+    case Multichannel:
+      return channels >= 3? 3 : 1;
+  }
+  Pike_error("Unsupported color mode (%d)!\n", mode);
+  return 0;
+}
+
+static unsigned char lab_gamma( double v )
+{
+  if( v <= 0.0 ) return 0;
+  if( v >= 1.0 ) return 255;
+  v = v <= 0.0031308? v*12.92 : 1.055*pow( v, 1/2.4 ) - 0.055;
+  return (unsigned char)(v*255.0 + 0.5);
+}
+
+static double lab_inverse( double t )
+{
+  return t > 6.0/29? t*t*t : (t - 4.0/29)*(108.0/841);
+}
+
+static void lab_to_rgb( rgb_group *dst, int L, int a, int b )
+{
+  double y = (L*100/255.0 + 16)/116;
+  /* The white point is D50. */
+  double X = 0.96422*lab_inverse( y + (a-128)/500.0 );
+  double Y = lab_inverse( y );
+  double Z = 0.82521*lab_inverse( y - (b-128)/200.0 );
+  dst->r = lab_gamma(  3.1338561*X - 1.6168667*Y - 0.4906146*Z );
+  dst->g = lab_gamma( -0.9787684*X + 1.9161415*Y + 0.0334540*Z );
+  dst->b = lab_gamma(  0.0719453*X - 0.2289914*Y + 1.4052427*Z );
+}
+
+/* Converts planes with 8 bits per pixel, after each other in s, to an
+ * image, and pushes it. */
+static void push_planes_image( struct pike_string *s, INT_TYPE w, INT_TYPE h,
+                               int mode, int planes, struct pike_string *ct )
+{
+  struct object *io;
+  unsigned char *p0, *p1, *p2, *p3;
+  rgb_group *dst;
+  size_t n, len = (size_t)w*h;
+
+  if( w <= 0 || h <= 0 || s->len/w/h < planes )
+    Pike_error("Not enough data in string for this channel\n");
+  if( mode == Indexed && ct->len < 256*3 )
+    Pike_error("Not enough data in color table.\n");
+
+  push_int( w ); push_int( h );
+  io = clone_object( image_program, 2 );
+  push_object( io );
+  dst = ((struct image*)get_storage(io,image_program))->img;
+
+  p0 = (unsigned char *)s->str;
+  p1 = p0 + (planes > 1? len : 0);
+  p2 = p0 + (planes > 2? len*2 : 0);
+  p3 = p0 + (planes > 3? len*3 : 0);
+
+  for( n=0; n<len; n++, dst++ )
+    switch( mode )
+    {
+      case CMYK:
+        /* Stored inverted, so that 255 is no ink. */
+        dst->r = (p0[n]*p3[n] + 127)/255;
+        dst->g = (p1[n]*p3[n] + 127)/255;
+        dst->b = (p2[n]*p3[n] + 127)/255;
+        break;
+      case Lab:
+        lab_to_rgb( dst, p0[n], p1[n], p2[n] );
+        break;
+      case Indexed:
+        dst->r = ((unsigned char *)ct->str)[p0[n]];
+        dst->g = ((unsigned char *)ct->str)[p0[n]+256];
+        dst->b = ((unsigned char *)ct->str)[p0[n]+512];
+        break;
+      default:
+        dst->r = p0[n];
+        dst->g = p1[n];
+        dst->b = p2[n];
+        break;
+    }
+}
+
+/*! @decl string(8bit) ___decode_plane(int width, int height, @
+ *!                                    string(8bit) source, @
+ *!                                    int|void depth, int|void version, @
+ *!                                    int(0..1)|void is_color)
+ *!
+ *! Decodes the data of one channel of a layer to a string with one byte
+ *! per pixel.
+ *!
+ *! @param source
+ *!   The channel data, starting with the 16 bit compression type. If
+ *!   it is 2 or 3 (ZIP), the rest of the data must be inflated already.
+ *!
+ *! @param depth
+ *!   The number of bits per channel. The default is 8.
+ *!
+ *! @param version
+ *!   1 for PSD files (default) and 2 for PSB files.
+ *!
+ *! @param is_color
+ *!   Set for colors, as opposed to alpha and masks. Only makes a
+ *!   difference with 32 bits per channel, where colors are linear.
+ *!
+ *! @seealso
+ *!   @[___planes_to_image], @[___decode_image_channel]
+ */
+static void f_decode_plane( INT32 args )
+{
+  INT_TYPE w, h, depth = 8, version = 1, is_color = 0;
+  struct pike_string *s;
+  struct buffer b;
+  int compression;
+
+  get_all_args( NULL, args, "%i%i%n.%i%i%i",
+                &w, &h, &s, &depth, &version, &is_color );
+  b.str = (unsigned char *)s->str;
+  b.len = s->len;
+  compression = psd_read_ushort( &b );
+  push_planes( b, compression, depth, version, w, h, 1, 0, 1, is_color );
+  stack_pop_n_elems_keep_top( args );
+}
+
+/*! @decl Image.Image ___planes_to_image(int width, int height, int mode, @
+ *!                                      string(8bit) planes, @
+ *!                                      string(8bit) ct)
+ *!
+ *! Makes an image of planes with one byte per pixel.
+ *!
+ *! @param mode
+ *!   Color mode, ie one of the constants @[Bitmap], @[Greyscale] etc.
+ *!
+ *! @param planes
+ *!   The planes with colors after each other.
+ *!
+ *! @param ct
+ *!   Palette with 256 red, 256 green and 256 blue values. Only used if
+ *!   the mode is @[Indexed].
+ */
+static void f_planes_to_image( INT32 args )
+{
+  INT_TYPE w, h, mode;
+  struct pike_string *s, *ct;
+  int planes;
+
+  get_all_args( NULL, args, "%i%i%i%n%n", &w, &h, &mode, &s, &ct );
+  if( w <= 0 || h <= 0 )
+    Pike_error("Malformed Photoshop PSD file.\n");
+  planes = color_planes( mode, (int)MINIMUM( s->len/w/h, 56 ) );
+  push_planes_image( s, w, h, mode, planes, ct );
+  stack_pop_n_elems_keep_top( args );
 }
 
 /*! @decl Image.Image ___decode_image_channel(int width, int height, @
- *!                                           string(8bit) source)
+ *!                                           string(8bit) source, @
+ *!                                           int|void depth, @
+ *!                                           int|void version)
  *!
- *! Decodes the data of one channel of a layer to a grey image.
- *!
- *! @param source
- *!   The channel data, starting with the 16 bit compression type.
+ *! Decodes the data of one channel of a layer to a grey image. The
+ *! arguments are the same as for @[___decode_plane].
  */
 static void f_decode_image_channel( INT32 args )
 {
-  INT_TYPE w, h;
-  int y;
+  INT_TYPE w, h, depth = 8, version = 1;
   struct pike_string *s;
-  struct object *io;
-  unsigned char *source;
-  rgb_group *dst;
-  get_all_args( NULL, args, "%i%i%n", &w,&h,&s);
 
-  ref_push_string( s );
-  push_int( h );
+  get_all_args( NULL, args, "%i%i%n.%i%i", &w, &h, &s, &depth, &version );
   push_int( w );
-  f_decode_packbits_encoded( 3 );
+  push_int( h );
+  ref_push_string( s );
+  push_int( depth );
+  push_int( version );
+  f_decode_plane( 5 );
   s = sp[-1].u.string;
-  stack_swap();
-  pop_stack();
-  if(s->len < w*h)
-    Pike_error("Not enough data in string for this channel\n");
-  source = (unsigned char *)s->str;
-  push_int( w ); push_int( h );
-  io = clone_object( image_program, 2 );
-  dst = ((struct image*)get_storage(io,image_program))->img;
-  for(y=0; y<w*h; y++)
-  {
-    dst->r = dst->g = dst->b = *(source++);
-    dst++;
-  }
-  pop_n_elems(args);
-  push_object( io );
+  push_planes_image( s, w, h, Greyscale, 1, s );
+  stack_pop_n_elems_keep_top( args+1 );
 }
-
 
 /*! @decl Image.Image ___decode_image_data(int width, int height, @
  *!                                        int d, int m, @
  *!                                        int c, string(8bit) s, @
- *!                                        string(8bit) ct)
+ *!                                        string(8bit) ct, @
+ *!                                        int|void depth, @
+ *!                                        int|void version)
  *!
  *! Decodes the data of the merged image.
  *!
@@ -442,95 +771,126 @@ static void f_decode_image_channel( INT32 args )
  *!   Color mode, ie one of the constants @[Bitmap], @[Greyscale] etc.
  *!
  *! @param c
- *!   Compression type.
+ *!   Compression type. If it is 2 or 3 (ZIP), @[s] must be inflated
+ *!   already.
  *!
  *! @param s
  *!   Image data.
  *!
  *! @param ct
- *!   Palette with 256 red, 256 green and 256 blue values. An empty
- *!   string if there is none.
+ *!   Palette with 256 red, 256 green and 256 blue values. Only used if
+ *!   the mode is @[Indexed].
+ *!
+ *! @param depth
+ *!   The number of bits per channel. The default is 8.
+ *!
+ *! @param version
+ *!   1 for PSD files (default) and 2 for PSB files.
  */
 static void f_decode_image_data( INT32 args )
 {
-  INT_TYPE w, h, c, d, m;
-  int y;
+  INT_TYPE w, h, c, d, m, depth = 8, version = 1;
   struct pike_string *s, *ct;
-  struct object *io;
-  unsigned char *source, *source2, *source3, *source4;
-  rgb_group *dst;
-  get_all_args( NULL, args, "%i%i%i%i%i%n%n",
-                &w,&h,&d,&m,&c,&s,&ct);
+  struct buffer b;
+  int planes;
 
-  if(!ct->len) ct = NULL;
+  get_all_args( NULL, args, "%i%i%i%i%i%n%n.%i%i",
+                &w,&h,&d,&m,&c,&s,&ct,&depth,&version);
 
-  ref_push_string( s );
-  push_int( h );
-  push_int( w );
-  push_int( d );
-  push_int( c );
-  f_decode_packbits_encoded( 5 );
-  s = sp[-1].u.string;
-  stack_swap();
-  pop_stack();
-  if(s->len < w*h*d)
-    Pike_error("Not enough data in string for this channel\n");
-  if (ct && (d == 1 || d == 2) && w && h && ct->len < 256 * 3)
-    Pike_error("Not enough data in color table.\n");
-  source = (unsigned char *)s->str;
-  source2 = source+w*h;
-  source3 = source+w*h*2;
-  source4 = source+w*h*3;
-  push_int( w ); push_int( h );
-  io = clone_object( image_program, 2 );
-  dst = ((struct image*)get_storage(io,image_program))->img;
-  for(y=0; y<w*h; y++)
-  {
-    switch( d )
-    {
-     case 4:
-       /* cmyk.. */
-       dst->r = MAXIMUM(255-(*(source++) + *source4),  0);
-       dst->g = MAXIMUM(255-(*(source2++) + *source4), 0);
-       dst->b = MAXIMUM(255-(*(source3++) + *source4), 0);
-       dst++; source4++;
-       break;
-     case 3:
-       if( m != CMYK )
-       {
-         dst->r = *(source++);
-         dst->g = *(source2++);
-         (dst++)->b = *(source3++);
-       } else {
-         dst->r = 255-*(source++);
-         dst->g = 255-*(source2++);
-         dst->b = 255-*(source3++);
-       }
-       break;
-     case 2:
-     case 1:
-       if(ct)
-       {
-         dst->r = ct->str[*source];
-         dst->g = ct->str[*source+256];
-         dst->b = ct->str[*source+256*2];
-         source++;
-         dst++;
-       }
-       else
-       {
-         dst->r = dst->g = dst->b = *(source++);
-	 dst++;
-       }
-       break;
-    }
-  }
-  pop_n_elems(args);
-  push_object( io );
+  planes = color_planes( m, d );
+  if( d < planes )
+    Pike_error("Too few channels in PSD file.\n");
+  b.str = (unsigned char *)s->str;
+  b.len = s->len;
+  push_planes( b, c, depth, version, w, h, d, 0, planes, 1 );
+  push_planes_image( sp[-1].u.string, w, h, m, planes, ct );
+  stack_pop_n_elems_keep_top( args+1 );
 }
 
+/*! @decl Image.Image|zero ___decode_image_alpha(int width, int height, @
+ *!                                              int d, int m, @
+ *!                                              int c, string(8bit) s, @
+ *!                                              int|void depth, @
+ *!                                              int|void version)
+ *!
+ *! Decodes the first extra channel of the merged image to a grey image.
+ *! The arguments are the same as for @[___decode_image_data].
+ *!
+ *! @returns
+ *!   Zero if there are no extra channels.
+ */
+static void f_decode_image_alpha( INT32 args )
+{
+  INT_TYPE w, h, c, d, m, depth = 8, version = 1;
+  struct pike_string *s;
+  struct buffer b;
+  int planes;
 
+  get_all_args( NULL, args, "%i%i%i%i%i%n.%i%i",
+                &w,&h,&d,&m,&c,&s,&depth,&version);
 
+  planes = color_planes( m, d );
+  if( d <= planes )
+  {
+    pop_n_elems( args );
+    push_int( 0 );
+    return;
+  }
+  b.str = (unsigned char *)s->str;
+  b.len = s->len;
+  push_planes( b, c, depth, version, w, h, d, planes, 1, 0 );
+  s = sp[-1].u.string;
+  push_planes_image( s, w, h, Greyscale, 1, s );
+  stack_pop_n_elems_keep_top( args+1 );
+}
+
+/*! @decl void ___remove_matte(Image.Image image, Image.Image alpha)
+ *!
+ *! Photoshop blends the merged image with white where it's
+ *! transparent. This undoes that. The image is modified, unless it has
+ *! colors that show that it wasn't blended with white.
+ */
+static void f_remove_matte( INT32 args )
+{
+  struct object *io, *ao;
+  struct image *i, *a;
+  rgb_group *d, *s;
+  size_t n, len;
+
+  get_all_args( NULL, args, "%o%o", &io, &ao );
+  if( !(i = get_storage( io, image_program )) ||
+      !(a = get_storage( ao, image_program )) ||
+      !i->img || !a->img || i->xsize != a->xsize || i->ysize != a->ysize )
+    Pike_error("Invalid image object\n");
+
+  len = (size_t)i->xsize*i->ysize;
+  d = i->img;
+  s = a->img;
+  for( n=0; n<len; n++ )
+  {
+    /* Allow for rounding. */
+    int white = 255 - s[n].r - 2;
+    if( d[n].r < white || d[n].g < white || d[n].b < white )
+      break;
+  }
+  if( n == len )
+    for( n=0; n<len; n++ )
+    {
+      int alpha = s[n].r;
+      if( alpha && alpha < 255 )
+      {
+#define UNBLEND(C) do {                                                 \
+          int v = ((d[n].C + alpha - 255)*255 + alpha/2)/alpha;         \
+          d[n].C = v < 0? 0 : v > 255? 255 : v;                         \
+        } while(0)
+        UNBLEND(r);
+        UNBLEND(g);
+        UNBLEND(b);
+#undef UNBLEND
+      }
+    }
+  pop_n_elems( args );
+}
 
 static void free_image( struct psd_image *i )
 {
@@ -542,28 +902,29 @@ static void free_image( struct psd_image *i )
   }
 }
 
-static struct psd_image low_psd_decode( struct buffer *b )
+static struct psd_image low_psd_decode( struct buffer *b, int version )
 {
-  int *s = (int *)b->str;
   struct psd_image i;
   ONERROR err;
   memset(&i, 0, sizeof(i));
   SET_ONERROR( err, free_image, &i );
+  i.version = version;
   i.num_channels = psd_read_ushort( b );
   i.rows = psd_read_uint( b );
   i.columns = psd_read_uint( b );
   i.depth = psd_read_ushort( b );
   i.mode = psd_read_ushort( b );
-  i.color_data = psd_read_string( b );
-  i.resource_data = psd_read_string( b ); i.resource_data.len++;
-  i.layer_data = psd_read_string( b );    /*i.layer_data.len++;*/
-  i.compression = psd_read_short( b );
+  i.color_data = psd_read_block( b, 0 );
+  i.resource_data = psd_read_block( b, 0 );
+  i.layer_data = psd_read_block( b, version == 2 );
+  /* The merged image may be missing. */
+  if( b->len >= 2 )
+    i.compression = psd_read_ushort( b );
   i.image_data = *b;
   decode_layers_and_masks( &i, &i.layer_data );
   UNSET_ONERROR( err );
   return i;
 }
-
 
 void push_buffer( struct buffer *b )
 {
@@ -590,6 +951,7 @@ void push_layer( struct layer  *l)
   ref_push_string( s_mode );          push_buffer( &l->mode );
   ref_push_string( s_extra_data );    push_buffer( &l->extra_data );
   ref_push_string( s_name );          push_buffer( &l->name );
+  ref_push_string( s_section );       push_int( l->section );
   ref_push_string( s_channels );
   for( i = 0; i<l->num_channels; i++ )
   {
@@ -609,6 +971,8 @@ void push_psd_image( struct psd_image *i )
 {
   struct svalue *osp = sp, *tsp;
   struct layer *l;
+  ref_push_string( s_version ); push_int( i->version );
+  ref_push_string( s_transparency ); push_int( i->transparency );
   ref_push_string( s_channels ); push_int( i->num_channels );
   ref_push_string( s_height ); push_int( i->rows );
   ref_push_string( s_width );  push_int( i->columns );
@@ -652,8 +1016,7 @@ static void decode_resources( struct buffer *b )
     id = psd_read_short( b );
     name = psd_read_pstring( b );
     if( !(name.len & 1) ) psd_read_uchar( b );
-    data = psd_read_string( b );
-    data.len++;
+    data = psd_read_block( b, 0 );
 
     if( data.len & 1 ) psd_read_uchar( b );
 
@@ -702,11 +1065,9 @@ static void decode_resources( struct buffer *b )
 	}
 	break;
       case 0x040b: /* URL */
-	{
-	  struct buffer b = psd_read_pstring( &data );
-	  push_static_text( "url" );
-	  push_buffer( &b );
-	}
+        /* Not a pascal string, in contrast to the caption. */
+        push_static_text( "url" );
+        push_buffer( &data );
 	break;
       case 0x03ed: /* res. info. */
 	push_static_text( "resinfo" );
@@ -806,14 +1167,14 @@ static void image_f_psd___decode( INT32 args )
   if(s->str[0] != '8' || s->str[1] != 'B'
      || s->str[2] != 'P'  || s->str[3] != 'S' )
     Pike_error("This is not a Photoshop PSD file (invalid signature)\n");
-  if(s->str[4] || s->str[5] != 1)
+  if(s->str[4] || (s->str[5] != 1 && s->str[5] != 2))
     Pike_error("This is not a Photoshop PSD file (invalid version)\n");
 
   b.len = s->len-12;
   b.str = (unsigned char *)s->str+12;
   {
     ONERROR onerr;
-    struct psd_image i = low_psd_decode( &b );
+    struct psd_image i = low_psd_decode( &b, s->str[5] );
     SET_ONERROR( onerr, free_image, &i );
     push_psd_image( &i );
     UNSET_ONERROR( onerr );
@@ -852,6 +1213,7 @@ static void f_apply_cmap( INT32 args )
     d->r = cmap->str[i];
     d->g = cmap->str[i+256];
     d->b = cmap->str[i+512];
+    d++;
   }
   IMAGE_THREADS_DISALLOW();
 }
@@ -862,6 +1224,10 @@ void init_image_psd(void)
   ADD_FUNCTION( "___decode", image_f_psd___decode, tFunc(tStr,tMapping), 0);
   ADD_FUNCTION( "___decode_image_channel", f_decode_image_channel,tFunction,0);
   ADD_FUNCTION( "___decode_image_data", f_decode_image_data,tFunction,0);
+  ADD_FUNCTION( "___decode_image_alpha", f_decode_image_alpha,tFunction,0);
+  ADD_FUNCTION( "___decode_plane", f_decode_plane,tFunction,0);
+  ADD_FUNCTION( "___planes_to_image", f_planes_to_image,tFunction,0);
+  ADD_FUNCTION( "___remove_matte", f_remove_matte,tFunc(tObj tObj,tVoid),0);
   ADD_FUNCTION( "__apply_cmap", f_apply_cmap, tFunc(tObj tStr,tVoid), 0);
 
   /*! @decl constant Bitmap

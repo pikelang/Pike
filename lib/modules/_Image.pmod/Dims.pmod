@@ -346,12 +346,12 @@ array(int)|zero get_TIFF(Stdio.BlockFile f)
  return 0;
 }
 
-//! Reads the dimensions from a PSD file and returns an array with
+//! Reads the dimensions from a PSD or PSB file and returns an array with
 //! width and height, or if the file isn't a valid image, 0.
 array(int)|zero get_PSD(Stdio.BlockFile f)
 {
   //  4 bytes signature + 2 bytes version
-  if (f->read(6) != "8BPS\0\1") return 0;
+  if (!(<"8BPS\0\1", "8BPS\0\2">)[f->read(6)]) return 0;
 
   //  6 bytes reserved
   //  2 bytes channel count
@@ -457,7 +457,7 @@ array(int|string)|zero get(string|Stdio.BlockFile file, int(0..1)|void exif) {
     break;
 
   case "8B":
-    if(file->read(4)=="PS\0\1")
+    if((<"PS\0\1", "PS\0\2">)[file->read(4)])
     {
       //  Photoshop PSD
       //

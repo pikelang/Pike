@@ -37,3 +37,6 @@ STRING(properties);
 STRING(tiles);
 STRING(type);
 STRING(resources);
+STRING(version);
+STRING(transparency);
+STRING(section);

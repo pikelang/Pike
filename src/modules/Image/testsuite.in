@@ -1156,7 +1156,7 @@ define(test_image_any,[[
   ]])
 ]])
 
-; Missing tests for XCF, PSD, XWD
+; Missing tests for XCF, XWD
 test_image_any(PNM)
 test_image_any(JPEG)
 test_image_any(PNG)
@@ -1805,6 +1805,269 @@ cond_resolv( Image.PNG.encode, [[
 cond_resolv( Image.PSD.decode, [[
   test_true( arrayp(Image.decode_layers(Stdio.read_bytes("SRCDIR/corner2.psd"),
 					([ "crop_to_bounds":1 ]))) )
+]])
+
+dnl PSD and PSB. The image data is in hexadecimal.
+
+test_do([[
+  add_constant("psd_x", lambda(string s) {
+    return String.hex2string(s - " ");
+  });
+]])
+test_do([[
+  // hdr is ({ version, channels, width, height, depth, mode }).
+  add_constant("psd", lambda(array(int) hdr, string layers, string image,
+                             string|void colors, string|void resources) {
+    [int v, int ch, int w, int h, int depth, int mode] = hdr;
+    string s = sprintf("8BPS%2c%6c%2c%4c%4c%2c%2c", v, 0, ch, h, w, depth,
+                       mode);
+    s += sprintf("%4H%4H", colors || "", resources || "");
+    s += sprintf(v == 2? "%8H" : "%4H", layers);
+    return s + psd_x(image);
+  });
+]])
+test_do([[
+  // Each layer is ({ ({ left, top, width, height }), name, flags,
+  // extra blocks, mask, ([ channel id : data ]) }).
+  add_constant("psd_layers", lambda(int v, int count, array layers) {
+    string s = sprintf("%2c", count & 0xffff), data = "";
+    string len = v == 2? "%8c" : "%4c";
+    foreach(layers, [array(int) p, string name, int flags, string blocks,
+                     string mask, mapping(int:string) chans]) {
+      s += sprintf("%4c%4c%4c%4c%2c", p[1], p[0], p[1]+p[3], p[0]+p[2],
+                   sizeof(chans));
+      foreach(sort(indices(chans)), int id) {
+        string d = psd_x(chans[id]);
+        s += sprintf("%2c"+len, id & 0xffff, sizeof(d));
+        data += d;
+      }
+      string n = sprintf("%1H", name);
+      while(sizeof(n) & 3) n += "\0";
+      s += sprintf("8BIMnorm%c%c%c%c%4H", 255, 0, flags, 0,
+                   sprintf("%4H%4H", psd_x(mask), "") + n + blocks);
+    }
+    return s + data;
+  });
+]])
+test_do([[
+  add_constant("psd_info", lambda(int v, string info) {
+    return sprintf(v == 2? "%8H" : "%4H", info) + "\0\0\0\0";
+  });
+]])
+test_do([[
+  add_constant("psd_hex", lambda(object o) {
+    return o && String.string2hex((string)o);
+  });
+]])
+
+dnl test_psd(hdr, image, colors, pixels)
+define(test_psd,[[
+  test_eq( psd_hex(Image.PSD.decode(psd($1, "", $2, $3))), $4 - " " )
+]])
+
+dnl The merged image in all modes.
+test_psd([[({1,3,2,1,8,3})]], "0000 01 02 03 04 05 06", "", "010305 020406")
+test_psd([[({1,3,1,1,8,3})]], "0000 01 02 03", "", "010203")
+test_psd([[({1,4,2,1,8,3})]], "0000 01 02 03 04 05 06 0000", "",
+         "010305 020406")
+test_psd([[({1,5,1,2,8,3})]], "0000 01 02 03 04 05 06 00000000", "",
+         "010305 020406")
+test_psd([[({1,3,2,1,8,3})]],
+         "0001 0003 0002 0004 01 01 02 ff 07 80 80 ff 08", "",
+         "010708 020708")
+test_psd([[({1,1,2,1,8,1})]], "0000 10 20", "", "101010 202020")
+test_psd([[({1,1,2,1,8,8})]], "0000 10 20", "duotone", "101010 202020")
+test_psd([[({1,1,10,2,1,0})]], "0000 aa80 5540", "",
+         [["000000ffffff"*4 + "000000ffffff" + "ffffff000000"*4 +
+           "ffffff000000"]])
+test_psd([[({1,1,2,1,8,2})]], "0000 00 ff",
+         [["\1"+"\0"*254+"\4"+"\2"+"\0"*254+"\5"+"\3"+"\0"*254+"\6"]],
+         "010203 040506")
+test_psd([[({1,4,2,1,8,4})]], "0000 ff 80 ff 40 ff 20 ff 80", "",
+         "ffffff 402010")
+test_psd([[({1,3,3,1,8,9})]], "0000 ff 00 8a 80 80 d1 80 80 c6", "",
+         "ffffff 000000 ff0000")
+test_psd([[({1,3,1,1,16,3})]], "0000 ffff 8080 0101", "", "ff8001")
+test_psd([[({1,3,1,1,16,7})]], "0000 ffff 8080 0101", "", "ff8001")
+test_psd([[({1,3,2,1,32,3})]],
+         "0000 3f800000 40000000 00000000 bf800000 3e5e6f5c 7fc00000", "",
+         "ff0080 ff0000")
+test_psd([[({2,1,2,2,8,1})]], "0001 00000002 00000003 ff10 01 20 30", "",
+         "101010 101010 202020 303030")
+
+test_eval_error( Image.PSD.decode(psd(({1,3,2,1,8,3}), "", "0000 01 02")) )
+test_eval_error( Image.PSD.decode(psd(({1,2,1,1,8,3}), "", "0000 01 02")) )
+test_eval_error( Image.PSD.decode(psd(({1,1,1,1,8,5}), "", "0000 01")) )
+test_eval_error( Image.PSD.decode(psd(({1,1,1,1,7,1}), "", "0000 01")) )
+test_eval_error( Image.PSD.decode(psd(({1,1,1,1,8,2}), "", "0000 01", "x")) )
+test_eval_error( Image.PSD.decode(psd(({1,1,1,1,8,1}), "", "0004 01")) )
+test_eval_error( Image.PSD.decode(psd(({3,1,1,1,8,1}), "", "0000 01")) )
+
+cond_resolv( Gz.deflate, [[
+  test_any([[
+    string res = "";
+    foreach(({ ({ 8, 2, "01 07 fe 05" }), ({ 8, 3, "01 06 fe 07" }),
+               ({ 16, 3, "0101 0606 fefe 0707" }),
+               ({ 32, 3, "3f 00 c1 80 80 00 00 00 3e 01 41 80 00 00 00 00" })
+            }), [int depth, int comp, string data]) {
+      string z = Gz.deflate()->deflate(psd_x(data));
+      Image.Image i =
+        Image.PSD.decode(psd(({ 1, 1, 2, 2, depth, 1 }), "",
+                             sprintf("%04x", comp) + String.string2hex(z)));
+      res += psd_hex(i)[..5] + psd_hex(i)[6..11] + psd_hex(i)[12..17] +
+        psd_hex(i)[18..] + " ";
+    }
+    return res;
+  ]], "010101070707fefefe050505 010101070707fefefe050505 "
+      "010101070707fefefe060606 bcbcbcffffff898989bcbcbc ")
+]])
+
+dnl Resources.
+test_equal( Image.PSD.__decode(psd(({1,1,1,1,8,1}), "", "0000 01", "",
+              sprintf("8BIM%2c\0\0%4c%s", 0x40b, 7, "http://\0") +
+              sprintf("8BIM%2c\0\0%4c%s", 0x3f0, 4, "\3abc") +
+              sprintf("8BIM%2c\0\0%4c%s", 0x7777, 0, "")))->resources,
+            ([ "url":"http://", "caption":"abc", 0x7777:"" ]) )
+
+dnl Layers. The merged image is used if there is one that is real.
+test_do([[
+  add_constant("psd_file", lambda(int v, int count, array layers,
+                                  int|void real) {
+    return psd(({ v, 4, 2, 1, 8, 3 }),
+               psd_info(v, psd_layers(v, count, layers)),
+               "0000 80ff 80ff 80ff 80ff", "",
+               sprintf("8BIM%2c\0\0%4c%4c%c\0", 1057, 5, 1, real));
+  });
+]])
+test_do([[
+  add_constant("psd_layer", lambda(string name, string color, int|void flags,
+                                   int|void section) {
+    return ({ ({ 0, 0, 2, 1 }), name, flags,
+              section? sprintf("8BIMlsct%4H", sprintf("%4c", section)) : "",
+              "",
+              ([ 0:"0000"+color[..1]*2, 1:"0000"+color[2..3]*2,
+                 2:"0000"+color[4..5]*2 ]) });
+  });
+]])
+test_do([[
+  add_constant("psd_empty", lambda(string name, int flags, int section) {
+    return ({ ({ 0, 0, 0, 0 }), name, flags,
+              sprintf("8BIMlsct%4H", sprintf("%4c", section)), "",
+              ([ -1:"0000", 0:"0000", 1:"0000", 2:"0000" ]) });
+  });
+]])
+
+define(test_psd_both,[[
+  $1( [[ lambda(int v) { $2; }(1) ]], $3 )
+  $1( [[ lambda(int v) { $2; }(2) ]], $3 )
+]])
+
+test_psd_both(test_eq, [[
+  return psd_hex(Image.PSD.decode(psd_file(v, 1, ({psd_layer("a", "112233")}))))
+]], "112233112233")
+test_psd_both(test_eq, [[
+  return psd_hex(Image.PSD.decode(
+                   psd_file(v, 1, ({psd_layer("a", "112233")}), 1)))
+]], "808080ffffff")
+test_psd_both(test_eq, [[
+  return psd_hex(Image.PSD.decode(psd_file(v, 1, ({psd_layer("a", "112233")}), 1),
+                                  ([ "draw_all_layers":1 ])))
+]], "112233112233")
+
+dnl The alpha of the merged image, which is blended with white.
+test_equal([[ map(({ -1, 1 }), lambda(int count) {
+    mapping m =
+      Image.PSD._decode(psd_file(1, count, ({psd_layer("a", "112233")}), 1));
+    return ({ psd_hex(m->image), psd_hex(m->alpha) });
+  }) ]],
+  ({ ({ "020202ffffff", "808080ffffff" }), ({ "808080ffffff", 0 }) }))
+
+dnl Groups.
+test_psd_both(test_equal, [[
+  array l = Image.PSD.decode_layers(psd_file(v, 7, ({
+      psd_layer("a", "010101"), psd_empty("end", 0, 3),
+      psd_layer("b", "020202"), psd_layer("c", "030303", 2),
+      psd_empty("group", 2, 1), psd_layer("d", "040404"),
+      psd_empty("x", 0, 0) })), ([ "draw_all_layers":1 ]));
+  return ({ l->get_misc_value("name"), l->get_misc_value("visible") });
+]], [[({ ({ "a", "b", "c", "d" }), ({ 1, 0, 0, 1 }) })]])
+test_psd_both(test_equal, [[
+  return Image.PSD.decode_layers(psd_file(v, 5, ({
+      psd_layer("a", "010101"), psd_empty("end", 0, 3),
+      psd_layer("b", "020202"), psd_empty("group", 2, 1),
+      psd_layer("d", "040404") })))->get_misc_value("name");
+]], [[({ "a", "d" })]])
+
+dnl Nothing visible.
+test_eq( psd_hex(Image.PSD._decode(
+           psd_file(1, 1, ({psd_layer("a", "112233", 2)})))->alpha),
+         "000000000000" )
+test_eq( psd_hex(Image.PSD.decode(
+           psd_file(1, 1, ({psd_layer("a", "112233", 2)})))),
+         "000000000000" )
+
+dnl Masks: one that covers a part of the layer, an empty one, a disabled
+dnl one, and one together with the user mask without the vector mask.
+define(test_psd_mask,[[
+  test_eq( psd_hex(Image.PSD.__decode(psd_file(1, 1, ({ ({
+             ({ 5, 6, 2, 1 }), "m", 0, "", $1,
+             ([ 0:"0000 0101", 1:"0000 0202", 2:"0000 0303" ]) + $2 }) })))
+           ->layers[0]->alpha), $3 )
+]])
+test_psd_mask("00000006 00000006 00000007 00000007 40 00 0000",
+              ([ -2:"0000 80" ]), "404040808080")
+test_psd_mask("00000000 00000000 00000000 00000000 ff 00 0000",
+              ([ -2:"0000" ]), "ffffffffffff")
+test_psd_mask("00000006 00000006 00000007 00000007 40 02 0000",
+              ([ -2:"0000 80" ]), 0)
+test_psd_mask("00000006 00000006 00000007 00000007 40 00 00 00"
+              "00000006 00000005 00000007 00000007",
+              ([ -2:"0000 80", -3:"0000 1122" ]), "404040808080")
+
+dnl Layers in other color modes. The layers of files with 16 bits per
+dnl channel are in a block after an empty layer section.
+define(test_psd_layer,[[
+  test_any([[
+    foreach(({ 1, 2 }), int v) {
+      string l = psd_layers(v, 1, ({ ({ ({ 0, 0, 2, 1 }), "x", 0, "", "",
+                                       $2 }) }));
+      string info = $4? psd_info(v, "") + "8BIMLr16" + psd_info(v, l) :
+        psd_info(v, l);
+      mapping m = Image.PSD.__decode(psd(({ v, 4, 2, 1, $4 || 8, $1 }), info,
+                                         "", $3));
+      if(psd_hex(m->layers[0]->image) != $5)
+        return psd_hex(m->layers[0]->image);
+    }
+    return 1;
+  ]], 1)
+]])
+test_psd_layer(1, ([ 0:"0000 10 20" ]), "", 0, "101010202020")
+test_psd_layer(8, ([ 0:"0000 10 20" ]), "duotone", 0, "101010202020")
+test_psd_layer(2, ([ 0:"0000 00 01" ]), "\1\2"+"\0"*254+"\3\4"+"\0"*254+"\5\6"+"\0"*254,
+               0, "010305020406")
+test_psd_layer(4, ([ 0:"0000 ff80", 1:"0000 ff40", 2:"0000 ff20",
+                     3:"0000 ff80" ]), "", 0, "ffffff402010")
+test_psd_layer(3, ([ 0:"0000 ffff 0000", 1:"0000 8080 0101",
+                     2:"0000 0101 ffff" ]), "", 16, "ff80010001ff")
+
+dnl A half transparent layer without alpha.
+test_eq( psd_hex(Image.PSD._decode(replace(
+           psd_file(1, 1, ({psd_layer("a", "112233")})),
+           "norm\377", "norm\200"))->alpha), "808080808080" )
+
+test_equal( Image.Dims.get(psd(({2,3,2,1,8,3}), "", "0000")),
+            ({ 2, 1, "psd" }) )
+
+test_eq( psd_hex(lambda() {
+           Image.Image i = Image.Image(2, 1, 0, 0, 0)->setpixel(1, 0, 1, 1, 1);
+           Image.PSD.__apply_cmap(i, "\1\2"+"\0"*254+"\3\4"+"\0"*254+
+                                     "\5\6"+"\0"*254);
+           return i; }()), "010305020406" )
+
+test_do([[
+  foreach(({ "psd", "psd_x", "psd_hex", "psd_info", "psd_layers", "psd_file",
+             "psd_layer", "psd_empty" }), string n)
+    add_constant(n);
 ]])
 
 dnl ACK!  cond_resolv does not nest.  But if Gz.RLE or Gz.FIXED exists, it
