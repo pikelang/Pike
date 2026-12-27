@@ -398,6 +398,7 @@ private void read_cb_chunked( mixed dummy, string data )
   raw_buffer->add(data);
   content_buffer->add(data);
   remove_call_out(connection_timeout);
+  call_out(connection_timeout,connection_timeout_delay);
   while( chunked_state == FINISHED || sizeof( content_buffer ) )
   {
     switch( chunked_state )
@@ -490,13 +491,13 @@ private void read_cb_chunked( mixed dummy, string data )
 
 
 	// And FINALLY we are done..
+        remove_call_out(connection_timeout);
 	body_raw = actual_data->read();
 	request_headers["content-length"] = ""+strlen(body_raw);
 	finalize();
 	return;
     }
   }
-  call_out(connection_timeout,connection_timeout_delay);
 }
 
 //! Parse @[query] into @[variables].
@@ -542,6 +543,7 @@ protected int parse_variables()
   }
 
   my_fd->set_read_callback(read_cb_post);
+  call_out(connection_timeout,connection_timeout_delay);
   return 0; // delay
 }
 
@@ -635,6 +637,7 @@ protected void read_cb_post(mixed dummy,string s)
 protected void close_cb()
 {
 // closed by peer before request read
+   remove_call_out(connection_timeout);
    if (my_fd) {
      if (!my_fd->query_version)
        my_fd->set_blocking();
@@ -860,7 +863,8 @@ void set_mode(int mode) {
 void response_and_finish(mapping m, function|void _log_cb)
 {
    string tmp;
-   int stop;
+   int stop;                    // Last byte to send, if range is set.
+   int(0..1) range;             // Respond with the range m->start..stop.
    int dochunked;
    send_buf->clear();
    response = m += ([ ]);
@@ -868,54 +872,6 @@ void response_and_finish(mapping m, function|void _log_cb)
 
    if( !my_fd )
        return;
-
-   if ((tmp = request_headers->range) && !m->start && undefinedp(m->error))
-   {
-       // The instance-size is the full size of the resource, while the
-      //  content-length of a range response is the length of the actual
-     //   data returned.
-
-     if (undefinedp(m->instance_size))
-        m->instance_size = gotstat(m) && !undefinedp(m->stat->size)
-                           ? m->stat->size : stringp(m->data)
-                           ? sizeof(m->data) : m->size;
-
-     int a,b;
-     if (sscanf(tmp,"bytes%*[ =]%d-%d", a, b) == 3) {
-       m->start = a;
-       stop = b;
-     }
-     else if (sscanf(tmp,"bytes%*[ =]-%d", b) == 2) {
-       if (undefinedp(m->instance_size)) {
-         m_delete(m, "file");
-         m_delete(m, "data");
-         m->error = 416;
-       } else {
-         m->start=max(0, m->instance_size - b);
-         stop = -1;
-       }
-     } else if (sscanf(tmp,"bytes%*[ =]%d-",a) == 2) {
-       m->start = a;
-       stop = -1;
-     } else if (has_value(tmp, ",")) {
-       // Multiple ranges
-       m_delete(m, "file");
-       m_delete(m, "data");
-       m->error = 416;
-     }
-
-     if (!undefinedp(m->instance_size)) {
-       /* start > instance_size is an invalid request */
-       if (m->start && m->start >= m->instance_size) {
-         m_delete(m, "file");
-         m_delete(m, "data");
-         m_delete(m, "start");
-         m_delete(m, "stop");
-         m->error = 416;
-       } else if (stop && stop >= m->instance_size)
-         stop = m->instance_size - 1;
-     }
-   }
 
    if (request_headers["if-modified-since"]) {
      int t = .http_decode_date(request_headers["if-modified-since"]);
@@ -937,12 +893,67 @@ void response_and_finish(mapping m, function|void _log_cb)
      }
    }
 
-   if (stop) {
-     if (stop > 0)
-       m->size = 1 + stop - m->start;
-     else if (m->instance_size) {
-       stop = m->instance_size - 1;
-       m->size = m->instance_size - m->start;
+   // NB: This is done after the conditional headers above, as they take
+   //     precedence (and set m->error).
+   if ((tmp = request_headers->range) && !m->start && undefinedp(m->error))
+   {
+       // The instance-size is the full size of the resource, while the
+      //  content-length of a range response is the length of the actual
+     //   data returned.
+
+     if (undefinedp(m->instance_size))
+        m->instance_size = gotstat(m) && !undefinedp(m->stat->size)
+                           ? m->stat->size : stringp(m->data)
+                           ? sizeof(m->data) : m->size;
+
+     int(0..1) known_size = !undefinedp(m->instance_size);
+     int(0..1) unsatisfiable;
+     int a,b;
+
+     // Invalid ranges are ignored.
+     if (sscanf(tmp,"bytes%*[ =]%d-%d", a, b) == 3) {
+       if (a >= 0 && a <= b) {
+         range = 1;
+         stop = b;
+       }
+     }
+     else if (sscanf(tmp,"bytes%*[ =]-%d", b) == 2) {
+       if (known_size) {
+         range = 1;
+         a = max(0, m->instance_size - b);
+         stop = m->instance_size - 1;
+       } else
+         unsatisfiable = 1;
+     } else if (sscanf(tmp,"bytes%*[ =]%d-",a) == 2) {
+       // The end of the range must be known to be able to describe it
+       // in the response.
+       if (known_size) {
+         range = 1;
+         stop = m->instance_size - 1;
+       }
+     } else if (has_value(tmp, ",")) {
+       // Multiple ranges
+       unsatisfiable = 1;
+     }
+
+     if (range && known_size) {
+       if (!m->instance_size)
+         range = 0;     // No range is valid. Send the empty resource.
+       else if (a >= m->instance_size)
+         unsatisfiable = 1;
+       else
+         stop = min(stop, m->instance_size - 1);
+     }
+
+     if (unsatisfiable) {
+       range = 0;
+       m_delete(m, "file");
+       m->data = "";
+       m->size = 0;
+       m->error = 416;
+     } else if (range) {
+       m->start = a;
+       m->size = 1 + stop - a;
      }
    }
 
@@ -1023,9 +1034,11 @@ void response_and_finish(mapping m, function|void _log_cb)
        radd("Connection: close");
    }
 
-   if (m->error == 206 && m->start < stop)
+   if (range)
      radd("Content-Range: bytes %d-%d/%s", m->start,stop,
           undefinedp(m->instance_size) ? "*" : (string)m->instance_size);
+   else if (m->error == 416 && !undefinedp(m->instance_size))
+     radd("Content-Range: bytes */%d", m->instance_size);
 
    if (!undefinedp(m->size)) {
      if (!extra["content-length"])
@@ -1105,10 +1118,13 @@ void response_and_finish(mapping m, function|void _log_cb)
      sf->set_done_callback(send_close);
      sf->start();
    } else {
-     if (m->start) {
-       if (m->file)
+     if (m->file) {
+       if (m->start)
          m->file->seek(m->start, Stdio.SEEK_CUR);
-       else if (m->data)
+     } else if (m->data) {
+       if (range)
+         m->data = ((string)m->data)[m->start..stop];
+       else if (m->start)
          m->data = ((string)m->data)[m->start..];
      }
 

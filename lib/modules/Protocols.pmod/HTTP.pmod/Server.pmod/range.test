@@ -1,0 +1,131 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+// Range requests. All cases are run at the same time, each on its own
+// connection. Except in Shuffler mode, which doesn't keep connections
+// alive, a second request is sent on the same connection to verify
+// that the length of the first response was correct.
+
+constant TIMEOUT = 5;
+constant DATA = "0123456789ab";
+
+int good, bad, running;
+string filename = combine_path(getcwd(), "range_test_" + getpid());
+
+class Case
+{
+  string source;            // "data", "file", "shuffler" or "empty".
+  string range;
+  array expected;           // ({ status, content-range, body })
+
+  array(array) responses = ({});
+  string received = "";
+  Stdio.File client = Stdio.File();
+
+  protected void create(string source, string range, int status,
+                        string|zero content_range, string body)
+  {
+    this::source = source;
+    this::range = range;
+    expected = ({ ({ status, content_range, body }) });
+    if (source != "shuffler")
+      expected += ({ ({ 200, 0, "after" }) });
+    running++;
+
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(got_data, 0, done);
+    Protocols.HTTP.Server.Request r = Protocols.HTTP.Server.Request();
+    if (source == "shuffler") r->set_mode(r->SHUFFLER);
+    r->attach_fd(server, 0, got_request);
+    call_out(done, TIMEOUT);
+    client->write("GET /range HTTP/1.1\r\nHost: x\r\nRange: " + range +
+                  "\r\n\r\nGET /after HTTP/1.1\r\nHost: x\r\n\r\n");
+  }
+
+  void got_request(Protocols.HTTP.Server.Request r)
+  {
+    mapping m = ([ "type": "text/plain" ]);
+    if (r->not_query == "/after")
+      m->data = "after";
+    else if (source == "file")
+      m->file = Stdio.File(filename, "r");
+    else
+      m->data = source == "empty" ? "" : DATA;
+    r->response_and_finish(m);
+  }
+
+  void got_data(mixed id, string s)
+  {
+    received += s;
+    while (array v = _Roxen.HeaderParser()->feed(received)) {
+      if (!v[2]["content-length"]) break;
+      int len = (int)v[2]["content-length"];
+      if (sizeof(v[0]) < len) break;
+      responses += ({ ({ (int)(v[1]/" ")[1], v[2]["content-range"],
+                         v[0][..len-1] }) });
+      received = v[0][len..];
+    }
+    if (sizeof(responses) >= sizeof(expected)) {
+      // Wait a bit, to notice any extra data.
+      remove_call_out(done);
+      call_out(done, 0.2);
+    }
+  }
+
+  void done()
+  {
+    remove_call_out(done);
+    client->set_blocking();
+    client->close();
+
+    if (equal(responses, expected) && received == "")
+      good++;
+    else {
+      bad++;
+      werror("\n%s, %s: Got %O, expected %O.\n",
+             source, range, responses, expected);
+      if (received != "") werror("Trailing data: %O\n", received);
+    }
+
+    if (!--running) {
+      rm(filename);
+      Tools.Testsuite.report_result(good, bad);
+      exit(0);
+    }
+  }
+}
+
+int main()
+{
+  Tools.Testsuite.log_status("Test Protocols.HTTP.Server ranges");
+  Stdio.write_file(filename, DATA);
+
+  foreach (({ "data", "file", "shuffler" }), string source) {
+    Case(source, "bytes=2-4", 206, "bytes 2-4/12", "234");
+    Case(source, "bytes=0-4", 206, "bytes 0-4/12", "01234");
+    Case(source, "bytes=0-0", 206, "bytes 0-0/12", "0");
+    Case(source, "bytes=5-5", 206, "bytes 5-5/12", "5");
+    Case(source, "bytes=11-11", 206, "bytes 11-11/12", "b");
+    Case(source, "bytes=5-", 206, "bytes 5-11/12", "56789ab");
+    Case(source, "bytes=0-", 206, "bytes 0-11/12", DATA);
+    Case(source, "bytes=5-100", 206, "bytes 5-11/12", "56789ab");
+    Case(source, "bytes=-3", 206, "bytes 9-11/12", "9ab");
+    Case(source, "bytes=-1", 206, "bytes 11-11/12", "b");
+    Case(source, "bytes=-100", 206, "bytes 0-11/12", DATA);
+
+    // Not satisfiable.
+    Case(source, "bytes=12-", 416, "bytes */12", "");
+    Case(source, "bytes=12-20", 416, "bytes */12", "");
+    Case(source, "bytes=-0", 416, "bytes */12", "");
+
+    // Invalid, and thus ignored.
+    Case(source, "bytes=5-2", 200, 0, DATA);
+    Case(source, "lines=1-2", 200, 0, DATA);
+  }
+
+  // There are no valid ranges in an empty resource.
+  Case("empty", "bytes=0-", 200, 0, "");
+  Case("empty", "bytes=0-0", 200, 0, "");
+  Case("empty", "bytes=-5", 200, 0, "");
+
+  return -1;
+}
