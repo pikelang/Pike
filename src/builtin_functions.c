@@ -6057,7 +6057,11 @@ static void f_tzname(INT32 args)
 
 static int native_time_fits(INT64 timestamp)
 {
+#if SIZEOF_TIME_T < 8
   return timestamp >= MIN_TIME_T && timestamp <= MAX_TIME_T;
+#else
+  return 1;
+#endif
 }
 
 static INT64 year_start(int year)
