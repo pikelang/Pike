@@ -112,12 +112,17 @@ static void image_ft_error(const char *msg, FT_Error errcode)
 /*! @module Image */
 
 /*! @module FreeType
- *! Pike glue for the FreeType2 library, http://www.freetype.org/
+ *! Pike glue for the FreeType2 library, @url{https://www.freetype.org/@}.
  */
 
 /*! @class Face
  *! A FreeType font face. We recommend using the more generic font handling
  *! interfaces in @[Image.Fonts] instead.
+ *!
+ *! @example
+ *!   Image.FreeType.Face face = Image.FreeType.Face("DejaVuSans.ttf");
+ *!   face->set_size(0, 32);
+ *!   Image.Image img = face->write_char('A')->img;
  */
 #ifdef PIKE_NULL_IS_SPECIAL
 static void image_ft_face_init( struct object *UNUSED(o) )
@@ -131,8 +136,51 @@ static void image_ft_face_free( struct object *UNUSED(o) )
   FT_Done_Face( TFACE );
 }
 
-/*! @decl Image.Image write_char(int char)
- *! @fixme
+/*! @decl mapping(string:int|Image.Image) write_char(int char)
+ *!
+ *! Render a character. The size must have been set with @[set_size]
+ *! first.
+ *!
+ *! @param char
+ *!   The character code in the selected encoding, normally Unicode. See
+ *!   @[select_encoding].
+ *!
+ *! @returns
+ *!   All measurements are in pixels.
+ *!   @mapping
+ *!     @member Image.Image "img"
+ *!       The character in white on a black background. The image is only
+ *!       as large as the character needs, so it's empty for e.g. a space.
+ *!     @member int "x"
+ *!       The distance from the current position to the left edge of the
+ *!       image.
+ *!     @member int "y"
+ *!       The distance from the baseline up to the top edge of the image.
+ *!     @member int "advance"
+ *!       The distance from the current position to that of the next
+ *!       character, without kerning.
+ *!     @member int "ascender"
+ *!       The distance from the baseline up to the top of a line. It's the
+ *!       same for all characters in the font.
+ *!     @member int "descender"
+ *!       The distance from the baseline up to the bottom of a line, i.e.
+ *!       it's normally negative. It's the same for all characters in the
+ *!       font.
+ *!     @member int "height"
+ *!       The distance between the baselines of two lines. It's the same
+ *!       for all characters in the font.
+ *!   @endmapping
+ *!
+ *! @throws
+ *!   An error is thrown if the character can't be rendered.
+ *!
+ *! @note
+ *!   A character that is missing from the font isn't an error. It's
+ *!   rendered as the replacement character of the font, often an empty
+ *!   box.
+ *!
+ *! @seealso
+ *!   @[get_kerning]
  */
 static void image_ft_face_write_char( INT32 args )
 {
@@ -199,7 +247,28 @@ static void image_ft_face_write_char( INT32 args )
 }
 
 /*! @decl int get_kerning(int l, int r)
- *! @fixme
+ *!
+ *! Get the kerning between two characters, i.e. how much the distance
+ *! between them should be adjusted. The size must have been set with
+ *! @[set_size] first.
+ *!
+ *! @param l
+ *! @param r
+ *!   The character codes of the left and the right character, in the
+ *!   selected encoding. See @[select_encoding].
+ *!
+ *! @returns
+ *!   The value to add to @expr{"advance"@} from @[write_char] for the left
+ *!   character, in 1/64 pixels. It's negative if the characters should be
+ *!   closer to each other, and @expr{0@} if the font has no kerning for
+ *!   them.
+ *!
+ *! @note
+ *!   FreeType doesn't support kerning from the @tt{GPOS@} table, which is
+ *!   the only kerning in many OpenType fonts.
+ *!
+ *! @seealso
+ *!   @[attach_file], @[FACE_FLAG_KERNING]
  */
 static void image_ft_face_get_kerning( INT32 args )
 {
@@ -214,8 +283,21 @@ static void image_ft_face_get_kerning( INT32 args )
   push_int( kern.x );
 }
 
-/*! @decl void attach_file(string file)
- *! @fixme
+/*! @decl void attach_file(string(8bit) file)
+ *!
+ *! Read additional data for the font from another file. This is mainly
+ *! used for Type 1 fonts, which have the kerning in a separate
+ *! @tt{.afm@} or @tt{.pfm@} file.
+ *!
+ *! @param file
+ *!   The path of the file.
+ *!
+ *! @throws
+ *!   An error is thrown if the file can't be read, or if the font format
+ *!   doesn't support additional files.
+ *!
+ *! @seealso
+ *!   @[get_kerning]
  */
 static void image_ft_face_attach_file( INT32 args )
 {
@@ -227,6 +309,25 @@ static void image_ft_face_attach_file( INT32 args )
 }
 
 /*! @decl Face set_size(int width, int height)
+ *!
+ *! Set the size of the font. This must be done before @[write_char] and
+ *! @[get_kerning] are used.
+ *!
+ *! @param width
+ *! @param height
+ *!   The nominal size of a character in pixels. If one of them is
+ *!   @expr{0@}, the value of the other is used for both. Characters may
+ *!   be larger than this size.
+ *!
+ *! @returns
+ *!   The object itself.
+ *!
+ *! @throws
+ *!   An error is thrown if the font doesn't have the size. This happens
+ *!   for bitmap fonts, which only have some fixed sizes.
+ *!
+ *! @seealso
+ *!   @[FACE_FLAG_SCALABLE]
  */
 static void image_ft_face_set_size( INT32 args )
 {
@@ -244,7 +345,19 @@ static void image_ft_face_set_size( INT32 args )
   ref_push_object( fp->current_object );
 }
 
-/*! @decl array(string) list_encodings()
+/*! @decl array(string(8bit)|zero) list_encodings()
+ *!
+ *! List the encodings (character maps) in the font.
+ *!
+ *! @returns
+ *!   The four character FreeType names of the encodings, e.g.
+ *!   @expr{"unic"@} for Unicode, @expr{"symb"@} for symbol fonts,
+ *!   @expr{"armn"@} for Apple Roman and @expr{"ADOB"@} for Adobe
+ *!   Standard, or @expr{0@} for an encoding that FreeType doesn't have a
+ *!   name for. The same encoding may be listed more than once.
+ *!
+ *! @seealso
+ *!   @[select_encoding]
  */
 static void image_ft_face_list_encodings( INT32 args )
 {
@@ -263,7 +376,21 @@ static void image_ft_face_list_encodings( INT32 args )
   f_aggregate( enc_no );
 }
 
-/*! @decl void select_encoding(string|int encoding)
+/*! @decl void select_encoding(string(8bit)|int encoding)
+ *!
+ *! Select the encoding of the character codes given to @[write_char] and
+ *! @[get_kerning]. Unicode is selected from the start if the font has it.
+ *!
+ *! @param encoding
+ *!   One of the values from @[list_encodings]. A name can also be given
+ *!   as an integer, with the first character in the most significant
+ *!   byte.
+ *!
+ *! @throws
+ *!   An error is thrown if the font doesn't have the encoding.
+ *!
+ *! @seealso
+ *!   @[list_encodings]
  */
 static void image_ft_face_select_encoding( INT32 args )
 {
@@ -285,18 +412,29 @@ static void image_ft_face_select_encoding( INT32 args )
     image_ft_error("Character encoding not available in this font", er);
 }
 
-/*! @decl mapping info()
+/*! @decl mapping(string:string|int) info()
+ *!
+ *! Get information about the font.
+ *!
  *! @returns
  *!   @mapping
  *!     @member string "family"
- *!       The font family, or the string "unknown"
- *!     @member string "style_name"
- *!       The name of the font style, or "unknown"
- *!     @member int "face_flags"
+ *!       The font family, or @expr{"unknown"@}.
+ *!     @member string "style"
+ *!       The name of the font style, e.g. @expr{"Bold Italic"@}, or
+ *!       @expr{"unknown"@}.
+ *!     @member string "ps_name"
+ *!       The PostScript name of the font. Only present for TrueType and
+ *!       OpenType fonts that have one.
  *!     @member int "face_count"
- *!       The number of faces contained within the font file.
+ *!       The number of faces in the font file. See @[create].
+ *!     @member int "face_flags"
+ *!       Properties of the font. A bitwise or of the @tt{FACE_FLAG_*@}
+ *!       constants, e.g. @[FACE_FLAG_SCALABLE]. Other bits may also be
+ *!       set.
  *!     @member int "style_flags"
- *!       The sum of all face/style flags respectively.
+ *!       The style of the font. A bitwise or of @[STYLE_FLAG_ITALIC] and
+ *!       @[STYLE_FLAG_BOLD]. Other bits may also be set.
  *!   @endmapping
  */
 static void image_ft_face_info( INT32 args )
@@ -353,11 +491,25 @@ static void image_ft_face_info( INT32 args )
 }
 
 /*! @decl void create(string(8bit) font, int(0..)|void face_number)
+ *!
+ *! Load a font file. All formats supported by the FreeType library can be
+ *! used, e.g. TrueType, OpenType, Type 1 and several bitmap formats.
+ *!
  *! @param font
- *!   The path of the font file to use
+ *!   The path of the font file.
+ *!
  *! @param face_number
- *!   The face number within the font to load, if supported
- *!   by the font format.
+ *!   The face to load, if the font file has more than one, e.g. a
+ *!   TrueType collection (@tt{.ttc@}). The first face is @expr{0@}, which
+ *!   is the default. The number of faces is @expr{"face_count"@} in the
+ *!   result from @[info].
+ *!
+ *! @throws
+ *!   An error is thrown if the file can't be read, if the format isn't
+ *!   supported, or if there is no such face.
+ *!
+ *! @seealso
+ *!   @[set_size]
  */
 static void image_ft_face_create( INT32 args )
 {
@@ -420,20 +572,83 @@ PIKE_MODULE_EXIT
 }
 
 /*! @decl constant FACE_FLAG_SCALABLE
- *! @decl constant FACE_FLAG_FIXED_WIDTH
- *! @decl constant FACE_FLAG_SFNT
- *! @decl constant FACE_FLAG_HORIZONTAL
- *! @decl constant FACE_FLAG_VERTICAL
- *! @decl constant FACE_FLAG_KERNING
- *! @decl constant FACE_FLAG_FAST_GLYPHS
- *! @decl constant FACE_FLAG_MULTIPLE_MASTERS
- *! @decl constant FACE_FLAG_GLYPH_NAMES
- *! @fixme
+ *! The font has outlines, and can be used in any size. Bitmap fonts don't
+ *! have this flag.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_FIXED_WIDTH
+ *! All characters have the same width.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_SFNT
+ *! The font uses the SFNT storage format, i.e. it's a TrueType or OpenType
+ *! font.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_HORIZONTAL
+ *! The font has measurements for horizontal text. Nearly all fonts do.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_VERTICAL
+ *! The font has measurements for vertical text.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_KERNING
+ *! The font has kerning that @[Face.get_kerning] can use.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_FAST_GLYPHS
+ *! Deprecated in FreeType, and shouldn't be used.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_MULTIPLE_MASTERS
+ *! The font has several master designs that can be interpolated, e.g. a
+ *! variable font.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_GLYPH_NAMES
+ *! The font has names for its glyphs.
+ *!
+ *! @seealso
+ *!   @[Face.info]
  */
 
 /*! @decl constant STYLE_FLAG_ITALIC
- *! @decl constant STYLE_FLAG_BOLD
- *! @fixme
+ *! The font is italic or oblique.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant STYLE_FLAG_BOLD
+ *! The font is bold.
+ *!
+ *! @seealso
+ *!   @[Face.info]
  */
 
 /*! @endmodule */
