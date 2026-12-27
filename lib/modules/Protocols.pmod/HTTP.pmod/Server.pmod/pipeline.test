@@ -1,0 +1,147 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+// Pipelined requests on a keep-alive connection. All cases are run at
+// the same time, each on its own connection.
+
+constant TIMEOUT = 5;
+constant PAUSE = 0.2;
+
+int good, bad, running;
+
+string GET(string path)
+{
+  return "GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n";
+}
+
+string POST(string path, int size)
+{
+  return "POST " + path + " HTTP/1.1\r\nHost: x\r\n"
+    "Content-Length: " + size + "\r\n\r\n";
+}
+
+string CHUNKED(string path)
+{
+  return "POST " + path + " HTTP/1.1\r\nHost: x\r\n"
+    "Transfer-Encoding: chunked\r\n\r\n";
+}
+
+class Case
+{
+  string name;
+  array(string) data;       // Sent with a pause between the elements.
+  array(string) expected;   // Response bodies, in order.
+  int(0..1) delayed;        // Respond after the callback has returned.
+
+  array(string) bodies = ({});
+  string received = "";
+  Stdio.File client = Stdio.File();
+
+  protected void create(string name, array(string) data,
+                        array(string) expected, int(0..1)|void delayed)
+  {
+    this::name = name;
+    this::data = data;
+    this::expected = expected;
+    this::delayed = delayed;
+    running++;
+
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(got_data, 0, done);
+    Protocols.HTTP.Server.Request()->attach_fd(server, 0, got_request);
+    call_out(done, TIMEOUT);
+    send();
+  }
+
+  void send()
+  {
+    client->write(data[0]);
+    data = data[1..];
+    if (sizeof(data)) call_out(send, PAUSE);
+  }
+
+  void got_request(Protocols.HTTP.Server.Request r)
+  {
+    if (delayed)
+      call_out(respond, 0.05, r);
+    else
+      respond(r);
+  }
+
+  void respond(Protocols.HTTP.Server.Request r)
+  {
+    r->response_and_finish(([ "data": r->not_query + ":" + r->body_raw,
+                              "type": "text/plain" ]));
+  }
+
+  void got_data(mixed id, string s)
+  {
+    received += s;
+    while (array v = _Roxen.HeaderParser()->feed(received)) {
+      int len = (int)v[2]["content-length"];
+      if (sizeof(v[0]) < len) break;
+      bodies += ({ v[0][..len-1] });
+      received = v[0][len..];
+    }
+    if (sizeof(bodies) >= sizeof(expected)) {
+      // Wait a bit, to notice any extra responses.
+      remove_call_out(done);
+      call_out(done, PAUSE);
+    }
+  }
+
+  void done()
+  {
+    remove_call_out(done);
+    remove_call_out(send);
+    client->set_blocking();
+    client->close();
+
+    if (equal(bodies, expected) && received == "")
+      good++;
+    else {
+      bad++;
+      werror("\n%s: Got %O, expected %O.\n", name, bodies, expected);
+      if (received != "") werror("Trailing data: %O\n", received);
+    }
+
+    if (!--running) {
+      Tools.Testsuite.report_result(good, bad);
+      exit(0);
+    }
+  }
+}
+
+int main()
+{
+  Tools.Testsuite.log_status("Test Protocols.HTTP.Server pipelining");
+
+  Case("Sequential", ({ GET("/1"), GET("/2") }), ({ "/1:", "/2:" }));
+
+  // Complete requests sent at once.
+  Case("Two GET", ({ GET("/1") + GET("/2") }), ({ "/1:", "/2:" }));
+  Case("Three GET", ({ GET("/1") + GET("/2") + GET("/3") }),
+       ({ "/1:", "/2:", "/3:" }));
+  Case("GET, POST, GET",
+       ({ GET("/1") + POST("/2", 6) + "foobar" + GET("/3") }),
+       ({ "/1:", "/2:foobar", "/3:" }));
+
+  // The second request is incomplete when the first one is done.
+  Case("Split headers", ({ GET("/1") + "GET /2 HT", "TP/1.1\r\n\r\n" }),
+       ({ "/1:", "/2:" }));
+  Case("Split POST",
+       ({ GET("/1") + POST("/2", 6) + "foo", "bar" + GET("/3") }),
+       ({ "/1:", "/2:foobar", "/3:" }));
+  Case("Split chunked",
+       ({ GET("/1") + CHUNKED("/2") + "3\r\nfoo\r\n",
+          "3\r\nbar\r\n0\r\n\r\n" }),
+       ({ "/1:", "/2:foobar" }));
+
+  // Responses sent after the request callback has returned.
+  Case("Delayed", ({ GET("/1") + GET("/2") + GET("/3") }),
+       ({ "/1:", "/2:", "/3:" }), 1);
+  Case("Delayed, more data",
+       ({ GET("/1") + GET("/2"), GET("/3") }),
+       ({ "/1:", "/2:", "/3:" }), 1);
+
+  return -1;
+}

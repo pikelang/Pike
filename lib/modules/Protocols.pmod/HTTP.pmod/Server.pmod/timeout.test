@@ -1,0 +1,120 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+// Connections where the client stops sending in the middle of a
+// request must be closed after connection_timeout_delay seconds. All
+// cases are run at the same time, each on its own connection.
+
+constant DELAY = 1;
+constant TIMEOUT = 4;
+constant PAUSE = 0.4;
+
+constant POST = "POST /post HTTP/1.1\r\nHost: x\r\nContent-Length: 6\r\n\r\n";
+constant CHUNKED = "POST /chunked HTTP/1.1\r\nHost: x\r\n"
+  "Transfer-Encoding: chunked\r\n\r\n";
+
+int good, bad, running;
+
+class Request
+{
+  inherit Protocols.HTTP.Server.Request;
+  protected void create() { connection_timeout_delay = DELAY; }
+}
+
+class Case
+{
+  string name;
+  array(string) data;       // Sent with a pause between the elements.
+  int(0..1) complete;       // The data is a complete request.
+
+  int(0..1) closed, timed_out;
+  string received = "";
+  Stdio.File client = Stdio.File();
+
+  protected void create(string name, array(string) data,
+                        int(0..1)|void complete)
+  {
+    this::name = name;
+    this::data = data;
+    this::complete = complete;
+    running++;
+
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(got_data, 0, got_close);
+    Request()->attach_fd(server, 0, got_request);
+    call_out(done, TIMEOUT);
+    send();
+  }
+
+  void send()
+  {
+    client->write(data[0]);
+    data = data[1..];
+    if (sizeof(data)) call_out(send, PAUSE);
+  }
+
+  void got_request(Protocols.HTTP.Server.Request r)
+  {
+    r->response_and_finish(([ "data": "<" + r->body_raw + ">",
+                              "type": "text/plain" ]));
+  }
+
+  void got_data(mixed id, string s)
+  {
+    received += s;
+    if (complete && has_suffix(received, "<foobar>")) done();
+  }
+
+  void got_close()
+  {
+    closed = 1;
+    done();
+  }
+
+  void done()
+  {
+    remove_call_out(done);
+    remove_call_out(send);
+    client->set_blocking();
+    client->close();
+
+    if (complete ? has_suffix(received, "<foobar>") : closed)
+      good++;
+    else {
+      bad++;
+      werror("\n%s: %s. Received %O.\n", name,
+             closed ? "Closed too early" : "Not closed", received);
+    }
+
+    if (!--running) {
+      Tools.Testsuite.report_result(good, bad);
+      exit(0);
+    }
+  }
+}
+
+int main()
+{
+  Tools.Testsuite.log_status("Test Protocols.HTTP.Server timeouts");
+
+  Case("Nothing sent", ({ "" }));
+  Case("Partial headers", ({ "GET / HTTP/1.1\r\nHo" }));
+  Case("POST, no body", ({ POST }));
+  Case("POST, partial body", ({ POST + "foo" }));
+  Case("POST, body in parts", ({ POST, "f", "o" }));
+  Case("Chunked, no body", ({ CHUNKED }));
+  Case("Chunked, partial size", ({ CHUNKED + "3" }));
+  Case("Chunked, partial size later", ({ CHUNKED, "3" }));
+  Case("Chunked, partial chunk", ({ CHUNKED + "3\r\nfo" }));
+  Case("Chunked, no newline after chunk", ({ CHUNKED + "3\r\nfoo\r" }));
+  Case("Chunked, between chunks", ({ CHUNKED + "3\r\nfoo\r\n" }));
+  Case("Chunked, partial trailer", ({ CHUNKED + "0\r\nX: y\r\n" }));
+  Case("Pipelined POST, no body",
+       ({ "GET / HTTP/1.1\r\nHost: x\r\n\r\n" + POST }));
+
+  // Slower than the timeout in total, but never idle for that long.
+  Case("Slow POST", ({ POST, "f", "oo", "b", "ar" }), 1);
+  Case("Slow chunked",
+       ({ CHUNKED, "3", "\r\nfoo", "\r", "\n3\r\nbar\r\n0\r\n\r\n" }), 1);
+
+  return -1;
+}
