@@ -208,12 +208,14 @@ static inline int my_abs(int a) { return (a<0)?-a:a; }
  *! @param haystack_cert
  *!   This image should be the same size as
  *!   the image itself. The difference in every pixel is multiplied
- *!   with the value here, 0 to 255, so that differences in black parts
- *!   are ignored. A lower @[scale] is needed than without this image.
+ *!   with the value here, 0 to 255, or with the one in @[needle_cert]
+ *!   if that is larger. A lower @[scale] is needed than without this image.
  *!
  *! @param needle_cert
- *!   This image should be the same size as the needle. It is meant to
- *!   do the same for the needle, but is currently ignored.
+ *!   This image should be the same size as the needle. The difference
+ *!   is multiplied with the larger one of the values in
+ *!   @[haystack_cert] and @[needle_cert], so it's only ignored where
+ *!   both are black.
  *!
  *! @param foo
  *! @param haystack_avoid

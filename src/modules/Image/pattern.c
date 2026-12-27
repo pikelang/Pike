@@ -357,6 +357,7 @@ static void init_colorrange(rgb_group *cr,struct svalue *s,char *where)
  *!
  *! @param xdiff
  *! @param ydiff
+ *!   how many pixels to move the pattern to the left and upwards,
  *!   default value is 0,0
  *!
  *! @param cscale
@@ -397,11 +398,12 @@ void image_noise(INT32 args)
    cscale*=COLORRANGE_LEVELS;
 
    d=img->img;
-   for (y=THIS->ysize,xp=xdiff; y--; xp+=1.0)
-      for (x=THIS->xsize,yp=ydiff; x--; yp+=1.0)
+   /* The pattern starts in the lower right corner. */
+   for (y=THIS->ysize,yp=y-1-ydiff; y--; yp-=1.0)
+      for (x=THIS->xsize,xp=x-1-xdiff; x--; xp-=1.0)
       {
 	 *(d++)=
-	    cr[(int)((noise((double)x*scale,(double)y*scale,noise_p1)
+            cr[(int)((noise(xp*scale,yp*scale,noise_p1)
 /* 		      +noise((double)(x*0.5+y*0.8660254037844386)*scale, */
 /* 			     (double)(-y*0.5+x*0.8660254037844386)*scale, */
 /* 			     noise_p2) */
@@ -440,6 +442,7 @@ void image_noise(INT32 args)
  *!
  *! @param xdiff
  *! @param ydiff
+ *!   how many pixels to move the pattern to the left and upwards,
  *!   default value is 0,0
  *!
  *! @param cscale
@@ -488,21 +491,22 @@ void image_turbulence(INT32 args)
    cscale*=COLORRANGE_LEVELS;
 
    d=img->img;
-   for (y=THIS->ysize,xp=xdiff; y--; xp+=1.0)
-      for (x=THIS->xsize,yp=ydiff; x--; yp+=1.0)
+   /* The first coordinate of the pattern is the vertical one. */
+   for (y=THIS->ysize,yp=ydiff; y--; yp+=1.0)
+      for (x=THIS->xsize,xp=xdiff; x--; xp+=1.0)
       {
 #if 0
 	 if (y==0 && x<10)
 	 {
 	    fprintf(stderr,"%g*%g=%d => %d\n",
-		    turbulence(xp*scale,yp*scale,octaves),
+                    turbulence(yp*scale,xp*scale,octaves),
 		    cscale,
-		    (INT32)(turbulence(xp*scale,yp*scale,octaves)*cscale),
-		    (INT32)(turbulence(xp*scale,yp*scale,octaves)*cscale)&(COLORRANGE_LEVELS)-1 );
+                    (INT32)(turbulence(yp*scale,xp*scale,octaves)*cscale),
+                    (INT32)(turbulence(yp*scale,xp*scale,octaves)*cscale)&(COLORRANGE_LEVELS)-1 );
 	 }
 #endif
 	 *(d++)=
-	    cr[(int)(turbulence(xp*scale,yp*scale,octaves)*cscale)
+            cr[(int)(turbulence(yp*scale,xp*scale,octaves)*cscale)
 	       & (COLORRANGE_LEVELS-1)];
       }
 

@@ -1852,12 +1852,10 @@ static void lm_normal(rgb_group *s,rgb_group *l,rgb_group *d,
 #undef L_TRUNC
 #undef L_OPER
 
-/* FIXME: This operator looks suspect. It probably should be
- *        scaled by COLORMAX.
- */
 #define LM_FUNC lm_negdivide
 #define L_TRUNC(X) (unsigned char)MINIMUM(255,(X))
-#define L_OPER(A,B) 1.0-MINIMUM( (int)((A)/C2F(1+(int)(B))), COLORMAX)
+#define L_OPER(A,B) \
+    (COLORMAX-MINIMUM( (int)((A)/C2F(1+(int)(B))), COLORMAX))
 #include "layer_oper.h"
 #undef LM_FUNC
 #undef L_TRUNC
@@ -2356,7 +2354,7 @@ static void lm_normal(rgb_group *s,rgb_group *l,rgb_group *d,
 /* saturate: max s */
 
 #define LM_FUNC lm_hls_saturate
-#define L_CHANNEL_DO_V(S,L,D,A,V) LM_HLS_DO(sl=MAXIMUM(ss,ls),S,L,D,A,V)
+#define L_CHANNEL_DO_V(S,L,D,A,V) LM_HLS_DO(ss=MAXIMUM(ss,ls),S,L,D,A,V)
 #include "layer_channel.h"
 #undef L_CHANNEL_DO_V
 #undef LM_FUNC
@@ -2364,7 +2362,7 @@ static void lm_normal(rgb_group *s,rgb_group *l,rgb_group *d,
 /* desaturate: min s */
 
 #define LM_FUNC lm_hls_desaturate
-#define L_CHANNEL_DO_V(S,L,D,A,V) LM_HLS_DO(sl=MINIMUM(ss,ls),S,L,D,A,V)
+#define L_CHANNEL_DO_V(S,L,D,A,V) LM_HLS_DO(ss=MINIMUM(ss,ls),S,L,D,A,V)
 #include "layer_channel.h"
 #undef L_CHANNEL_DO_V
 #undef LM_FUNC

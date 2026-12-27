@@ -210,7 +210,8 @@ void image_neo_f_decode(INT32 args)
  *! @param img
  *!   The image. The size must be @expr{320 * 200@},
  *!   @expr{640 * 200@} or @expr{640 * 400@}, which allows for at most
- *!   16, 4 and 2 colors, respectively.
+ *!   16, 4 and 2 colors, respectively. Images with the last size are
+ *!   always stored in black and white, with the darker color as black.
  *!
  *! @param colortable
  *!   The palette to use, or the number of colors to select from the
@@ -231,6 +232,7 @@ void image_neo_f_encode(INT32 args)
   int maxcolors = 16;
   int numcolors = 0;
   int resolution = 0;
+  int invert = 0;
 
   struct pike_string *res = NULL;
   unsigned char *chunky = NULL;
@@ -309,8 +311,8 @@ void image_neo_f_encode(INT32 args)
 
   STR0(res)[0] = NEOMAGIC & 0xff;
   STR0(res)[1] = (NEOMAGIC >> 8) & 0xff;
-  STR0(res)[2] = resolution;
-  STR0(res)[3] = 0;
+  STR0(res)[2] = 0;
+  STR0(res)[3] = resolution;
 
   /* Palette */
   /* NB: We have quite a bit of space in the image buffer,
@@ -318,6 +320,17 @@ void image_neo_f_encode(INT32 args)
    */
   image_colortable_write_rgb(nct, STR0(res) + 128);
   src = STR0(res) + 128;
+  if (resolution == 2) {
+    /* High resolution is always black and white, with white as 1. */
+    int c0 = src[0] + src[1] + src[2];
+    if (numcolors > 1)
+      invert = c0 > src[3] + src[4] + src[5];
+    else
+      invert = c0 >= 3*128;
+    memset(src, 0, 3);
+    memset(src + 3, 255, 3);
+    numcolors = 2;
+  }
   end = STR0(res) + 4;
   while (numcolors--) {
     /* NB: We encode 5 bits/channel as per the Spectrum 512 enhanced
@@ -338,17 +351,17 @@ void image_neo_f_encode(INT32 args)
 
   memcpy(res->str + 36, "        .   ", 12);	/* Filename */
 
-  STR0(res)[58] = img->xsize & 0xff;		/* Image width */
-  STR0(res)[59] = (img->xsize >> 8) & 0xff;
-  STR0(res)[60] = img->ysize & 0xff;		/* Image height */
-  STR0(res)[61] = (img->ysize >> 8) & 0xff;
+  STR0(res)[58] = (img->xsize >> 8) & 0xff;     /* Image width */
+  STR0(res)[59] = img->xsize & 0xff;
+  STR0(res)[60] = (img->ysize >> 8) & 0xff;     /* Image height */
+  STR0(res)[61] = img->ysize & 0xff;
 
   image_colortable_index_8bit_image(nct, img->img, chunky,
-                                    NEOWIDTH * NEOHEIGHT, NEOWIDTH);
+                                    img->xsize * img->ysize, img->xsize);
 
   /* Convert chunky to planar. */
   src = chunky;
-  end = (chunky + NEOWIDTH * NEOHEIGHT);
+  end = (chunky + img->xsize * img->ysize);
   switch(resolution) {
   case 0:	/* Low-res, 4bits/pixel */
     {
@@ -455,7 +468,7 @@ void image_neo_f_encode(INT32 args)
         int i;
         unsigned char a = 0;
         for (i = 0; i < 8; i++) {
-          unsigned char v = (*(src++) * 0x80) & 1;
+          unsigned char v = ((*(src++) ^ invert) & 1) << 7;
           a |= v>>i;
         }
         *(dst++) = a;

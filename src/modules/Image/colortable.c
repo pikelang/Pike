@@ -1114,12 +1114,16 @@ static inline void _find_cube_dist(struct nct_cube cube,rgb_group rgb,
    *dist = mindist;
 }
 
+/* There are at most 256 different colors in a scale, so this is plenty. */
+#define MAX_SCALE_STEPS 4096
+
 static struct nct_cube _img_get_cube_from_args(INT32 args)
 {
    struct nct_cube cube;
    struct nct_scale *s,**np;
    int no,i;
    int osteps,o2steps;
+   int firstno;
    rgbl_group sf;
 
    INT32 ap;
@@ -1129,6 +1133,20 @@ static struct nct_cube _img_get_cube_from_args(INT32 args)
        TYPEOF(sp[1-args]) != T_INT ||
        TYPEOF(sp[2-args]) != T_INT)
       Pike_error("Image.Colortable->create (get cube from args): Illegal argument(s) 1, 2 or 3\n");
+
+   /* Check the scales first, so that nothing is allocated if there is
+    * an error. */
+   for (ap=3; args>=ap+3; ap+=3)
+   {
+      rgb_group tmp;
+      if (!image_color_arg(ap-args,&tmp))
+         SIMPLE_ARG_TYPE_ERROR("create",ap+1,"color");
+      if (!image_color_arg(ap+1-args,&tmp))
+         SIMPLE_ARG_TYPE_ERROR("create",ap+2,"color");
+      if (TYPEOF(sp[ap+2-args]) != T_INT ||
+          sp[ap+2-args].u.integer>MAX_SCALE_STEPS)
+         SIMPLE_ARG_TYPE_ERROR("create",ap+3,"int(..4096)");
+   }
 
    cube.r=sp[-args].u.integer;
    cube.g=sp[1-args].u.integer;
@@ -1159,16 +1177,11 @@ static struct nct_cube _img_get_cube_from_args(INT32 args)
       rgb_group low,high;
       int steps;
       int isteps;
-      int mdist;
+      int mdist,omdist;
       int c;
 
-      if (!image_color_arg(-args,&low))
-	 SIMPLE_ARG_TYPE_ERROR("create",1,"color");
-      if (!image_color_arg(1-args,&high))
-	 SIMPLE_ARG_TYPE_ERROR("create",2,"color");
-      if (TYPEOF(sp[2+ap-args]) != T_INT)
-	 Pike_error("illegal argument(s) %d, %d or %d\n",ap,ap+1,ap+2);
-
+      image_color_arg(ap-args,&low);
+      image_color_arg(ap+1-args,&high);
       steps=isteps=sp[2+ap-args].u.integer;
       ap+=3;
 
@@ -1176,8 +1189,10 @@ static struct nct_cube _img_get_cube_from_args(INT32 args)
 
       c=0;
       o2steps=osteps=-1;
+      mdist=cube.disttrig;
       for (;;)
       {
+         omdist=mdist;
 	 mdist=((INT32)(SQ((INT32)low.r-high.r)+
 			SQ((INT32)low.g-high.g)+
 			SQ((INT32)low.b-high.b))
@@ -1203,40 +1218,45 @@ static struct nct_cube _img_get_cube_from_args(INT32 args)
 
 	 if (c>=isteps) break;
 	 if (c==o2steps) break; /* sanity check */
+         if (steps>=2*MAX_SCALE_STEPS) break;
 	 o2steps=osteps;
 	 osteps=c;
 	 steps++; /* room for more */
       }
 
-      if (isteps<c) { steps--; c=osteps; }
-      isteps=c;
-
-      cube.disttrig=mdist;
+      if (isteps<c) { steps--; mdist=omdist; }
 
       s=malloc(sizeof(struct nct_scale)+sizeof(int)*steps);
       if (!s) continue;
+
+      cube.disttrig=mdist;
+
       s->low=low;
       s->high=high;
       s->vector.r=high.r-(INT32)low.r;
       s->vector.g=high.g-(INT32)low.g;
       s->vector.b=high.b-(INT32)low.b;
-      s->invsqvector=1.0/(SQ(s->vector.r)+SQ(s->vector.g)+SQ(s->vector.b));
+      if (s->vector.r || s->vector.g || s->vector.b)
+         s->invsqvector=
+            1.0/(SQ(s->vector.r)+SQ(s->vector.g)+SQ(s->vector.b));
+      else
+         s->invsqvector=0.0;
       s->steps=steps;
-      s->realsteps=isteps;
       s->mqsteps=1.0/(steps-1);
 
 #ifdef COLORTABLE_DEBUG
-      fprintf(stderr,"COLORTABLE %d steps, %d live, trig=%d\n",s->steps,s->realsteps,cube.disttrig);
+      fprintf(stderr,"COLORTABLE %d steps, trig=%d\n",s->steps,cube.disttrig);
 #endif
 
+      firstno=no;
       for (i=0; i<steps; i++)
       {
 	 rgb_group rgb;
 	 int dist,dummyno;
 
-	 rgb.r=(unsigned char)((int)(high.r*i+low.r*(steps-i))/(steps-1));
-	 rgb.g=(unsigned char)((int)(high.g*i+low.g*(steps-i))/(steps-1));
-	 rgb.b=(unsigned char)((int)(high.b*i+low.b*(steps-i))/(steps-1));
+         rgb.r=(unsigned char)((int)(high.r*i+low.r*(steps-i-1))/(steps-1));
+         rgb.g=(unsigned char)((int)(high.g*i+low.g*(steps-i-1))/(steps-1));
+         rgb.b=(unsigned char)((int)(high.b*i+low.b*(steps-i-1))/(steps-1));
 
 	 _find_cube_dist(cube,rgb,&dist,&dummyno,sf);
 
@@ -1249,6 +1269,9 @@ static struct nct_cube _img_get_cube_from_args(INT32 args)
 	 else
 	    s->no[i]=dummyno;
       }
+
+      /* The number of colors added by this scale. */
+      s->realsteps=no-firstno;
 
       *np=s;
       s->next=NULL;
@@ -2148,7 +2171,7 @@ void image_colortable_free_dither(struct nct_dither *dith)
  *!
  *! ct=colortable(6,7,6); // a colortable of 252 colors
  *! ct=colortable(7,7,5, ({0,0,0}),({255,255,255}),11);
- *!         // a colorcube of 245 colors, and a greyscale of the rest -> 256
+ *!         // a colorcube of 245 colors, and a greyscale -> 255
  *! @}
  *!
  *! @param colors
@@ -2200,13 +2223,14 @@ void image_colortable_free_dither(struct nct_dither *dith)
  *!   This is to add the possibility of adding a scale
  *!   of colors to the colorcube; for instance a grayscale
  *!   using the arguments @tt{({0,0,0}),({255,255,255}),17@},
- *!   adding a scale from black to white in 17 or more steps.
+ *!   adding a scale from black to white with about 17 colors.
+ *!   At most 4096 steps can be given.
  *!
- *!   Colors already in the cube is used again to add the number
- *!   of steps, if possible.
+ *!   Colors already in the cube are used again, and more steps are
+ *!   then made to add the requested number of colors, if possible.
  *!
- *!   The total number of colors in the table is therefore
- *!   @tt{r*b*g+step1+...+stepn@}.
+ *!   The total number of colors in the table is therefore at most
+ *!   @tt{r*b*g+step1+...+stepn@}. It can be somewhat lower.
  *!
  *! @note
  *!   You may not get all colors from image,

@@ -357,6 +357,12 @@ test_equal( (array(int))img->sumf(), ({ 39560, 3859, 17019 }) )
 test_equal( (array(int))img->average(), ({ 3, 0, 1 }) )
 test_do( add_constant("img") )
 
+dnl Sums that don't fit in 32 bits.
+test_any_equal([[
+  Image.Image i = Image.Image(9000000, 1, 255, 255, 255);
+  return ({ i->sum(), i->sumf(), i->average() });
+]], ({ ({ 2295000000 })*3, ({ 2295000000.0 })*3, ({ 255.0 })*3 }))
+
 test_define(test_polygone,[[
 test_any_equal([[
  object img=Image.Image(100,100,0,0,0);
@@ -448,6 +454,19 @@ test_do( img()->bitscale(1.3, 0.6) )
 test_do( img()->bitscale(47, 11) )
 test_do( img()->bitscale(99, 0) )
 test_do( img()->bitscale(0, 99) )
+define(test_bitscale,[[
+test_any_equal([[
+  Image.Image i = Image.Image(10, 5)->bitscale($1, $2);
+  return ({ i->xsize(), i->ysize() });
+]], ({ $3, $4 }))
+]])
+test_bitscale(0, 20, 40, 20)
+test_bitscale(20, 0, 20, 10)
+test_bitscale(0, 0, 1, 1)
+test_bitscale(1, 0, 1, 1)
+test_bitscale(7, 3, 7, 3)
+test_eval_error( Image.Image(10, 1)->bitscale(0, 60000) )
+test_eval_error( Image.Image()->bitscale(2.0) )
 
 test_do( img()->blur(0) )
 test_do( img()->blur(1) )
@@ -555,7 +574,29 @@ test_do([[
 // MISSING COMPATIBILITY TEST: map_fast
 // MISSING COMPATIBILITY TEST: map_fs
 
-// MISSING TEST: match
+dnl A difference is ignored where both certainty images are black.
+define(test_match_cert,[[
+test_any_equal([[
+  Image.Image h = Image.Image(12, 12)->test(5);
+  Image.Image n = h->copy(3, 4, 6, 7);
+  Image.Image h0 = Image.Image(12, 12), h1 = h0->invert();
+  Image.Image n0 = Image.Image(4, 4), n1 = n0->invert();
+  Image.Image a = h->$1($2, n, h0, n1);
+  return ({ a == h->$1($2, n, h1, n0), a == h->$1($2, n, h0, n0) });
+]], ({ 1, 0 }))
+]])
+test_match_cert(match, 0.0001)
+test_match_cert(match_phase, 0.0001)
+test_match_cert(match_norm, 0.0001)
+test_match_cert(match_norm_corr, 1e6)
+
+dnl The sum of the differences doesn't fit in 32 bits.
+test_any([[
+  Image.Image white = Image.Image(120, 120, 255, 255, 255);
+  Image.Image needle = white->copy(0, 0, 109, 109);
+  return Image.Image(120, 120)->match(1e-9, needle, white, needle)
+    ->getpixel(60, 60)[0];
+]], (int)(255.99/(1.0+1e-9*110*110*3*255*255)))
 
 // max tests above
 // min tests above
@@ -576,6 +617,21 @@ test_do( img()->noise(({0,({255,0,0}),0.3,({0,255,0}),0.6,({0,0,255}),0.8,
   ({255,255,0})})) )
 test_do( img()->noise(({0,({255,0,0}),0.3,({0,255,0}),0.6,({0,0,255}),0.8,
   ({255,255,0})}), 0.2,0.0,0.0,1.0) )
+
+dnl xdiff and ydiff move the pattern to the left and upwards.
+define(test_pattern_diff,[[
+test_any_equal([[
+  array c = ({ 0, ({255,0,0}), 0.3, ({0,255,0}), 0.6, ({0,0,255}) });
+  Image.Image i = Image.Image(60, 40);
+  Image.Image p = i->$1(c, $2 0.1, 0.0, 0.0, 1.0);
+  return ({ i->$1(c, $2 0.1, 8.0, 0.0, 1.0)->copy(0, 0, 50, 39) ==
+            p->copy(8, 0, 58, 39),
+            i->$1(c, $2 0.1, 0.0, 8.0, 1.0)->copy(0, 0, 59, 30) ==
+            p->copy(0, 8, 59, 38) });
+]], ({ 1, 1 }))
+]])
+test_pattern_diff(noise,)
+test_pattern_diff(turbulence,[[3,]])
 
 test_do( img()->orient() )
 
@@ -623,6 +679,12 @@ test_eq( img()->write_lsb_rgb("hello")->read_lsb_rgb(), "hello"+"\0"*933 )
 test_eq( img()->write_lsb_grey("hello")->read_lsb_grey(), "hello"+"\0"*308 )
 
 test_do( img()->rgb_to_hsv() )
+test_equal( Image.Image(1, 1, 0, 0, 0)->rgb_to_hsv()->getpixel(0, 0),
+            ({ 0, 0, 0 }) )
+test_equal( Image.Image(1, 1, 77, 77, 77)->rgb_to_hsv()->getpixel(0, 0),
+            ({ 0, 0, 77 }) )
+test_equal( Image.Image(1, 1, 200, 0, 0)->rgb_to_hsv()->getpixel(0, 0),
+            ({ 0, 255, 200 }) )
 
 test_do( img()->rotate(17) )
 test_do( img()->rotate(33.333) )
@@ -966,6 +1028,134 @@ test_image_any(BMP)
 test_image_any(RAS)
 test_image_any(PVR)
 test_image_any(PCX)
+
+define(test_layer_mode,[[
+test_any_equal([[
+  return Image.lay(({ Image.Layer(Image.Image(1, 1, $2)),
+                      Image.Layer((["image":Image.Image(1, 1, $3),
+                                    "mode":"$1"])) }))
+    ->image()->getpixel(0, 0);
+]], ({ $4 }))
+]])
+test_layer_mode(negdivide, [[100,0,255]], [[200,10,0]], [[129,255,0]])
+dnl The lightness is unchanged.
+test_layer_mode(hls_saturate, [[150,120,110]], [[255,0,0]], [[255,67,4]])
+test_layer_mode(hls_desaturate, [[255,0,0]], [[150,120,110]], [[147,107,107]])
+
+dnl NEO images have a fixed size.
+test_any_equal([[
+  object i = Image.Image(320, 200, 32, 64, 96);
+  string data = Image.NEO.encode(i);
+  mapping m = Image.ANY._decode(data);
+  return ({ m->type, m->image == Image.NEO.decode(data),
+            Image.ANY.decode(data) == m->image });
+]], ({ "image/x-neo", 1, 1 }))
+
+define(test_neo,[[
+test_any([[
+  Image.Colortable c = Image.Colortable($3);
+  Image.Image i = c*Image.Image($1, $2)->test(3);
+  string data = Image.NEO.encode(i, c);
+  return sizeof(data) == Image.NEO.SIZE && Image.NEO.decode(data) == i;
+]], 1)
+]])
+test_neo(320, 200, [[ ({ ({0,0,0}), ({0xee,0,0}), ({0,0xee,0x22}),
+                         ({0,0x44,0xee}), ({0xee,0xee,0xee}) }) ]])
+test_neo(640, 200, [[ ({ ({0,0,0}), ({0xee,0,0}), ({0,0xee,0x22}),
+                         ({0,0x44,0xee}) }) ]])
+test_neo(640, 400, [[ ({ ({0,0,0}), ({255,255,255}) }) ]])
+test_neo(640, 400, [[ ({ ({255,255,255}), ({0,0,0}) }) ]])
+test_neo(640, 400, [[ ({ ({255,255,255}) }) ]])
+
+test_any_equal([[
+  mapping m = Image.ANY.decode_header(Image.XWD.encode(Image.Image(9, 8)));
+  return ({ m->type, m->pixmap_width, m->pixmap_height });
+]], ({ "image/x-xwd", 9, 8 }))
+test_eval_error( Image.ANY.decode_header("\0\0\0d") )
+
+dnl Truecolor with other sizes than 8 bits.
+test_any_equal([[
+  Image.Image i = Image.Image(2, 1, 255, 0, 255)->setpixel(1, 0, 32, 16, 64);
+  return ({ Image.X.encode_truecolor(i, 12, 32, 0, 3, 5, 4, 0, 3, 8),
+            Image.X.encode_truecolor_masks(i, 12, 32, 0, 224, 15, 1792),
+            Image.X.encode_truecolor(i, 16, 0, 0, 5, 11, 6, 5, 5, 0),
+            Image.X.encode_truecolor(i, 16, 0, 1, 5, 11, 6, 5, 5, 0) });
+]], ({ "\x7e\x02\x21\0", "\x7e\x02\x21\0",
+       "\xf8\x1f\x20\x88", "\x1f\xf8\x88\x20" }))
+
+dnl The padding isn't a part of the pixels to swap.
+test_equal( Image.X.encode_truecolor(Image.Image(1, 2, 1, 2, 3),
+                                     24, 32, 1, 8, 16, 8, 8, 8, 0),
+            "\3\2\1\0\3\2\1\0" )
+test_eval_error( Image.X.encode_truecolor(Image.Image(1, 1), 0, 0, 0,
+                                          8, 16, 8, 8, 8, 0) )
+test_eval_error( Image.X.encode_truecolor(Image.Image(1, 1), 24, 0, 0,
+                                          8, 800, 8, 8, 8, 0) )
+
+dnl PCX options.
+define(test_pcx,[[
+  test_any([[
+    object i = Image.Image(37, 21)->test(5);
+    object ct = Image.Colortable(i, 200);
+    object cube = Image.Colortable(6, 6, 6);
+    string data = Image.PCX.encode(i, ([ $1 ]));
+    return Image.PCX.decode(data) == $2;
+  ]], 1)
+]])
+test_pcx([[]], i)
+test_pcx([["raw":1]], i)
+test_pcx([["dpy":300, "xoffset":5, "yoffset":7]], i)
+test_pcx([["colortable":ct]], ct->map(i))
+test_pcx([["colortable":ct, "raw":1]], ct->map(i))
+test_pcx([["colortable":cube]], cube->map(i))
+test_eval_error([[ Image.PCX.encode(Image.Image(9, 9),
+  ([ "colortable":Image.Colortable(7, 7, 7) ])) ]])
+test_eval_error([[ Image.PCX.encode(Image.Image(9, 9),
+  ([ "colortable":Image.Colortable() ])) ]])
+test_eval_error([[ mixed c = Image.Color.red; Image.PCX.encode(c); ]])
+
+dnl PNG.__decode stops at the IEND chunk, but not at data that looks like it.
+cond_resolv(Image.PNG.__decode, [[
+  test_any_equal([[
+    string data = Image.PNG.encode(Image.Image(3, 3));
+    return Image.PNG.__decode(data + data)[*][0];
+  ]], ({ "IHDR", "IDAT", "IEND" }))
+  test_any_equal([[
+    string data = Image.PNG.encode(Image.Image(3, 3));
+    data = data[..32] + Image.PNG._chunk("tEXt", "IENDx\0y") + data[33..];
+    return Image.PNG.__decode(data)[*][0];
+  ]], ({ "IHDR", "tEXt", "IDAT", "IEND" }))
+]])
+
+dnl Color scales in a colortable.
+test_eq( sizeof(Image.Colortable(7, 7, 5,
+                                 ({ 0, 0, 0 }), ({ 255, 255, 255 }), 11)), 255 )
+define(test_scale,[[
+  test_equal([[
+    ((array)Image.Colortable(0, 0, 0, $1))->rgb()
+  ]], [[ $2 ]])
+]])
+test_scale([[({ 0, 0, 0 }), "white", 4]],
+  [[ ({ ({ 0, 0, 0 }), ({ 85, 85, 85 }), ({ 170, 170, 170 }),
+        ({ 255, 255, 255 }) }) ]])
+test_scale([[Image.Color.white, ({ 0, 0, 0 }), 4]],
+  [[ ({ ({ 255, 255, 255 }), ({ 170, 170, 170 }), ({ 85, 85, 85 }),
+        ({ 0, 0, 0 }) }) ]])
+test_scale([[({ 9, 9, 9 }), ({ 9, 9, 9 }), 2]],
+  [[ ({ ({ 9, 9, 9 }), ({ 9, 9, 9 }) }) ]])
+test_any([[
+  // All colors in a mapped image must be in the table.
+  object ct = Image.Colortable(3, 3, 3, ({ 0, 0, 0 }), ({ 255, 0, 0 }), 8,
+                               ({ 10, 0, 9 }), ({ 0, 25, 255 }), 30);
+  multiset colors = (multiset)((array)ct)->hex();
+  object i = ct->map(Image.Image(40, 40)->test(3));
+  for (int y = 0; y < 40; y++)
+    for (int x = 0; x < 40; x++)
+      if (!colors[Image.Color(@i->getpixel(x, y))->hex()]) return 0;
+  return 1;
+]], 1)
+test_eval_error([[ Image.Colortable(3, 3, 3, ({ 0, 0, 0 }), "nocolor", 4) ]])
+test_eval_error([[ Image.Colortable(3, 3, 3, "red", "blue", 5000) ]])
 
 
 define(test_encoding,[[
