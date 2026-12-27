@@ -1583,6 +1583,9 @@ o Charset
 
 o Compiler
 
+  - Incomplete type syntax and imports at end of source now report
+    compilation errors without hanging or crashing the compiler.
+
   - Avoid a compiler crash when a constant follows an earlier compilation
     error, including local, typed and explicitly soft-cast constants.
 

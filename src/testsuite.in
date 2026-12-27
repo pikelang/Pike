@@ -3641,6 +3641,14 @@ test_compile_error([[
 ]])
 test_compile_error([[ default ; ]])
 test_compile_error([[ 0999; ]])
+// Incomplete type syntax and imports must stop at end of source.
+test_true([[ !!catch(compile_string("string(")) ]])
+test_true([[ !!catch(compile_string("int(")) ]])
+test_true([[ !!catch(compile_string("string(0")) ]])
+test_true([[ !!catch(compile_string("array(")) ]])
+test_true([[ !!catch(compile_string("program(")) ]])
+test_true([[ !!catch(compile_string("object(")) ]])
+test_true([[ !!catch(compile_string("import")) ]])
 test_compile_error([[ int a,b; [a,b]++; ]])
 test_compile_error([[
 array(int) x;
