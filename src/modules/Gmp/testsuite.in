@@ -483,7 +483,8 @@ cond_begin([[ master()->resolv("Gmp.mpq") ]])
   test_eq((float)Gmp.mpq(-3.141592653589793), -3.141592653589793)
   test_eq(Gmp.mpq(0.0), 0)
   test_eq(Gmp.mpq(0.375), Gmp.mpq(3, 8))
-  test_eq(Gmp.mpq(1e300)->den(), 1)
+  // Large enough to exceed native integers, but finite with 32-bit floats.
+  test_eq(Gmp.mpq(1e30)->den(), 1)
   test_any([[
     mixed arg = ({});
     mixed err = catch { return Gmp.mpq(1, 2) % arg; };
@@ -683,7 +684,9 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_eq((1<<70) ** Gmp.mpz(2), 1<<140)
   test_eq((int)((1<<70) ** Gmp.mpf(0.5)), 1<<35)
   test_eq((1<<70) ** Gmp.mpq(-2), Gmp.mpq(1, 1<<140))
-  test_eq((1<<70) ** Gmp.mpq(1, 3), pow(2.0, 70/3.0))
+  // Different libm implementations can round the two paths differently.
+  test_true(abs((1<<70) ** Gmp.mpq(1, 3) - pow(2.0, 70/3.0)) /
+            pow(2.0, 70/3.0) < 1e-5)
   test_eq((-(1<<69)) ** Gmp.mpq(1, 3), -(1<<23))
   test_eq((1<<70)->pow(Gmp.mpq(1, 2)), 34359738368.0)
   test_eq((1<<70) & Gmp.mpz(1<<70), 1<<70)
