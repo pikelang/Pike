@@ -3,6 +3,116 @@ test_do( Filesystem.System() )
 test_do( Filesystem.Base() )
 test_do( Filesystem.Traversion(".") )
 
+dnl Filesystem.System
+
+test_do([[
+  // base/secret.txt
+  // base/outside/o.txt
+  // base/root/a.txt
+  // base/root/sub/b.txt
+  // base/root/link -> base/outside  (if symlinks are supported)
+  string base = combine_path(getcwd(), "system_fs_test_" + getpid());
+  Stdio.mkdirhier(base + "/root/sub");
+  Stdio.mkdirhier(base + "/outside");
+  Stdio.write_file(base + "/secret.txt", "SECRET");
+  Stdio.write_file(base + "/outside/o.txt", "O");
+  Stdio.write_file(base + "/root/a.txt", "A");
+  Stdio.write_file(base + "/root/sub/b.txt", "B");
+  add_constant("BASE", base);
+  add_constant("F", Filesystem.System("/")->chroot(base + "/root"));
+]])
+
+test_eq(F->cwd(), "")
+test_eq(F->open("a.txt", "r")->read(), "A")
+test_eq(F->open("/a.txt", "r")->read(), "A")
+test_eq(F->open("sub/../a.txt", "r")->read(), "A")
+test_eq(F->stat("sub/b.txt")->fullpath, "/sub/b.txt")
+test_equal(sort(F->get_dir() - ({ "link" })), ({ "a.txt", "sub" }))
+test_equal(F->get_dir("sub"), ({ "b.txt" }))
+test_equal(F->get_dir("/sub"), ({ "b.txt" }))
+test_equal(F->get_stats("sub")->name, ({ "b.txt" }))
+test_equal(sort(F->find()->fullpath), ({ "/a.txt", "/sub", "/sub/b.txt" }))
+
+dnl ".." stops at the root.
+test_false(F->stat("../secret.txt"))
+test_false(F->stat("/../secret.txt"))
+test_false(F->stat("sub/../../secret.txt"))
+test_false(F->open("../secret.txt", "r"))
+test_false(F->open("/../secret.txt", "r"))
+test_false(F->open("sub/../../secret.txt", "r"))
+test_eq(F->open("../a.txt", "r")->read(), "A")
+test_eq(F->stat("../a.txt")->fullpath, "/a.txt")
+test_equal(sort(F->get_dir("..")), sort(F->get_dir()))
+test_equal(sort(F->get_dir("/")), sort(F->get_dir()))
+test_equal(sort(F->get_dir("/..")), sort(F->get_dir()))
+test_false(F->cd("../outside"))
+test_eq(F->cdup()->cwd(), "")
+test_equal(sort(F->cdup()->get_dir()), sort(F->get_dir()))
+test_false(F->chroot("..")->stat("secret.txt"))
+
+dnl The same from a subdirectory.
+test_eq(F->cd("sub")->cwd(), "sub")
+test_eq(F->cd("sub")->open("b.txt", "r")->read(), "B")
+test_eq(F->cd("sub")->open("../a.txt", "r")->read(), "A")
+test_eq(F->cd("sub")->open("/a.txt", "r")->read(), "A")
+test_eq(F->cd("sub")->cdup()->cwd(), "")
+test_false(F->cd("sub")->stat("../../secret.txt"))
+test_false(F->cd("sub")->open("../../secret.txt", "r"))
+test_false(F->chroot("sub")->stat("../a.txt"))
+test_eq(F->chroot("sub")->open("/b.txt", "r")->read(), "B")
+
+dnl Modifying operations.
+test_any([[
+  // Neither of these may touch the file outside the root.
+  F->rm("../secret.txt");
+  F->rm(BASE + "/secret.txt");
+  return Stdio.read_file(BASE + "/secret.txt");
+]], "SECRET")
+test_any([[
+  int mode = file_stat(BASE + "/secret.txt")->mode;
+  catch { F->chmod("../secret.txt", 0400); };
+  catch { F->chmod(BASE + "/secret.txt", 0400); };
+  return file_stat(BASE + "/secret.txt")->mode == mode;
+]], 1)
+test_any([[
+  Stdio.write_file(BASE + "/root/sub/c.txt", "C");
+  int res = F->rm("/sub/c.txt");
+  return res && !Stdio.exist(BASE + "/root/sub/c.txt");
+]], 1)
+cond([[ all_constants()->chown && all_constants()->getuid ]], [[
+  dnl Used to change the owner of the working directory instead.
+  test_eval_error(F->chown("missing.txt", getuid(), getgid()))
+  test_do(F->chown("/a.txt", getuid(), getgid()))
+]])
+
+dnl Symlinks are followed out of the root, but ".." is relative to the
+dnl path of the link, not to its target.
+test_do( catch(all_constants()->symlink(BASE + "/outside", BASE + "/root/link")) )
+cond([[ Stdio.is_link(BASE + "/root/link") ]], [[
+  test_eq(F->open("link/o.txt", "r")->read(), "O")
+  test_false(F->open("link/../secret.txt", "r"))
+  test_eq(F->open("link/../a.txt", "r")->read(), "A")
+  test_false(F->cd("link")->open("../secret.txt", "r"))
+  test_eq(F->cd("link")->open("../a.txt", "r")->read(), "A")
+  test_eq(F->cd("link")->cdup()->cwd(), "")
+  test_false(F->chroot("link")->open("../secret.txt", "r"))
+]])
+
+dnl Without chroot() the directory is only the working directory.
+test_eq(Filesystem.System(BASE + "/root")->open("a.txt", "r")->read(), "A")
+test_eq(Filesystem.System(BASE + "/root")->open("../secret.txt", "r")->read(),
+        "SECRET")
+test_eq(Filesystem.System(BASE + "/root")->open(BASE + "/secret.txt", "r")->read(),
+        "SECRET")
+test_eq(Filesystem.System(BASE + "/root/../outside")->open("o.txt", "r")->read(),
+        "O")
+
+test_do([[
+  Stdio.recursive_rm(BASE);
+  add_constant("BASE");
+  add_constant("F");
+]])
+
 dnl Filesystem.Zip
 
 cond_resolv(Filesystem.Zip, [[

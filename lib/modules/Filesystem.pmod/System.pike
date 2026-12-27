@@ -1,6 +1,14 @@
 #pike __REAL_VERSION__
 
 //! Implements an abstraction of the normal filesystem.
+//!
+//! Paths are resolved relative to the current directory of the object,
+//! or to its root if they start with @expr{"/"@}. As in a normal
+//! filesystem @expr{".."@} in the root refers to the root itself.
+//! @expr{".."@} is resolved before any symlinks are followed.
+//!
+//! @seealso
+//!   @[chroot()]
 
 inherit Filesystem.Base;
 
@@ -25,7 +33,11 @@ protected string wd;        // never trailing "/"
 //! Instanciate a new object representing the filesystem.
 //! @param directory
 //! The directory (in the real filesystem) that should become
-//! the root of the filesystemobject.
+//! the current directory of the filesystem object. Defaults to
+//! the current directory of the process.
+//!
+//! Note that this does not limit the object to that directory. Use
+//! @[chroot()] to change the root.
 //! @param root
 //! Internal
 //! @param fast
@@ -88,6 +100,29 @@ protected void create(void|string directory,  // default: cwd
   wd = directory;
 }
 
+// Returns path as an absolute path within this filesystem, i.e.
+// relative to root. ".." segments never go above the root.
+protected string resolve_path(string path)
+{
+#ifdef __NT__
+  path = replace( path, "\\", "/" );
+#endif
+  return combine_path("/", wd, path);
+}
+
+// Returns the path in the real filesystem.
+protected string real_path(string path)
+{
+  path = resolve_path(path);
+  if(root == "") return path;
+  // NB: Don't use combine_path() to add path, as it would discard the
+  //     root if path is absolute.
+  while( has_prefix(path, "/") )
+    path = path[1..];
+  string res = combine_path("/", root);
+  return sizeof(path) ? res + "/" + path : res;
+}
+
 protected string _sprintf(int t)
 {
   return t=='O' && sprintf("%O(/* root=%O, wd=%O */)", this_program, root, wd);
@@ -96,12 +131,9 @@ protected string _sprintf(int t)
 object(Filesystem.Base)|zero cd(string directory)
 {
   Filesystem.Stat st = stat(directory);
-#ifdef __NT__
-  directory = replace( directory, "\\", "/" );
-#endif
   if(!st) return 0;
   if(st->isdir) // stay
-    return this_program(combine_path(wd, directory),
+    return this_program(resolve_path(directory),
 			root, 1, parent);
   return st->cd(); // try something else
 }
@@ -116,6 +148,14 @@ string cwd()
   return wd;
 }
 
+//! Returns a new filesystem object with @[directory], or the current
+//! directory if not given, as its root.
+//!
+//! @note
+//!   Paths can not refer to anything above the root, but symlinks are
+//!   followed even if they point outside of it. This is thus not a
+//!   security barrier if someone else can create symlinks below the
+//!   root.
 object(Filesystem.Base)|zero chroot(void|string directory)
 {
   if(directory)
@@ -124,7 +164,7 @@ object(Filesystem.Base)|zero chroot(void|string directory)
     if(!new) return 0;
     return new->chroot();
   }
-  return this_program("", combine_path("/",root,wd), 1, parent);
+  return this_program("", real_path(""), 1, parent);
 }
 
 object(Filesystem.Stat)|zero stat(string file, int|void lstat)
@@ -135,10 +175,10 @@ object(Filesystem.Stat)|zero stat(string file, int|void lstat)
    while( sizeof(file) && file[-1] == '/' )
      file = file[..<1];
 #endif
-   string full = combine_path(wd, file);
-   if ( full!="" && full[0]=='/') full=full[1..];
+   string full = resolve_path(file);
+   if ( has_prefix(full, "/") ) full=full[1..];
 
-   if((a = file_stat(combine_path("/",root,full), lstat)))
+   if((a = file_stat(real_path(file), lstat)))
    {
      Filesystem.Stat s = Filesystem.Stat();
      s->fullpath = sprintf("/%s", full);
@@ -161,9 +201,7 @@ array(string) get_dir(void|string directory, void|string|array(string) globs)
       directory = directory[..<1];
   }
 #endif
-  directory = directory ? combine_path(wd, directory) : wd;
-
-  array(string) y = predef::get_dir(combine_path("/",root,directory));
+  array(string) y = predef::get_dir(real_path(directory || ""));
   if(!globs)
     return y;
   else if(stringp(globs))
@@ -205,15 +243,9 @@ array(Filesystem.Stat)|zero get_stats(void|string directory,
 
 Stdio.File open(string filename, string mode)
 {
-#ifdef __NT__
-  filename = replace( filename, "\\", "/" );
-#endif
-  filename = combine_path(wd, filename);
-  if ( filename!="" && filename[0]=='/') filename=filename[1..];
-
   Stdio.File f = Stdio.File();
 
-  if( !f->open( combine_path("/",root,filename), mode) )
+  if( !f->open( real_path(filename), mode) )
     return 0;
   return f;
 }
@@ -225,41 +257,29 @@ Stdio.File open(string filename, string mode)
 
 int rm(string filename)
 {
-#ifdef __NT__
-  filename = replace( filename, "\\", "/" );
-#endif
-  filename = combine_path(wd, filename);
-  return predef::rm(combine_path("/",root,filename));
+  return predef::rm(real_path(filename));
 }
 
 void chmod(string filename, int|string mode)
 {
-#ifdef __NT__
-  filename = replace( filename, "\\", "/" );
-#endif
-  filename = combine_path(wd, filename);
   if(stringp(mode))
   {
     Filesystem.Stat st = stat(filename); // call to self
     if(!st) return;
     mode = Filesystem.parse_mode(st->mode, mode);
   }
-  predef::chmod(combine_path("/",root,filename), mode);
+  predef::chmod(real_path(filename), mode);
 }
 
 void chown(string filename, int|object owner, int|object group)
 {
 #if constant(chown)
-#ifdef __NT__
-  filename = replace( filename, "\\", "/" );
-#endif
   if(objectp(group))
     error("user objects not supported (yet)\n");
   if(objectp(owner))
     error("user objects not supported (yet)\n");
 
-  filename = combine_path(wd, filename);
-  predef::chown(combine_path("/",root,wd), owner, group);
+  predef::chown(real_path(filename), owner, group);
 #else
   error("system does not have a chown"); // system does not have a chown()
 #endif

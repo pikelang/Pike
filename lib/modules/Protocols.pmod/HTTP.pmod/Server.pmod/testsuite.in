@@ -141,4 +141,66 @@ cond([[ all_constants()->thread_create && Stdio["__HAVE_CONCURRENT_CLOSE__"] ]],
   ]], "Data underflow.")
 ]])
 
+// Protocols.HTTP.Server.Filesystem must not serve files outside its root.
+test_any([[
+  class Server {
+    inherit Protocols.HTTP.Server.Filesystem;
+    // Don't open a port.
+    protected void create(Filesystem.Base _fs) { fs = _fs; }
+  };
+
+  class R {
+    inherit Protocols.HTTP.Server.Request;
+    mapping result;
+    void response_and_finish(mapping m, function|void log_cb)
+    {
+      result = m;
+      my_fd = 0;
+    }
+  };
+
+  string base = combine_path(getcwd(), "http_fs_test_" + getpid());
+  Stdio.mkdirhier(base + "/root/sub");
+  mixed err = catch {
+    Stdio.write_file(base + "/secret.txt", "SECRET");
+    Stdio.write_file(base + "/root/a.txt", "A");
+    Stdio.write_file(base + "/root/sub/b..txt", "B");
+
+    Server server = Server(Filesystem.System("/")->chroot(base + "/root"));
+
+    // Returns the content of the served file, or the error code.
+    string|int get(string path)
+    {
+      R r = R();
+      r->attach_fd(Stdio.FakeFile(""), 0, server->got_request,
+                   "GET " + path + " HTTP/1.0\r\n\r\n");
+      return r->result->file ? r->result->file->read() : r->result->error;
+    };
+
+    foreach (([ "/a.txt": "A",
+                "/a.txt?x=../y": "A",
+                "/sub/b..txt": "B",
+                "/missing.txt": 404,
+                "/sub": 404,
+                "a.txt": 404,
+                "../secret.txt": 404,
+                "/../secret.txt": 404,
+                "//../secret.txt": 404,
+                "./../secret.txt": 404,
+                "sub/../../secret.txt": 404,
+                "/sub/../../secret.txt": 404,
+                "..\\secret.txt": 404,
+                "/..\\secret.txt": 404,
+                "/a.txt\0.html": 404,
+             ]); string path; string|int expected) {
+      string|int got = get(path);
+      if (got != expected)
+        error("%O: Got %O, expected %O.\n", path, got, expected);
+    }
+  };
+  Stdio.recursive_rm(base);
+  if (err) throw(err);
+  return 1;
+]], 1)
+
 END_MARKER
