@@ -1229,12 +1229,11 @@ void image_x_convert_xy_to_z(INT32 args)
       Pike_error("Image.X.convert_xy_to_z: Invalid alignment.\n");
    }
    b = (xsz % align);
-   if (b) {
-      b = align - b;		/* Number of pad bits per scan line. */
-      if (b <= 8) b = 0;	/* We always byte-align. */
-      else b -= 8;
-   }
-   align = (b + 7)>>3;		/* Number of pad bytes per scan line. */
+   if (b) b = align - b;        /* Number of pad bits per scan line. */
+
+   /* Number of pad bytes per scan line. Any remaining pad bits are in the
+    * last byte with pixels, since whole bytes are read. */
+   align = b>>3;
 
    if (!xsz || !ysz || !bits) {
       pop_n_elems(args);
