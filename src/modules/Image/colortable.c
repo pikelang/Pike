@@ -4569,8 +4569,13 @@ void init_image_colortable(void)
    /* function(:object) */
    ADD_FUNCTION("nodither",image_colortable_nodither,tFunc(tNone,tObj),0);
    /* function(void|int:object)"
-      "|function(int,int|float,int|float,int|float,int|float:object) */
-   ADD_FUNCTION("floyd_steinberg",image_colortable_floyd_steinberg,tOr(tFunc(tOr(tVoid,tInt),tObj),tFunc(tInt tOr(tInt,tFlt) tOr(tInt,tFlt) tOr(tInt,tFlt) tOr(tInt,tFlt),tObj)),0);
+      "|function(int,int|float,int|float,int|float,int|float,
+                 int|float|void:object) */
+   ADD_FUNCTION("floyd_steinberg",image_colortable_floyd_steinberg,
+                tOr(tFunc(tOr(tVoid,tInt),tObj),
+                    tFunc(tInt tOr(tInt,tFlt) tOr(tInt,tFlt)
+                          tOr(tInt,tFlt) tOr(tInt,tFlt)
+                          tOr3(tInt,tFlt,tVoid),tObj)),0);
    /* function(:object)|function(int,int,int:object) */
    ADD_FUNCTION("randomcube",image_colortable_randomcube,tOr(tFunc(tNone,tObj),tFunc(tInt tInt tInt,tObj)),0);
    /* function(:object)|function(int:object) */
