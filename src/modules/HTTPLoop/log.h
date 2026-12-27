@@ -7,6 +7,7 @@
 void f_aap_log_as_array(INT32 args);
 void f_aap_log_exists(INT32 args);
 void f_aap_log_size(INT32 args);
+void f_aap_log_dropped(INT32 args);
 void f_aap_log_as_commonlog_to_file(INT32 args);
 void aap_log_append(size_t sent, struct args *arg, int reply);
 void aap_empty_log(struct log *l);

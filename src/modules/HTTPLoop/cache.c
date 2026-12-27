@@ -90,11 +90,16 @@ static void release_cache_entry(struct cache_entry *e)
   }
 }
 
-/* Release an entry returned by aap_cache_lookup(). */
-void aap_free_cache_entry(struct cache *c, struct cache_entry *e)
+/* Update the statistics when a reply has been sent, and release the entry
+ * it came from, if any, which was returned by aap_cache_lookup(). */
+void aap_count_request(struct cache *c, struct cache_entry *e,
+                       size_t sent, size_t received)
 {
   mt_lock( &c->mutex );
-  release_cache_entry( e );
+  c->num_requests++;
+  c->sent_data += sent;
+  c->received_data += received;
+  if(e) release_cache_entry( e );
   mt_unlock( &c->mutex );
 }
 
@@ -199,7 +204,7 @@ void aap_cache_insert(struct cache *c, char *url, ptrdiff_t url_len,
   mt_unlock(&c->mutex);
 }
 
-/* The returned entry must be released with aap_free_cache_entry(). */
+/* The returned entry must be released with aap_count_request(). */
 struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
                                      char *ho, ptrdiff_t hlen,
                                      struct cache *c)

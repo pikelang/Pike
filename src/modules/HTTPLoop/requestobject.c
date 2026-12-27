@@ -549,7 +549,7 @@ static void actually_send(struct send_args *a)
    *
    *       The result code starts at offset 9 and ends
    *       with the space at offset 12. See the atoi()
-   *       call in the LOG() call further below.
+   *       call in the aap_log_append() call further below.
    */
   if( a->data )
   {
@@ -608,7 +608,9 @@ static void actually_send(struct send_args *a)
   {
     struct args *arg = a->to;
     foo[12] = 0;
-    LOG(a->sent, a->to, atoi(foo + 9));
+    if(arg->log)
+      aap_log_append(a->sent, arg, atoi(foo + 9));
+    aap_count_request(arg->cache, NULL, a->sent, REQUEST_SIZE(arg));
     free_send_args( a );
 
     if(!fail && aap_keep_alive(arg))

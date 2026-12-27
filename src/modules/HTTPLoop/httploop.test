@@ -28,7 +28,8 @@ class Request { inherit HTTPAccept.RequestProgram; constant id = "first"; }
 class Request2 { inherit HTTPAccept.RequestProgram; constant id = "second"; }
 
 class Server(program request, function(object:void) handler,
-             int cache_size, int keep_log, int timeout)
+             int cache_size, int keep_log, int timeout,
+             void|array(int) limits)
 {
   int port;
   Stdio.Port port_obj;
@@ -40,7 +41,7 @@ class Server(program request, function(object:void) handler,
     if (!port_obj->bind(0, 0, "127.0.0.1")) error("Failed to bind.\n");
     port = (int)(port_obj->query_address() / " ")[1];
     loop = HTTPAccept.Loop(port_obj, request, call_handler, this, cache_size,
-                           keep_log, timeout);
+                           keep_log, timeout, @(limits || ({})));
   }
 
   void call_handler(object r, mixed arg)
@@ -139,10 +140,21 @@ void run_tests()
         }
       };
     });
+  Stdio.File stalled = slow->connect();
+  stalled->write("POST / HTTP/1.1\r\nContent-Length: 2\r\n\r\nx");
+  Thread.Thread stalled_closed = closed(stalled, "");
 #endif
-  // It doesn't apply to the body.
+  // It applies to each part of the body, but not to all of it.
   Stdio.File slow_body = slow->connect();
-  slow_body->write("POST / HTTP/1.1\r\nContent-Length: 2\r\n\r\nx");
+  slow_body->write("POST / HTTP/1.1\r\nContent-Length: 10\r\n\r\n");
+  Thread.Thread(lambda() {
+      catch {
+        for (int i = 0; i < 10; i++) {
+          sleep(0.25);
+          slow_body->write("x");
+        }
+      };
+    });
 
   // An entry that gets stale. Checked last as well.
   Server cached = Server(Request, lambda(object r) {
@@ -476,6 +488,77 @@ void run_tests()
                                   "\r\n\r\nabc"), "HTTP/1.0 500 ");
       }, 1);
 
+  // The maximum size of a request body.
+  Server small = Server(Request, lambda(object r) { r->reply(ok_reply); },
+                        0, 0, 0, ({ 100 }));
+  foreach(({ ({ 100, "200" }), ({ 101, "413" }), ({ 2000000000, "413" }) }),
+          [int len, string code]) {
+    string head = "POST / HTTP/1.1\r\nContent-Length: " + len + "\r\n\r\n";
+    test("body of " + len, lambda() {
+        Stdio.File f = small->connect();
+        f->write(head + (len == 100 ? "x" * len : ""));
+        string res = f->read(12);
+        f->close();
+        return res[9..];
+      }, code);
+  }
+
+  // The maximum size of the log, which is stored in blocks of 64 kB.
+  Server full_log = Server(Request, lambda(object r) { r->reply(ok_reply); },
+                           0, 1, 0, ({ 0, 200000 }));
+  Stdio.File log_con = full_log->connect();
+  for (int i = 0; i < 3000; i++) {
+    log_con->write("GET /" + i + " HTTP/1.1\r\n\r\n");
+    log_con->read(sizeof(ok_reply));
+  }
+  for (int i = 0; i < 100 && full_log->loop->log_size() +
+         full_log->loop->log_dropped() < 3000; i++) sleep(0.05);
+  int kept = full_log->loop->log_size(), dropped = full_log->loop->log_dropped();
+  test("entries in full log", lambda() {
+      return kept >= 500 && kept < 2000 && kept + dropped == 3000 ||
+        ({ kept, dropped });
+    }, 1);
+  test("newest entries are kept", lambda() {
+      return equal(full_log->loop->log_as_array()->url,
+                   map(enumerate(kept, 1, dropped),
+                       lambda(int i) { return "/" + i; }));
+    }, 1);
+  log_con->write(simple);
+  log_con->read(sizeof(ok_reply));
+  log_con->close();
+  test("log after full", lambda() { return full_log->wait_for_log(1); }, 1);
+
+  // The statistics are correct with many threads, and pipelining.
+  Server counted = Server(Request, lambda(object r) {
+                                     r->reply_with_cache(ok_reply, 100);
+                                   }, 100000, 0, 0);
+  counted->get(simple);
+  array(int) counts = ({ 0, 0, 0 });
+  map(enumerate(8), lambda(int n) {
+      return Thread.Thread(lambda() {
+          Stdio.File f = counted->connect();
+          for (int i = 0; i < 4000; i++) {
+            f->write(simple);
+            f->read(sizeof(ok_reply));
+          }
+          // Few of these, since each may wait for a delayed ack.
+          for (int i = 0; i < 5; i++) {
+            f->write(simple * 4);
+            f->read(sizeof(ok_reply) * 4);
+          }
+          f->close();
+        });
+    })->wait();
+  for (int i = 0; i < 40 && counts[0] < 32161; i++) {
+    mapping st = counted->loop->cache_status();
+    counts[0] += st->num_request;
+    counts[1] += st->sent_bytes;
+    counts[2] += st->received_bytes;
+    if (counts[0] < 32161) sleep(0.05);
+  }
+  test("statistics", lambda() { return counts; },
+       ({ 32161, 32161 * sizeof(ok_reply), 32161 * sizeof(simple) }));
+
   // A full cache. There is room for ten replies.
   int max_size = sizeof(ok_reply) * 10;
   Server full = Server(Request, lambda(object r) {
@@ -595,9 +678,9 @@ void run_tests()
 
   test("idle timeout", idle_closed->wait, 1);
   test("drip timeout", drip_closed->wait, 1);
+  test("body timeout", stalled_closed->wait, 1);
 #endif
   sleep(max(0.0, 2.5 - (gethrtime() - slow_start) / 1000000.0));
-  slow_body->write("x");
   test("slow body", lambda() { return slow_body->read(sizeof(ok_reply)); },
        ok_reply);
   slow_body->close();

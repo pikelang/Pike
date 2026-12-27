@@ -67,8 +67,38 @@ static struct log_block *take_entries(struct log *l, size_t *entries)
   *entries = l->entries;
   l->first = l->last = NULL;
   l->entries = 0;
+  l->size = 0;
   mt_unlock( &l->log_lock );
   return b;
+}
+
+/* Keep a block to be reused, or free it. Needs log_lock. */
+static void return_block(struct log *l, struct log_block *b)
+{
+  if(b->size == LOG_BLOCK_SIZE && l->num_unused < MAX_UNUSED_BLOCKS)
+  {
+    b->next = l->unused;
+    l->unused = b;
+    l->num_unused++;
+  }
+  else
+    free(b);
+}
+
+/* Remove the oldest entries until there is room for a block of the given
+ * size, or the log is empty. Needs log_lock. */
+static void make_room(struct log *l, size_t size)
+{
+  while(l->first && l->size + size > l->max_size)
+  {
+    struct log_block *b = l->first;
+    l->first = b->next;
+    if(!l->first) l->last = NULL;
+    l->size -= BLOCK_HEADER + b->size;
+    l->entries -= b->entries;
+    l->dropped += b->entries;
+    return_block(l, b);
+  }
 }
 
 /* Keep some of the blocks and free the rest. Needs no locks. */
@@ -78,14 +108,7 @@ static void return_blocks(struct log *l, struct log_block *b)
   while(b && l->num_unused < MAX_UNUSED_BLOCKS)
   {
     struct log_block *next = b->next;
-    if(b->size == LOG_BLOCK_SIZE)
-    {
-      b->next = l->unused;
-      l->unused = b;
-      l->num_unused++;
-    }
-    else
-      free(b);
+    return_block(l, b);
     b = next;
   }
   mt_unlock( &l->log_lock );
@@ -100,6 +123,7 @@ void aap_empty_log(struct log *l)
   l->first = l->last = l->unused = NULL;
   l->num_unused = 0;
   l->entries = 0;
+  l->size = 0;
 }
 
 struct program *aap_log_object_program;
@@ -225,6 +249,20 @@ static void format_address(char *buf, size_t len, PIKE_SOCKADDR *from)
   snprintf(buf, len, "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
 }
 
+void f_aap_log_dropped(INT32 args)
+{
+  struct log *l = LTHIS->log;
+  UINT64 dropped = 0;
+  pop_n_elems(args);
+  if(l)
+  {
+    mt_lock( &l->log_lock );
+    dropped = l->dropped;
+    mt_unlock( &l->log_lock );
+  }
+  push_int64(dropped);
+}
+
 void f_aap_log_as_commonlog_to_file(INT32 args)
 {
   struct log *l = LTHIS->log;
@@ -310,6 +348,8 @@ void aap_log_append(size_t sent, struct args *arg, int reply)
   b = l->last;
   if(!b || b->size - b->used < size)
   {
+    size_t block_size = MAXIMUM(size, LOG_BLOCK_SIZE);
+    if(l->max_size) make_room(l, BLOCK_HEADER + block_size);
     if(size <= LOG_BLOCK_SIZE && l->unused)
     {
       b = l->unused;
@@ -318,12 +358,13 @@ void aap_log_append(size_t sent, struct args *arg, int reply)
     }
     else
     {
-      size_t block_size = MAXIMUM(size, LOG_BLOCK_SIZE);
       b = xalloc(BLOCK_HEADER + block_size);
       b->size = block_size;
     }
     b->next = NULL;
     b->used = 0;
+    b->entries = 0;
+    l->size += BLOCK_HEADER + block_size;
     if(l->last)
       l->last->next = b;
     else
@@ -332,6 +373,7 @@ void aap_log_append(size_t sent, struct args *arg, int reply)
   }
   le = (struct log_entry *)(BLOCK_DATA(b) + b->used);
   b->used += size;
+  b->entries++;
   l->entries++;
 
   le->size = size;

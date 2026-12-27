@@ -8,7 +8,8 @@ struct cache_entry *aap_cache_lookup(char *s, ptrdiff_t len,
                                      char *h, ptrdiff_t hlen,
                                      struct cache *c);
 
-void aap_free_cache_entry(struct cache *c, struct cache_entry *e);
+void aap_count_request(struct cache *c, struct cache_entry *e,
+                       size_t sent, size_t received);
 
 void aap_cache_insert(struct cache *c, char *url, ptrdiff_t url_len,
                       char *host, ptrdiff_t host_len,
