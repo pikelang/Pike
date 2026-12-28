@@ -4642,13 +4642,18 @@ int main()
                   "done", "done", ALERT_bad_certificate, "done", "done",
                   ALERT_bad_certificate }));
 
-  test_equal("Resumption after a trust change",
-             lambda() { return test_resume_trust(PROTOCOL_TLS_1_2); },
-             ({ ({ "done", 1 }),
-                ({ ALERT_bad_certificate, 0 }),
-                ({ ALERT_bad_certificate, 0 }),
-                ({ "done", 1 }),
-                ({ ALERT_bad_certificate, 0 }) }));
+  foreach(({ PROTOCOL_TLS_1_2, PROTOCOL_TLS_1_3 }), int version)
+    test_equal(sprintf("Resumption after a trust change (version %x)",
+                       version),
+               lambda() { return test_resume_trust(version); },
+               ({ ({ "done", 1 }),
+                  // No client certificate in a full handshake.
+                  ({ (version >= PROTOCOL_TLS_1_3) ?
+                     ALERT_certificate_required : ALERT_bad_certificate,
+                     0 }),
+                  ({ ALERT_bad_certificate, 0 }),
+                  ({ "done", 1 }),
+                  ({ ALERT_bad_certificate, 0 }) }));
 
   test_equal("Certificates with invalid RSA keys", test_invalid_rsa_keys,
              ({ ({ 1, 0, ({}) }) }) +
