@@ -658,6 +658,10 @@ bool set_nodelay(bool|void state)
 //!
 //! By default there is no timeout.
 //!
+//! When the timeout is triggered the connection is aborted, if possible
+//! with a fatal alert to the peer, the operation fails, and @[errno()] returns
+//! @[System.ETIMEDOUT].
+//!
 //! @seealso
 //!   @[query_timeout()]
 void set_timeout(int(0..0)|float seconds)
@@ -2102,6 +2106,11 @@ protected int direct_write()
 	local_errno = System.EPIPE;
 	return 0;
       }
+      if (write_errno == System.ETIMEDOUT) {
+        SSL3_DEBUG_MSG ("direct_write: Timeout\n");
+        local_errno = write_errno;
+        return 0;
+      }
     }
   }
 
@@ -2112,10 +2121,31 @@ protected int direct_write()
 protected void ssl_timeout_callback()
 {
   SSL3_DEBUG_MSG("Timeout waiting on peer - sending fatal alert.\n");
-  if (conn) {
+  if (!conn) return;
+
+  // NB: We are called from local_backend, so it can't be run from here
+  //     (ie no direct_write()). Leave it to the RUN_MAYBE_BLOCKING loop
+  //     that is waiting for us to get the alert sent.
+  local_errno = read_errno = System.ETIMEDOUT;
+
+  if (!sizeof(write_buffer) &&
+      !(conn->state & (CONNECTION_local_closing | CONNECTION_local_fatal))) {
     conn->send_packet(conn->alert(ALERT_fatal, ALERT_internal_error));
-    direct_write();
+    queue_write();
+    return;
   }
+
+  // Either the peer doesn't read what we send, in which case the alert
+  // can't be sent either, or it hasn't answered our close packet.
+  SSL3_DEBUG_MSG("Timeout with %d bytes unsent - giving up.\n",
+                 sizeof(write_buffer));
+  if (conn->state & CONNECTION_local_closing) close_errno = System.ETIMEDOUT;
+  conn->state = [int(0..0)|ConnectionState]
+    (conn->state | CONNECTION_local_fatal);
+  write_errno = System.ETIMEDOUT;
+  write_buffer->clear();
+  if (stream) stream->set_write_callback(0);
+  cleanup_on_error();
 }
 
 protected int ssl_read_callback (int ignored, string input)

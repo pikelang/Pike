@@ -1,0 +1,157 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// Blocking operations on an SSL.File with set_timeout() must return
+// when the peer doesn't respond. Each case runs in its own process,
+// which is ended by a watchdog if the operation doesn't return.
+
+constant TIMEOUT = 0.5;
+constant WATCHDOG = 30;
+
+constant cases = ({ "accept", "connect", "read", "partial_read", "write",
+                    "close" });
+
+#if constant(thread_create)
+
+SSL.Context server_ctx = SSL.Context();
+
+void check(string name, mixed got, mixed expected)
+{
+  if (equal(got, expected)) return;
+  Tools.Testsuite.log_msg("SSL.File timeout: %s: Got %O, expected %O.\n",
+                          name, got, expected);
+  Tools.Testsuite.report_result(0, 1);
+  _exit(1);
+}
+
+// Returns a connected pair of sockets.
+array(Stdio.File) socket_pair()
+{
+  Stdio.Port port = Stdio.Port();
+  port->bind(0, 0, "127.0.0.1");
+  Stdio.File client = Stdio.File();
+  client->connect("127.0.0.1", (int)(port->query_address() / " ")[1]);
+  return ({ client, port->accept() });
+}
+
+// Returns a blocking client with a finished handshake, and the server
+// end, which doesn't do anything more by itself.
+array(SSL.File) connected_pair()
+{
+  [Stdio.File c, Stdio.File s] = socket_pair();
+  SSL.File server = SSL.File(s, server_ctx);
+  server->set_blocking();
+  Thread.Thread t = Thread.Thread(server->accept);
+  SSL.File client = SSL.File(c, SSL.Context());
+  client->set_blocking();
+  check("Client handshake", !!client->connect("localhost"), 1);
+  check("Server handshake", t->wait(), 1);
+  client->set_timeout(TIMEOUT);
+  return ({ client, server });
+}
+
+void run_case(string name)
+{
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(2048);
+  server_ctx->add_cert(key, ({
+      Standards.X509.make_selfsigned_certificate(key, 3600, ([
+          "commonName": "localhost" ])) }), ({ "*" }));
+
+  switch (name) {
+  case "accept":
+  case "connect":
+    {
+      [Stdio.File c, Stdio.File s] = socket_pair();
+      Stdio.File peer = (name == "accept") ? c : s;
+      SSL.File f = SSL.File((name == "accept") ? s : c, server_ctx);
+      f->set_blocking();
+      f->set_timeout(TIMEOUT);
+      check(name, (name == "accept") ? f->accept() : f->connect("localhost"),
+            0);
+      check(name + " errno", f->errno(), System.ETIMEDOUT);
+      // NB: f->close() does nothing after a failed handshake.
+      ((name == "accept") ? s : c)->close();
+      // The last thing sent is a record with a fatal alert.
+      string sent = peer->read();
+      check(name + " alert", sent[sizeof(sent)-7], SSL.Constants.PACKET_alert);
+      check(name + " alert level", sent[sizeof(sent)-2],
+            SSL.Constants.ALERT_fatal);
+      break;
+    }
+  case "read":
+    {
+      [SSL.File client, SSL.File server] = connected_pair();
+      check("read", client->read(10), 0);
+      check("read errno", client->errno(), System.ETIMEDOUT);
+      break;
+    }
+  case "partial_read":
+    {
+      [SSL.File client, SSL.File server] = connected_pair();
+      server->write("hello");
+      check("partial read", client->read(10), "hello");
+      check("read after timeout", client->read(10), 0);
+      check("read after timeout, errno", client->errno(), System.ETIMEDOUT);
+      break;
+    }
+  case "write":
+    {
+      // More than the socket buffers hold, so neither the data nor the
+      // alert can be sent.
+      [SSL.File client, SSL.File server] = connected_pair();
+      string data = "x" * 1000000;
+      int res;
+      for (int i = 0; i < 100; i++)
+        if ((res = client->write(data)) != sizeof(data)) break;
+      check("write is incomplete", res < sizeof(data), 1);
+      check("write after timeout", client->write("x"), -1);
+      check("write after timeout, errno", client->errno(), System.ETIMEDOUT);
+      break;
+    }
+  case "close":
+    {
+      // The peer never answers the close_notify.
+      [SSL.File client, SSL.File server] = connected_pair();
+      check("close throws", !!catch { client->close(0, 1); }, 1);
+      check("close errno", client->errno(), System.ETIMEDOUT);
+      check("stream after close", client->query_stream(), 0);
+      break;
+    }
+  }
+}
+
+int main(int argc, array(string) argv)
+{
+  if (argc < 2) {
+    foreach (cases, string name)
+      // NB: The exit code is 2 if the child failed without a report.
+      if (Process.spawn_pike(({ __FILE__, name }), ([ "forkd": 0 ]))->
+          wait() == 2)
+        Tools.Testsuite.report_result(0, 1);
+    return 0;
+  }
+
+  Thread.Thread(lambda() {
+      sleep(WATCHDOG);
+      Tools.Testsuite.log_msg("SSL.File timeout: %s: Did not return.\n",
+                              argv[1]);
+      Tools.Testsuite.report_result(0, 1);
+      _exit(1);
+    });
+
+  if (mixed err = catch { run_case(argv[1]); }) {
+    werror("%s: %s", argv[1], describe_backtrace(err));
+    _exit(2);
+  }
+  Tools.Testsuite.report_result(1, 0);
+  _exit(0);
+}
+
+#else
+
+int main()
+{
+  Tools.Testsuite.report_result(0, 0, sizeof(cases));
+  return 0;
+}
+
+#endif
