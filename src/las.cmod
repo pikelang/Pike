@@ -5846,6 +5846,14 @@ int dooptcode(struct pike_string *name,
     vargs=0;
   }
 
+  if ((Pike_compiler->compiler_frame->generator_local >= 0) &&
+      Pike_compiler->compiler_frame->varargs) {
+    /* The type is that of the restartable function, but its frame has
+     * the arguments of the generator. This is needed for backtraces.
+     */
+    vargs|=IDENTIFIER_VARARGS;
+  }
+
   if(Pike_compiler->compiler_frame->lexical_scope & SCOPE_SCOPED)
     vargs|=IDENTIFIER_SCOPED;
 

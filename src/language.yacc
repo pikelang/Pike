@@ -5706,7 +5706,8 @@ static int compiler_declare_prototype(int modifiers,
       define_function(Pike_sp[-1].u.string,
                       peek_type_stack(),
                       ID_INLINE|ID_PROTECTED|ID_PRIVATE|ID_USED,
-                      IDENTIFIER_PIKE_FUNCTION|IDENTIFIER_SCOPED,
+                      IDENTIFIER_PIKE_FUNCTION|IDENTIFIER_SCOPED|
+                      (Pike_compiler->compiler_frame->varargs?IDENTIFIER_VARARGS:0),
                       NULL,
                       0);
 

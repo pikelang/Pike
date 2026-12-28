@@ -4198,10 +4198,12 @@ test_any([[
   __generator__ int gen(int a, string b, mixed ... c) {
     int d = 4711;
     foreach (({ backtrace()[-1], backtrace(1)[-1] }), object f)
-      if (sizeof(f) != 5 || f[3] != 17 || f[4] != "x") return 1;
+      if (!equal(f[3..], ({ 17, "x", "y", "z" })) || sizeof(f) != 7)
+        return 1;
     continue return 2;
     foreach (({ backtrace()[-1], backtrace(1)[-1] }), object f)
-      if (sizeof(f) != 5 || f[3] != 17 || f[4] != "x") return 3;
+      if (!equal(f[3..], ({ 17, "x", "y", "z" })) || sizeof(f) != 7)
+        return 3;
     return d;
   };
   // Leave frames with other numbers of arguments to be reused.
@@ -4219,6 +4221,33 @@ test_any([[
   }
   return 0;
 ]], 0)
+
+// Generators and async functions with varargs.
+test_any_equal([[
+  array res = ({});
+  void add() {
+    // Skip this function.
+    res += ({ backtrace()[-2][3..], backtrace(1)[-2]->args });
+  };
+  __generator__ int only(mixed ... rest) { add(); continue return 1; add(); };
+  __generator__ int fixed(int a, array b) { add(); continue return 1; add(); };
+  __async__ void async(int a, mixed ... rest) { add(); };
+  function(void|mixed, void|function:int) f = only(1, "a");
+  f(); f();
+  f = only();
+  f(); f();
+  f = fixed(2, ({ 3, 4 }));
+  f(); f();
+  async(5, 6, 7);
+  async(5);
+  f = __generator__ lambda(int a, mixed ... rest) {
+    add(); continue return 1; add();
+  }(8, ({ 9 }), 10);
+  f(); f();
+  return res;
+]], ({ @({ ({ 1, "a" }) }) * 4, @({ ({}) }) * 4, @({ ({ 2, ({ 3, 4 }) }) }) * 4,
+       @({ ({ 5, 6, 7 }) }) * 2, @({ ({ 5 }) }) * 2,
+       @({ ({ 8, ({ 9 }), 10 }) }) * 4 }))
 
 // Bug 2660
 test_any([[
