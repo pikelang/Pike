@@ -1119,9 +1119,9 @@ static void mpzmod_size(INT32 args)
        * two. For other bases the result may be one too large. */
       mpz_t limit;
       mpz_init(limit);
-      if (size - 1 <= ULONG_MAX)
-        mpz_ui_pow_ui(limit, base, (unsigned long)(size - 1));
-      else
+#if SIZEOF_CHAR_P > SIZEOF_LONG
+      /* The exponent may be too large for an unsigned long (Win64). */
+      if (size - 1 > ULONG_MAX)
       {
         size_t exponent = size - 1;
         mpz_t power;
@@ -1134,6 +1134,9 @@ static void mpzmod_size(INT32 args)
         } while (exponent);
         mpz_clear(power);
       }
+      else
+#endif
+        mpz_ui_pow_ui(limit, base, (unsigned long)(size - 1));
       if (mpz_cmpabs(THIS, limit) < 0)
         size--;
       mpz_clear(limit);
