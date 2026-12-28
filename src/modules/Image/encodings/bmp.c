@@ -471,9 +471,7 @@ void img_bmp_encode(INT32 args)
 	 s++;
 	 if (!l--)
 	 {
-#ifdef USE_VALGRIND
-	    memset(c, 0, skip);
-#endif
+            memset(c, 0, skip); /* Pad the row to 32 bits. */
 	    c+=skip;
 	    l=img->xsize-1;
 	 }
