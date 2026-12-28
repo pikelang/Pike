@@ -68,13 +68,16 @@ void image_x_convert_xy_to_z(INT32 args);
  *! All visual classes (StaticGray, GrayScale, StaticColor, PseudoColor,
  *! TrueColor and DirectColor) and pixmap formats (XYBitmap, XYPixmap and
  *! ZPixmap) are supported. Images with a colormap can have at most 8 bits
- *! per pixel.
+ *! per pixel. Colors with more than 8 bits per channel, such as those from
+ *! a 30 bit display, are reduced to 8 bits.
  *!
  *! @returns
  *!   the decoded image as a mapping
  *!
  *! @note
  *!   This function may throw errors upon illegal or unknown XWD data.
+ *!   The missing pixels in a truncated file are black, but it's an error
+ *!   if almost all of the data is missing.
  *!
  *! @seealso
  *!   @[decode]
@@ -135,7 +138,7 @@ struct xwd_header
  */
 static void image_xwd_unpack(struct xwd_header *header)
 {
-   UINT64 row_bits;
+   UINT64 row_bits, row_bytes;
    int planes = header->pixmap_format != 2;
 
    if (header->pixmap_format > 2)
@@ -173,6 +176,43 @@ static void image_xwd_unpack(struct xwd_header *header)
       pop_stack();
       push_string(end_shared_string(res));
    }
+
+   row_bytes = ((row_bits + header->bitmap_pad - 1) / header->bitmap_pad *
+                header->bitmap_pad + 7) / 8;
+
+   /* Remove the unused pixels at the start of every row. xoffset is only
+    * used with one bit per pixel. Ignore it if there is no room for it. */
+   if ((planes || header->bits_per_pixel == 1) && header->xoffset &&
+       ((UINT64)header->xoffset + header->pixmap_width + 7)/8 <= row_bytes)
+   {
+      struct pike_string *data = sp[-1].u.string;
+      struct pike_string *res = begin_shared_string(data->len);
+      size_t len = data->len, row, i;
+      size_t skip = header->xoffset/8;
+      int bit = header->xoffset & 7;
+      for (row = 0; row < len; row += row_bytes)
+      {
+         size_t left = MINIMUM(len - row, (size_t)row_bytes);
+         unsigned char *from = STR0(data) + row;
+         for (i = 0; i < left; i++)
+         {
+            unsigned int a = i + skip < left ? from[i + skip] : 0;
+            unsigned int b = i + skip + 1 < left ? from[i + skip + 1] : 0;
+            STR0(res)[row + i] = (unsigned char)
+               (header->bitmap_bit_order ? ((a<<8) | b) >> (8 - bit) :
+                (a | (b<<8)) >> bit);
+         }
+      }
+      pop_stack();
+      push_string(end_shared_string(res));
+   }
+
+   /* Don't create a huge image from a small damaged file.
+    * image_x_convert_xy_to_z() checks the size of the bitplanes. */
+   if (!planes && header->pixmap_height &&
+       row_bytes > ((UINT64)sp[-1].u.string->len*16 + 0x100000) /
+         header->pixmap_height)
+      Pike_error("Image.XWD._decode: Too little image data.\n");
 
    if (planes)
    {
@@ -406,9 +446,11 @@ void img_xwd__decode(INT32 args,int header_only,int skipcmap)
       n++;
       push_static_text("image");
 
+      /* There is no image data either. */
       if (!cmap_fits)
-	 push_empty_string();
-      else {
+         Pike_error("Image.XWD._decode: Too little colormap data.\n");
+
+      {
          size_t offset = (size_t)header.header_size +
            (size_t)header.ncolors*12;
 
@@ -513,8 +555,11 @@ static void image_xwd_decode(INT32 args)
  *! Encode an image to an XWD image file.
  *!
  *! Currently always encodes the image to
- *! ZPixmap 24bit TrueColor in native byteorder
- *! with no colormap, padding or title.
+ *! ZPixmap 24bit TrueColor in MSBFirst byteorder
+ *! with no colormap or padding, and an empty title.
+ *!
+ *! @note
+ *!   Other programs couldn't read the result in Pike 9.0 and earlier.
  */
 
 static void image_xwd_encode(INT32 args)
@@ -541,30 +586,34 @@ static void image_xwd_encode(INT32 args)
       PIKE_ERROR("encode", "Invalid dimensions.\n", Pike_sp, args);
    }
 
-   image_size = img->xsize * img->ysize * sizeof(rgb_group);
+   image_size = (size_t)img->xsize * img->ysize * sizeof(rgb_group);
 
-   res = begin_shared_string(image_size + sizeof(struct xwd_header));
+   /* The header is followed by the title, which is only a NUL. xwud
+    * doesn't accept files without it. */
+   res = begin_shared_string(image_size + sizeof(struct xwd_header) + 1);
    header = (void *)STR0(res);
 
-   header->header_size = sizeof(struct xwd_header);	/* No title. */
+   header->header_size = sizeof(struct xwd_header) + 1; /* Empty title. */
    header->file_version = 7;
-   header->pixmap_format = 2;				/* ZPixmap. */
+   header->pixmap_format = 2;           /* ZPixmap. */
    header->pixmap_depth = 24;
    header->pixmap_width = img->xsize;
    header->pixmap_height = img->ysize;
    header->xoffset = 0;
-   header->byte_order = (PIKE_BYTEORDER != 1234);
-   header->bitmap_unit = 0;
-   header->bitmap_bit_order = 0;
-   header->bitmap_pad = 0;
+   /* The bytes are red, green and blue, so this is MSBFirst with the usual
+    * masks. NB: xwud ignores the masks. */
+   header->byte_order = 1;
+   header->bitmap_unit = 32;
+   header->bitmap_bit_order = 1;
+   header->bitmap_pad = 8;
    header->bits_per_pixel = sizeof(rgb_group) * 8;
    header->bytes_per_line = img->xsize * (unsigned INT32)sizeof(rgb_group);
-   header->visual_class = 4;				/* TrueColor. */
-   header->red_mask = 0xff<<((PIKE_BYTEORDER != 1234)*16);
+   header->visual_class = 4;            /* TrueColor. */
+   header->red_mask = 0xff0000;
    header->green_mask = 0xff00;
-   header->blue_mask = 0xff<<((PIKE_BYTEORDER == 1234)*16);
-   header->bits_per_rgb = 24;
-   header->colormap_entries = 0;			/* No colortable. */
+   header->blue_mask = 0xff;
+   header->bits_per_rgb = 8;
+   header->colormap_entries = 0;        /* No colortable. */
    header->ncolors = 0;
    header->window_width = img->xsize;
    header->window_height = img->ysize;
@@ -584,7 +633,8 @@ static void image_xwd_encode(INT32 args)
 
    /* FIXME: Add a non-empty color table to make old versions of Pike happy? */
 
-   memcpy(header+1, img->img, image_size);
+   STR0(res)[sizeof(struct xwd_header)] = 0;
+   memcpy(STR0(res) + sizeof(struct xwd_header) + 1, img->img, image_size);
 
    push_string(end_shared_string(res));
 }

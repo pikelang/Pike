@@ -894,6 +894,10 @@ test_x_truecolor(16, [[0xf800, 0x7e0, 0x1f]])
 test_x_truecolor(24, [[0xff0000, 0xff00, 0xff]])
 test_x_truecolor(32, [[0xff0000, 0xff00, 0xff]])
 test_x_truecolor(32, [[0xff, 0xff00, 0xff0000]])
+test_x_truecolor(32, [[0x3ff00000, 0xffc00, 0x3ff]])
+test_x_truecolor(32, [[0xffe00000, 0x1ffc00, 0x3ff]])
+test_eval_error( Image.X.decode_truecolor("\1\2\3\4", 1, 1, 32, 8, 0,
+                                          11, 21, 11, 10, 11, 0) )
 
 test_any([[
   array(array(int)) colors = map(enumerate(256), lambda(int i) {
@@ -997,12 +1001,76 @@ test_xwd_layout([[3:24, 11:24, 12:40, 13:4, 14:0xff0000, 15:0xff00, 16:0xff,
   replace("1000000011" "xxxxxxxxxx" "0100000001" "xxxxxxxxxx",
           ([ "0":"\1\2\3", "1":"\4\5\6" ])),
   [[([ "0":"\1\2\3", "1":"\4\5\6" ])]])
+dnl Pixels to skip at the start of every row.
+test_xwd_1bit([[6:3]], "\x10\x18\xe8\x08")
+test_xwd_1bit([[6:3, 9:0]], "\x08\x18\x17\x10")
+test_xwd_1bit([[2:0, 6:3]], "\x10\x18\xe8\x08")
+test_xwd_1bit([[2:1, 3:2, 6:3]], "\xe0\0\0\7\x10\x18\xe8\x08")
+test_xwd_1bit([[6:9, 8:32, 10:32, 12:4]], "\xff\xc0\x60\0\0\x20\x20\0")
+test_xwd_1bit([[6:8, 7:0, 8:32, 9:1, 10:32, 12:4]],
+              "\0\xc0\x80\xff\0\x40\x40\0")
+dnl Not used with more bits, nor if there is no room for it.
+test_xwd_1bit([[3:8, 6:3, 10:32, 11:8, 12:12]],
+              "\1\0\0\0\0\0\0\0\1\1xx\0\1\0\0\0\0\0\0\0\1xx")
+test_xwd_1bit([[6:7]], "\x80\xc0\x40\x40")
+test_xwd_1bit([[6:0xffffffff]], "\x80\xc0\x40\x40")
+dnl Truecolor with 30 bits. The two lowest bits in a color aren't used.
+define(test_xwd_30bit,[[
+  test_xwd_layout([[3:30, 10:32, 11:32, 12:40, 13:4, 14:0x3ff00000,
+                    15:0xffc00, 16:0x3ff, 18:0, 19:0, $1]],
+    replace("10000000110100000001", ([ "0":sprintf($2, 0x203c1c03),
+                                       "1":sprintf($2, 0x3ff003ff) ])),
+    [[([ "0":"\x80\xc1\0", "1":"\xff\0\xff" ])]])
+]])
+test_xwd_30bit([[7:1]], "%4c")
+test_xwd_30bit([[7:0]], "%-4c")
+dnl The same with bitplanes.
+test_any([[
+  array h = ({ 100, 7, 1, 30, 1, 1, 0, 1, 8, 1, 8, 1, 1, 4,
+               0x3ff00000, 0xffc00, 0x3ff, 8, 0, 0, 1, 1, 0, 0, 0 });
+  string data = map(sprintf("%030b", 0x203c1c03)/"",
+                    lambda(string s) { return s == "1"? "\x80" : "\0"; })*"";
+  return (string)Image.XWD.decode(sprintf("%{%4c%}", h) + data);
+]], "\x80\xc1\0")
+dnl DirectColor with 1024 colors.
+test_any([[
+  array h = ({ 100, 7, 2, 30, 1, 1, 0, 1, 32, 1, 32, 32, 4, 5,
+               0x3ff00000, 0xffc00, 0x3ff, 10, 1024, 1024, 1, 1, 0, 0, 0 });
+  string colors = "";
+  for (int i; i < 1024; i++)
+    colors += sprintf("%4c%2c%2c%2c%2c", i * 0x100401, (1023 - i)<<6, i<<6,
+                      i<<5, 0x700);
+  return (string)Image.XWD.decode(sprintf("%{%4c%}", h) + colors +
+                                  sprintf("%4c", 0x3f0ffc04));
+]], "\3\xff\0")
 test_do(add_constant("XWD_COLORS"))
 dnl Unsupported images used to give 0.
 test_xwd([[13:6]], "\0"*48, !!err)
 test_xwd([[2:3]], "\0"*48, !!err)
 test_xwd([[13:3, 11:8, 12:4]], "\0"*16, !!err)
 test_xwd([[13:0, 11:16, 3:16, 12:8]], "\0"*32, !!err)
+
+dnl Small files that claim to be huge, and one that's only truncated.
+test_xwd([[4:33, 5:16777219, 11:32, 12:0]], "x"*50, !!err)
+test_xwd([[4:0x7fffffff, 5:1, 12:0]], "x"*50, !!err)
+dnl The colormap is missing, and no pixels.
+test_xwd([[3:8, 4:24, 5:16777219, 11:8, 12:0, 13:0, 19:256]], "x"*50, !!err)
+test_xwd([[3:8, 11:8, 12:4, 13:0, 19:256]], "x"*50, !!err)
+test_xwd([[3:8, 4:0, 5:0x7fffffff, 11:8, 12:8, 13:0]], "x"*50,
+  !err && res->image->xsize() == 0)
+test_xwd([[4:300, 5:300, 12:900]], "abc",
+  !err && equal(res->image->getpixel(0, 0), ({ 97, 98, 99 })) &&
+  equal(res->image->getpixel(299, 299), ({ 0, 0, 0 })))
+
+dnl The header must be one that other programs accept.
+test_eq( Image.XWD.encode(Image.Image(2, 1)->setpixel(1, 0, 1, 2, 3)),
+         sprintf("%{%4c%}", ({ 101, 7, 2, 24, 2, 1, 0, 1, 32, 1, 8, 24, 6, 4,
+                               0xff0000, 0xff00, 0xff, 8, 0, 0, 2, 1, 0, 0,
+                               0 })) + "\0\0\0\0\1\2\3" )
+test_any([[
+  Image.Image i = Image.Image(7, 5)->test();
+  return Image.XWD.decode(Image.XWD.encode(i)) == i;
+]], 1)
 
 dnl Truncated XWD headers.
 test_eval_error( Image.ANY._decode("\0\0\0d") )

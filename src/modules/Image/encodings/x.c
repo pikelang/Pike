@@ -860,6 +860,12 @@ static COLORTYPE image_x_scale_color(unsigned INT32 value, int bits)
  *! @param bpp
  *!   Bits per pixel. Must be 8, 16, 24 or 32.
  *!
+ *! @param rbits
+ *! @param gbits
+ *! @param bbits
+ *!   Bits for each color, at most 24 each and 32 in total. Only the 8
+ *!   highest bits are used, unless there is a @[ct].
+ *!
  *! @param alignbits
  *!   Every row is padded to a multiple of this number of bits.
  *!
@@ -876,7 +882,8 @@ static COLORTYPE image_x_scale_color(unsigned INT32 value, int bits)
  *!
  *! @note
  *!   @[swapbytes] had the opposite meaning for 24 and 32 bits per pixel,
- *!   and @[alignbits] was ignored, in Pike 9.0 and earlier.
+ *!   and @[alignbits] was ignored, in Pike 9.0 and earlier. The colors
+ *!   could have at most 24 bits in total.
  */
 
 static void image_x_decode_truecolor(INT32 args)
@@ -921,7 +928,7 @@ static void image_x_decode_truecolor(INT32 args)
 
    if (rbits < 0 || gbits < 0 || bbits < 0 ||
        rbits > 24 || gbits > 24 || bbits > 24 ||
-       rbits + gbits + bbits > 24)
+       rbits + gbits + bbits > 32)
    {
 	 Pike_error("Image.X.decode_truecolor: illegal colorbits\n");
    }
@@ -1005,7 +1012,7 @@ static void image_x_decode_truecolor(INT32 args)
             left -= Bpp;
          }
 
-         if (len <= row_bytes) break;
+         if (len <= row_bytes || !width) break;
          len -= row_bytes;
          s += row_bytes;
       }
@@ -1172,7 +1179,7 @@ void image_x_decode_pseudocolor(INT32 args)
             *(d++) = nct->u.flat.entries[v].color;
          }
 
-         if (len <= row_bytes) break;
+         if (len <= row_bytes || !width) break;
          len -= row_bytes;
          s += row_bytes;
       }
