@@ -478,6 +478,8 @@ static void img_ras_encode(INT32 args)
     struct pike_string *cts;
     ptrdiff_t i, n = image_colortable_size(ct);
     unsigned char *tmp;
+    if(n < 1)
+      Pike_error("There are no colors in the colortable.\n");
     rs.ras_depth = 8;
     rs.ras_maptype = RMT_EQUAL_RGB;
     rs.ras_maplength = (INT32)n*3;

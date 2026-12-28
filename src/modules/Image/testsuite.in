@@ -1652,6 +1652,23 @@ test_encoding(ILBM,[[
   img=Image.Colortable(img,16)*img;
 ]],)
 
+dnl Colortables without colors can be created, but not used for lookups.
+dnl test_no_colors(colortable)
+define(test_no_colors,[[
+  test_eq( sizeof($1), 0 )
+  test_eval_error( $1->map(Image.Image(4, 4)) )
+  test_eval_error( $1->rigid()->map(Image.Image(4, 4)) )
+  test_eval_error( $1->full()->map(Image.Image(4, 4)) )
+  test_eval_error( $1["index"](Image.Image(4, 4)) )
+  test_eval_error( Image.X.decode_pseudocolor("\1", 1, 1, 8, 8, 0, $1) )
+  test_eval_error( Image.ILBM.encode(Image.Image(4, 4), ([ "palette":$1 ])) )
+  test_eval_error( Image.RAS.encode(Image.Image(4, 4), ([ "palette":$1 ])) )
+  test_eval_error( Image.PNG.encode(Image.Image(4, 4), ([ "palette":$1 ])) )
+]])
+test_no_colors([[Image.Colortable(Image.Image(0, 0))]])
+test_no_colors([[Image.Colortable(({ 0 }))]])
+test_no_colors([[Image.Colortable(0, 0, 0)]])
+
 dnl ILBM. The image data is in hexadecimal.
 
 test_do([[
@@ -1710,6 +1727,16 @@ test_ilbm("ILBM", [[({2,1,6,0,0,0})]],
           "4000 0000 0000 0000 0000 c000", image, "081018 202830")
 test_ilbm("ILBM", [[({2,1,6,0,0,0})]], [[(["CMAP":"102030 405060"])]],
           "4000 0000 0000 0000 0000 c000", image, "081018 202830")
+
+dnl Vertical runs in an image without lines. This wrote outside the buffer.
+test_any([[
+  string body = "0004 7f7f" + "55" * 200;
+  Image.Image i =
+    Image.ILBM.decode(ilbm("ILBM", ({16,0,1,0,2,0}), ([]),
+                           String.string2hex("VDAT") +
+                           sprintf("%08x", sizeof(body - " ")/2) + body));
+  return i->xsize() == 16 && i->ysize() == 0;
+]], 1)
 
 dnl Runs. They may continue in the next plane and line, and 80 is ignored.
 test_ilbm("ILBM", [[({2,2,2,0,1,0})]], [[([])]], "80 ff40 80 01 8000 fd00",

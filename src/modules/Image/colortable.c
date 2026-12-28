@@ -3755,6 +3755,9 @@ void image_colortable_map(INT32 args)
    if (!src->img)
       Pike_error("Called Image.Image object is not initialized\n");;
 
+   if (THIS->type!=NCT_NONE && image_colortable_size(THIS)<1)
+      Pike_error("There are no colors in the colortable.\n");
+
    o=clone_object(image_program,0);
    dest=(struct image*)(o->storage);
    *dest=*src;
@@ -3790,6 +3793,9 @@ void image_colortable_index_32bit(INT32 args)
 
    if (!src->img)
       SIMPLE_ARG_TYPE_ERROR("index",1,"non-empty image object");
+
+   if (THIS->type!=NCT_NONE && image_colortable_size(THIS)<1)
+      Pike_error("There are no colors in the colortable.\n");
 
    /* FIXME: Use B4_t instead? */
 #ifdef PIKE_DEBUG
