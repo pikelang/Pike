@@ -199,9 +199,8 @@ PMOD_EXPORT void check_string_range( struct pike_string *str,
              str->flags |= STRING_IS_LOWERCASE;
          }
 
-         if (utf8_valid && !utf8_cont_count) {
-           str->string_is_utf8 = 1;
-         }
+         /* NB: May be set from before the string was modified. */
+         str->string_is_utf8 = utf8_valid && !utf8_cont_count;
        }
        str->min = s_min;
        str->max = s_max;
@@ -796,6 +795,7 @@ static struct pike_string * make_static_string(const char * str, size_t len,
 #endif
   dmalloc_register(t, sizeof(struct pike_string), DMALLOC_LOCATION());
   t->flags = STRING_NOT_HASHED|STRING_NOT_SHARED;
+  t->string_is_utf8 = 0;
   t->size_shift = shift;
   t->alloc_type = STRING_ALLOC_STATIC; 
   t->struct_type = STRING_STRUCT_STRING;
@@ -857,6 +857,7 @@ PMOD_EXPORT struct pike_string * make_shared_malloc_string(char *str, size_t len
     dmalloc_register(s, sizeof(struct pike_string), DMALLOC_LOCATION());
 
     s->flags = STRING_NOT_HASHED|STRING_NOT_SHARED;
+    s->string_is_utf8 = 0;
     s->size_shift = shift;
     s->alloc_type = STRING_ALLOC_MALLOC;
     s->struct_type = STRING_STRUCT_STRING;
@@ -1086,6 +1087,7 @@ static struct pike_string *begin_combined_binary_string(size_t len)
   gc_fast_init_marker(s);
 #endif
   s->flags = STRING_NOT_HASHED|STRING_NOT_SHARED;
+  s->string_is_utf8 = 0;
   s->alloc_type = STRING_ALLOC_COMBINED;
   s->struct_type = STRING_STRUCT_STRING;
   s->str = (char *)s + COMBINED_STRING_HEADER_SIZE;
@@ -2227,6 +2229,7 @@ static struct pike_string *make_shared_substring( struct pike_string *s,
   existing = &res->str;
 
   existing->flags = STRING_NOT_SHARED;
+  existing->string_is_utf8 = 0;
   existing->size_shift = shift;
   existing->alloc_type = STRING_ALLOC_SUBSTRING;
   existing->struct_type = STRING_STRUCT_SUBSTRING;

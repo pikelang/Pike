@@ -17121,6 +17121,35 @@ test_eval_error(return string_to_unicode("\7077077"))
 test_eval_error(return string_to_unicode("\xffff\x10000"))
 test_eval_error(return unicode_to_string(" "))
 
+dnl The type attribute "utf8" must follow the contents, also for strings
+dnl made from other strings. Random parts are used to get new strings.
+test_any([[
+  int is_utf8(string s) {
+    return has_value(sprintf("%O", _typeof(s)), "utf8");
+  };
+  string rnd() { return (string)(random(1 << 30) + (1 << 30)); };
+  string pad = "abcdefgh" * 10;
+  for (int i = 0; i < 100; i++) {
+    foreach (({ "", pad }), string p) {
+      string s = p + rnd() + "\xc3\xa5";
+      if (!is_utf8(s)) return "valid";
+      string t = s + ("\xff" + rnd());
+      if (is_utf8(t)) return "add";
+      s += "\xff" + rnd();
+      if (is_utf8(s)) return "append";
+      s = p + rnd() + "\xc3\xa5";
+      is_utf8(s);
+      s[0] = 0xff;
+      if (is_utf8(s)) return "index";
+      s = p + rnd() + "\xff";
+      if (is_utf8(s)) return "invalid";
+      s = rnd() + "\xff" * 200;
+      if (is_utf8(s[50..])) return "slice";
+    }
+  }
+  return 0;
+]], 0)
+
 // - string_to_utf8, utf8_to_string
 test_eq(string_to_utf8("foo"), "foo")
 test_eq(string_to_utf8("bl\u00e4"), "bl\303\244")
