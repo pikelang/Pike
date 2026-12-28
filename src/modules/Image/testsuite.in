@@ -1080,6 +1080,19 @@ test_eval_error( Image.ANY._decode("\0\0\0d\0\0\0\7") )
 test_equal( Image.ANY.decode(Image.XWD.encode(Image.Image(3, 2, 1, 2, 3)))
               ->getpixel(1, 1), ({ 1, 2, 3 }) )
 
+dnl Each WBF row is padded to a full byte, and nothing follows the last row.
+test_eq( Image.WBF.encode(Image.Image(8, 100)), "\0\0\10d" + "\0"*100 )
+test_eq( Image.WBF.encode(Image.Image(9, 100)), "\0\0\11d" + "\0"*200 )
+test_eq( Image.WBF.encode(Image.Image(12, 100)), "\0\0\14d" + "\0"*200 )
+test_eq( Image.WBF.encode(Image.Image(15, 100)), "\0\0\17d" + "\0"*200 )
+test_eq( Image.WBF.encode(Image.Image(16, 100)), "\0\0\20d" + "\0"*200 )
+test_eq( Image.WBF.encode(Image.Image(9, 2, 255, 255, 255)),
+         "\0\0\11\2\377\200\377\200" )
+test_any([[
+  Image.Image i = Image.Image(13, 50)->test()->threshold(128);
+  return Image.WBF.decode(Image.WBF.encode(i)) == i;
+]], 1)
+
 test_do( img()->skewx(10) )
 test_do( img()->skewx(16.4) )
 test_do( img()->skewx(13, 26, 36, 47) )
