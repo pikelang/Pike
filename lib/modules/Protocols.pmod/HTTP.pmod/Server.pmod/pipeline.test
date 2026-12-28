@@ -111,6 +111,92 @@ class Case
   }
 }
 
+// The client sends lots of requests without reading the response to the
+// first one. The server must stop reading, instead of buffering them
+// all, and then handle them when the client has read the response.
+class Flood
+{
+  constant REQUESTS = 2000;
+  constant BIG = 2000000;
+  // The limit of 32 kB, plus one read.
+  constant MAX_BUFFER = 100000;
+
+  string data, received = "";
+  int buffered = -1;
+  Protocols.HTTP.Server.Request first;
+  Stdio.File client = Stdio.File();
+
+  protected void create()
+  {
+    running++;
+    data = GET("/big");
+    for (int i; i < REQUESTS; i++)
+      data += replace(GET("/" + i), "Host: x", "Host: x\r\nX: " + "y"*1000);
+    data += replace(GET("/last"), "Host: x", "Host: x\r\nConnection: close");
+
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(0, send, 0);
+    Protocols.HTTP.Server.Request()->attach_fd(server, 0, got_request);
+    call_out(start_reading, 0.5);
+    call_out(done, TIMEOUT);
+  }
+
+  void send()
+  {
+    int n = client->write(data);
+    if (n > 0) data = data[n..];
+    if (data == "") client->set_write_callback(0);
+  }
+
+  void got_request(Protocols.HTTP.Server.Request r)
+  {
+    if (!first) first = r;
+    r->response_and_finish(([ "data": r->not_query == "/big" ?
+                              "x"*BIG : r->not_query,
+                              "type": "text/plain" ]));
+  }
+
+  void start_reading()
+  {
+    buffered = sizeof(first->buf);
+    client->set_nonblocking(got_data, send, done);
+  }
+
+  void got_data(mixed id, string s) { received += s; }
+
+  void done()
+  {
+    remove_call_out(done);
+    client->set_blocking();
+    client->close();
+
+    array(string) bodies =
+      column(map((received/"HTTP/1.1 200 OK\r\n")[1..], `/, "\r\n\r\n"), 1);
+    array(string) expected = ({ "x"*BIG }) +
+      map(enumerate(REQUESTS), lambda(int i) { return "/" + i; }) +
+      ({ "/last" });
+
+    if (buffered >= 0 && buffered <= MAX_BUFFER)
+      good++;
+    else {
+      bad++;
+      werror("\nFlood: %d bytes buffered.\n", buffered);
+    }
+    if (equal(bodies, expected))
+      good++;
+    else {
+      bad++;
+      werror("\nFlood: Got %d responses, expected %d.\n",
+             sizeof(bodies), sizeof(expected));
+    }
+
+    if (!--running) {
+      Tools.Testsuite.report_result(good, bad);
+      exit(0);
+    }
+  }
+}
+
 int main()
 {
   Tools.Testsuite.log_status("Test Protocols.HTTP.Server pipelining");
@@ -142,6 +228,8 @@ int main()
   Case("Delayed, more data",
        ({ GET("/1") + GET("/2"), GET("/3") }),
        ({ "/1:", "/2:", "/3:" }), 1);
+
+  Flood();
 
   return -1;
 }
