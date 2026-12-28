@@ -2731,8 +2731,9 @@ PMOD_EXPORT long STRTOL_PCHARP(PCHARP str, PCHARP *ptr, int base)
 
   if (DIGIT(c) >= base)
     return 0;			/* no number formed */
-  if (base == 16 && c == '0' && DIGIT(INDEX_PCHARP(str,2))<16 &&
-      (INDEX_PCHARP(str,1) == 'x' || INDEX_PCHARP(str,1) == 'X'))
+  if (base == 16 && c == '0' &&
+      (INDEX_PCHARP(str,1) == 'x' || INDEX_PCHARP(str,1) == 'X') &&
+      DIGIT(INDEX_PCHARP(str,2)) < 16)
   {
     INC_PCHARP(str,2);
     c = EXTRACT_PCHARP(str);		/* skip over leading "0x" or "0X" */
@@ -2772,19 +2773,31 @@ PMOD_EXPORT long STRTOL_PCHARP(PCHARP str, PCHARP *ptr, int base)
   }
 }
 
+static int low_pcharp_to_svalue_inumber(struct svalue *r,
+                                        PCHARP str,
+                                        PCHARP *ptr,
+                                        int base,
+                                        ptrdiff_t max_digits,
+                                        ptrdiff_t len);
+
+/* Used by sscanf. At most max_digits digits are read, not counting
+ * whitespace, sign and prefix, and never more than len characters.
+ */
 int wide_string_to_svalue_inumber(struct svalue *r,
                                   void * str,
                                   void *ptr,
                                   int base,
-                                  ptrdiff_t maxlength,
+                                  ptrdiff_t max_digits,
+                                  ptrdiff_t len,
                                   enum size_shift shift)
 {
   PCHARP tmp;
-  int ret=pcharp_to_svalue_inumber(r,
-                                   tmp = MKPCHARP(str,shift),
-				   &tmp,
-				   base,
-				   maxlength);
+  int ret=low_pcharp_to_svalue_inumber(r,
+                                       tmp = MKPCHARP(str,shift),
+                                       &tmp,
+                                       base,
+                                       max_digits,
+                                       len);
   if(ptr) *(p_wchar0 **)ptr=tmp.ptr;
   return ret;
 }
@@ -2834,11 +2847,15 @@ int safe_wide_string_to_svalue_inumber(struct svalue *r,
   return ret;
 }
 
-PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
-					 PCHARP str,
-					 PCHARP *ptr,
-					 int base,
-					 ptrdiff_t maxlength)
+/* Reads at most len characters from str, which doesn't have to be NUL
+ * terminated.
+ */
+static int low_pcharp_to_svalue_inumber(struct svalue *r,
+                                        PCHARP str,
+                                        PCHARP *ptr,
+                                        int base,
+                                        ptrdiff_t max_digits,
+                                        ptrdiff_t len)
 {
   /* Note: Code duplication in STRTOL_PCHARP. */
 
@@ -2848,9 +2865,9 @@ PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
   int c;
   int xx, neg = 0, add_limit, overflow = 0;
 
-  if (maxlength <= 0) return 0; /* DWIM max length not supported anymore. */
+  /* DWIM max length not supported anymore. */
+  if (max_digits <= 0 || len <= 0) return 0;
 
-  maxlength--;   /* max_length <= 0 means no max length. */
   str_start = str;
 
   /* In case no number is formed. */
@@ -2871,6 +2888,7 @@ PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
   {
     while(wide_isspace(c))
     {
+      if (!--len) return 0;
       INC_PCHARP(str,1);
       c = EXTRACT_PCHARP(str);
     }
@@ -2882,6 +2900,7 @@ PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
 	neg++;
 	/* Fall-through. */
       case '+':
+        if (!--len) return 0;
 	INC_PCHARP(str,1);
 	c = EXTRACT_PCHARP(str);
       }
@@ -2895,18 +2914,26 @@ PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
    *   optionally precede the sequence of letters and digits, following
    *   the sign if present.
    */
-  if(base == 0)
-  {
-    if(c != '0')
-      base = 10;
-    else if(INDEX_PCHARP(str,1) == 'x' || INDEX_PCHARP(str,1) == 'X') {
-      base = 16;
-    } else if(INDEX_PCHARP(str,1) == 'b' || INDEX_PCHARP(str,1) == 'B') {
-      base = 2;
-    } else if(INDEX_PCHARP(str,1) == 'o' || INDEX_PCHARP(str,1) == 'O') {
-      base = 8;
-    } else
-      base = 8;
+  if (c == '0' && len > 1) {
+    int prefix_base = 0;
+
+    switch (INDEX_PCHARP(str, 1)) {
+    case 'x': case 'X': prefix_base = 16; break;
+    case 'b': case 'B': prefix_base = 2; break;
+    case 'o': case 'O': prefix_base = 8; break;
+    }
+
+    if (!base) base = prefix_base ? prefix_base : 8;
+
+    if (prefix_base == base && len > 2 &&
+        DIGIT(INDEX_PCHARP(str, 2)) < base) {
+      /* Skip over the prefix. */
+      INC_PCHARP(str, 2);
+      len -= 2;
+      c = EXTRACT_PCHARP(str);
+    }
+  } else if (!base) {
+    base = c == '0' ? 8 : 10;
   }
 
   /*
@@ -2921,25 +2948,6 @@ PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
   if(DIGIT(c) >= base)
     return 0;   /* No number formed. */
 
-  if (c == '0' && (DIGIT(INDEX_PCHARP(str, 2)) < base)) {
-    if ((base==16) &&
-        (INDEX_PCHARP(str,1)=='x' || INDEX_PCHARP(str,1)=='X')) {
-      /* Skip over leading "0x" or "0X". */
-      INC_PCHARP(str,2);
-      c=EXTRACT_PCHARP(str);
-    } else if ((base==2) &&
-               (INDEX_PCHARP(str,1)=='b' || INDEX_PCHARP(str,1)=='B')) {
-      /* Skip over leading "0b" or "0B". */
-      INC_PCHARP(str,2);
-      c=EXTRACT_PCHARP(str);
-    } else if ((base==8) &&
-               (INDEX_PCHARP(str,1)=='o' || INDEX_PCHARP(str,1)=='O')) {
-      /* Skip over leading "0o" or "0O". */
-      INC_PCHARP(str,2);
-      c=EXTRACT_PCHARP(str);
-    }
-  }
-
   str_start=str;
 
   if (neg > 0) {
@@ -2951,10 +2959,12 @@ PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
     add_limit = (int) (MAX_INT_TYPE % base);
   }
 
+  if (len > max_digits) len = max_digits;
+
   for(val = DIGIT(c);
-      (INC_PCHARP(str,1), WIDE_ISALNUM(c = EXTRACT_PCHARP(str) )) &&
-	(xx = DIGIT(c)) < base &&
-	0 != maxlength--; )
+      INC_PCHARP(str,1), --len &&
+        WIDE_ISALNUM(c = EXTRACT_PCHARP(str)) &&
+        (xx = DIGIT(c)) < base; )
   {
     if (val > mul_limit || (val == mul_limit && xx > add_limit))
       overflow = 1;
@@ -2992,6 +3002,15 @@ PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
   }
 
   return 1;
+}
+
+PMOD_EXPORT int pcharp_to_svalue_inumber(struct svalue *r,
+                                         PCHARP str,
+                                         PCHARP *ptr,
+                                         int base,
+                                         ptrdiff_t maxlength)
+{
+  return low_pcharp_to_svalue_inumber(r, str, ptr, base, maxlength, maxlength);
 }
 
 PMOD_EXPORT int convert_stack_top_string_to_inumber(int base)

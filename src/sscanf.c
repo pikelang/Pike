@@ -59,44 +59,134 @@ static p_wchar2 next_char( PCHARP *str, ptrdiff_t *len )
 #define NOINLINE_UNALIGNED	ATTRIBUTE((noinline)) DECLSPEC(noinline)
 #endif
 
-static void skip_comment( PCHARP *str, ptrdiff_t *len )
-{
-  CONSUME(1); // Start '/' 
-  switch(READ())
-  {
-    case '*':
-      while(*len)
-      {
-	while( READ() != '*' )
-	  ;
-	if( READ() == '/' )
-	  return;
-      }
-      break;
+/* The next character, or 0 at the end of the input. */
+#define PEEK() (*len ? EXTRACT_PCHARP(*str) : 0)
 
-    case '/':
-      while( *len && READ()!= '\n' )
-	;
+/* Skip whitespace and comments. An unterminated comment is skipped to
+ * the end of the input.
+ */
+static void skip_to_token( PCHARP *str, ptrdiff_t *len )
+{
+  while(1)
+  {
+    while(*len && wide_isspace(EXTRACT_PCHARP(*str)))
+      CONSUME(1);
+
+    if( *len < 2 || EXTRACT_PCHARP(*str) != '/' )
+      return;
+
+    switch( INDEX_PCHARP(*str, 1) )
+    {
+      case '*':
+        CONSUME(2);
+        while( *len )
+        {
+          if( READ() == '*' && PEEK() == '/' )
+          {
+            CONSUME(1);
+            break;
+          }
+        }
+        break;
+
+      case '/':
+        CONSUME(2);
+        while( *len && READ() != '\n' )
+          ;
+        break;
+
+      default:
+        return;
+    }
   }
 }
 
-static void skip_to_token( PCHARP *str, ptrdiff_t *len )
+/* Copy cnt characters to a NUL terminated 8 bit buffer. Whitespace is
+ * changed to space, as it may be wide.
+ */
+static void copy_to_narrow( char *buf, PCHARP str, ptrdiff_t cnt )
 {
-  int worked;
-  do
+  ptrdiff_t i;
+  for( i = 0; i < cnt; i++ )
   {
-    worked=0;
-    while(*len && wide_isspace(EXTRACT_PCHARP(*str)))
-    {
-      worked = 1;
-      CONSUME(1);
-    }
-    if( EXTRACT_PCHARP(*str) == '/' )
-    {
-      skip_comment(str,len);
-      worked=1;
-    }
-  }while(worked);
+    p_wchar2 c = INDEX_PCHARP(str, i);
+    buf[i] = wide_isspace(c) ? ' ' : (char)c;
+  }
+  buf[cnt] = 0;
+}
+
+/* As STRTOFLOAT_PCHARP(), but reads at most len characters. str doesn't
+ * have to be NUL terminated.
+ */
+static FLOAT_TYPE strtofloat_len( PCHARP str, ptrdiff_t len, PCHARP *end )
+{
+  char small[64], *buf = small;
+  ptrdiff_t cnt;
+  p_wchar2 last = 0, got_dot = 0;
+  PCHARP narrow_end;
+  FLOAT_TYPE res;
+  ONERROR err;
+
+  /* Find the first character that ends the number. Whitespace is allowed
+   * first and in front of the exponent.
+   */
+  for( cnt = 0; cnt < len; cnt++ )
+  {
+    p_wchar2 c = INDEX_PCHARP(str, cnt);
+    if( (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+        (c >= 'A' && c <= 'F') || c == 'x' || c == 'X' ||
+        c == 'p' || c == 'P' )
+      last = c;
+    else if( c == '.' && !got_dot )
+      last = got_dot = c;
+    else if( (c != '+' && c != '-' && !wide_isspace(c)) ||
+             (last && last != 'e' && last != 'E' &&
+              last != 'p' && last != 'P') )
+      return STRTOFLOAT_PCHARP(str, end);
+  }
+
+  /* There is none, so the number has to be terminated. */
+  if( cnt >= (ptrdiff_t)sizeof(small) )
+    buf = xalloc(cnt + 1);
+  SET_ONERROR(err, free, buf);
+  copy_to_narrow(buf, str, cnt);
+  res = STRTOFLOAT_PCHARP(MKPCHARP(buf, 0), &narrow_end);
+  *end = ADD_PCHARP(str, (char *)narrow_end.ptr - buf);
+  UNSET_ONERROR(err);
+  if( buf != small )
+    free(buf);
+  return res;
+}
+
+/* As parse_esc_seq_pcharp(), but reads at most len characters. */
+static int parse_esc_seq_len( PCHARP str, ptrdiff_t len,
+                              p_wchar2 *chr, ptrdiff_t *used )
+{
+  char small[64], *buf = small;
+  ptrdiff_t cnt;
+  int res;
+  ONERROR err;
+
+  if( !len ) return 3;
+
+  /* Find a character that can't be a part of an escape sequence. */
+  for( cnt = 0; cnt < len; cnt++ )
+  {
+    p_wchar2 c = INDEX_PCHARP(str, cnt);
+    if( !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z') &&
+        !(c >= 'A' && c <= 'Z') && c != '{' && c != '}' )
+      return parse_esc_seq_pcharp(str, chr, used);
+  }
+
+  if( cnt >= (ptrdiff_t)sizeof(small) )
+    buf = xalloc(cnt + 1);
+  SET_ONERROR(err, free, buf);
+  copy_to_narrow(buf, str, cnt);
+  res = parse_esc_seq_pcharp(MKPCHARP(buf, 0), chr, used);
+  UNSET_ONERROR(err);
+  if( buf != small )
+    free(buf);
+  return res;
 }
 
 /* Note: Serious code-duplication from the lexer. */
@@ -104,7 +194,7 @@ static int pcharp_to_svalue_rec(PCHARP *str,
 				ptrdiff_t *len)
 {
   struct svalue *begin = Pike_sp;
-  PCHARP start = *str;
+  ptrdiff_t old_depth = Pike_sp - Pike_interpreter.evaluator_stack;
   check_stack(100);
   check_c_stack(1000);
 
@@ -116,58 +206,53 @@ static int pcharp_to_svalue_rec(PCHARP *str,
     {
       default: goto fail;
 
-      case '1': case '2': case '3': case '4':
+      case '0': case '1': case '2': case '3': case '4':
       case '5': case '6': case '7': case '8': case '9':
       {
-	int base = 10;
-	CONSUME(-1);
-	goto read_number;
+        int base = 10;
+        PCHARP start, end;
+        ptrdiff_t start_len;
 
-      case '0': 
-	switch( EXTRACT_PCHARP(*str) )
-	{
-	  case 'x':case 'X': base = 16; CONSUME(1); break;
-	  case 'b':case 'B': base = 2;  CONSUME(1); break;
-	  case '.':
-	    CONSUME(-1);
-	    goto read_float;
-	  case 'e':case 'E':
-	    CONSUME(-1);
-	    push_float(0.0);
-	    return 1;
-	  default:
-	    base = 8;
-	    CONSUME(-1);
-	    break;
-	}
-      read_number:
+        CONSUME(-1);
+        start = *str;
+        start_len = *len;
 
-	/* Integer or float. */
-	push_int(0);
-	if( pcharp_to_svalue_inumber(Pike_sp-1,*str,str,base,*len) )
-	{
-	  if( (EXTRACT_PCHARP(*str) == '.' || EXTRACT_PCHARP(*str)=='e'|| EXTRACT_PCHARP(*str)=='E') )
-	  {
-	  read_float:
-	    {
-	      void *integer_parse = str->ptr;
-	      FLOAT_TYPE res;
-	      res = STRTOFLOAT_PCHARP(start,str);
-	      if( integer_parse < str->ptr )
-	      {
-		pop_stack();
-		push_float(res);
-	      }
-	    }
-	  *len -= SUBTRACT_PCHARP(*str,start);
-	  if( *len < 0 )
-	    /* this is possible for floats combined with %<len>O format. */
-	    goto fail;
-	  }
-	  return 1;
-	}
+        if( EXTRACT_PCHARP(*str) == '0' )
+        {
+          base = 8;
+          if( *len > 1 )
+          {
+            switch( INDEX_PCHARP(*str, 1) )
+            {
+              case 'x':case 'X': base = 16; CONSUME(2); break;
+              case 'b':case 'B': base = 2;  CONSUME(2); break;
+            }
+          }
+        }
+
+        /* Integer or float. */
+        push_int(0);
+        if( !pcharp_to_svalue_inumber(Pike_sp-1,*str,&end,base,*len) )
+          goto fail;
+        *len -= SUBTRACT_PCHARP(end,*str);
+        *str = end;
+
+        switch( PEEK() )
+        {
+          case '.': case 'e': case 'E':
+          {
+            FLOAT_TYPE res = strtofloat_len(start,start_len,&end);
+            if( COMPARE_PCHARP(end,>,*str) )
+            {
+              pop_stack();
+              push_float(res);
+              *len -= SUBTRACT_PCHARP(end,*str);
+              *str = end;
+            }
+          }
+        }
+        return 1;
       }
-      goto fail;
 
     case '\'':
       // single character. 
@@ -182,11 +267,14 @@ static int pcharp_to_svalue_rec(PCHARP *str,
 	switch( (tmp=READ()) )
 	{
 	  case 0:
+          bad_char:
+            if( TYPEOF(res) == PIKE_T_OBJECT )
+              mpz_clear(&bigint);
 	    goto fail;
 
 	  case '\\':
-	    if( parse_esc_seq_pcharp(*str,&tmp,&used) )
-	      return 0;
+            if( parse_esc_seq_len(*str,*len,&tmp,&used) )
+              goto bad_char;
 	    CONSUME(used);
 	    /* fallthrough. */
 	  default:
@@ -249,11 +337,16 @@ static int pcharp_to_svalue_rec(PCHARP *str,
 	    /* Escaped character */
 	    p_wchar2 val=0;
 	    ptrdiff_t consumed;
-	    if( !parse_esc_seq_pcharp(*str,&val,&consumed) )
-	      CONSUME(consumed);
+            if( parse_esc_seq_len(*str,*len,&val,&consumed) )
+            {
+              free_string_builder(&tmp);
+              goto fail;
+            }
+            CONSUME(consumed);
 	    if (cnt) string_builder_append(&tmp, start, cnt);
 	    string_builder_putchar(&tmp, val);
-	    *str=start;
+            start = *str;
+            cnt = 0;
 	  }
 	  continue;
 
@@ -297,7 +390,7 @@ static int pcharp_to_svalue_rec(PCHARP *str,
 	  while(1)
 	  {
 	    skip_to_token(str,len);
-	    if(EXTRACT_PCHARP(*str) == ']' )
+            if( PEEK() == ']' )
 	    {
 	      CONSUME(1);
 	      FINISH(f_aggregate_mapping);
@@ -323,7 +416,7 @@ static int pcharp_to_svalue_rec(PCHARP *str,
 	  while(1)
 	  {
 	    skip_to_token(str,len);
-	    if(EXTRACT_PCHARP(*str)=='}' )
+            if( PEEK() == '}' )
 	    {
 	      CONSUME(1);
 	      FINISH(f_aggregate);
@@ -343,7 +436,7 @@ static int pcharp_to_svalue_rec(PCHARP *str,
 	  while(1)
 	  {
 	    skip_to_token(str,len);
-	    if(EXTRACT_PCHARP(*str)=='>' )
+            if( PEEK() == '>' )
 	    {
 	      CONSUME(1);
 	      FINISH(f_aggregate_multiset);
@@ -377,7 +470,8 @@ static int pcharp_to_svalue_rec(PCHARP *str,
   }
 
  fail:
-  pop_n_elems(Pike_sp-begin);
+  /* Note: begin may have been moved past partial containers. */
+  pop_n_elems(Pike_sp - Pike_interpreter.evaluator_stack - old_depth);
   return 0;
 }
 
@@ -1123,7 +1217,8 @@ INPUT_IS_WIDE(								 \
 									 \
           t = (input + eye);                                             \
           wide_string_to_svalue_inumber(&sval, t, &t,                    \
-					base, field_length,		 \
+                                        base, field_length,              \
+                                        input_len-eye,                   \
 					INPUT_SHIFT);			 \
 									 \
 	  if(input + eye == t)						 \
@@ -1160,8 +1255,13 @@ INPUT_IS_WIDE(								 \
 	    chars_matched[0]=eye;					 \
 	    return matches;						 \
 	  }								 \
-	  f = (FLOAT_TYPE)STRTOFLOAT_PCHARP(MKPCHARP(input+eye,		 \
-						     INPUT_SHIFT),&t2);	 \
+          if (flags & SSCANF_FLAG_UNTERMINATED)                          \
+            f = strtofloat_len(MKPCHARP(input+eye, INPUT_SHIFT),         \
+                               input_len-eye, &t2);                      \
+          else                                                           \
+            f = (FLOAT_TYPE)STRTOFLOAT_PCHARP(MKPCHARP(input+eye,        \
+                                                       INPUT_SHIFT),     \
+                                              &t2);                      \
 	  t = (PIKE_CONCAT(p_wchar, INPUT_SHIFT) *)(t2.ptr);		 \
 	  if(input + eye == t)						 \
 	  {								 \

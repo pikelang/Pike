@@ -389,11 +389,12 @@ PMOD_EXPORT struct pike_string *next_pike_string (const struct pike_string *s);
 PMOD_EXPORT PCHARP MEMCHR_PCHARP(const PCHARP ptr, int chr, ptrdiff_t len);
 PMOD_EXPORT long STRTOL_PCHARP(PCHARP str, PCHARP *ptr, int base);
 int wide_string_to_svalue_inumber(struct svalue *r,
-					      void * str,
-					      void *ptr,
-					      int base,
-					      ptrdiff_t maxlength,
-                          enum size_shift shift);
+                                  void * str,
+                                  void *ptr,
+                                  int base,
+                                  ptrdiff_t max_digits,
+                                  ptrdiff_t len,
+                                  enum size_shift shift);
 int safe_wide_string_to_svalue_inumber(struct svalue *r,
 				       void * str,
 				       void *ptr,

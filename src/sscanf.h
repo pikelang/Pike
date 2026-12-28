@@ -8,6 +8,8 @@
 #define SSCANF_H
 
 #define SSCANF_FLAG_80_COMPAT	0x2
+/* The input isn't NUL terminated. */
+#define SSCANF_FLAG_UNTERMINATED        0x4
 
 INT32 low_sscanf_pcharp(PCHARP input, ptrdiff_t len,
                         PCHARP format, ptrdiff_t format_len,

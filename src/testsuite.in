@@ -251,6 +251,17 @@ test_equal((float)"0x1.8p+2", 6.0)
 test_equal((float)"-0x.8p-1", -0.25)
 test_equal(array_sscanf("0x1.8p+2!", "%f%s"), ({ 6.0, "!" }))
 
+dnl The width of an integer doesn't include whitespace, sign and prefix.
+test_equal(array_sscanf("-123", "%2d%s"), ({ -12, "3" }))
+test_equal(array_sscanf(" 123", "%2d%s"), ({ 12, "3" }))
+test_equal(array_sscanf("0x123", "%2x%s"), ({ 0x12, "3" }))
+test_equal(array_sscanf("0x123", "%1i%s"), ({ 1, "23" }))
+test_equal(array_sscanf("0", "%i%s"), ({ 0, "" }))
+test_equal(array_sscanf("0x", "%i%s"), ({ 0, "x" }))
+test_equal(array_sscanf("0xg", "%i%s"), ({ 0, "xg" }))
+test_equal(array_sscanf("0b2", "%i%s"), ({ 0, "b2" }))
+test_equal(array_sscanf("0o8", "%i%s"), ({ 0, "o8" }))
+
 test_true(1e-100000000000000000000000000000000000000000000000000000000000<=1e-10000)
 test_true(1e-10000<=1e-1000)
 test_true(1e-1000<=1e-100)
@@ -11665,6 +11676,23 @@ test_percent_o_string([[\d4711]])
 
 test_percent_o_fmt("%O %O %O",({10,20,30}))
 test_percent_o_fmt("%O %O %s",({10,20,"30"}))
+
+dnl Escapes in strings, floats and comments.
+test_equal([[array_sscanf("\"a\\nb\\x41\\\"c\"d", "%O%s")]],
+           [[({ "a\nbA\"c", "d" })]])
+test_equal([[array_sscanf("0.5 a", "%O%s")]], [[({ 0.5, " a" })]])
+test_equal([[array_sscanf("0e1a", "%O%s")]], [[({ 0.0, "a" })]])
+test_equal([[array_sscanf(" 1.5", "%O%s")]], [[({ 1.5, "" })]])
+test_equal([[array_sscanf("/* c */1.5", "%O%s")]], [[({ 1.5, "" })]])
+test_equal([[array_sscanf("/***/1", "%O%s")]], [[({ 1, "" })]])
+test_equal([[array_sscanf("// c\n1", "%O%s")]], [[({ 1, "" })]])
+test_equal([[array_sscanf("1..2", "%O%s")]], [[({ 1, "..2" })]])
+test_equal([[array_sscanf("1.2345", "%3O%s")]], [[({ 1.2, "345" })]])
+test_equal([[array_sscanf("/* c", "%O")]], [[({})]])
+test_equal([[array_sscanf("({ /* c", "%O")]], [[({})]])
+test_equal([[array_sscanf("({ /", "%O")]], [[({})]])
+test_equal([[array_sscanf("({" + "1," * 250 + "x", "%O")]], [[({})]])
+test_equal([[array_sscanf("({" + "1," * 250 + "})", "%O")]], [[({ ({ 1 }) * 250 })]])
 
 // -------------------------------------------------------------
 
