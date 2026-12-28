@@ -586,6 +586,58 @@ test_any([[
   return i;
 ]], 3)
 
+dnl The data after the end of a sub buffer isn't part of the number.
+define(test_sub_buffer_sscanf,[[
+  test_any_equal([[
+    Stdio.Buffer b = Stdio.Buffer($1)->read_buffer($2);
+    return ({ b->sscanf($3), sizeof(b) });
+  ]], [[ ({ $4, 0 }) ]])
+]])
+test_sub_buffer_sscanf("1234", 2, "%d", ({ 12 }))
+test_sub_buffer_sscanf(" 1234", 3, "%d", ({ 12 }))
+test_sub_buffer_sscanf(" 1234", 3, "%9d", ({ 12 }))
+test_sub_buffer_sscanf("-1234", 3, "%d", ({ -12 }))
+test_sub_buffer_sscanf("+1234", 3, "%i", ({ 12 }))
+test_sub_buffer_sscanf("0x1234", 3, "%x", ({ 1 }))
+test_sub_buffer_sscanf("0x1234", 4, "%i", ({ 0x12 }))
+test_sub_buffer_sscanf("0b1111", 3, "%i", ({ 1 }))
+test_sub_buffer_sscanf("0o1234", 3, "%i", ({ 1 }))
+test_sub_buffer_sscanf("0123", 1, "%i", ({ 0 }))
+test_sub_buffer_sscanf("1.25", 1, "%f", ({ 1.0 }))
+test_sub_buffer_sscanf("1.25", 3, "%f", ({ 1.2 }))
+test_sub_buffer_sscanf(" -1.25", 5, "%f", ({ -1.2 }))
+test_sub_buffer_sscanf("1.5e10", 5, "%f", ({ 15.0 }))
+test_sub_buffer_sscanf("0x1.8p33", 7, "%f", ({ 12.0 }))
+test_sub_buffer_sscanf("1"*100 + "2", 100, "%f", ({ (float)("1"*100) }))
+test_sub_buffer_sscanf("1234", 2, "%O", ({ 12 }))
+test_sub_buffer_sscanf("0x1234", 4, "%O", ({ 0x12 }))
+test_sub_buffer_sscanf("1.25", 3, "%O", ({ 1.2 }))
+test_sub_buffer_sscanf(" 0.25", 4, "%O", ({ 0.2 }))
+test_sub_buffer_sscanf("({1,2.5})5", 9, "%O", ({ ({ 1, 2.5 }) }))
+test_sub_buffer_sscanf("'\\x41'1'", 6, "%O", ({ 0x41 }))
+test_any([[
+  /* Only a part of a number. */
+  foreach (({ ({ " 1", 1, "%d" }), ({ "-1", 1, "%d" }),
+              ({ "  1", 2, "%i" }) }), [string s, int len, string fmt]) {
+    Stdio.Buffer b = Stdio.Buffer(s)->read_buffer(len);
+    if (b->sscanf(fmt) || (sizeof(b) != len)) return s;
+  }
+  Stdio.Buffer b = Stdio.Buffer("0x1")->read_buffer(2);
+  if (!equal(b->sscanf("%i"), ({ 0 })) || (string)b != "x") return "0x";
+  return 0;
+]], 0)
+test_any([[
+  /* No part of a value is a value, and nothing should be consumed. */
+  foreach (({ "({1,2,3})", "([1:\"a\"])", "(<1,2>)", "\"a\\x41 b\"",
+              "'\\x41'", "/*c*/1", "//c\n1" }), string s) {
+    for (int len = 1; len < sizeof(s); len++) {
+      Stdio.Buffer b = Stdio.Buffer(s)->read_buffer(len);
+      if (b->sscanf("%O") || (sizeof(b) != len)) return s[..len-1];
+    }
+  }
+  return 0;
+]], 0)
+
 dnl range_error
 
 
