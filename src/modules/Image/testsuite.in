@@ -1540,6 +1540,33 @@ define(test_bmp_rle,[[
 test_bmp_rle(8)
 test_bmp_rle(4)
 
+dnl The padding of the rows must be zero, and not old memory. Strings of
+dnl the same size are freed first, so that their memory is reused.
+define(test_bmp_padding,[[
+  test_any([[
+    for (int width = 1; width < 10; width++) {
+      int bytes = (width * $1 + 7) / 8;
+      int row = (bytes + 3) / 4 * 4;
+      Image.Image img = Image.Image(width, 40);
+      for (int i = 0; i < 10; i++) {
+        array(string)|zero old = allocate(20);
+        foreach (old; int j;)
+          old[j] = "\xff" * (row * 40 - 4) + sprintf("%4c", i * 20 + j);
+        old = 0;
+        string s = Image.BMP.encode(img, $1);
+        foreach (s[sizeof(s) - row * 40..] / row, string r)
+          if (r[bytes..] != "\0" * (row - bytes))
+            return sprintf("width %d: %O", width, r);
+      }
+    }
+    return 0;
+  ]], 0)
+]])
+test_bmp_padding(24)
+test_bmp_padding(8)
+test_bmp_padding(4)
+test_bmp_padding(1)
+
 test_encoding(BMP,[[
   img=img->scale(400,100);
   object c=Image.Colortable(img,256);
