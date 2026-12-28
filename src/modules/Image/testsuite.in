@@ -757,6 +757,52 @@ test_matrix([[apply_max(({({1})}))]], [[10, 20, 30]])
 test_matrix([[apply_max(({({1})}), 1, 2, 3)]], [[11, 22, 33]])
 test_matrix([[apply_max(({({1})}), 1, 2, 3, 2.0)]], [[6, 12, 18]])
 
+dnl The result is divided by the largest value for each channel in the
+dnl matrix, wherever it is, so an even image doesn't change.
+define(test_apply_max,[[
+  test_any([[
+    Image.Image i = Image.Image(8, 8, 100, 100, 100);
+    return i->apply_max($1) == i;
+  ]], 1)
+]])
+test_apply_max([[ ({ ({1,1,1}), ({1,1,1}), ({1,1,1}) }) ]])
+test_apply_max([[ ({ ({1,1,1}), ({1,5,1}), ({1,1,1}) }) ]])
+test_apply_max([[ ({ ({5,1,1}), ({1,1,1}), ({1,1,1}) }) ]])
+test_apply_max([[ ({ ({1,5,1}), ({1,1,1}), ({1,1,1}) }) ]])
+test_apply_max([[ ({ ({1,2,5}), ({1,1,1}), ({1,1,1}) }) ]])
+test_apply_max([[ ({ ({1,1,1}), ({1,1,1}), ({1,1,5}) }) ]])
+test_apply_max([[ ({ ({ ({1,2,3}), ({6,5,4}) }),
+                     ({ ({7,8,9}), ({3,2,1}) }) }) ]])
+
+dnl Images smaller than the matrix. The pixels of each row (or column) are
+dnl equal, and the matrix has only one row (or column), so the image
+dnl doesn't change. Writes outside the image either end up in another row or
+dnl damage the heap.
+define(test_small_matrix,[[
+  test_any([[
+    Image.Image rows = Image.Image(2, 20);
+    Image.Image cols = Image.Image(20, 2);
+    for (int i = 0; i < 20; i++) {
+      rows->line(0, i, 1, i, i * 10, i * 5, 200 - i * 10);
+      cols->line(i, 0, i, 1, i * 10, i * 5, 200 - i * 10);
+    }
+    return (rows->$1(({ ({ 1 }) * 9 })) == rows) +
+      (cols->$1(({ ({ 1 }) }) * 9) == cols) * 2;
+  ]], 3)
+  test_any([[
+    array(array(int)) matrix = ({ ({ 1 }) * 201 }) * 201;
+    foreach (({ ({ 1, 1 }), ({ 1, 50 }), ({ 50, 1 }), ({ 101, 100 }) }),
+             [int x, int y]) {
+      Image.Image i = Image.Image(x, y, 10, 20, 30);
+      if (i->$1(matrix) != i) return sprintf("%dx%d", x, y);
+    }
+    return 0;
+  ]], 0)
+  test_eq(Image.Image(0, 0)->$1(({ ({ 1 }) * 3 }) * 3)->xsize(), 0)
+]])
+test_small_matrix(apply_matrix)
+test_small_matrix(apply_max)
+
 dnl autocrop with a color for the border outside the original image.
 define(test_autocrop_color,[[
   test_any_equal([[
