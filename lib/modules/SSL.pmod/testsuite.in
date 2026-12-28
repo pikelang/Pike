@@ -2230,6 +2230,99 @@ test_any_equal([[
   return res;
 ]], ({ 2048, 8192, 0, 0, 1, 1, 0, 1, 0, 0 }))
 
+dnl A session is only resumed while the peer certificate stored in it
+dnl is still acceptable: after set_trusted_issuers() stops trusting its
+dnl issuer, the handshake falls back to a full one, where the
+dnl certificate (or its absence) is refused. On the server for client
+dnl certificates, and on the client for the server's certificate.
+test_any_equal([[
+  import SSL.Constants;
+  class Ctx {
+    inherit SSL.Context;
+    int alert;
+    SSL.Alert alert_factory(object con, int(1..2) level, int(8bit) desc,
+                            ProtocolVersion version, string|void message)
+    {
+      if ((level == ALERT_fatal) && !alert) alert = desc;
+      return ::alert_factory(con, level, desc, version, message);
+    }
+  };
+  string drain(object con) {
+    string res = "";
+    for (string|int d = con->to_write(); stringp(d) && sizeof(d);
+         d = con->to_write())
+      res += d;
+    return res;
+  };
+  // Runs a handshake, offering session if given. Returns the client
+  // connection, whether it completed (or the alert of the refusing
+  // side) and whether the session was resumed.
+  array run(object cctx, object sctx, object session,
+            object alerts) {
+    object c = SSL.ClientConnection(cctx, UNDEFINED, session);
+    object s = SSL.ServerConnection(sctx);
+    for (int i = 0; i < 10; i++) {
+      string d = drain(c);
+      if (sizeof(d)) s->got_data(d);
+      d = drain(s);
+      if (!sizeof(d)) break;
+      c->got_data(d);
+    }
+    return ({ c, (c->state | s->state) & CONNECTION_handshaking ?
+              alerts->alert : "done", s->reuse });
+  };
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State other_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  string other_ca = Standards.X509.make_root_certificate(other_key, 3600,
+    ([ "commonName": "Other CA" ]));
+  string cert(object key) {
+    return Standards.X509.make_site_certificate(
+      Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+      ([ "commonName": "localhost" ]));
+  };
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State ckey = Crypto.RSA()->generate_key(1024);
+  string scert = cert(skey), ccert = cert(ckey);
+  array res = ({});
+
+  // The server and the client certificate. Without a server name
+  // the server only picks a certificate for the name glob "*".
+  object sctx = Ctx();
+  sctx->add_cert(skey, ({ scert }), ({ "*" }));
+  sctx->auth_level = AUTHLEVEL_require;
+  sctx->verify_certificates = 1;
+  sctx->set_trusted_issuers(({ ({ ca }) }));
+  sctx->set_authorities(({ ca, other_ca }));
+  object with_cert = Ctx();
+  with_cert->add_cert(ckey, ({ ccert }));
+  object no_cert = Ctx();
+  object session = run(with_cert, sctx, 0, sctx)[0]->session;
+  res += ({ run(no_cert, sctx, session, sctx)[1..] });
+  sctx->set_trusted_issuers(({ ({ other_ca }) }));
+  sctx->alert = 0;
+  res += ({ run(no_cert, sctx, session, sctx)[1..] });
+  sctx->alert = 0;
+  res += ({ run(with_cert, sctx, session, sctx)[1..] });
+
+  // The client and the server certificate.
+  object server = Ctx();
+  server->add_cert(skey, ({ scert }), ({ "*" }));
+  object client = Ctx();
+  client->verify_certificates = 1;
+  client->set_trusted_issuers(({ ({ ca }) }));
+  session = run(client, server, 0, client)[0]->session;
+  res += ({ run(client, server, session, client)[1..] });
+  client->set_trusted_issuers(({ ({ other_ca }) }));
+  res += ({ run(client, server, session, client)[1..] });
+  return res;
+]], ({ ({ "done", 1 }),
+       ({ SSL.Constants.ALERT_handshake_failure, 0 }),
+       ({ SSL.Constants.ALERT_bad_certificate, 0 }),
+       ({ "done", 1 }),
+       ({ SSL.Constants.ALERT_bad_certificate, 0 }) }))
+
 test_do( add_constant("S") )
 
 END_MARKER

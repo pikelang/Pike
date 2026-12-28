@@ -253,42 +253,8 @@ int verify_certificate_chain(array(string) certs)
     return 0;
 
 
-  // See if the issuer of the certificate is acceptable. This means
-  // the issuer of the certificate must be one of the authorities.
-  if(sizeof(context->authorities_cache))
-  {
-    Standards.X509.TBSCertificate top = decode_peer_certificate(certs[-1]);
-    if (!top) return 0;
-    string r = top->issuer->get_der();
-    int issuer_known = 0;
-    foreach(context->authorities_cache, string c)
-    {
-      if(r == c) // we have a trusted issuer
-      {
-        issuer_known = 1;
-        break;
-      }
-    }
-
-    if(issuer_known==0)
-    {
-      return 0;
-    }
-  }
-
-  // ok, so we have a certificate chain whose client certificate is 
-  // issued by an authority known to us.
-  
-  // next we must verify the chain to see if the chain is unbroken
-
-  // A certificate that can't be decoded can make this throw.
-  mapping result;
-  if (catch {
-      result = Standards.X509.verify_certificate_chain(
-        certs, context->trusted_issuers_cache, context->require_trust,
-        ([ "verifier_algorithms" : context->verifier_algorithms ]));
-    })
-    return 0;
+  mapping result = verified_chain(certs);
+  if (!result) return 0;
 
   // This data isn't actually used internally.
   session->cert_data = result;
@@ -329,6 +295,70 @@ OUTER: foreach (map(globs, lower_case);; string the_glob) {
   }
 
   return [int(0..1)](result->verified);
+}
+
+// The checks of a peer certificate chain that depend on the trust
+// settings of the context: an issuer among the authorities, if any
+// are set, and a chain that verifies against the trusted issuers.
+// Returns the result of Standards.X509.verify_certificate_chain(),
+// whose verified field says whether it did, or 0.
+private mapping verified_chain(array(string) certs)
+{
+  // See if the issuer of the certificate is acceptable. This means
+  // the issuer of the certificate must be one of the authorities.
+  if(sizeof(context->authorities_cache))
+  {
+    Standards.X509.TBSCertificate top = decode_peer_certificate(certs[-1]);
+    if (!top) return 0;
+    string r = top->issuer->get_der();
+    int issuer_known = 0;
+    foreach(context->authorities_cache, string c)
+    {
+      if(r == c) // we have a trusted issuer
+      {
+        issuer_known = 1;
+        break;
+      }
+    }
+
+    if(issuer_known==0)
+    {
+      return 0;
+    }
+  }
+
+  // ok, so we have a certificate chain whose client certificate is
+  // issued by an authority known to us.
+
+  // next we must verify the chain to see if the chain is unbroken
+
+  // A certificate that can't be decoded can make this throw.
+  mapping result;
+  if (catch {
+      result = Standards.X509.verify_certificate_chain(
+        certs, context->trusted_issuers_cache, context->require_trust,
+        ([ "verifier_algorithms" : context->verifier_algorithms ]));
+    })
+    return 0;
+
+  return result;
+}
+
+//! Whether @[s], a session that is about to be resumed, is still
+//! acceptable under the current settings of the context. A resumed
+//! handshake has no Certificate message, so the peer certificate
+//! chain stored in the session is checked again here: the trusted
+//! issuers, the authorities, @[Context.auth_level] or
+//! @[Context.verify_certificates] may have changed since the session
+//! was made.
+protected int(0..1) resumable(Session s)
+{
+  array(string) certs = s->peer_certificate_chain || ({});
+  if (!sizeof(certs))
+    return context->auth_level < AUTHLEVEL_require;
+  if (!context->verify_certificates) return 1;
+  mapping result = verified_chain(certs);
+  return !!(result && result->verified);
 }
 
 //! Do handshake processing. Type is one of HANDSHAKE_*, data is the
