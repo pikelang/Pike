@@ -4,11 +4,16 @@
 // to, and what it sends. All requests are made at the same time, to a
 // server on the loopback interface.
 
-constant TIMEOUT = 5;
+constant TIMEOUT = 10;
+constant PROXY_TIMEOUT = 2;
+constant BIG = 4000000;
+constant BIG_UPLOAD = 12000000;
 
 int good, bad, running;
-Stdio.Port upstream;
+Stdio.Port upstream, raw_upstream;
 int upstream_port;
+multiset(string) raw_requests = (<>);
+System.Timer started = System.Timer();
 
 void check(string name, mixed got, mixed expected)
 {
@@ -29,6 +34,7 @@ class Proxy
   protected void create(string|array(string)|function|zero allowed)
   {
     this::allowed = allowed;
+    timeout = PROXY_TIMEOUT;
   }
 
   bool test_url(string url)
@@ -66,6 +72,10 @@ void upstream_accept()
 void upstream_request(Protocols.HTTP.Server.Request r)
 {
   mapping headers = r->request_headers;
+  if (r->not_query == "/big") {
+    r->response_and_finish(([ "type": "text/plain", "data": "x" * BIG ]));
+    return;
+  }
   r->response_and_finish(([
     "type": "application/json",
     "data": Standards.JSON.encode(([ "method": r->request_type,
@@ -75,8 +85,129 @@ void upstream_request(Protocols.HTTP.Server.Request r)
   ]));
 }
 
+// A server that misbehaves in the way given by the path.
+class RawConnection(object(Stdio.File)|zero fd)
+{
+  string request = "";
+  int left = 10;
+  array(string) pieces;
+
+  protected void create() { fd->set_nonblocking(got_data, 0, close); }
+
+  void close()
+  {
+    remove_call_out(send_slow);
+    remove_call_out(send_pieces);
+    remove_call_out(read_slow);
+    if (fd) fd->close();
+    fd = 0;
+  }
+
+  void got_data(mixed id, string s)
+  {
+    request += s;
+    if (!has_value(request, "\r\n\r\n")) return;
+    raw_requests[(request/" ")[1]] = 1;
+    switch ((request/" ")[1]) {
+    case "/pieces":
+      // Splits the header, including the end of it, in all ways.
+      pieces = "HTTP/1.0 200 OK\r\nX: y\r\n\r\n"/1 + ({ "body\r\n\r\nmore" });
+      send_pieces();
+      break;
+    case "/garbage":
+      fd->write("\0\1garbage\r\n\r\n");
+      close();
+      break;
+    case "/partial_header":
+      fd->write("HTTP/1.0 200 OK\r\nX: ");
+      break;
+    case "/partial_header_close":
+      fd->write("HTTP/1.0 200 OK\r\nX: ");
+      close();
+      break;
+    case "/huge_header":
+      fd->write("HTTP/1.0 200 OK\r\nX: " + "x"*100000);
+      break;
+    case "/error":
+      fd->write("HTTP/1.0 503 Busy\r\n\r\nbusy");
+      close();
+      break;
+    case "/slow_upload":
+      fd->set_buffer(65536, "r");
+      fd->set_read_callback(0);
+      timer = System.Timer();
+      read_slow();
+      break;
+    case "/close":
+      close();
+      break;
+    case "/hang":
+      break;
+    case "/stall":
+      fd->write("HTTP/1.0 200 OK\r\nContent-Length: 10\r\n\r\nfoo");
+      break;
+    case "/slow":
+      fd->write("HTTP/1.0 200 OK\r\nContent-Length: 10\r\n\r\n");
+      call_out(send_slow, 0.4);
+      break;
+    }
+  }
+
+  void send_pieces()
+  {
+    fd->write(pieces[0]);
+    pieces = pieces[1..];
+    if (sizeof(pieces))
+      call_out(send_pieces, 0.01);
+    else
+      close();
+  }
+
+  // Limits the speed for longer than the timeout.
+  System.Timer timer;
+  void read_slow()
+  {
+    int slow = timer->peek() < PROXY_TIMEOUT + 1.2;
+    while (string s = fd->read(500000, 1)) {
+      if (s == "") break;
+      request += s;
+      if (slow) break;
+    }
+    if (sizeof(request) >= BIG_UPLOAD) {
+      fd->write("HTTP/1.0 200 OK\r\n\r\ndone");
+      close();
+    } else
+      call_out(read_slow, slow ? 0.02 : 0.001);
+  }
+
+  // Takes twice as long as the timeout.
+  void send_slow()
+  {
+    fd->write("x");
+    if (--left)
+      call_out(send_slow, 0.4);
+    else
+      close();
+  }
+}
+
+void raw_accept()
+{
+  while (Stdio.File fd = raw_upstream->accept())
+    RawConnection(fd);
+}
+
+void finished()
+{
+  if (!--running) {
+    Tools.Testsuite.report_result(good, bad);
+    exit(0);
+  }
+}
+
 // Sends a request to the proxy and calls cb with the status code and
-// the body of the response.
+// the body of the response. If hook is set it is called with the
+// Protocols.HTTP.Query object of the proxy.
 class Case
 {
   string name;
@@ -85,34 +216,53 @@ class Case
   Stdio.File client = Stdio.File();
 
   protected void create(string name, object proxy, string request,
-                        function(int, string:void) cb)
+                        function(int, string:void) cb,
+                        float|void read_delay,
+                        function(object:void)|void hook)
   {
     this::name = name;
     this::cb = cb;
     running++;
     Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
-    client->set_nonblocking(got_data, 0, done);
-    call_out(done, TIMEOUT);
-    Protocols.HTTP.Server.Request()->attach_fd(server, 0, proxy->Proxify);
-    client->write(request);
+    void send()
+    {
+      int n = client->write(request);
+      request = n < 0 ? "" : request[n..];
+      if (request == "") client->set_write_callback(0);
+    };
+    if (read_delay)
+      call_out(client->set_nonblocking, read_delay, got_data, 0, done);
+    else
+      client->set_nonblocking(got_data, send, done);
+    call_out(timed_out, TIMEOUT);
+    Protocols.HTTP.Server.Request()->
+      attach_fd(server, 0, lambda(Protocols.HTTP.Server.Request r) {
+                             object p = proxy->Proxify(r);
+                             if (hook) hook(p->q);
+                           });
+    send();
   }
 
   void got_data(mixed id, string s) { received += s; }
 
+  void timed_out()
+  {
+    check(name, "not closed", "closed");
+    done();
+  }
+
   void done()
   {
-    remove_call_out(done);
+    remove_call_out(timed_out);
     client->set_blocking();
     client->close();
-    array v = _Roxen.HeaderParser()->feed(received);
-    if (v)
-      cb((int)(v[1]/" ")[1], v[0]);
+    // NB: HeaderParser doesn't accept as much data as in the big response.
+    if (sscanf(received, "HTTP/%*s %d %*s\r\n\r\n%s",
+               int status, string body) == 4)
+      cb(status, body);
     else
       check(name, received, "a response");
-    if (!--running) {
-      Tools.Testsuite.report_result(good, bad);
-      exit(0);
-    }
+    finished();
   }
 }
 
@@ -131,6 +281,13 @@ string GET(string url, string|void headers)
 int main()
 {
   Tools.Testsuite.log_status("Test Protocols.HTTP.Server.Proxy");
+
+  // In case an error prevents a request from being finished.
+  call_out(lambda() {
+             werror("%d requests not finished.\n", running);
+             Tools.Testsuite.report_result(good, bad + running);
+             exit(1);
+           }, TIMEOUT * 2);
 
   // --- Host names.
 
@@ -280,6 +437,118 @@ int main()
                ([ "method": "POST", "query": "/", "body": "foobar",
                   "headers": ([ "host": addr,
                                 "content-length": "6" ]) ]));
+
+  // --- Upstream failures and timeouts.
+
+  raw_upstream = Stdio.Port();
+  if (!raw_upstream->bind(0, raw_accept, "127.0.0.1"))
+    error("Failed to bind a port.\n");
+  string raw = "127.0.0.1:" + (raw_upstream->query_address()/" ")[1];
+
+  // Find a port that nothing listens to.
+  Stdio.Port unused = Stdio.Port();
+  unused->bind(0, 0, "127.0.0.1");
+  string refused = "127.0.0.1:" + (unused->query_address()/" ")[1];
+  unused->close();
+
+  test_status("Connection refused", OpenProxy("*"),
+              GET("http://" + refused + "/"), 502);
+  test_status("Closed without a response", OpenProxy("*"),
+              GET("http://" + raw + "/close"), 502);
+  test_status("No response", OpenProxy("*"),
+              GET("http://" + raw + "/hang"), 504);
+
+  // It's too late to send an error once the response has been started.
+  Case("Stalled response", OpenProxy("*"), GET("http://" + raw + "/stall")) {
+    check("Stalled response", __ARGS__, ({ 200, "foo" }));
+  };
+
+  test_status("Stalled header", OpenProxy("*"),
+              GET("http://" + raw + "/partial_header"), 504);
+  test_status("Closed in the header", OpenProxy("*"),
+              GET("http://" + raw + "/partial_header_close"), 502);
+  test_status("Huge header", OpenProxy("*"),
+              GET("http://" + raw + "/huge_header"), 502);
+  test_status("Not HTTP", OpenProxy("*"),
+              GET("http://" + raw + "/garbage"), 502);
+  Case("Error response", OpenProxy("*"), GET("http://" + raw + "/error")) {
+    check("Error response", __ARGS__, ({ 503, "busy" }));
+  };
+
+  // The Via header must end up in the header.
+  Case pieces;
+  pieces = Case("Response in pieces", OpenProxy("*"),
+                GET("http://" + raw + "/pieces")) {
+    check("Response in pieces", __ARGS__, ({ 200, "body\r\n\r\nmore" }));
+    check("Response in pieces, via",
+          sizeof((pieces->received/"\r\n\r\n")[0]/"\r\nVia: "), 2);
+  };
+
+  // Host name lookups. The answers are faked, to not depend on the
+  // network.
+  void lookup(string name, string path, float delay,
+              array(string)|zero answer, int expected)
+  {
+    void hook(object q)
+    {
+      remove_call_out(q->async_got_host);
+      call_out(lambda() { if (q) q->async_got_host(answer, (int)(raw/":")[1]); },
+               delay);
+    };
+    void got_response(int status, string body)
+    {
+      check(name, status, expected);
+    };
+    Case(name, OpenProxy("*"), GET("http://" + raw + path), got_response,
+         0.0, hook);
+  };
+  lookup("Lookup", "/error", 0.1, ({ "127.0.0.1" }), 503);
+  lookup("Failed lookup", "/no", 0.1, 0, 502);
+  lookup("Empty lookup", "/no", 0.1, ({}), 502);
+  lookup("Late lookup", "/late", PROXY_TIMEOUT + 1.0, ({ "127.0.0.1" }), 504);
+  Case("Invalid host name", OpenProxy("*"),
+       GET("http://" + "a"*64 + ".example/")) {
+    check("Invalid host name", __ARGS__[0], 502);
+    check("Invalid host name, no delay",
+          started->peek() < PROXY_TIMEOUT - 0.5, 1);
+  };
+
+  // Not supported. These must not be sent as normal requests.
+  foreach (({ "GET https://" + raw + "/https", "GET HTTPS://" + raw + "/https",
+              "GET ftp://" + raw + "/ftp", "CONNECT " + raw }), string req)
+    test_status(req, OpenProxy("*"),
+                req + " HTTP/1.0\r\nHost: " + raw + "\r\n\r\n", 501);
+  test_status("Scheme in upper case", OpenProxy("*"),
+              GET("HTTP://" + raw + "/error"), 503);
+
+  // Check that nothing unexpected was sent, after the late lookup.
+  running++;
+  call_out(lambda() {
+             check("Requests", sort(indices(raw_requests)),
+                   ({ "/close", "/error", "/garbage", "/hang",
+                      "/huge_header", "/partial_header",
+                      "/partial_header_close", "/pieces", "/slow",
+                      "/slow_upload", "/stall" }));
+             finished();
+           }, PROXY_TIMEOUT + 2.5);
+
+  // The timeout is only for inactivity.
+  Case("Slow upload", OpenProxy("*"),
+       "POST http://" + raw + "/slow_upload HTTP/1.0\r\nContent-Length: " +
+       BIG_UPLOAD + "\r\n\r\n" + "x"*BIG_UPLOAD) {
+    check("Slow upload", __ARGS__, ({ 200, "done" }));
+  };
+  Case("Slow response", OpenProxy("*"), GET("http://" + raw + "/slow")) {
+    check("Slow response", __ARGS__, ({ 200, "x" * 10 }));
+  };
+
+  // The server is done long before the client has read everything.
+  void big_response(int status, string body)
+  {
+    check("Slow client", ({ status, sizeof(body) }), ({ 200, BIG }));
+  };
+  Case("Slow client", OpenProxy("*"), GET("http://" + addr + "/big"),
+       big_response, 1.0);
 
   return -1;
 }

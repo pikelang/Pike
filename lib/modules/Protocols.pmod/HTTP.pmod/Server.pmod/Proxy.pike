@@ -1,7 +1,9 @@
 #pike __REAL_VERSION__
 
 //! A simple HTTP proxy. It handles requests for @tt{http@} URLs, and
-//! transparent requests with a @tt{Host@} header.
+//! transparent requests with a @tt{Host@} header. Other URLs, and the
+//! @tt{CONNECT@} method that is used for @tt{https@}, give a 501
+//! response.
 //!
 //! Which hosts it connects to is limited both by name, with the first
 //! argument to @[create()], and by address, with @[is_allowed_ip()].
@@ -16,6 +18,14 @@ string ourvia="Via: "+serverid+" ["+random(1<<128)->digits(16)+"]";
 
 
 protected string|array(string)|function(Standards.URI:int(0..1))|zero allowed;
+
+// The maximum size of the header of a response.
+#define MAX_HEADER_SIZE 65536
+
+//! The number of seconds without any activity before the proxy gives up
+//! on a request. The client gets a 504 response, unless the response has
+//! already been started. Defaults to @expr{120@}.
+int timeout=120;
 
 //! @param allowed
 //!   The hosts that clients may connect to. Other hosts give a 403
@@ -143,12 +153,19 @@ class Proxify
    {
       inherit Protocols.HTTP.Query;
 
-      int stillheader=1;
+      string header="";           // Response header received so far.
+      int(0..1) started;          // Data has been sent to the client.
+      int(0..1) upstream_closed;
+      int(0..1) done;             // The request has been finished.
 
-      // Remove addresses that aren't allowed. NB: This is done here to ensure that the
-      // addresses that are checked are the ones that are connected to.
+      // Remove addresses that aren't allowed. NB: This is done here to
+      // ensure that the addresses that are checked are the ones that are
+      // connected to.
       void async_got_host(array(string) server,int port)
       {
+         // The answer may arrive after a timeout.
+         if (done) return;
+
          if (server && sizeof(server))
          {
             server=map(server,lambda(string ip)
@@ -156,65 +173,123 @@ class Proxify
             server=filter(server,is_allowed_ip);
             if (!sizeof(server))
             {
-               remove_async_timeout();
-               respond(403,"403 Forbidden (Proxy) address not allowed");
+               fail(403,"403 Forbidden (Proxy) address not allowed");
                return;
             }
          }
-         ::async_got_host(server,port);
+         if (catch { ::async_got_host(server,port); })
+            upstream_failed();
+      }
+
+      // Restart the timeout, see Protocols.HTTP.Query.async_timeout().
+      void activity() { timeout_watchdog=time(1); }
+
+      void finish()
+      {
+         done=1;
+         remove_async_timeout();
+         close_connection();
+         rid->finish(0);
+      }
+
+      void fail(int code,string message)
+      {
+         done=1;
+         remove_async_timeout();
+         close_connection();
+         respond(code,message);
+      }
+
+      // Called on connection failures and timeouts.
+      void upstream_failed(mixed ... ignored)
+      {
+         if (done) return;
+         if (started)
+            finish(); // Too late for an error message.
+         else if (status==504)
+            fail(504,"504 Gateway Timeout (Proxy)");
+         else
+            fail(502,"502 Bad Gateway (Proxy)");
+      }
+
+      // Sends the request.
+      protected void async_write()
+      {
+         int left=sizeof(send_buffer);
+         ::async_write();
+         if (sizeof(send_buffer)<left) activity();
       }
 
       void write_more()
       {
-	 int i=rid->my_fd->write(buf);
-// 	 werror("%s: wrote %d\n",rid->full_query,i);
-	 buf=buf[i..];
-	 if (!strlen(buf))
-	    rid->my_fd->set_nonblocking(0,0,client_close);
-      }
-
-      void addmyvia()
-      {
-	 int i=search(buf,"\r\n\r\n");
-	 if (i!=-1)
-	 {
-	    buf=buf[..i+1]+ourvia+"\r\n"+buf[i+2..];
-	    stillheader=0;
-	 }
+         int i=rid->my_fd->write(buf);
+         if (i<0)
+         {
+            client_close();
+            return;
+         }
+         if (i) activity();
+         buf=buf[i..];
+         if (strlen(buf)) return;
+         if (upstream_closed)
+            finish();
+         else
+            rid->my_fd->set_nonblocking(0,0,client_close);
       }
 
       void send_to_client(string s)
       {
-	 if (!strlen(buf))
-	 {
-	    rid->my_fd->set_nonblocking(0,write_more,client_close);
-	    buf=s;
-
-	    stillheader && addmyvia();
-
-	    write_more();
-	 }
-	 else buf+=s;
-	 stillheader && addmyvia();
+         started=1;
+         buf+=s;
+         if (sizeof(buf)>sizeof(s)) return; // write_more() is active.
+         rid->my_fd->set_nonblocking(0,write_more,client_close);
+         write_more();
       }
 
       void client_close()
       {
-// 	 werror("%s: client close\n",rid->full_query);
-	 destruct(con);
-	 destruct(this);
+         remove_async_timeout();
+         if (con) destruct(con);
+         rid->finish(0);
+         destruct(this);
       }
 
       void async_close()
       {
-// 	 werror("%s: server close\n",rid->full_query);
-	 rid->finish(0);
+         upstream_closed=1;
+         close_connection();
+         // Otherwise write_more() finishes when everything has been sent.
+         if (started && strlen(buf)) return;
+         if (started)
+            finish();
+         else
+            upstream_failed();
       }
 
       void async_read(mixed dummy,string data)
       {
-// 	 werror("%s: read %d\n",rid->full_query,strlen(data));
-	 send_to_client(data);
+         activity();
+         if (!started)
+         {
+            header+=data;
+            if (!has_prefix(header,"HTTP/"[..sizeof(header)-1]))
+            {
+               upstream_failed();
+               return;
+            }
+            // NB: Some servers only use "\n" as line separator.
+            int end=min(@(({ search(header,"\n\r\n"),
+                             search(header,"\n\n") })-({ -1 })),
+                        Int.NATIVE_MAX);
+            if (end==Int.NATIVE_MAX)
+            {
+               if (sizeof(header)>MAX_HEADER_SIZE) upstream_failed();
+               return;
+            }
+            data=header[..end]+ourvia+"\r\n"+header[end+1..];
+            header="";
+         }
+         send_to_client(data);
       }
    }
 
@@ -235,9 +310,17 @@ class Proxify
 
       Standards.URI url;
       mixed err = catch {
+        string scheme,rest;
+        if (rid->request_type=="CONNECT" ||
+            (sscanf(rid->not_query,"%[-+.a-zA-Z0-9]://%s",scheme,rest)==2 &&
+             lower_case(scheme)!="http"))
+        {
+           respond(501,"501 Not Implemented (Proxy) only http is supported");
+           return;
+        }
 // normal Proxy URL
-        if (rid->not_query[..6]=="http://")
-           url=Standards.URI(rid->not_query);
+        if (rest)
+           url=Standards.URI("http://"+rest);
 // if we're transparent, we at least get a host header (hopefully)
         else if (rid->request_headers->host)
         {
@@ -292,10 +375,16 @@ class Proxify
                out->add(name,": ",replace(value,({"\r","\n"})," "),"\r\n");
       out->add(ourvia,"\r\n");
 
-      q->async_request(url->host,url->port,
-		       rid->request_type+" "+path+
-		       ((rid->query!="")?("?"+rid->query):"")+" "+
-		       "HTTP/1.0",
-                       out->get(),rid->body_raw);
+      q->timeout=timeout;
+      q->set_callbacks(0,q->upstream_failed);
+      err=catch {
+         q->async_request(url->host,url->port,
+                          rid->request_type+" "+path+
+                          ((rid->query!="")?("?"+rid->query):"")+" "+
+                          "HTTP/1.0",
+                          out->get(),rid->body_raw);
+      };
+      // E.g. a host name that can't be looked up.
+      if (err) q->upstream_failed();
    }
 }

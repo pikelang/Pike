@@ -242,7 +242,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Protocols.pmod/HTTP.pmod/Query.pike mixed_indent
 /lib/modules/Protocols.pmod/HTTP.pmod/Server.pmod/Filesystem.pike mixed_indent
 /lib/modules/Protocols.pmod/HTTP.pmod/Server.pmod/Port.pike mixed_indent
-/lib/modules/Protocols.pmod/HTTP.pmod/Server.pmod/Proxy.pike mixed_indent
 /lib/modules/Protocols.pmod/HTTP.pmod/Server.pmod/Request.pike mixed_indent
 /lib/modules/Protocols.pmod/HTTP.pmod/Server.pmod/module.pmod mixed_indent
 /lib/modules/Protocols.pmod/HTTP.pmod/Session.pike mixed_indent
