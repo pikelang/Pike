@@ -454,6 +454,7 @@ static struct property read_property( struct buffer * data )
     res.data.str = (unsigned char *)read_data( data,res.data.len );
     res.data.s   = data->s;
   }
+  res.data.wide = data->wide;
   res.next = NULL;
   return res;
 }
@@ -1422,7 +1423,7 @@ void image_xcf_f__decode_tiles( INT32 args )
       {
         INT_TYPE ix = (x+cx)/shrink;
         const unsigned char *p = s + (cy*(size_t)tw + cx)*next_pixel;
-        COLORTYPE v[4];
+        COLORTYPE v[4] = { 0, 0, 0, 0 };
         rgb_group *d;
 
         if( ix >= i->xsize ) break;
