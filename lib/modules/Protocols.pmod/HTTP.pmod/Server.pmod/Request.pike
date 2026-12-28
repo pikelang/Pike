@@ -43,6 +43,8 @@
 
 #define BLOCKSIZE	2048
 #define MAX_HEADER_SIZE	16384
+// Stop reading pipelined requests when this much has been buffered.
+#define MAX_PIPELINE_SIZE 32768
 
 //! Current maximum request size set via @[set_max_request_size()].
 int max_request_size = 0;
@@ -1157,7 +1159,10 @@ void response_and_finish(mapping m, function|void _log_cb)
        send_buf->range_error(0);
      }
 
-     my_fd->set_nonblocking(send_read, send_write, send_close);
+     // Don't buffer an unlimited number of pipelined requests. The rest
+     // is read when the ones in the buffer have been handled.
+     my_fd->set_nonblocking(sizeof(content_buffer) < MAX_PIPELINE_SIZE &&
+                            send_read, send_write, send_close);
    }
 }
 
@@ -1263,4 +1268,6 @@ void send_close(mixed ... dummy)
 void send_read(mixed dummy,string s)
 {
   content_buffer->add(s); // for HTTP/1.1
+  if( sizeof(content_buffer) >= MAX_PIPELINE_SIZE )
+    my_fd->set_read_callback(0);
 }
