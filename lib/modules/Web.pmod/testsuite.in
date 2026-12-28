@@ -801,4 +801,60 @@ test_any_equal([[
     "",
     "<http://a> <http://b> <http://c> .",
 >))
+dnl A JWS whose header has "crit" is refused, as no critical header
+dnl extensions are supported (RFC 7515 4.1.11). Without "crit" the same
+dnl token from the same key is accepted. Returns what went wrong.
+test_any_equal([[
+  object rsa = Crypto.RSA()->generate_key(1024);
+  object ec = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  object hmac = Crypto.SHA256.HMAC("0123456789abcdef0123456789abcdef");
+  // alg: ({ key, function to sign with headers })
+  mapping(string:array) keys = ([
+    "HS256": ({ hmac, lambda(string m, mapping h) {
+                        return hmac->jose_sign(m, h); } }),
+    "RS256": ({ rsa, lambda(string m, mapping h) {
+                       return rsa->jose_sign(m, h); } }),
+    "ES256": ({ ec, lambda(string m, mapping h) {
+                      return ec->jose_sign(m, Crypto.SHA256, h); } }),
+  ]);
+  keys->PS256 = ({ rsa->PSS, lambda(string m, mapping h) {
+                                return rsa->PSS->jose_sign(m, h); } });
+#if constant(Crypto.ECC.Curve25519)
+  object ed = Crypto.ECC.Curve25519.EdDSA()->generate_key();
+  keys->EdDSA = ({ ed, lambda(string m, mapping h) {
+                         return ed->jose_sign(m, UNDEFINED, h); } });
+#endif
+  array(string) wrong = ({});
+  foreach(sort(indices(keys)), string alg) {
+    [object key, function sign] = keys[alg];
+    string plain = sign("payload", ([ "typ": "JWT" ]));
+    string crit = sign("payload", ([ "crit": ({ "x-policy" }),
+                                     "x-policy": "deny" ]));
+    if (!plain || !crit) wrong += ({ alg + " did not sign" });
+    else {
+      if (!key->jose_decode(plain)) wrong += ({ alg + " refused plain" });
+      if (key->jose_decode(crit)) wrong += ({ alg + " accepted crit" });
+    }
+  }
+  return wrong;
+]], ({}))
+
+dnl The same through Web.decode_jwt(), the case of the report.
+test_any_equal([[
+  object key = Crypto.SHA256.HMAC("0123456789abcdef0123456789abcdef");
+  string b64(mixed x) {
+    return MIME.encode_base64url(string_to_utf8(Standards.JSON.encode(x)));
+  };
+  string payload = b64(([ "sub": "alice" ]));
+  array res = ({});
+  foreach(({ ([ "alg": "HS256" ]),
+             ([ "alg": "HS256", "crit": ({ "x-policy" }), "x-policy": "deny" ]),
+             ([ "alg": "HS256", "crit": ({ "b64" }), "b64": Val.false ]),
+             ([ "alg": "HS256", "crit": ({ "x-absent" }) ]) }), mapping h) {
+    string tbs = b64(h) + "." + payload;
+    res += ({ Web.decode_jwt(key, tbs + "." + MIME.encode_base64url(key(tbs))) });
+  }
+  return res;
+]], ({ ([ "sub": "alice" ]), 0, 0, 0 }))
+
 END_MARKER

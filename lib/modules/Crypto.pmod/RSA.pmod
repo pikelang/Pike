@@ -802,6 +802,9 @@ class PSSState {
           [mapping(string(7bit):string(7bit)|int)]
           Standards.JSON.decode_utf8(MIME.decode_base64url(segments[0]));
 	if (!mappingp(headers)) return 0;
+        // No critical header extensions are supported, so a JWS
+        // that lists any must be refused (RFC 7515 4.1.11).
+        if (has_index(headers, "crit")) return 0;
 	object(.Hash)|zero h;
 	switch(headers->alg) {
         case "PS256":
@@ -981,6 +984,9 @@ class PKCS1_5State
         [mapping(string(7bit):string(7bit)|int)]
         Standards.JSON.decode_utf8(MIME.decode_base64url(segments[0]));
       if (!mappingp(headers)) return 0;
+      // No critical header extensions are supported, so a JWS
+      // that lists any must be refused (RFC 7515 4.1.11).
+      if (has_index(headers, "crit")) return 0;
       object(.Hash)|zero h;
       switch(headers->alg) {
       case "RS256":

@@ -2264,6 +2264,13 @@ o Thread.Farm
 
   Errors thrown via run_async() are now reported.
 
+o Web
+
+  Web.decode_jws() and Web.decode_jwt() now refuse a JWS whose header
+  has a "crit" parameter, as RFC 7515 4.1.11 requires: no critical
+  header extensions are supported. Reported by Taehwan Choi, Independent
+  Researcher <ctlight@gmail.com>.
+
 
 Deprecated symbols and modules
 ------------------------------

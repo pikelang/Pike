@@ -151,6 +151,11 @@ string(7bit)|zero
 //!   @endarray
 //!
 //! @note
+//!   A JWS whose header has a @expr{"crit"@} parameter is
+//!   refused, as no critical header extensions are supported
+//!   (@rfc{7515:4.1.11@}).
+//!
+//! @note
 //!   The default implementation returns @expr{0@} for all parameters,
 //!   and can thus serve as a fallback for signature algorithms that
 //!   don't support or aren't supported by JWS (eg @[Crypto.DSA]).
