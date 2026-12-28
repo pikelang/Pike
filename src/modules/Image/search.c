@@ -503,6 +503,7 @@ void img_apply_max(struct image *dest,
    rgbd_group *mp;
    int i,x,y,bx,by,ex,ey,yp;
    int widthheight;
+   int left,right,top,bottom;
    double sumr,sumg,sumb;
    double qr,qg,qb;
    register double r=0,g=0,b=0;
@@ -513,11 +514,11 @@ THREADS_ALLOW();
 
    widthheight=width*height;
    sumr=sumg=sumb=0;
-   for (i=0; i<widthheight;)
+   for (i=0; i<widthheight; i++)
      {
        sumr=MAXIMUM(sumr, matrix[i].r);
        sumg=MAXIMUM(sumg, matrix[i].g);
-       sumb=MAXIMUM(sumb, matrix[i++].b);
+       sumb=MAXIMUM(sumb, matrix[i].b);
      }
 
    if (!sumr) sumr=1; sumr*=div; qr=1.0/sumr;
@@ -528,7 +529,13 @@ THREADS_ALLOW();
    by=height/2;
    ex=width-bx;
    ey=height-by;
-   
+
+   /* The limits of the edges. The image may be smaller than the matrix. */
+   left=MINIMUM(bx, img->xsize);
+   right=MAXIMUM(bx, img->xsize-ex);
+   top=MINIMUM(by, img->ysize);
+   bottom=MAXIMUM(by, img->ysize-ey);
+
    for (y=by; y<img->ysize-ey; y++)
    {
       dp=d+y*img->xsize+bx;
@@ -579,20 +586,20 @@ j++;
 
    for (y=0; y<img->ysize; y++)
    {
-      for (x=0; x<bx; x++)
+      for (x=0; x<left; x++)
 	 d[x+y*img->xsize]=_pixel_apply_max(img,x,y,width,height,
 					       matrix,default_rgb,div);
-      for (x=img->xsize-ex; x<img->xsize; x++)
+      for (x=right; x<img->xsize; x++)
 	 d[x+y*img->xsize]=_pixel_apply_max(img,x,y,width,height,
 					       matrix,default_rgb,div);
    }
 
    for (x=0; x<img->xsize; x++)
    {
-      for (y=0; y<by; y++)
+      for (y=0; y<top; y++)
 	 d[x+y*img->xsize]=_pixel_apply_max(img,x,y,width,height,
 					       matrix,default_rgb,div);
-      for (y=img->ysize-ey; y<img->ysize; y++)
+      for (y=bottom; y<img->ysize; y++)
 	 d[x+y*img->xsize]=_pixel_apply_max(img,x,y,width,height,
 					       matrix,default_rgb,div);
    }
