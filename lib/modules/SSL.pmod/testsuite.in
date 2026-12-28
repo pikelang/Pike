@@ -3324,6 +3324,78 @@ test_any_equal([[
       "done", "done", SSL.Constants.ALERT_bad_certificate, "done", "done",
       SSL.Constants.ALERT_bad_certificate }))
 
+dnl A session is only resumed while the peer certificate stored in it
+dnl is still acceptable: after set_trusted_issuers() stops trusting its
+dnl issuer, the handshake falls back to a full one, where the
+dnl certificate (or its absence) is refused. On the server for client
+dnl certificates, and on the client for the server's certificate.
+test_any_equal([[
+  import SSL.Constants;
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State other_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  string other_ca = Standards.X509.make_root_certificate(other_key, 3600,
+    ([ "commonName": "Other CA" ]));
+  string cert(object key) {
+    return Standards.X509.make_site_certificate(
+      Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+      ([ "commonName": "localhost" ]));
+  };
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State ckey = Crypto.RSA()->generate_key(1024);
+  string scert = cert(skey), ccert = cert(ckey);
+  // Runs a handshake, offering session if given. Returns whether it
+  // completed (or the alert of the refusing side) and whether the
+  // session was resumed.
+  array run(object cctx, object sctx, object|zero session, object alerts) {
+    [object cl, object s, int answered] =
+      tls_handshake(cctx, sctx, 0, lambda(object ctx, string name) {
+          return SSL.ClientConnection(ctx, name, session);
+        });
+    return ({ (cl->state | s->state) & CONNECTION_handshaking ?
+              alerts->alert : "done", s->reuse });
+  };
+  array res = ({});
+
+  // The server and the client certificate.
+  object sctx = tls_ctx();
+  sctx->add_cert(skey, ({ scert }));
+  sctx->auth_level = AUTHLEVEL_require;
+  sctx->set_trusted_issuers(({ ({ ca }) }));
+  sctx->set_authorities(({ ca, other_ca }));
+  object with_cert = tls_ctx();
+  with_cert->auth_level = AUTHLEVEL_none;
+  with_cert->add_cert(ckey, ({ ccert }));
+  object no_cert = tls_ctx();
+  no_cert->auth_level = AUTHLEVEL_none;
+  [object first, object s1, int a1] = tls_handshake(with_cert, sctx);
+  object session = first->session;
+  res += ({ run(no_cert, sctx, session, sctx) });
+  sctx->set_trusted_issuers(({ ({ other_ca }) }));
+  sctx->alert = 0;
+  res += ({ run(no_cert, sctx, session, sctx) });
+  sctx->alert = 0;
+  res += ({ run(with_cert, sctx, session, sctx) });
+
+  // The client and the server certificate.
+  object server = tls_ctx();
+  server->add_cert(skey, ({ scert }));
+  object client = tls_ctx();
+  client->auth_level = AUTHLEVEL_require;
+  client->set_trusted_issuers(({ ({ ca }) }));
+  [first, s1, a1] = tls_handshake(client, server);
+  session = first->session;
+  res += ({ run(client, server, session, client) });
+  client->set_trusted_issuers(({ ({ other_ca }) }));
+  res += ({ run(client, server, session, client) });
+  return res;
+]], ({ ({ "done", 1 }),
+       ({ SSL.Constants.ALERT_bad_certificate, 0 }),
+       ({ SSL.Constants.ALERT_bad_certificate, 0 }),
+       ({ "done", 1 }),
+       ({ SSL.Constants.ALERT_bad_certificate, 0 }) }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

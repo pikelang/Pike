@@ -2142,6 +2142,11 @@ o SSL
   - TLS 1.2 clients now refuse Diffie-Hellman parameters with a p that
     isn't odd, or a g outside 1 < g < p - 1, with handshake_failure.
 
+  - A session is no longer resumed when the context no longer accepts
+    the peer certificate stored in it, eg after set_trusted_issuers()
+    has dropped its issuer. A full handshake is done instead. Reported
+    by Taehwan Choi, Independent Researcher <ctlight@gmail.com>.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
