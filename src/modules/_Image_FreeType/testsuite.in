@@ -138,8 +138,8 @@ test_missing_char((1<<32) + 'A')
 cond_resolv( Image.FreeType.Face, [[
 
 dnl Encodings.
-test_any([[ return ft_face(FT_TTF)->select_encoding("unic"); ]], 0)
-test_any([[ return ft_face(FT_TTF)->select_encoding(0x756e6963); ]], 0)
+test_any([[ ft_face(FT_TTF)->select_encoding("unic"); return 0; ]], 0)
+test_any([[ ft_face(FT_TTF)->select_encoding(0x756e6963); return 0; ]], 0)
 test_eval_error( ft_face(FT_TTF)->select_encoding((1<<32) + 0x756e6963) )
 test_eval_error( ft_face(FT_TTF)->select_encoding("armn") )
 test_eval_error( ft_face(FT_TTF)->select_encoding("uni") )
