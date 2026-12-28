@@ -374,11 +374,12 @@ static void push_wap_type0_image_data( struct image *i )
   int x, y;
   unsigned char *data, *p;
   rgb_group *is;
-  data = xcalloc( i->ysize, (i->xsize+7)/8 );
+  size_t rowsize = ((size_t)i->xsize + 7) / 8;
+  data = xcalloc( i->ysize, rowsize );
   is = i->img;
   for( y = 0; y<i->ysize; y++ )
   {
-    p = data + (i->xsize+7)/8*y;
+    p = data + rowsize*y;
     for( x = 0; x<i->xsize; x++ )
     {
       if( is->r || is->g || is->b )
@@ -387,7 +388,7 @@ static void push_wap_type0_image_data( struct image *i )
     }
   }
   push_string( make_shared_binary_string( (char *)data,
-					  i->ysize * (i->xsize+7)/8 ) );
+                                          i->ysize * rowsize ) );
   free(data);
 }
 
