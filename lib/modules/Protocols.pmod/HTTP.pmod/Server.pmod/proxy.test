@@ -1,0 +1,285 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+// Protocols.HTTP.Server.Proxy: Which hosts and addresses it connects
+// to, and what it sends. All requests are made at the same time, to a
+// server on the loopback interface.
+
+constant TIMEOUT = 5;
+
+int good, bad, running;
+Stdio.Port upstream;
+int upstream_port;
+
+void check(string name, mixed got, mixed expected)
+{
+  if (equal(got, expected))
+    good++;
+  else {
+    bad++;
+    werror("\n%s: Got %O, expected %O.\n", name, got, expected);
+  }
+}
+
+// Proxy with the default address check.
+class Proxy
+{
+  inherit Protocols.HTTP.Server.Proxy;
+
+  // Don't open a port.
+  protected void create(string|array(string)|function|zero allowed)
+  {
+    this::allowed = allowed;
+  }
+
+  bool test_url(string url)
+  {
+    return is_allowed_url(Standards.URI(url));
+  }
+}
+
+// Proxy that is allowed to connect to the test server.
+class OpenProxy
+{
+  inherit Proxy;
+  array(string) checked = ({});
+  bool is_allowed_ip(string ip)
+  {
+    checked += ({ ip });
+    return ip == "127.0.0.1" || ::is_allowed_ip(ip);
+  }
+}
+
+// Proxy that doesn't connect to anything.
+class ClosedProxy
+{
+  inherit OpenProxy;
+  bool is_allowed_ip(string ip) { ::is_allowed_ip(ip); return false; }
+}
+
+// The server that the proxy connects to.
+void upstream_accept()
+{
+  while (Stdio.File fd = upstream->accept())
+    Protocols.HTTP.Server.Request()->attach_fd(fd, 0, upstream_request);
+}
+
+void upstream_request(Protocols.HTTP.Server.Request r)
+{
+  mapping headers = r->request_headers;
+  r->response_and_finish(([
+    "type": "application/json",
+    "data": Standards.JSON.encode(([ "method": r->request_type,
+                                     "query": r->full_query,
+                                     "headers": headers,
+                                     "body": r->body_raw ])),
+  ]));
+}
+
+// Sends a request to the proxy and calls cb with the status code and
+// the body of the response.
+class Case
+{
+  string name;
+  function(int, string:void) cb;
+  string received = "";
+  Stdio.File client = Stdio.File();
+
+  protected void create(string name, object proxy, string request,
+                        function(int, string:void) cb)
+  {
+    this::name = name;
+    this::cb = cb;
+    running++;
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(got_data, 0, done);
+    call_out(done, TIMEOUT);
+    Protocols.HTTP.Server.Request()->attach_fd(server, 0, proxy->Proxify);
+    client->write(request);
+  }
+
+  void got_data(mixed id, string s) { received += s; }
+
+  void done()
+  {
+    remove_call_out(done);
+    client->set_blocking();
+    client->close();
+    array v = _Roxen.HeaderParser()->feed(received);
+    if (v)
+      cb((int)(v[1]/" ")[1], v[0]);
+    else
+      check(name, received, "a response");
+    if (!--running) {
+      Tools.Testsuite.report_result(good, bad);
+      exit(0);
+    }
+  }
+}
+
+void test_status(string name, object proxy, string request, int status)
+{
+  Case(name, proxy, request) {
+    check(name, __ARGS__[0], status);
+  };
+}
+
+string GET(string url, string|void headers)
+{
+  return "GET " + url + " HTTP/1.0\r\n" + (headers || "") + "\r\n";
+}
+
+int main()
+{
+  Tools.Testsuite.log_status("Test Protocols.HTTP.Server.Proxy");
+
+  // --- Host names.
+
+  foreach (({ ({ "*", "http://any.example/", 1 }),
+              ({ "a.example", "http://a.example/", 1 }),
+              ({ "a.example", "http://a.example:81/", 1 }),
+              ({ "a.example", "http://b.example/", 0 }),
+              ({ "a.example", "http://a.example.evil/", 0 }),
+              ({ "a.example", "http://a.example@evil/", 0 }),
+              ({ "*.example", "http://a.example/", 1 }),
+              ({ "*.example", "http://example/", 0 }),
+              ({ ({ "a", "*.b" }), "http://a/", 1 }),
+              ({ ({ "a", "*.b" }), "http://x.b/", 1 }),
+              ({ ({ "a", "*.b" }), "http://c/", 0 }),
+              ({ ({ }), "http://a/", 0 }),
+              ({ lambda(Standards.URI u) { return u->port == 80; },
+                 "http://a/", 1 }),
+              ({ lambda(Standards.URI u) { return u->port == 80; },
+                 "http://a:22/", 0 }),
+           }), [mixed allowed, string url, int expected])
+    check(sprintf("%O, %s", allowed, url),
+          Proxy(allowed)->test_url(url), expected);
+
+  // The port used to be the first argument. NB: This is a compile time
+  // error unless the type is hidden.
+  mixed untyped = Protocols.HTTP.Server.Proxy;
+  check("Old arguments", !!catch { untyped(8080); }, 1);
+  check("allowed not set", Proxy(0)->test_url("http://a/"), 0);
+
+  // --- Addresses.
+
+  Proxy proxy = Proxy("*");
+  foreach (({ "0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1",
+              "127.255.0.1", "169.254.169.254", "172.16.0.1",
+              "172.31.255.255", "192.168.1.1", "224.0.0.1",
+              "255.255.255.255", "::", "::1", "::ffff:127.0.0.1",
+              "::ffff:10.0.0.1", "::127.0.0.1", "64:ff9b::10.0.0.1",
+              "64:ff9b::7f00:1", "2002:7f00:1::", "2001::1", "fc00::1",
+              "fd12:3456::1", "fe80::1", "febf::1", "ff02::1",
+              "127.1", "2130706433", "fe80::1%eth0", "foo", "",
+           }), string ip)
+    check("Internal " + ip, proxy->is_allowed_ip(ip), false);
+
+  foreach (({ "8.8.8.8", "1.1.1.1", "9.255.255.255", "11.0.0.0",
+              "100.63.255.255", "100.128.0.0", "126.0.0.1", "128.0.0.1",
+              "169.253.0.1", "172.15.255.255", "172.32.0.0",
+              "192.167.0.1", "192.169.0.1", "223.255.255.255",
+              "2606:4700::1111", "2a00:1450::1", "::ffff:8.8.8.8",
+              "64:ff9b::8.8.8.8",
+           }), string ip)
+    check("Public " + ip, proxy->is_allowed_ip(ip), true);
+
+  // --- Requests.
+
+  upstream = Stdio.Port();
+  if (!upstream->bind(0, upstream_accept, "127.0.0.1"))
+    error("Failed to bind a port.\n");
+  upstream_port = (int)(upstream->query_address()/" ")[1];
+  string addr = "127.0.0.1:" + upstream_port;
+  string port = ":" + upstream_port;
+
+  // Internal addresses are blocked, however they are written. Names
+  // are checked after they have been resolved.
+  foreach (({ "127.0.0.1", "127.1", "2130706433", "0.0.0.0",
+              "[::1]", "[::ffff:127.0.0.1]", "169.254.169.254",
+              "localhost" }), string host)
+    test_status("Blocked " + host, Proxy("*"),
+                GET("http://" + host + port + "/"), 403);
+
+  test_status("Not allowed", OpenProxy("a.example"),
+              GET("http://" + addr + "/"), 403);
+  test_status("Not allowed, transparent", OpenProxy("a.example"),
+              GET("/", "Host: " + addr + "\r\n"), 403);
+  test_status("Host doesn't override the URL", OpenProxy("a.example"),
+              GET("http://" + addr + "/", "Host: a.example\r\n"), 403);
+  test_status("NUL in host", OpenProxy("*.example"),
+              GET("http://" + addr + "\0.example/"), 400);
+
+  // The address that is checked is the one that is used.
+  OpenProxy open = OpenProxy("127.0.0.1*");
+  Case("Trailing dot", open, GET("http://127.0.0.1." + port + "/")) {
+    check("Trailing dot", __ARGS__[0], 200);
+    check("Checked address", open->checked, ({ "127.0.0.1" }));
+  };
+
+  // Some address parsers would take this as an octal number, i.e. as
+  // 127.0.0.1, so it must be normalized.
+  ClosedProxy closed = ClosedProxy("*");
+  Case("Octal address", closed, GET("http://0177.0.0.1/")) {
+    check("Octal address", __ARGS__[0], 403);
+    check("Normalized address", closed->checked, ({ "177.0.0.1" }));
+  };
+
+  test_status("No host", ClosedProxy("*"), GET("/"), 500);
+  ClosedProxy recursing = ClosedProxy("*");
+  test_status("Recursion", recursing,
+              GET("http://" + addr + "/", recursing->ourvia + "\r\n"), 500);
+
+  void test_forward(string name, string request, mapping expected)
+  {
+    Case(name, OpenProxy("127.0.0.1"), request) {
+      [int status, string body] = __ARGS__;
+      check(name, status, 200);
+      if (status != 200) return;
+      mapping got = Standards.JSON.decode(body);
+      check(name + ", via", has_value(got->headers->via || "",
+                                      "HTTP Proxy"), 1);
+      m_delete(got->headers, "via");
+      check(name, got, expected);
+    };
+  };
+
+  test_forward("GET", GET("http://" + addr + "/a/b?c=d", "X-Foo: bar\r\n"),
+               ([ "method": "GET", "query": "/a/b?c=d", "body": "",
+                  "headers": ([ "host": addr, "x-foo": "bar" ]) ]));
+  test_forward("Transparent", GET("/a?b", "Host: " + addr + "\r\n"),
+               ([ "method": "GET", "query": "/a?b", "body": "",
+                  "headers": ([ "host": addr ]) ]));
+
+  // The server must get the host that was checked, and only that.
+  foreach (({ "Host: internal\r\n", "hOST: internal\r\n",
+              "X: y\nHost: internal\r\n",
+              "Host: internal\r\nHost: other\r\n" }); int i; string h) {
+    mapping headers = ([ "host": addr ]);
+    if (has_prefix(h, "X")) headers->x = "y";
+    test_forward("Replaced host " + i, GET("http://" + addr + "/", h),
+                 ([ "method": "GET", "query": "/", "body": "",
+                    "headers": headers ]));
+  }
+
+  // Headers for the proxy itself are not forwarded.
+  test_forward("Connection headers",
+               GET("http://" + addr + "/",
+                   "Connection: keep-alive\r\nProxy-Connection: x\r\n"
+                   "Proxy-Authorization: secret\r\nX-A: 1\r\nX-A: 2\r\n"),
+               ([ "method": "GET", "query": "/", "body": "",
+                  "headers": ([ "host": addr, "x-a": ({ "1", "2" }) ]) ]));
+
+  test_forward("POST", "POST http://" + addr + "/ HTTP/1.0\r\n"
+               "Content-Length: 11\r\n\r\nfoo\r\n\r\nbar!",
+               ([ "method": "POST", "query": "/", "body": "foo\r\n\r\nbar!",
+                  "headers": ([ "host": addr,
+                                "content-length": "11" ]) ]));
+  test_forward("Chunked POST", "POST http://" + addr + "/ HTTP/1.1\r\n"
+               "Transfer-Encoding: chunked\r\n\r\n"
+               "3\r\nfoo\r\n3\r\nbar\r\n0\r\n\r\n",
+               ([ "method": "POST", "query": "/", "body": "foobar",
+                  "headers": ([ "host": addr,
+                                "content-length": "6" ]) ]));
+
+  return -1;
+}

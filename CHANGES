@@ -249,6 +249,18 @@ o strptime()
   - The return type now includes zero, which is returned on failure. This
     may cause new warnings with strict types.
 
+o Protocols.HTTP.Server.Proxy()
+
+  - The first argument is now the hosts that clients may connect to, as
+    one or more glob patterns or a function. Use "*" to allow all hosts.
+
+  - Connections to addresses that aren't globally reachable, e.g. loopback
+    and private networks, are blocked. Overload the new function
+    is_allowed_ip() to change this.
+
+  - Pike 9.0 compatibility mode retains the old arguments and has no
+    restrictions.
+
 
 New modules and functions
 -------------------------
