@@ -45,7 +45,9 @@ string(7bit) encode_jws(Crypto.Sign.State|Crypto.MAC.State sign,
 //!   A JWS as eg returned by @[encode_jws()].
 //!
 //! @returns
-//!   Returns @expr{0@} (zero) on validation failure.
+//!   Returns @expr{0@} (zero) on validation failure. This includes a
+//!   JWS whose header has a @expr{"crit"@} parameter, as no
+//!   critical header extensions are supported (@rfc{7515:4.1.11@}).
 //!
 //!   Returns an array with two elements on success:
 //!   @array
