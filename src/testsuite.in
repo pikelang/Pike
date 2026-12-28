@@ -4193,6 +4193,33 @@ test_any([[
   return err[1][-1][1];
 ]],3);
 
+// The arguments in backtraces from generators.
+test_any([[
+  __generator__ int gen(int a, string b, mixed ... c) {
+    int d = 4711;
+    foreach (({ backtrace()[-1], backtrace(1)[-1] }), object f)
+      if (sizeof(f) != 5 || f[3] != 17 || f[4] != "x") return 1;
+    continue return 2;
+    foreach (({ backtrace()[-1], backtrace(1)[-1] }), object f)
+      if (sizeof(f) != 5 || f[3] != 17 || f[4] != "x") return 3;
+    return d;
+  };
+  // Leave frames with other numbers of arguments to be reused.
+  int foo(int a, int b, int c, int d, int e, int f, int g) {
+    return a ? foo(a - 1, b, c, d, e, f, g) + 1 : 0;
+  };
+  for (int i = 0; i < 10; i++) {
+    foo(i, 1, 2, 3, 4, 5, 6);
+    function(void|mixed, void|function:int) f = gen(17, "x", "y", "z");
+    foo(i, 1, 2, 3, 4, 5, 6);
+    int res = f();
+    if (res != 2) return res;
+    foo(i, 1, 2, 3, 4, 5, 6);
+    if ((res = f()) != 4711) return res;
+  }
+  return 0;
+]], 0)
+
 // Bug 2660
 test_any([[
   int foo(mixed a, mixed ... b) {

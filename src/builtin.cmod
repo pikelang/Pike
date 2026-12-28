@@ -4249,11 +4249,12 @@ void low_backtrace(struct Pike_interpreter_struct *i, int flags)
        * num_args	Args except MANY.	Same as args.
        * num_locals	Sval stack frame size.	Not used.
        */
-      INT32 numargs = f->num_args;
+      INT32 numargs;
       INT32 varargs = 0;
+      ptrdiff_t max_args;       /* Number of valid svalues in f->locals. */
 
       if (!(f->flags & PIKE_FRAME_MALLOCED_LOCALS)) {
-	numargs = MINIMUM(numargs, stack_top - f->locals);
+        max_args = stack_top - f->locals;
 
 	if(of && of->locals && !(of->flags & PIKE_FRAME_MALLOCED_LOCALS)) {
 	  /* f->num_args can be too large, so this is necessary for some
@@ -4265,13 +4266,13 @@ void low_backtrace(struct Pike_interpreter_struct *i, int flags)
            * It may also be due to some C-funs popping their arguments early
            * (like eg file_read() did previously). /grubba
 	   * */
-	  numargs = (INT32)MINIMUM(numargs, of->locals - f->locals);
+          max_args = MINIMUM(max_args, of->locals - f->locals);
 	}
-
-	numargs = MAXIMUM(numargs, 0);
       } else {
-	numargs = MINIMUM(numargs, f->locals[-1].u.array->size);
+        max_args = f->locals[-1].u.array->size;
       }
+      numargs = (INT32)MINIMUM(f->num_args, max_args);
+      numargs = MAXIMUM(numargs, 0);
 
       /* Handle varargs...
        *
@@ -4284,6 +4285,7 @@ void low_backtrace(struct Pike_interpreter_struct *i, int flags)
       if (function &&
           (function->identifier_flags & IDENTIFIER_VARARGS) &&
           IDENTIFIER_IS_PIKE_FUNCTION(function->identifier_flags) &&
+          (numargs < max_args) &&
 	  (TYPEOF(f->locals[numargs]) == T_ARRAY)) {
 	varargs = f->locals[numargs].u.array->size;
       }
