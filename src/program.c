@@ -3939,7 +3939,7 @@ PMOD_EXPORT void low_start_new_program(struct program *p,
 
   c->compilation_depth++;
 
-  SET_SVAL_TYPE(tmp, T_PROGRAM);
+  SET_SVAL_TYPE_SUBTYPE(tmp, T_PROGRAM, 0);
   if(!p)
   {
     p = low_allocate_program(0);

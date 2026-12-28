@@ -2383,7 +2383,11 @@ PMOD_EXPORT void *debug_realloc(void *p, size_t s, LOCATION location)
 
   if (p && (mh = find_memhdr_internal_unlocked(p, 0))) {
     base = (char *) p - DEBUG_MALLOC_PAD;
-    PIKE_MEM_RW_RANGE(base, mh->size + 2 * DEBUG_MALLOC_PAD);
+    /* Make the padding accessible for realloc(3), but leave the state
+     * of the data alone, so that uninitialized data is still detected.
+     */
+    PIKE_MEM_WO_RANGE(base, DEBUG_MALLOC_PAD);
+    PIKE_MEM_WO_RANGE((char *) p + mh->size, DEBUG_MALLOC_PAD);
   }
   else
     base = p;

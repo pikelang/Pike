@@ -2459,6 +2459,7 @@ struct pike_frame *alloc_pike_frame(void)
     PIKE_MEM_WO_RANGE(&res->next, sizeof(void*));
 #ifdef PIKE_DEBUG
     memset(res, 0xa5, sizeof(struct pike_frame));
+    PIKE_MEM_WO(*res);
 #endif
     res->refs=0;
     add_ref(res);	/* For DMALLOC... */
