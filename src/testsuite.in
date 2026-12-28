@@ -12221,6 +12221,37 @@ dnl There is a default rule for casting objects to mapping.
 test_equal([[(mapping)class { protected mixed cast() { return UNDEFINED; } }();]], ([]))
 test_eval_error([[(mapping)class { protected mixed cast() { error("Cast\n"); } }();]])
 
+// __cast()
+test_eq(__cast(17, "string"), "17")
+test_eq(__cast("17", typeof(0)), 17)
+test_equal(__cast(({ 1, 2 }), "multiset"), (< 1, 2 >))
+test_eval_error(__cast(17, 17))
+test_any([[
+  // Nested casts of different values aren't recursion.
+  class Wrapper(mixed val) {
+    protected mixed cast(string type) { return __cast(val, type); }
+  };
+  mixed val = "x";
+  for (int i = 0; i < 10; i++) {
+    val = Wrapper(val);
+    if (__cast(val, "string") != "x") return i;
+  }
+  return -1;
+]], -1)
+test_any_equal([[
+  // Recursive casts of the same value to the same type return UNDEFINED.
+  class Recursive {
+    int calls;
+    protected mixed cast(string type) {
+      if (++calls > 5) return "too deep";
+      mixed res = __cast(this, type);
+      return undefinedp(res) ? "undefined" : res;
+    }
+  };
+  Recursive o = Recursive();
+  return ({ __cast(o, "string"), o->calls });
+]], ({ "undefined", 1 }))
+
 test_any([[
   // Cast to subtyped object.
   class A(int val) {

@@ -921,7 +921,7 @@ static void f___cast(INT32 args)
     SIMPLE_WRONG_NUM_ARGS_ERROR("__cast", 2);
   }
 
-  if (BEGIN_CYCLIC(Pike_sp[-1].u.refs, Pike_sp[2].u.refs)) {
+  if (BEGIN_CYCLIC(Pike_sp[-1].u.refs, Pike_sp[-2].u.refs)) {
     END_CYCLIC();
     pop_n_elems(args);
     push_undefined();
