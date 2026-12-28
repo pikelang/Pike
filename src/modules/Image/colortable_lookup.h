@@ -573,6 +573,10 @@ int NCTLU_EXECUTE_FUNCTION(struct neo_colortable *nct,
 
    if (nct->type==NCT_NONE) return 0;
 
+   /* The lookup functions need at least one color to choose from. */
+   if (image_colortable_size(nct)<1)
+      Pike_error("There are no colors in the colortable.\n");
+
    image_colortable_initiate_dither(nct,&dith,rowlen);
    (NCTLU_SELECT_FUNCTION(nct))(s,d,len,nct,&dith,rowlen);
    image_colortable_free_dither(&dith);

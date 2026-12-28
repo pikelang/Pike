@@ -351,7 +351,8 @@ static void push_vertical_body(unsigned char *src, ptrdiff_t len,
 
   memset(str->str, 0, linelen*h);
 
-  for(p=0; p<eplanes && len>=10 && !memcmp(src, "VDAT", 4); p++) {
+  /* NB: Nothing fits in the result if there are no lines. */
+  for(p=0; h>0 && p<eplanes && len>=10 && !memcmp(src, "VDAT", 4); p++) {
     ptrdiff_t clen = GET32(src+4), cend, cmd, data;
     int x = 0, y = 0;
 
@@ -1077,7 +1078,7 @@ static struct pike_string *make_body(struct BMHD *bmhd,
 {
   unsigned int x, y;
   int rbyt = ((bmhd->w+15)&~15)>>3;
-  int eplanes = (bmhd->masking == mskHasMask? bmhd->nPlanes+1:bmhd->nPlanes);
+  int eplanes = alpha? bmhd->nPlanes+1 : bmhd->nPlanes;
   unsigned char *line = xcalloc(rbyt, eplanes);
   INT32 *cptr, *cline = alloca((rbyt<<3)*sizeof(INT32));
   rgb_group *src = img->img;
@@ -1106,7 +1107,7 @@ static struct pike_string *make_body(struct BMHD *bmhd,
       }
     }
     chunky2planar(cline, bmhd->w, line, rbyt, bmhd->nPlanes);
-    if(bmhd->masking == mskHasMask) {
+    if(asrc) {
       unsigned char *mask = line + bmhd->nPlanes*rbyt;
       memset(mask, 0, rbyt);
       for(x=0; x<bmhd->w; x++, asrc++)
@@ -1167,6 +1168,8 @@ static void image_ilbm_encode(INT32 args)
 
   if(ct) {
     ptrdiff_t sz = image_colortable_size(ct);
+    if(sz < 1)
+      Pike_error("There are no colors in the colortable.\n");
     for(bpp=1; (1<<bpp)<sz; bpp++);
   } else
     bpp = 24;

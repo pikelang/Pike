@@ -441,6 +441,7 @@ static struct property read_property( struct buffer * data )
 {
   struct property res;
   res.type = read_uint( data );
+  res.data = *data;
   if(res.type == PROP_COLORMAP)
   {
     unsigned int foo;
@@ -450,11 +451,9 @@ static struct property read_property( struct buffer * data )
       Pike_error("Too many colors in the palette.\n");
     res.data.len = foo*3;
     res.data.str = (unsigned char *)read_data( data,foo*3 );
-    res.data.s   = data->s;
   } else {
     res.data.len = read_uint( data );
     res.data.str = (unsigned char *)read_data( data,res.data.len );
-    res.data.s   = data->s;
   }
   res.next = NULL;
   return res;

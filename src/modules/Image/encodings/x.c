@@ -972,7 +972,7 @@ static void image_x_decode_truecolor(INT32 args)
       d = img->img;
       /* NB: The image isn't cleared when created, and there may be too
        * little data. */
-      if (d) memset(d, 0, (size_t)width * height * sizeof(rgb_group));
+      memset(d, 0, (size_t)width * height * sizeof(rgb_group));
       row_bytes = image_x_row_bytes(width, bpp, alignbits);
 
       if (width && height && len < (size_t)Bpp)
@@ -1121,6 +1121,8 @@ void image_x_decode_pseudocolor(INT32 args)
    if (nct->type!=NCT_FLAT)
       /* fix me some other day */
       Pike_error("Image.X.decode_pseudocolor: argument 7, colortable, needs to be a flat colortable\n");
+   if (nct->u.flat.numentries<1)
+      Pike_error("Image.X.decode_pseudocolor: no colors in the colortable\n");
 
    ps=sp[-args].u.string;
    s=(unsigned char*)ps->str;
@@ -1150,7 +1152,7 @@ void image_x_decode_pseudocolor(INT32 args)
       d = img->img;
       /* NB: The image isn't cleared when created, and there may be too
        * little data. */
-      if (d) memset(d, 0, (size_t)width * height * sizeof(rgb_group));
+      memset(d, 0, (size_t)width * height * sizeof(rgb_group));
       row_bytes = image_x_row_bytes(width, bpp, alignbits);
 
       for (y = 0; y < height; y++)

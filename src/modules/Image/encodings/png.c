@@ -1748,6 +1748,9 @@ static void image_png_encode(INT32 args)
 	 PIKE_ERROR("encode", "Palette size to large; "
 		    "PNG doesn't support bigger palettes then 256 colors.\n",
 		    sp, args);
+      if (sz<1)
+         PIKE_ERROR("encode", "There are no colors in the palette.\n",
+                    sp, args);
       if (sz>16) bpp=8;
       else if (sz>4) bpp=4;
       else if (sz>2) bpp=2;
