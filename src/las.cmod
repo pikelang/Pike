@@ -3821,6 +3821,30 @@ static int aggregate_string_constants(node *args)
   return 1;
 }
 
+/* Check for strings where the character type is a union with a range that
+ * includes zero, eg string(0..127 | zero) or string(0..98 | 127). A separate
+ * zero is redundant in these, and the ordinary checker may both remove it
+ * and add it.
+ */
+static int has_ambiguous_string_zero(struct pike_type *t)
+{
+  for (; t && t->type == T_OR; t = t->cdr) {
+    if (has_ambiguous_string_zero(t->car)) return 1;
+  }
+  if (t && t->type == PIKE_T_ATTRIBUTE) t = t->cdr;
+  if (!t || t->type != T_STRING) return 0;
+
+  t = t->cdr;
+  if (!t || t->type != T_OR) return 0;
+  while (t) {
+    struct pike_type *item = t->type == T_OR ? t->car : t;
+    if (item->type == T_INT &&
+        CAR_TO_INT(item) <= 0 && CDR_TO_INT(item) >= 0) return 1;
+    t = t->type == T_OR ? t->cdr : NULL;
+  }
+  return 0;
+}
+
 /* Bypassing the call checker must not suppress overridden attribute
  * handlers, even for the built-in utf8 attribute on string literals.
  */
@@ -3849,7 +3873,8 @@ static struct pike_type *string_aggregate_type(node *n)
       CAR(n)->u.sval.u.efun->function != debug_f_aggregate ||
       CAR(n)->type != CAR(n)->u.sval.u.efun->type ||
       !default_type_attribute_handlers() ||
-      !aggregate_string_constants(CDR(n)))
+      !aggregate_string_constants(CDR(n)) ||
+      has_ambiguous_string_zero(CDR(n)->type))
     return NULL;
 
   type_stack_mark();
