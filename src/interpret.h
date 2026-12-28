@@ -231,11 +231,7 @@ PMOD_EXPORT extern void check_c_stack_margin(void);
 #define STACK_LEVEL_CHECK(depth)
 #endif /* PIKE_DEBUG */
 
-#ifdef __CHECKER__
-#define SET_SVAL_TYPE_CHECKER(S,T) SET_SVAL_TYPE_SUBTYPE(S,T,0)
-#else
 #define SET_SVAL_TYPE_CHECKER(S,T) SET_SVAL_TYPE_DC(S,T)
-#endif
 
 #define steal_stack() do {                              \
     Pike_sp--;                                          \

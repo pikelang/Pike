@@ -727,9 +727,6 @@ PMOD_EXPORT struct pike_string *debug_begin_wide_shared_string(size_t len, enum 
   /* we mark the string as static here, to avoid double free if the
    * allocations fail
    */
-#ifdef __CHECKER__
-  memset(t, 0, sizeof(struct pike_string));
-#endif
 #ifdef PIKE_DEBUG
   gc_fast_init_marker(t);
 #endif
@@ -1081,9 +1078,6 @@ static struct pike_string *begin_combined_binary_string(size_t len)
       DO_SIZE_T_ADD_OVERFLOW(COMBINED_STRING_HEADER_SIZE, bytes, &total))
     Pike_error("String is too large.\n");
   s = xalloc(total);
-#ifdef __CHECKER__
-  memset(s, 0, sizeof(struct pike_string));
-#endif
 #ifdef PIKE_DEBUG
   gc_fast_init_marker(s);
 #endif

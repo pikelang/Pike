@@ -577,9 +577,6 @@ static int low_yylex(struct lex *lex, YYSTYPE *yylval)
   size_t len;
   char *buf;
 
-#ifdef __CHECKER__
-  memset(yylval,0,sizeof(YYSTYPE));
-#endif
 #ifdef MALLOC_DEBUG
   check_sfltable();
 #endif

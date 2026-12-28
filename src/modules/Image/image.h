@@ -108,15 +108,9 @@ static inline INT32 PIKE_UNUSED_ATTRIBUTE FLOAT_TO_COLORL(double X)
   return (INT32)tmp;
 }
 
-#ifdef USE_VALGRIND
-/* Workaround for valgrind false alarms: gcc (4.2.3) can generate code
- * that reads a full native integer from memory when we retrieve an
- * rgb_group. This makes valgrind complain if it's done past the end
- * of an alloc'ed block, so pad some extra. */
-#define RGB_VEC_PAD (SIZEOF_CHAR_P - sizeof (rgb_group))
-#else
+/* Extra bytes to allocate for a vector of rgb_group, so that the size
+ * isn't zero for empty images. */
 #define RGB_VEC_PAD 1
-#endif
 
 #define FS_SCALE 1024
 

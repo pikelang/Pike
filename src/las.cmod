@@ -675,10 +675,6 @@ static node *debug_mkemptynode(enum Pike_opcodes token, int token_flags)
 
   dmalloc_register(res, sizeof(struct node_s), DMALLOC_LOCATION());
 
-#ifdef __CHECKER__
-  memset(res, 0, sizeof(node));
-#endif /* __CHECKER__ */
-
   res->refs = 0;
   add_ref(res);	/* For DMALLOC... */
   res->token = token;
@@ -1469,9 +1465,6 @@ node *debug_mkopernode(char *oper_id, node *arg1, node *arg2)
 node *debug_mkversionnode(int major, int minor)
 {
   node *res = mkemptynode(F_VERSION, TOKEN_FLAG_IS_LEAF);
-#ifdef __CHECKER__
-  _CDR(res) = 0;
-#endif
   res->u.integer.a = major;
   res->u.integer.b = minor;
   return res;
@@ -1497,9 +1490,6 @@ node *internal_mklocalnode(struct compiler_frame *f, int var)
   res = mkemptynode(F_LOCAL_INDIRECT, TOKEN_FLAG_IS_LEAF);
   res->node_info = OPT_NOT_CONST;
   res->tree_info = res->node_info;
-#ifdef __CHECKER__
-  _CDR(res) = 0;
-#endif
   res->u.integer.a = var;
   res->u.integer.b = 0;
 
@@ -1576,9 +1566,6 @@ node *debug_mklocalnode(int var, int depth)
   res = mkemptynode(F_LOCAL, TOKEN_FLAG_IS_LEAF);
   res->node_info = def->node_info;
   res->tree_info = def->tree_info;
-#ifdef __CHECKER__
-  _CDR(res) = 0;
-#endif
   res->u.integer.a = def->u.integer.a;
   res->u.integer.b = depth;
   copy_pike_type(res->type, def->type);
@@ -1611,9 +1598,6 @@ node *debug_mktrampolinenode(int i, struct compiler_frame *frame)
   }
   res->tree_info=res->node_info;
 
-#ifdef __CHECKER__
-  _CDR(res) = 0;
-#endif
   res->u.trampoline.ident=i;
   res->u.trampoline.frame=frame;
 
@@ -1698,9 +1682,6 @@ node *debug_mkexternalnode(struct program *parent_prog, int i)
   }
   res->tree_info = res->node_info;
 
-#ifdef __CHECKER__
-  _CDR(res) = 0;
-#endif
   res->u.integer.a = parent_prog->id;
   res->u.integer.b = i;
 
@@ -1744,9 +1725,6 @@ node *debug_mkthisnode(struct program *parent_prog, int inherit_num)
   res->type = pop_unfinished_type();
   res->tree_info = res->node_info = OPT_NOT_CONST;
 
-#ifdef __CHECKER__
-  _CDR(res) = 0;
-#endif
   res->u.integer.a = parent_prog->id;
   res->u.integer.b = inherit_num;
 

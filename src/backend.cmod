@@ -3068,9 +3068,6 @@ int POLL_DEVICE_SET_EVENTS(struct Backend_struct *UNUSED(me),
 
   if (events) {
     struct epoll_event ev;
-#ifdef __CHECKER__
-    memset(&ev, 0, sizeof(ev));
-#endif
     ev.events = events;
     ev.data.fd = fd;
 
