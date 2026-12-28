@@ -3066,6 +3066,8 @@ static INT32 decode_portable_bytecode(struct decode_data *data, INT32 string_no)
   struct pike_string *current_file=NULL;
   INT_TYPE current_line = 0;
   int e;
+  int generator_local = -1;
+  INT32 entry_point;
   ONERROR err;
 
   debug_malloc_touch(p);
@@ -3125,6 +3127,10 @@ static INT32 decode_portable_bytecode(struct decode_data *data, INT32 string_no)
     for (e = 0; e < bytecode->len; e += 3) {	\
       X(STR)					\
       {						\
+        if (STR(bytecode)[e] == F_RESTORE_STACK_FROM_LOCAL) {   \
+          /* Only used at the start of generators. */           \
+          generator_local = STR(bytecode)[e+1] - 1;             \
+        }                                                       \
 	insert_opcode2(STR(bytecode)[e],	\
 		       STR(bytecode)[e+1],	\
 		       STR(bytecode)[e+2],	\
@@ -3160,7 +3166,14 @@ static INT32 decode_portable_bytecode(struct decode_data *data, INT32 string_no)
 #undef EMIT_BYTECODE2
   }
   UNSET_ONERROR(err);
-  return assemble(1);
+
+  /* NB: The code generators need to know whether this is a generator,
+   *     as F_MARK_AT is relative to the saved stack pointer in those.
+   */
+  Pike_compiler->compiler_frame->generator_local = generator_local;
+  entry_point = assemble(1);
+  Pike_compiler->compiler_frame->generator_local = -1;
+  return entry_point;
 }
 
 static void low_do_decode (struct decode_data *data);

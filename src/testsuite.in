@@ -4249,6 +4249,87 @@ test_any_equal([[
        @({ ({ 5, 6, 7 }) }) * 2, @({ ({ 5 }) }) * 2,
        @({ ({ 8, ({ 9 }), 10 }) }) * 4 }))
 
+// Generators and async functions in programs that have been dumped.
+test_do([[
+  add_constant("generator_test_source", #"
+    int member = 40;
+
+    __generator__ int simple() { return 1; }
+
+    __generator__ int loop(int start, int end) {
+      for (int i = start; i < end; i++) continue return i;
+      return -1;
+    }
+
+    // State on the stack during continue return.
+    __generator__ int|string nested(array|mapping a, mixed ... rest) {
+      foreach (a; mixed ind; mixed val) {
+        foreach (rest; int i; mixed r) {
+          continue return sprintf(\"%O:%O:%O\", ind, val, r);
+        }
+      }
+      return ++member;
+    }
+
+    __generator__ int|string catcher(int n) {
+      mixed err = catch {
+        continue return n;
+        catch { continue return n + 1; error(\"inner\\n\"); };
+        continue return n + 2;
+        error(\"outer\\n\");
+      };
+      continue return describe_error(err);
+      return 0;
+    }
+
+    function(:function(mixed|void, function(mixed...:void)|void:int)) closure(int x) {
+      return __generator__ lambda() {
+        while (x) continue return x--;
+        return member;
+      };
+    }
+
+    __async__ int async_add(int a, mixed ... b) {
+      foreach (b, mixed c) a += await(Concurrent.resolve(c));
+      return a;
+    }
+
+    // An ordinary function, compiled after the generators.
+    int ordinary(int a, int ... b) {
+      return a + `+(0, @b);
+    }
+
+    array run() {
+      array res = ({});
+      void collect(function f) {
+        mixed val;
+        int cnt;
+        while (!undefinedp(val = f(cnt++))) res += ({ val });
+      };
+      collect(simple());
+      collect(loop(3, 6));
+      collect(nested(({ \"a\", 2 }), 17, \"x\"));
+      collect(catcher(5));
+      collect(closure(3)());
+      Concurrent.Future fut = async_add(1, 2, 3);
+      return res + ({ fut->get(), ordinary(1, 2, 3) });
+    }
+  ");
+]])
+test_any_equal([[
+  return compile_string(all_constants()->generator_test_source)()->run();
+]], ({ 1, 3, 4, 5, -1, "0:\"a\":17", "0:\"a\":\"x\"", "1:2:17", "1:2:\"x\"", 41,
+       5, 6, 7, "outer\n", 0, 3, 2, 1, 41, 6, 6 }))
+test_any_equal([[
+  program p = compile_string(all_constants()->generator_test_source);
+  string dump = encode_value(p, master()->Encoder(p));
+  program p2 = decode_value(dump, master()->Decoder());
+  if (p2 == p) return "Not decoded.";
+  return p2()->run();
+]], ({ 1, 3, 4, 5, -1, "0:\"a\":17", "0:\"a\":\"x\"", "1:2:17", "1:2:\"x\"", 41,
+       5, 6, 7, "outer\n", 0, 3, 2, 1, 41, 6, 6 }))
+test_do([[ add_constant("generator_test_source"); ]])
+
 // Bug 2660
 test_any([[
   int foo(mixed a, mixed ... b) {
