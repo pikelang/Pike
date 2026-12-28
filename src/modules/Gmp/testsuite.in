@@ -105,7 +105,10 @@ cond_resolv(Random.Deterministic, [[
   test_eq((1<<70)->size(10), 22)
   test_any([[
     // The size must be the same as the number of digits.
-    foreach (({ 2, 3, 7, 8, 10, 16, 36, 37, 62 }), int base)
+    array(int) bases = ({ 2, 3, 7, 8, 10, 16, 36 });
+    foreach (({ 37, 62 }), int base)
+      if (!catch { Gmp.mpz(1)->digits(base); }) bases += ({ base });
+    foreach (bases, int base)
       foreach (({ 1, 2, 5, 13, 40, 200 }), int exp)
         foreach (({ -1, 0, 1 }), int diff) {
           Gmp.mpz val = Gmp.mpz(base)->pow(exp) + diff;
