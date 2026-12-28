@@ -1119,7 +1119,21 @@ static void mpzmod_size(INT32 args)
        * two. For other bases the result may be one too large. */
       mpz_t limit;
       mpz_init(limit);
-      mpz_ui_pow_ui(limit, base, size - 1);
+      if (size - 1 <= ULONG_MAX)
+        mpz_ui_pow_ui(limit, base, (unsigned long)(size - 1));
+      else
+      {
+        size_t exponent = size - 1;
+        mpz_t power;
+        mpz_set_ui(limit, 1);
+        mpz_init_set_ui(power, base);
+        do {
+          if (exponent & 1) mpz_mul(limit, limit, power);
+          exponent >>= 1;
+          if (exponent) mpz_mul(power, power, power);
+        } while (exponent);
+        mpz_clear(power);
+      }
       if (mpz_cmpabs(THIS, limit) < 0)
         size--;
       mpz_clear(limit);

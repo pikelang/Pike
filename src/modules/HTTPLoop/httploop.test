@@ -695,6 +695,76 @@ void run_tests()
          return ({ status->hits, status->misses, status->stale,
                    status->entries, status->num_request });
        }, ({ 1, 2, 1, 1, 1 }));
+
+  // Limit request bodies before allocating space for them.
+  Server small = Server(Request, reply, 0, 0, 0, ({ 100 }));
+  foreach(({ ({ 100, "200" }), ({ 101, "413" }), ({ 2000000000, "413" }) }),
+          [int len, string code]) {
+    string head = "POST / HTTP/1.1\r\nContent-Length: " + len + "\r\n\r\n";
+    test("body of " + len, lambda() {
+        Stdio.File f = small->connect();
+        f->write(head + (len == 100 ? "x" * len : ""));
+        string res = f->read(12);
+        f->close();
+        return res[9..];
+      }, code);
+  }
+
+#if constant(HTTPAccept.HAVE_BODY_TIMEOUTS)
+  Server body_timeout = Server(Request, reply, 0, 0, 1);
+  Stdio.File stalled = body_timeout->connect();
+  stalled->write("POST / HTTP/1.1\r\nContent-Length: 2\r\n\r\nx");
+  test("body timeout", lambda() { return stalled->read(); }, "");
+  stalled->close();
+#endif
+
+  // Drop the oldest log blocks when the configured limit is reached.
+  Server full_log = Server(Request, reply, 0, 1, 0, ({ 0, 200000 }));
+  Stdio.File log_con = full_log->connect();
+  for (int i = 0; i < 3000; i++) {
+    log_con->write("GET /" + i + " HTTP/1.1\r\n\r\n");
+    log_con->read(sizeof(ok_reply));
+  }
+  for (int i = 0; i < 100 && full_log->loop->log_size() +
+         full_log->loop->log_dropped() < 3000; i++) sleep(0.05);
+  int kept = full_log->loop->log_size(), dropped = full_log->loop->log_dropped();
+  test("bounded log", lambda() {
+      return kept > 0 && dropped > 0 && kept + dropped == 3000 ||
+        ({ kept, dropped });
+    }, 1);
+  test("newest log entries", lambda() {
+      array(string) urls = full_log->loop->log_as_array()->url;
+      return sizeof(urls) == kept && urls[-1] == "/2999";
+    }, 1);
+  log_con->close();
+
+  // Concurrent and pipelined requests must each be counted once.
+  Server counted = Server(Request, lambda(object r) {
+                                     r->reply_with_cache(ok_reply, 100);
+                                   }, 100000, 0, 0);
+  counted->get(simple);
+  array(Thread.Thread) clients = ({});
+  for (int n = 0; n < 8; n++)
+    clients += ({ Thread.Thread(lambda() {
+        Stdio.File f = counted->connect();
+        for (int i = 0; i < 100; i++) {
+          f->write(simple);
+          f->read(sizeof(ok_reply));
+        }
+        for (int i = 0; i < 5; i++) {
+          f->write(simple * 4);
+          f->read(sizeof(ok_reply) * 4);
+        }
+        f->close();
+      }) });
+  clients->wait();
+  int requests = 1 + 8 * (100 + 5 * 4);
+  mapping counters = counted->loop->cache_status();
+  test("request statistics", lambda() {
+      return ({ counters->num_request, counters->sent_bytes,
+                counters->received_bytes });
+    }, ({ requests, requests * sizeof(ok_reply),
+          requests * sizeof(simple) }));
 }
 
 int main()

@@ -45,6 +45,12 @@
  *! Defined if the timeout given to @[Loop] is supported.
  */
 
+/*! @decl constant HAVE_BODY_TIMEOUTS = 1
+ *!
+ *! Defined if the timeout given to @[Loop] is also applied when reading
+ *! request bodies.
+ */
+
 /*! @class Loop
  *!
  *! A server that accepts connections on a port, and calls a callback
@@ -84,6 +90,10 @@
 
 #ifdef _REENTRANT
 #include <errno.h>
+#ifndef PTRDIFF_MAX
+/* Older MSVC headers lack the C99 limit macros. */
+#define PTRDIFF_MAX ((ptrdiff_t)(((size_t)-1) >> 1))
+#endif
 #ifdef HAVE_SYS_SOCKET_H
 #include <sys/socket.h>
 #endif
@@ -93,11 +103,27 @@
 #ifdef HAVE_ARPA_INET_H
 #include <arpa/inet.h>
 #endif
+#ifndef HAVE_AND_USE_POLL
+#undef HAVE_POLL
+#endif /* !HAVE_AND_USE_POLL */
+
+#ifdef HAVE_POLL
 #ifdef HAVE_POLL_H
 #include <poll.h>
-#elif defined(HAVE_SYS_POLL_H)
+#else /* !HAVE_POLL_H */
+#ifdef HAVE_SYS_POLL_H
 #include <sys/poll.h>
+#else  /* !HAVE_SYS_POLL_H */
+/* No <poll.h> or <sys/poll.h> */
+#undef HAVE_POLL
+#endif /* HAVE_SYS_POLL_H */
+#endif /* HAVE_POLL_H */
+
+#ifndef POLLRDBAND
+#define POLLRDBAND POLLPRI
 #endif
+
+#endif /* HAVE_POLL */
 
 #include "pike_netlib.h"
 #include "accept_and_parse.h"
@@ -425,10 +451,9 @@ static int parse(struct args *arg)
   {
     ptrdiff_t nr;
     ptrdiff_t total_len = arg->res.body_start + arg->res.content_len;
-    /* Read the rest of the request body. The timeout is for each
-     * part of it, since a large upload may legitimately take a long time.
-     * TODO: Use a mmaped file for large bodies, taking care with pipelined
-     * leftovers. */
+    /* A large upload may take a long time. Apply the timeout to each
+     * part of the body where poll() is available. TODO: Use a mmaped
+     * file for large bodies, taking care with pipelined leftovers. */
     while(arg->res.data_len < total_len)
     {
       if(arg->res.data_len == arg->res.data_capacity)
@@ -439,7 +464,7 @@ static int parse(struct args *arg)
         arg->res.data = xrealloc(arg->res.data, new_capacity);
         arg->res.data_capacity = new_capacity;
       }
-#ifdef HAVE_TIMEOUTS
+#if defined(HAVE_TIMEOUTS) && defined(HAVE_POLL)
       if(arg->timeout &&
          !wait_for_data(arg->fd, get_real_time() +
                         arg->timeout * (cpu_time_t)CPU_TIME_TICKS))
@@ -448,7 +473,7 @@ static int parse(struct args *arg)
         free_args(arg);
         return 0;
       }
-#endif /* HAVE_TIMEOUTS */
+#endif /* HAVE_TIMEOUTS && HAVE_POLL */
       do {
         nr = fd_read(arg->fd, arg->res.data+arg->res.data_len,
                      MINIMUM(total_len-arg->res.data_len,
@@ -766,14 +791,14 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
  *! @param timeout
  *!   If non-zero, the approximate number of seconds that a client has
  *!   to send the headers of a request before the connection is closed.
- *!   The connection is also closed if nothing arrives for this long
- *!   while the body of a request is read. There is no limit to the
- *!   total time for the body.
+ *!   On systems with @tt{poll()@}, the connection is also closed if nothing
+ *!   arrives for this long while the body is read. There is no limit to
+ *!   the total time for the body.
  *!
  *! @param max_body_size
  *!   The maximum size of the body of a request, in bytes. Larger
- *!   requests get a @tt{413@} reply, and the connection is closed. If
- *!   zero or left out only the limit of 2 GB applies.
+ *!   requests get a @tt{413@} reply, and the connection is closed.
+ *!   Zero or omitted disables this limit.
  *!
  *! @param max_log_size
  *!   The approximate maximum size of the log, in bytes of memory. The
@@ -1186,6 +1211,10 @@ PIKE_MODULE_INIT
   add_integer_constant("HAVE_TIMEOUTS", 1, 0);
 #endif
 
+#if defined(HAVE_TIMEOUTS) && defined(HAVE_POLL)
+  add_integer_constant("HAVE_BODY_TIMEOUTS", 1, 0);
+#endif
+
   start_new_program();
   ADD_STORAGE(struct args);
   ADD_FUNCTION("create", f_accept_with_http_parse,
@@ -1289,8 +1318,12 @@ PIKE_MODULE_EXIT
   while(log)
   {
     mt_lock( &log->log_lock ); /* This lock is _not_ unlocked again.. */
-    aap_empty_log(log);
-    log = log->next;
+    {
+      struct log *next = log->next;
+      aap_empty_log(log);
+      log->next = NULL;
+      log = next;
+    }
   }
 
   aap_first_log = NULL;

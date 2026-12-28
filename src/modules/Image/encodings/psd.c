@@ -228,7 +228,7 @@ static int psd_read_extra_block( struct buffer *src, int version,
   *key = src->str + 4;
   is_64bit = version == 2 && has_64bit_length( *key );
   psd_read_data( src, 8 );
-  if( src->len < (is_64bit? 8 : 4) )
+  if( src->len < (size_t)(is_64bit? 8 : 4) )
     return 0;
   data->len = psd_read_length( src, is_64bit );
   if( data->len > src->len )
