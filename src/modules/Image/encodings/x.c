@@ -1252,6 +1252,8 @@ void image_x_convert_xy_to_z(INT32 args)
 
    for (b = 0; b < bits; b++) {
       unsigned int y;
+      /* The bitmaps come with the most significant bitplane first. */
+      unsigned int plane = bits - b - 1;
       unsigned char *nextd = STR0(res);
       unsigned char *d = nextd;
       if (!bit_order) {
@@ -1259,8 +1261,6 @@ void image_x_convert_xy_to_z(INT32 args)
          d -= bytes_per_16pixel>>1;
          d += bytes_per_pixel;
       }
-      /* NB: The bitmaps come with the most significant bitplane first. */
-      unsigned int plane = bits - b - 1;
       if (byte_order) {
          /* MSBFirst. */
          boff = ((bits + 7)>>3) - 1 - (plane>>3);

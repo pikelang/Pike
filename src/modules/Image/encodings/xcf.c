@@ -1532,7 +1532,8 @@ static void hsl_mix( const float *hs, float light, float *d )
 
 static float lab_f( float t )
 {
-  return t > 216.0/24389? (float)cbrt( t ) : (24389.0/27*t + 16)/116;
+  return t > 216.0/24389? (float)pow( t, 1.0/3 ) :
+    (24389.0/27*t + 16)/116;
 }
 
 static float lab_finv( float t )
