@@ -364,7 +364,9 @@ static void push_vertical_body(unsigned char *src, ptrdiff_t len,
       break;
 
     cend = data = GET16(src);
-    for(cmd=2; cmd<cend && cmd<clen && x<rbyt; cmd++) {
+    if(cend > clen)
+      cend = clen;
+    for(cmd=2; cmd<cend && x<rbyt; cmd++) {
       int c = src[cmd], n, repeat;
 
       if(c < 2) {
@@ -484,7 +486,9 @@ static void next_line_palette(struct line_palette *pal, int y)
         n = GET16(pal->data);
         pal->data += 2;
         pal->len -= 2;
-        for(i=0; i<n && pal->len >= 6; i++) {
+        if(n > pal->len/6)
+          n = pal->len/6;
+        for(i=0; i<n; i++) {
           /* The order is alpha, red, blue, green. */
           set_color(pal, GET16(pal->data),
                     pal->data[3], pal->data[5], pal->data[4]);

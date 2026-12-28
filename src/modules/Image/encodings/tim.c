@@ -114,6 +114,8 @@ static void tim_decode_rect(INT32 attr, unsigned char *src, rgb_group *dst,
      }
      break;
    case MODE_CLUT4:
+     if (!clut)
+       Pike_error("Malformed TIM image.\n");
      cnt = cnt/2;
      while(cnt--) {
        int i, cluti = (src[0]&0xf)*2;
@@ -138,6 +140,8 @@ static void tim_decode_rect(INT32 attr, unsigned char *src, rgb_group *dst,
      }
      break;
    case MODE_CLUT8:
+     if (!clut)
+       Pike_error("Malformed TIM image.\n");
      while(cnt--) {
        int cluti = (src[0])*2;
        unsigned int p;
@@ -189,6 +193,8 @@ static void tim_decode_alpha_rect(INT32 attr, unsigned char *src,
      }
      break;
    case MODE_CLUT4:
+     if (!clut)
+       Pike_error("Malformed TIM image.\n");
      cnt = cnt/2;
      while(cnt--) {
        set_alpha(dst, CLUT_COLOR(src[0]&0xf));
@@ -199,6 +205,8 @@ static void tim_decode_alpha_rect(INT32 attr, unsigned char *src,
      }
      break;
    case MODE_CLUT8:
+     if (!clut)
+       Pike_error("Malformed TIM image.\n");
      while(cnt--) {
        set_alpha(dst, CLUT_COLOR(src[0]));
        src++;

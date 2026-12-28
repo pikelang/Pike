@@ -1180,8 +1180,9 @@ static struct nct_cube _img_get_cube_from_args(INT32 args)
       int mdist,omdist;
       int c;
 
-      image_color_arg(ap-args,&low);
-      image_color_arg(ap+1-args,&high);
+      if (!image_color_arg(ap-args,&low) ||
+          !image_color_arg(ap+1-args,&high))
+         break; /* Can't happen; they are checked above. */
       steps=isteps=sp[2+ap-args].u.integer;
       ap+=3;
 
