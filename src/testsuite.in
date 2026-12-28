@@ -15770,6 +15770,19 @@ dnl Mixed character widths preserve the same inferred string alternatives.
 test_eq([[ sprintf("%O", typeof(aggregate("\u01ff", "az", "q"))); ]],
         "array(string(1: 511) | string(97..122))")
 
+dnl Constant expressions can have character types with a redundant zero.
+test_eq([[ typeof(({ "\177\0\0\1", "\0" * 15 + "\1" })) ]],
+        [[ typeof(({ "\177\0\0\1", "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1" })) ]])
+test_any([[
+  // The shortcut is only used after the expressions have been evaluated.
+  array a() { return ({ "\177\0\0\1", "\0" * 15 + "\1" }); };
+  array b() { return ({ "", "\0" * 2 + "\1", "\uffff\0" }); };
+  array c() { return ({ "\0\1\2", "\2" * 2 + "\0", "bcd" }); };
+  return equal(a(), ({ "\177\0\0\1", "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1" })) &&
+    equal(b(), ({ "", "\0\0\1", "\uffff\0" })) &&
+    equal(c(), ({ "\0\1\2", "\2\2\0", "bcd" }));
+]], 1)
+
 dnl A typed callable still checks its declared argument types.
 test_compile_error([[
   array run(function(int, int, int:array(int)) build) {
