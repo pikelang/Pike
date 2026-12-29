@@ -68,8 +68,7 @@ void run_case(string name)
       check(name, (name == "accept") ? f->accept() : f->connect("localhost"),
             0);
       check(name + " errno", f->errno(), System.ETIMEDOUT);
-      // NB: f->close() does nothing after a failed handshake.
-      ((name == "accept") ? s : c)->close();
+      f->close();
       // The last thing sent is a record with a fatal alert.
       string sent = peer->read();
       check(name + " alert", sent[sizeof(sent)-7], SSL.Constants.PACKET_alert);

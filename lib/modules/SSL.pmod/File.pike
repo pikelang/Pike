@@ -689,6 +689,11 @@ int close (void|string how, void|int clean_close, void|int dont_throw)
 //!   close an already closed connection.
 //!
 //! @note
+//! If there is no TLS connection, eg since the handshake failed in
+//! blocking mode, then the stream is just closed, unless a clean close
+//! is requested.
+//!
+//! @note
 //! If a clean close is requested in nonblocking mode then the stream
 //! is most likely not closed right away, and the backend is then
 //! still needed for a while afterwards to exchange the close packets.
@@ -716,6 +721,17 @@ int close (void|string how, void|int clean_close, void|int dont_throw)
   local_errno = 0;
 
   ENTER (0) {
+    if (!conn && stream && !clean_close) {
+      // The handshake failed in blocking mode, or was never started, so
+      // there is no TLS connection to close. Just close the stream.
+      SSL3_DEBUG_MSG ("SSL.File->close: No connection - closing stream\n");
+      close_state = NORMAL_CLOSE;
+      cancel_poll();
+      Stdio.File stream = global::stream;
+      global::stream = 0;
+      if (stream->is_open()) stream->close();
+      RETURN (1);
+    }
     if (!conn || (conn->state & CONNECTION_local_down)) {
       SSL3_DEBUG_MSG ("SSL.File->close: Already closed (%d)\n", close_state);
       RETURN (1);
@@ -859,10 +875,7 @@ Stdio.File shutdown()
 
     write_buffer->clear();
 
-    if (user_cb_co) {
-      real_backend->remove_call_out(user_cb_co);
-      user_cb_co = UNDEFINED;
-    }
+    cancel_poll();
 
     Stdio.File stream = global::stream;
     global::stream = 0;
@@ -924,7 +937,9 @@ protected void _destruct()
   // garb or the gc got here. That's not a race problem since it won't
   // be registered in a backend in that case.
   ENTER (0) {
-    if (stream) {
+    // NB: Without a connection the stream is left alone. It is closed when
+    //     nothing else uses it.
+    if (stream && conn) {
       if (close_state == STREAM_OPEN &&
 	  // Don't bother with closing nicely if there's an error from
 	  // an earlier operation. close() will throw an error for it.
@@ -939,7 +954,7 @@ protected void _destruct()
   } LEAVE;
 
   // We don't want the callback to be called after we are gone...
-  if (user_cb_co) real_backend->remove_call_out(user_cb_co);
+  cancel_poll();
 }
 
 string read (void|int length, void|int(0..1) not_all)
@@ -1411,12 +1426,29 @@ protected mixed user_cb_co;
 //! Schedule calling of any relevant callbacks the next
 //! time the @[real_backend] is run.
 //!
+//! Does nothing in blocking mode without callbacks. The call out would
+//! keep this object, and thereby the stream, until the backend is run,
+//! and that might never happen in a program that only uses blocking
+//! I/O.
+//!
 //! @seealso
-//!   @[internal_poll()]
+//!   @[internal_poll()], @[cancel_poll()]
 protected void schedule_poll()
 {
-  if (!user_cb_co) {
-    user_cb_co = real_backend->call_out(internal_poll, 0);
+  if (user_cb_co) return;
+  if (!nonblocking_mode &&
+      !(read_callback || write_callback || close_callback ||
+        accept_callback ||
+        d_read_callback || d_write_callback || d_close_callback)) return;
+  user_cb_co = real_backend->call_out(internal_poll, 0);
+}
+
+//! Remove the call out from @[schedule_poll()], if there is one.
+protected void cancel_poll()
+{
+  if (user_cb_co) {
+    real_backend->remove_call_out(user_cb_co);
+    user_cb_co = UNDEFINED;
   }
 }
 
@@ -1602,7 +1634,8 @@ void set_blocking()
     nonblocking_mode = 0;
     accept_callback = read_callback = write_callback = close_callback = 0;
     d_read_callback = d_write_callback = d_close_callback = 0;
-   
+    cancel_poll();
+
     if (!local_backend) local_backend = Pike.SmallBackend();
 
     if (stream) {
@@ -1853,10 +1886,7 @@ void set_backend (Pike.Backend backend)
   ENTER (0) {
     if (close_state > STREAM_OPEN) error ("Not open.\n");
 
-    if (user_cb_co) {
-      real_backend->remove_call_out(user_cb_co);
-      user_cb_co = UNDEFINED;
-    }
+    cancel_poll();
 
     if (stream) {
       if (nonblocking_mode)
