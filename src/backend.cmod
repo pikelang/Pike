@@ -2635,11 +2635,17 @@ PIKECLASS Backend
     while (me->num_pending_calls--)
     {
       struct object *o;
+      struct Backend_CallOut_struct *c;
       e = me->num_pending_calls;
-      CALL(e)->pos = -1;
-      o = CALL(e)->this;
-      CALL(e)->this = NULL;
+      c = CALL(e);
       CALL_(e) = NULL;
+      c->pos = -1;
+      /* The call_out must also be removed from the hash table, since the
+       * backend may still be used. NB: The EXIT callback of the call_out
+       * doesn't do it when pos is negative. */
+      EXIT_CO(c);
+      o = c->this;
+      c->this = NULL;
       if (o)
         free_object(o);
     }
