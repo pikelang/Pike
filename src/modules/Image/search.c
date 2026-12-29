@@ -551,7 +551,8 @@ IMAGE_THREADS_ALLOW();
      {
        sumr=MAXIMUM(sumr, matrix[i].r);
        sumg=MAXIMUM(sumg, matrix[i].g);
-       sumb=MAXIMUM(sumb, matrix[i++].b);
+       sumb=MAXIMUM(sumb, matrix[i].b);
+       i++;
      }
 
    if (!sumr) {sumr=1;} sumr*=div; qr=1.0/sumr;
