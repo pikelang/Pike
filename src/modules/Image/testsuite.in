@@ -1597,6 +1597,100 @@ test_do([[
   return Image.BMP.decode(s, (["quality":50]));
 ]])
 
+dnl BMP files with different layouts. The arguments are header size, width,
+dnl height, bits per pixel, compression, number of colors, rest of the header
+dnl and palette, data, image and alpha.
+define(test_bmp,[[
+  test_any_equal([[
+    string h = sprintf("%-4c%-4c%-4c\1\0%-2c%-4c%12c%-4c\0\0\0\0",
+                       $1, $2, $3, $4, $5, 0, $6);
+    h = (h + $7);
+    mapping m = Image.BMP._decode(sprintf("BM%8c%-4c", 0, 14 + sizeof(h)) +
+                                  h + $8);
+    return ({ (string)m->image, m->alpha && (string)m->alpha });
+  ]], [[ ({ $9, $10 }) ]])
+]])
+
+dnl 32 bits, with the fourth byte unused, and top down.
+test_bmp(40, 1, 2, 32, 0, 0, "", "abcdefgh", "gfecba", 0)
+test_bmp(40, 1, -2, 32, 0, 0, "", "abcdefgh", "cbagfe", 0)
+
+dnl Bitfields.
+test_bmp(40, 2, 1, 16, 3, 0, "\0\xf8\0\0\xe0\7\0\0\x1f\0\0\0", "\0\xf8\xe0\7",
+         "\xff\0\0\0\xff\0", 0)
+test_bmp(40, 1, 1, 32, 3, 0, "\xff\0\0\0\0\xff\0\0\0\0\xff\0", "abcd", "abc", 0)
+test_bmp(40, 1, 1, 32, 6, 0, "\xff\0\0\0\0\xff\0\0\0\0\xff\0\0\0\0\xff", "abcd",
+         "abc", "ddd")
+test_bmp(52, 1, 1, 32, 3, 0, "\xff\0\0\0\0\xff\0\0\0\0\xff\0", "abcd", "abc", 0)
+test_bmp(56, 1, 1, 32, 3, 0, "\0\0\xff\0\0\xff\0\0\xff\0\0\0\0\0\0\xff", "abcd",
+         "cba", "ddd")
+test_bmp(124, 2, 1, 16, 3, 0, "\0\xf\0\0\xf0\0\0\0\xf\0\0\0\0\xf0\0\0" + "\0"*68,
+         "\x21\x43\0\xf", "3\"\21\xff\0\0", "DDD\0\0\0")
+test_bmp(56, 1, 1, 32, 3, 0, "\0\xfc\xff\3\xff\3\0\0\0\0\0\0\0\0\0\xc0",
+         "\xff\3\0\x80", "\0\xff\0", "\xaa\xaa\xaa")
+
+dnl An alpha channel that is zero everywhere is ignored.
+test_bmp(108, 1, 1, 32, 3, 0, "\0\0\xff\0\0\xff\0\0\xff\0\0\0\0\0\0\xff" + "\0"*52,
+         "abc\0", "cba", 0)
+
+dnl Palettes. Colors outside them are black.
+test_bmp(40, 3, 1, 8, 0, 2, "abc\0def\0", "\1\0\2\0", "fedcba\0\0\0", 0)
+test_bmp(40, 5, 1, 2, 0, 4, "abc\0def\0ghi\0jkl\0", "\x1b\x40\0\0",
+         "cbafedihglkjfed", 0)
+test_bmp(108, 2, 1, 8, 0, 2, "\0"*68 + "abc\0def\0", "\1\0\0\0", "fedcba", 0)
+test_bmp(64, 2, 1, 1, 0, 0, "\0"*24 + "abc\0def\0", "\x40\0\0\0", "cbafed", 0)
+test_bmp(64, 2, 1, 1, 0, 0, "\0"*24 + "abcdef", "\x40\0\0\0", "cbafed", 0)
+test_eq([[ (string)Image.BMP.decode("BM" + "\0"*8 + "\x20\0\0\0\x0c\0\0\0"
+                                    "\2\0\1\0\1\0\1\0" "abcdef" "\x40\0\0\0") ]],
+        "cbafed")
+
+dnl Run-length encoding.
+define(rle_palette, [["aaa\0bbb\0ccc\0ddd\0"]])
+test_bmp(40, 4, 2, 8, 1, 4, rle_palette,
+         "\0\3\1\2\3\0\1\1\0\0\4\2\0\1", "cccccccccccc" "bbbcccdddbbb", 0)
+test_bmp(40, 4, -2, 8, 1, 4, rle_palette,
+         "\0\3\1\2\3\0\1\1\0\0\4\2\0\1", "bbbcccdddbbb" "cccccccccccc", 0)
+test_bmp(40, 3, 3, 8, 1, 4, rle_palette, "\1\1\0\2\1\1\1\3\0\1",
+         "aaaaaaaaa" "aaaaaaddd" "bbbaaaaaa", 0)
+test_bmp(40, 2, 2, 8, 1, 4, rle_palette, "\5\1\0\0\1\2\0\1",
+         "cccaaa" "bbbbbb", 0)
+test_bmp(40, 5, 1, 4, 2, 4, rle_palette, "\0\3\x12\x30\2\x21\0\1",
+         "bbbcccdddcccbbb", 0)
+test_bmp(40, 4, 1, 8, 1, 4, rle_palette, "\0\4\1\2", "bbbcccaaaaaa", 0)
+test_bmp(64, 3, 1, 24, 4, 0, "\0"*24, "\2abc\0\3defghijkl\0\0\1", "cbacbafed", 0)
+
+dnl Embedded PNG and JPEG files.
+cond_resolv(Image.PNG.encode, [[
+  test_bmp(40, 2, 1, 0, 5, 0, "",
+           Image.PNG.encode(Image.Image(2, 1, 1, 2, 3)), "\1\2\3\1\2\3", 0)
+]])
+cond_resolv(Image.JPEG.encode, [[
+  test_any([[
+    string data = Image.JPEG.encode(Image.Image(9, 9)->test());
+    return Image.BMP.decode(sprintf("BM%8c%-4c%-4c%-4c%-4c%4c%-4c%20c", 0, 54,
+                                    40, 9, 9, 0x01000000, 4, 0) + data) ==
+      Image.JPEG.decode(data);
+  ]], 1)
+]])
+
+dnl Truncated data and broken headers.
+test_bmp(40, 1, 2, 24, 0, 0, "", "abc\0de", "\0\0\0cba", 0)
+define(test_bmp_error,[[
+  test_eval_error([[
+    Image.BMP.decode(sprintf("BM%8c%-4c%-4c%-4c%-4c\1\0%-2c%-4c%20c", 0, 54,
+                             $1, $2, $3, $4, $5, 0) + "\0"*$6);
+  ]])
+]])
+test_bmp_error(40, 1, 1, 7, 0, 8)
+test_bmp_error(40, 0, 1, 24, 0, 8)
+test_bmp_error(40, -1, 1, 24, 0, 8)
+test_bmp_error(40, 1, -0x80000000, 24, 0, 8)
+test_bmp_error(40, 1, 1, 8, 2, 2000)
+test_bmp_error(40, 1, 1, 8, 0, 0)
+test_bmp_error(40, 1, 1, 32, 3, 4)
+test_bmp_error(124, 1, 1, 24, 0, 8)
+test_bmp_error(3, 1, 1, 24, 0, 8)
+
 test_encoding(DSI,[[
   // Reduce the color space in the same way as Image.DSI.decode().
   for (int y = 0; y < 100; y++) {

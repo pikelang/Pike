@@ -72,7 +72,8 @@ static struct pike_string *colortable_string = NULL;
  * 0016 - 0019	Height
  * 001a - 001b	Number of planes for the target device
  * 001c - 001d	Bits per pixel
- * 001e - 0021	Compression method (none=0, 8bit rle=1, 4bit rle=2)
+ * 001e - 0021  Compression method (none=0, 8bit rle=1, 4bit rle=2,
+ *              bitfields=3, jpeg=4, png=5, bitfields with alpha=6)
  * 0022 - 0025	Size of image
  * 0026 - 0029	Horizontal resolution (pixels/meter).
  * 002a - 002d	Vertical resolution (pixels/meter).
@@ -523,6 +524,208 @@ void img_bmp_encode(INT32 args)
    pop_stack();  /* get rid of colortable & source objects */
 }
 
+/* Compression methods. 3 and 4 are something else in OS/2 files. */
+#define BMP_RGB         0
+#define BMP_RLE8        1
+#define BMP_RLE4        2
+#define BMP_BITFIELDS   3
+#define BMP_JPEG        4
+#define BMP_PNG         5
+#define BMP_ALPHABITFIELDS 6
+#define BMP_OS2_HUFFMAN 3
+#define BMP_OS2_RLE24   4
+#define BMP_FUJI_JPEG   1195724874 /* "JPEG" */
+
+struct bmp_mask
+{
+   unsigned INT32 mask;
+   int shift;  /* Position of the lowest bit. */
+   int bits;   /* Number of bits, 0 if the channel is missing. */
+};
+
+static void init_mask(struct bmp_mask *m, unsigned INT32 mask)
+{
+   m->mask = mask;
+   m->shift = m->bits = 0;
+   if (!mask) return;
+   while (!((mask >> m->shift) & 1)) m->shift++;
+   while (m->shift + m->bits < 32 && (mask >> (m->shift + m->bits)))
+      m->bits++;
+}
+
+/* Returns the channel as 8 bits. */
+static inline unsigned char get_channel(const struct bmp_mask *m,
+                                        unsigned INT32 pixel)
+{
+   unsigned INT32 v;
+   int bits = m->bits;
+
+   if (!bits) return 0;
+   v = (pixel & m->mask) >> m->shift;
+   if (bits >= 8) return (unsigned char)(v >> (bits - 8));
+
+   /* Repeat the bits. */
+   v <<= 8 - bits;
+   while (bits < 8)
+   {
+      v |= v >> bits;
+      bits *= 2;
+   }
+   return (unsigned char)v;
+}
+
+/* Decode rows of 1, 2, 4, 8, 16, 24 or 32 bits per pixel. The data may
+ * be truncated. ad is NULL if there is no alpha channel. Returns zero if
+ * all of the alpha channel is zero. */
+static int decode_rows(const unsigned char *s, size_t len,
+                       rgb_group *id, rgb_group *ad,
+                       size_t xsize, size_t ysize, int top_down, int bpp,
+                       const rgb_group *palette, const struct bmp_mask *masks)
+{
+   size_t row_bytes = (xsize * bpp + 31) / 32 * 4;
+   size_t x, y;
+   int seen_alpha = 0;
+
+   for (y = 0; y < ysize && len; y++)
+   {
+      size_t pos = (top_down ? y : ysize - 1 - y) * xsize;
+      rgb_group *d = id + pos;
+      size_t pixels = xsize;
+
+      if (len < row_bytes && len * 8 / bpp < pixels)
+         pixels = len * 8 / bpp;
+
+      switch (bpp)
+      {
+         case 1: case 2: case 4: case 8:
+            {
+               int mask = (1 << bpp) - 1;
+               for (x = 0; x < pixels; x++)
+               {
+                  size_t bit = x * bpp;
+                  d[x] = palette[(s[bit >> 3] >> (8 - bpp - (bit & 7))) & mask];
+               }
+            }
+            break;
+
+         case 24:
+            for (x = 0; x < pixels; x++)
+            {
+               d[x].b = s[x*3];
+               d[x].g = s[x*3 + 1];
+               d[x].r = s[x*3 + 2];
+            }
+            break;
+
+         case 16: case 32:
+            for (x = 0; x < pixels; x++)
+            {
+               unsigned INT32 pixel = bpp == 16 ?
+                  _int_from_16bit((unsigned char *)s + x*2) :
+                  int_from_32bit((unsigned char *)s + x*4);
+
+               d[x].r = get_channel(masks, pixel);
+               d[x].g = get_channel(masks + 1, pixel);
+               d[x].b = get_channel(masks + 2, pixel);
+               if (ad)
+               {
+                  unsigned char a = get_channel(masks + 3, pixel);
+                  rgb_group *p = ad + pos + x;
+                  p->r = p->g = p->b = a;
+                  seen_alpha |= a;
+               }
+            }
+            break;
+      }
+
+      if (len <= row_bytes) break;
+      s += row_bytes;
+      len -= row_bytes;
+   }
+   return seen_alpha;
+}
+
+/* Decode run-length encoded data with 4, 8 or 24 bits per pixel.
+ *
+ *   00 00        -  end of line
+ *   00 01        -  end of data
+ *   00 02 dx dy  -  move the position
+ *   00  n ...    -  n pixels of data, padded to 16 bits
+ *    n  a        -  n pixels of a (for 4 bits, the two in a alternate)
+ *
+ * Pixels outside the row or the image are ignored. */
+static void decode_rle(const unsigned char *s, size_t len, rgb_group *id,
+                       size_t xsize, size_t ysize, int top_down, int bpp,
+                       const rgb_group *palette)
+{
+   const unsigned char *end = s + len;
+   size_t x = 0, y = 0;
+
+   while (y < ysize && end - s >= 2)
+   {
+      rgb_group *d = id + (top_down ? y : ysize - 1 - y) * xsize;
+      size_t i, n = s[0], bytes;
+      int literal = !n;
+
+      if (literal)
+      {
+         n = s[1];
+         s += 2;
+         if (n == 1) return;
+         if (n == 0)
+         {
+            x = 0;
+            y++;
+            continue;
+         }
+         if (n == 2)
+         {
+            if (end - s < 2) return;
+            x += s[0];
+            y += s[1];
+            s += 2;
+            continue;
+         }
+         bytes = (n * bpp + 15) / 16 * 2;
+      }
+      else
+      {
+         s++;
+         bytes = bpp == 24 ? 3 : 1;
+      }
+
+      if ((size_t)(end - s) < bytes)
+      {
+         /* Truncated file. Use the pixels that are there. */
+         bytes = end - s;
+         if (literal)
+            n = MINIMUM(n, bytes * 8 / bpp);
+         else
+            n = 0;
+      }
+
+      for (i = 0; i < n && x < xsize; i++, x++)
+      {
+         size_t j = literal ? i : bpp == 4 ? (i & 1) : 0;
+         switch (bpp)
+         {
+            case 4:
+               d[x] = palette[(j & 1) ? s[j >> 1] & 15 : s[j >> 1] >> 4];
+               break;
+            case 8:
+               d[x] = palette[s[j]];
+               break;
+            case 24:
+               d[x].b = s[j*3];
+               d[x].g = s[j*3 + 1];
+               d[x].r = s[j*3 + 2];
+               break;
+         }
+      }
+      s += bytes;
+   }
+}
+
 /*! @decl object decode(string data)
  *! @decl mapping _decode(string data)
  *! @decl mapping decode_header(string data)
@@ -550,6 +753,9 @@ void img_bmp_encode(INT32 args)
  *!       @expr{"image/x-MS-bmp"@}
  *!     @member Image.Image "image"
  *!       The decoded image. Not from @[decode_header].
+ *!     @member Image.Image "alpha"
+ *!       The alpha channel, if the file has one that isn't zero
+ *!       everywhere. Not from @[decode_header].
  *!     @member Image.Colortable "colortable"
  *!       The palette, if any. Not from @[decode_header].
  *!     @member int "xsize"
@@ -565,13 +771,15 @@ void img_bmp_encode(INT32 args)
  *!     @member int "yres"
  *!       Resolution in pixels per meter. Not in the oldest format.
  *!     @member int(1..1) "windows"
- *!       Set for the "windows" format.
+ *!       Set for the "windows" formats, but not for OS/2 files.
  *!     @member int(1..1) "fuji"
  *!       Set for the "fuji" JPEG format.
  *!   @endmapping
  *!
  *! @bugs
- *!   Doesn't support all BMP modes. At all.
+ *!   Doesn't support OS/2 files with Huffman compression, OS/2 bitmap
+ *!   arrays or images with 64 bits per pixel. Color profiles are
+ *!   ignored.
  *!
  *! @seealso
  *!   @[encode]
@@ -579,17 +787,14 @@ void img_bmp_encode(INT32 args)
 
 void i_img_bmp__decode(INT32 args,int header_only)
 {
-   p_wchar0 *s,*os;
-   ptrdiff_t len, olen;
-   int xsize=0,ysize=0,bpp=0,comp=0;
-   struct image *img=NULL;
-   struct neo_colortable *nct=NULL;
-   struct object *o=NULL;
-   rgb_group *d;
-   int n=0,y,skip;
-   ptrdiff_t i, j=0;
-   int windows=0;
-   int quality=50; /* for JPEG decoding */
+   unsigned char *s;
+   size_t len, header_size, palette_pos, offset;
+   INT32 xsize, ysize;
+   int bpp, comp = 0, os2, top_down = 0;
+   int n = 0;
+   int quality = 50; /* for JPEG decoding */
+   struct bmp_mask masks[4];
+   rgb_group palette[256];
 
    if (args<1)
       SIMPLE_WRONG_NUM_ARGS_ERROR("decode",1);
@@ -608,11 +813,10 @@ void i_img_bmp__decode(INT32 args,int header_only)
       }
    }
 
-   os=s=(p_wchar0*)sp[-args].u.string->str;
-   len=sp[-args].u.string->len;
-   olen=len;
-
    pop_n_elems(args-1);
+
+   s = STR0(sp[-1].u.string);
+   len = sp[-1].u.string->len;
 
    if (len<20)
       Pike_error("Image.BMP.decode: not a BMP (file to short)\n");
@@ -622,99 +826,88 @@ void i_img_bmp__decode(INT32 args,int header_only)
 
    /* ignore stupid info like file size */
 
-   switch (int_from_32bit(s+14))
+   offset = int_from_32bit(s+10);
+   header_size = int_from_32bit(s+14);
+
+   /* 12: OS/2 version 1, 16-64: OS/2 version 2, 40: Windows,
+      52, 56, 108, 124: Windows with more fields, 68: Fuji. */
+   if (header_size != 12 && (header_size < 16 || header_size > 0xffff))
+      Pike_error("Image.BMP.decode: not a known BMP type "
+                 "(illegal info size %ld)\n", (long)header_size);
+
+   if (len < 14 + header_size)
+      Pike_error("Image.BMP.decode: unexpected EOF in header (at byte %ld)\n",
+                 (long)len);
+
+   os2 = header_size < 40 || header_size == 64;
+
+   if (header_size == 12)
    {
-      case 40: /* windows mode */
-      case 68: /* fuji jpeg mode */
+      xsize = int_from_16bit(s+18);
+      ysize = int_from_16bit(s+20);
+      s += 22;
+   }
+   else
+   {
+      xsize = (INT32)int_from_32bit(s+18);
+      ysize = (INT32)int_from_32bit(s+22);
+      s += 26;
+   }
 
-	 if (len<54)
-	    Pike_error("Image.BMP.decode: unexpected EOF in header (at byte %ld)\n",
-                       (long)len);
+   if (ysize < 0)
+   {
+      if (ysize == MIN_INT32)
+         Pike_error("Image.BMP.decode: illegal image size\n");
+      top_down = 1;
+      ysize = -ysize;
+   }
 
-	 push_static_text("xsize");
-	 push_int(xsize=int_from_32bit(s+14+4*1));
-	 n++;
+   push_static_text("xsize");
+   push_int(xsize);
+   n++;
 
-	 push_static_text("ysize");
-	 push_int(abs(ysize=int_from_32bit(s+14+4*2)));
-	 n++;
+   push_static_text("ysize");
+   push_int(ysize);
+   n++;
 
-	 push_static_text("target_planes");
-	 push_int(int_from_16bit(s+14+4*3));
-	 n++;
+   push_static_text("target_planes");
+   push_int(int_from_16bit(s));
+   n++;
 
-	 push_static_text("bpp");
-	 push_int(bpp=int_from_16bit(s+14+4*3+2));
-	 n++;
+   push_static_text("bpp");
+   push_int(bpp = int_from_16bit(s+2));
+   n++;
 
-	 push_static_text("compression");
-	 push_int(comp=int_from_32bit(s+14+4*4));
-	 n++;
+   s = STR0(sp[-1-n*2].u.string);
 
-	 push_static_text("xres");
-	 push_int(int_from_32bit(s+14+4*5));
-	 n++;
+   if (header_size >= 20)
+      comp = (INT32)int_from_32bit(s+30);
+   push_static_text("compression");
+   push_int(comp);
+   n++;
 
-	 push_static_text("yres");
-	 push_int(int_from_32bit(s+14+4*6));
-	 n++;
+   if (header_size >= 40)
+   {
+      push_static_text("xres");
+      push_int(int_from_32bit(s+38));
+      n++;
 
-	 windows=1;
+      push_static_text("yres");
+      push_int(int_from_32bit(s+42));
+      n++;
+   }
 
-	 switch (int_from_32bit(s+14))
-	 {
-	    case 40:
-	       push_static_text("windows");
-	       push_int(1);
-	       break;
-	    case 68:
-	       push_static_text("fuji");
-	       push_int(1);
-	       break;
-	 }
-
-	 n++;
-
-	 s+=54;     /* fuji mode doesn't care */
-	 len-=54;
-
-	 break;
-
-      case 12: /* dos (?) mode */
-
-	 if (len<54)
-	    Pike_error("Image.BMP.decode: unexpected EOF in header (at byte %ld)\n",
-                  (long)len);
-
-	 push_static_text("xsize");
-	 push_int(xsize=int_from_16bit(s+14+4));
-	 n++;
-
-	 push_static_text("ysize");
-	 push_int(abs(ysize=int_from_16bit(s+14+6)));
-	 n++;
-
-	 push_static_text("target_planes");
-	 push_int(int_from_16bit(s+14+8));
-	 n++;
-
-	 push_static_text("bpp");
-	 push_int(bpp=int_from_16bit(s+14+10));
-	 n++;
-
-	 push_static_text("compression");
-	 push_int(comp=0);
-	 n++;
-
-	 s+=26;
-	 len-=26;
-
-	 break;
-
-      default:
-	 Pike_error("Image.BMP.decode: not a known BMP type "
-	       "(illegal info size %ld, expected 68, 40 or 12)\n",
-	       int_from_32bit(s+14));
+   if (header_size == 68)
+   {
+      push_static_text("fuji");
+      push_int(1);
+      n++;
+   }
+   else if (!os2)
+   {
+      push_static_text("windows");
+      push_int(1);
+      n++;
    }
 
    ref_push_string(literal_type_string);
@@ -729,425 +922,198 @@ void i_img_bmp__decode(INT32 args,int header_only)
       return;
    }
 
-   if (comp==1195724874) /* "JPEG" */
+   if (comp == BMP_FUJI_JPEG ||
+       (!os2 && (comp == BMP_JPEG || comp == BMP_PNG)))
    {
-      int i=int_from_32bit(os+10);
-
-      if (i < 0 || olen < i)
-	 Pike_error("Image.BMP.decode: unexpected EOF in JFIF data\n");
+      if (offset > len)
+         Pike_error("Image.BMP.decode: unexpected EOF in %s data\n",
+                    comp == BMP_PNG ? "PNG" : "JFIF");
 
       push_static_text("image");
 
-      push_static_text("Image.JPEG.decode");
+      if (comp == BMP_PNG)
+         push_static_text("Image.PNG.decode");
+      else
+         push_static_text("Image.JPEG.decode");
       SAFE_APPLY_MASTER("resolv_or_error",1);
 
-      push_string(make_shared_binary_string((char *)os+i,olen-i));
+      push_string(make_shared_binary_string((char *)s+offset, len-offset));
 
-      push_static_text("quant_tables");
+      if (comp == BMP_FUJI_JPEG)
+      {
+         push_static_text("quant_tables");
 
-      push_static_text("Image.JPEG.quant_tables");
-      SAFE_APPLY_MASTER("resolv_or_error",1);
+         push_static_text("Image.JPEG.quant_tables");
+         SAFE_APPLY_MASTER("resolv_or_error",1);
 
-      push_int(quality);
-      f_call_function(2);
+         push_int(quality);
+         f_call_function(2);
 
-      f_aggregate_mapping(2);
+         f_aggregate_mapping(2);
 
-      f_call_function(3);
+         f_call_function(3);
+      }
+      else
+         f_call_function(2);
 
       n++;
 
       goto final;
    }
 
-   if (bpp!=24 && bpp!=16) /* get palette */
-   {
-      switch (bpp)
-      {
-         case 8:
-	 case 4:
-	 case 1:
-	    break;
-	 default:
-            Pike_error("Image.BMP.decode: Unexpected bits per pixel value (%d) in image with palette.\n", bpp);
+   if (xsize <= 0 || !ysize)
+      Pike_error("Image.BMP.decode: Cannot decode image with less than two dimensions.\n");
 
+   switch (bpp)
+   {
+      case 1: case 2: case 4: case 8: case 16: case 24: case 32:
+         break;
+      default:
+         Pike_error("Image.BMP.decode: Unexpected bits per pixel value (%d).\n",
+                    bpp);
+   }
+
+   if (!(comp == BMP_RGB ||
+         (comp == BMP_RLE8 && bpp == 8) ||
+         (comp == BMP_RLE4 && bpp == 4) ||
+         (os2 && comp == BMP_OS2_RLE24 && bpp == 24) ||
+         (!os2 && (comp == BMP_BITFIELDS || comp == BMP_ALPHABITFIELDS) &&
+          (bpp == 16 || bpp == 32))))
+      Pike_error("Image.BMP.decode: can't handle compression %d "
+                 "for %dbpp BMP\n", comp, bpp);
+
+   palette_pos = 14 + header_size;
+
+   memset(masks, 0, sizeof(masks));
+   if (bpp == 16)
+   {
+      init_mask(masks, 0x7c00);
+      init_mask(masks + 1, 0x03e0);
+      init_mask(masks + 2, 0x001f);
+   }
+   else if (bpp == 32)
+   {
+      init_mask(masks, 0xff0000);
+      init_mask(masks + 1, 0x00ff00);
+      init_mask(masks + 2, 0x0000ff);
+   }
+
+   if (!os2 && (comp == BMP_BITFIELDS || comp == BMP_ALPHABITFIELDS))
+   {
+      /* The masks follow a header with 40 bytes, and are a part of the
+         longer ones. */
+      int i, num = (comp == BMP_ALPHABITFIELDS || header_size >= 56) ? 4 : 3;
+
+      if (len < (size_t)54 + num * 4)
+         Pike_error("Image.BMP.decode: unexpected EOF in header "
+                    "(at byte %ld)\n", (long)len);
+
+      for (i = 0; i < num; i++)
+      {
+         unsigned INT32 mask = int_from_32bit(s + 54 + i*4);
+         if (bpp == 16) mask &= 0xffff;
+         init_mask(masks + i, mask);
+      }
+      palette_pos = MAXIMUM(palette_pos, (size_t)54 + num * 4);
+   }
+
+   memset(palette, 0, sizeof(palette));
+   if (bpp <= 8) /* get palette */
+   {
+      size_t entry = header_size == 12 ? 3 : 4;
+      size_t colors = header_size >= 36 ? int_from_32bit(s+46) : 0;
+      size_t i, avail = len - palette_pos;
+
+      if (!colors || colors > (size_t)1 << bpp) colors = (size_t)1 << bpp;
+
+      /* The palette may be shorter than it should be. */
+      if (offset > palette_pos && offset < len)
+         avail = offset - palette_pos;
+
+      /* Some OS/2 version 2 files have the palette from version 1. */
+      if (os2 && avail < colors * 4 && avail >= colors * 3) entry = 3;
+      colors = MINIMUM(colors, avail / entry);
+
+      if (!colors)
+         Pike_error("Image.BMP.decode: unexpected EOF in palette\n");
+
+      for (i = 0; i < colors; i++)
+      {
+         palette[i].b = s[palette_pos + i*entry];
+         palette[i].g = s[palette_pos + i*entry + 1];
+         palette[i].r = s[palette_pos + i*entry + 2];
       }
 
       push_static_text("colortable");
+      push_string(make_shared_binary_string((char *)s + palette_pos,
+                                            colors * entry));
+      push_int(entry == 3 ? 1 : 2);
+      push_object(clone_object(image_colortable_program,2));
+      n++;
 
-      if (windows)
+      palette_pos += colors * entry;
+   }
+
+   /* Without an offset the image follows the palette. */
+   if (!offset) offset = palette_pos;
+
+   if (offset > len)
+      Pike_error("Image.BMP.decode: unexpected EOF\n");
+
+   s += offset;
+   len -= offset;
+
+   {
+      struct image *img, *alpha = NULL;
+
+      push_static_text("image");
+      push_int(xsize);
+      push_int(ysize);
+      push_object(clone_object(image_program,2));
+      img = get_storage(sp[-1].u.object, image_program);
+      n++;
+
+      if (masks[3].mask)
       {
-	 if ((4<<bpp)>len)
-	    Pike_error("Image.BMP.decode: unexpected EOF in palette\n");
+         push_static_text("alpha");
+         push_int(xsize);
+         push_int(ysize);
+         push_int(255);
+         push_int(255);
+         push_int(255);
+         push_object(clone_object(image_program,5));
+         alpha = get_storage(sp[-1].u.object, image_program);
+      }
 
-	 push_string(make_shared_binary_string((char *)s,(4<<bpp)));
-	 push_int(2);
-	 push_object(o=clone_object(image_colortable_program,2));
-	 nct=get_storage(o,image_colortable_program);
-
-	 s+=(4<<bpp);
-	 len-=(4<<bpp);
+      if (comp == BMP_RLE8 || comp == BMP_RLE4 ||
+          (os2 && comp == BMP_OS2_RLE24))
+      {
+         /* The file doesn't have to contain all pixels. */
+         ptrdiff_t i, pixels = (ptrdiff_t)xsize * ysize;
+         for (i = 0; i < pixels; i++)
+            img->img[i] = palette[0];
+         decode_rle(s, len, img->img, xsize, ysize, top_down, bpp, palette);
       }
       else
       {
-	 if ((3<<bpp)>len)
-	    Pike_error("Image.BMP.decode: unexpected EOF in palette\n");
+         int seen_alpha =
+            decode_rows(s, len, img->img, alpha ? alpha->img : NULL,
+                        xsize, ysize, top_down, bpp, palette, masks);
 
-	 push_string(make_shared_binary_string((char *)s,(3<<bpp)));
-	 push_int(1);
-	 push_object(o=clone_object(image_colortable_program,2));
-	 nct=get_storage(o,image_colortable_program);
-
-	 s+=(3<<bpp);
-	 len-=(3<<bpp);
+         if (alpha)
+         {
+            /* Many programs declare an alpha channel without writing
+               anything to it. */
+            if (seen_alpha)
+               n++;
+            else
+               pop_n_elems(2);
+         }
       }
-
-      n++;
-   }
-
-   push_static_text("image");
-
-   push_int(xsize);
-   push_int(abs(ysize));
-
-   if (!(xsize && ysize))
-      Pike_error("Image.BMP.decode: Cannot decode image with less than two dimensions.\n");
-
-   push_object(o=clone_object(image_program,2));
-   img=get_storage(o,image_program);
-   n++;
-
-   j = int_from_32bit(os+10);
-
-   if (j < 0 || j > olen)
-       Pike_error("Image.BMP.decode: unexpected EOF\n");
-
-   if (j) {
-     s = os + j;
-     len = olen - j;
-   }
-
-   if (len>0) switch (bpp)
-   {
-      case 32:
-	 if (comp)
-	    Pike_error("Image.BMP.decode: can't handle compressed 32bpp BMP\n");
-
-	 j=len;
-	 y=img->ysize;
-	 while (j>2 && y--)
-	 {
-	    d = img->img+img->xsize*y;
-	    i = img->xsize;
-	    if (i*4>j) i=j/4;
-	    j -= i*4;
-	    while (i--)
-	    {
-	       d->b=*(s++);
-	       d->g=*(s++);
-	       d->r=*(s++);
-	       d++;s++;
-	    }
-	 }
-	 break;
-      case 24:
-	 if (comp)
-	    Pike_error("Image.BMP.decode: can't handle compressed 24bpp BMP\n");
-
-	 skip=(4-((img->xsize*3)&3))&3;
-
-	 j=len;
-	 y=img->ysize;
-	 while (j>2 && y--)
-	 {
-	    d = img->img+img->xsize*y;
-	    i = img->xsize;
-	    if (i*3>j) i=j/3;
-	    j -= i*3;
-	    while (i--)
-	    {
-	       d->b=*(s++);
-	       d->g=*(s++);
-	       d->r=*(s++);
-	       d++;
-	    }
-	    if (j >= skip) { j -= skip; s += skip; } else { j = 0; }
-	 }
-	 break;
-      case 16:
-	 if (comp)
-	    Pike_error("Image.BMP.decode: can't handle compressed 16bpp BMP\n");
-
-	 skip=(4-((img->xsize*2)&3))&3;
-
-	 j=len;
-	 y=img->ysize;
-	 while (j>1 && y--)
-	 {
-	    d = img->img+img->xsize*y;
-	    i = img->xsize;
-	    if (i*2>j) i=j/2;
-	    j-=i*2;
-	    while (i--)
-	    {
-	       INT32 dat = *(s++);
-	       dat |= (*(s++))<<8;
-	       d->r=((dat&0x7c00)>>7)|((dat&0x7000)>>12);
-	       d->g=((dat&0x03e0)>>2)|((dat&0x0380)>>7);
-	       d->b=((dat&0x001f)<<3)|((dat&0x001c)>>2);
-	       d++;
-	    }
-	    if (j>=skip) { j-=skip; s+=skip; } else { j = 0; }
-	 }
-	 break;
-      case 8:
-	 if (comp != 0 && comp != 1 )
-	    Pike_error("Image.BMP.decode: can't handle compression %d for 8bpp BMP\n",comp);
-
-	 if (comp==1)
-	 {
-	    int i;
-	    rgb_group *maxd = img->img + img->xsize*img->ysize;
-
-
-	    /* 00 00        -	end of line
-	       00 01        -	end of data
-	       00 02 dx dy  -	move cursor
-	       00  x (x bytes) 00   -  x bytes of data
-	        x  a        -   x bytes of rle data (a a ...)
-	    */
-
-	    y = img->ysize-1;
-	    d = img->img + img->xsize*y;
-
-	    j = len;
-
-	    while (j--)
-	    {
-	       if (!j--) break;
-	       switch (*s)
-	       {
-		  case 0:
-		     switch (s[1])
-		     {
-			case 0: /* EOL */
-#ifdef RLE_DEBUG
-			   fprintf(stderr,"end of line  %5d %02x %02x\n",
-				   j,s[0],s[1]);
-#endif
-			   if (y!=0) y--;
-			   d = img->img + img->xsize*y;
-			   break;
-			case 1: /* EOD */
-			   goto done_rle8;
-			case 2: /* cursor */
-			   Pike_error("Image.BMP.decode: advanced RLE "
-				 "decompression (cursor movement) "
-				 "is unimplemented (please send this "
-				 "image to mirar+pike@mirar.org)\n");
-			default: /* literal run */
-			   Pike_error("Image.BMP.decode: advanced RLE "
-				 "decompression (literal run) "
-				 "is unimplemented (please send this "
-				 "image to mirar+pike@mirar.org)\n");
-		     }
-		     break;
-		  default:
-#ifdef RLE_DEBUG
-		     fprintf(stderr,"rle data     %02x %02x\n",s[0],s[1]);
-#endif
-		     for (i=0; i<s[0] && d<maxd; i++)
-			if (s[1] > nct->u.flat.numentries)
-			   d++;
-			else
-			   *(d++) = nct->u.flat.entries[s[1]].color;
-		     break;
-	       }
-	       s += 2;
-	    }
-   done_rle8: ;
-	 }
-	 else
-	 {
-	    skip=(4-(img->xsize&3))&3;
-	    j=len;
-	    y=img->ysize;
-	    while (j>0 && y--)
-	    {
-	       d = img->img+img->xsize*y;
-	       i = img->xsize;
-	       if (i>j) i=j;
-	       j-=i;
-	       while (i--)
-		  *(d++)=nct->u.flat.entries[*(s++)].color;
-	       if (j>=skip) { j-=skip; s+=skip; } else { j = 0; }
-	    }
-	 }
-	 break;
-      case 4:
-	 if (comp != 0 && comp != 2 )
-	    Pike_error("Image.BMP.decode: can't handle compression %d for 4bpp BMP\n",comp);
-
-	 if (comp == 2) /* RLE4 */
-	 {
-	    int i;
-	    rgb_group *maxd=img->img+img->xsize*img->ysize;
-	    y=img->ysize-1;
-	    d=img->img+img->xsize*y;
-
-	    /* 00 00        -	end of line
-	       00 01        -	end of data
-	       00 02 dx dy  -	move cursor
-	       00  x ((x+1)/2 bytes) 00   -  x nibbles of data
-	        x ab        -   x nibbles of rle data (a b a b a ...)
-	    */
-
-	    j=len;
-
-	    while (j--)
-	    {
-	       if (!j--) break;
-	       switch (*s)
-	       {
-		  case 0:
-		     switch (s[1])
-		     {
-			case 0:
-#ifdef RLE_DEBUG
-			   fprintf(stderr,"end of line  %5d %02x %02x\n",
-				   j,s[0],s[1]);
-#endif
-			   if (y>0) y--;
-			   d=img->img+img->xsize*y;
-
-			   break;
-			case 1:
-#ifdef RLE_DEBUG
-			   fprintf(stderr,"end of data  %5d %02x %02x\n",
-				   j,s[0],s[1]);
-#endif
-			   goto done_rle4;
-			case 2:
-			   Pike_error("Image.BMP.decode: advanced RLE "
-				 "decompression (cursor movement) "
-				 "is unimplemented (please send this "
-				 "image to mirar+pike@mirar.org)\n");
-#ifdef RLE_DEBUG
-			   if (j<2) break;
-			   fprintf(stderr,"cursor       "
-				   "%5d %02x %02x %02x %02x\n",
-				   j,s[0],s[1],s[2],s[3]);
-			   j-=2; s+=2;
-#endif
-			   break;
-			default:
-			   Pike_error("Image.BMP.decode: advanced RLE "
-				 "decompression (non-rle data) "
-				 "is unimplemented (please send this "
-				 "image to mirar+pike@mirar.org)\n");
-#ifdef RLE_DEBUG
-			   fprintf(stderr,"data         %5d %02x %02x [ ",
-				   j,s[0],s[1]);
-			   fflush(stderr);
-
-			   for (i=0; i<(s[1]+1)/2; i++)
-			      fprintf(stderr,"%02x ",s[2+i]);
-			   fprintf(stderr,"] %02x\n",s[2+i]);
-
-			   j-=2; s+=2;
-			   j-=i; s+=i;
-#endif
-
-			   break;
-		     }
-		     break;
-		  default:
-#ifdef RLE_DEBUG
-		     fprintf(stderr,"rle data     %02x %02x\n",s[0],s[1]);
-#endif
-		     for (i=0; i<s[0] && d<maxd; i++)
-		     {
-			int c;
-			if (i&1)
-			   c=s[1]&15;
-			else
-			   c=(s[1]>>4)&15;
-
-			if (c>nct->u.flat.numentries)
-			   d++;
-			else
-			   *(d++)=nct->u.flat.entries[c].color;
-		     }
-		     break;
-	       }
-	       s+=2;
-	    }
-   done_rle4: ;
-	 }
-	 else
-	 {
-	    skip=(4-(((img->xsize+1)/2)&3))&3;
-	    j=len;
-	    y=img->ysize;
-	    while (j>0 && y--)
-	    {
-	       d=img->img+img->xsize*y;
-	       i=img->xsize;
-	       while (i && j--)
-	       {
-		  if (i) *(d++)=nct->u.flat.entries[(s[0]>>4)&15].color,i--;
-		  if (i) *(d++)=nct->u.flat.entries[s[0]&15].color,i--;
-		  s++;
-	       }
-	       if (j>=skip) { j-=skip; s+=skip; } else { j = 0; }
-	    }
-	 }
-	 break;
-      case 1:
-	 if (comp)
-	    Pike_error("Image.BMP.decode: can't handle compressed 1bpp BMP\n");
-
-	 skip=(4-(((img->xsize+7)/8)&3))&3;
-	 j=len;
-	 y=img->ysize;
-	 while (j>0 && y--)
-	 {
-	    d=img->img+img->xsize*y;
-	    i=img->xsize;
-	    while (i && j--)
-	    {
-	       if (i) *(d++)=nct->u.flat.entries[!!(s[0]&128)].color,i--;
-	       if (i) *(d++)=nct->u.flat.entries[!!(s[0]&64)].color,i--;
-	       if (i) *(d++)=nct->u.flat.entries[!!(s[0]&32)].color,i--;
-	       if (i) *(d++)=nct->u.flat.entries[!!(s[0]&16)].color,i--;
-	       if (i) *(d++)=nct->u.flat.entries[!!(s[0]&8)].color,i--;
-	       if (i) *(d++)=nct->u.flat.entries[!!(s[0]&4)].color,i--;
-	       if (i) *(d++)=nct->u.flat.entries[!!(s[0]&2)].color,i--;
-	       if (i) *(d++)=nct->u.flat.entries[s[0]&1].color,i--;
-	       s++;
-	    }
-	    if (j>=skip) { j-=skip; s+=skip; } else { j = 0; }
-	 }
-	 break;
-      default:
-	 Pike_error("Image.BMP.decode: unknown bpp: %d\n",bpp);
    }
 
 final:
    f_aggregate_mapping(n*2);
-   if( (ysize < 0) && o )
-   {
-       /* This is more expensive than actually correctly decoding the
-          image in the first place, but for now keep it like this
-          since it minimizes the needed changes. */
-       push_static_text("image");
-       apply(o,"mirrory",0);
-       mapping_string_insert( Pike_sp[-3].u.mapping,
-                              Pike_sp[-2].u.string,
-                              Pike_sp-1 );
-       Pike_sp--;
-       pop_stack();
-   }
    stack_swap();
    pop_stack();
 }
