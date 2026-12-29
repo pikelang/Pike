@@ -72,16 +72,21 @@ test_do([[
 ]])
 
 test_do([[
+  mapping(string:string) font_files = ([]);
+  int next_font_file = 0;
   add_constant("ft_face", lambda(string data) {
-      string fn = combine_path(getcwd(), "freetype_test_" + getpid());
-      Stdio.write_file(fn, data);
-      mixed err = catch {
-        object f = Image.FreeType.Face(fn);
-        rm(fn);
-        return f;
-      };
-      rm(fn);
-      throw(err);
+      string fn = font_files[data];
+      if (!fn) {
+        fn = combine_path(getcwd(), "freetype_test_" + getpid() + "_" +
+                          next_font_file++);
+        Stdio.write_file(fn, data);
+        font_files[data] = fn;
+      }
+      return Image.FreeType.Face(fn);
+    });
+  add_constant("ft_cleanup", lambda() {
+      gc();
+      foreach (values(font_files), string fn) rm(fn);
     });
 ]])
 
@@ -182,8 +187,10 @@ test_any_equal([[
     res += ({ sizeof((maps || "")/fn) <= 2 });
     f->create("/nonexistent/file");
   };
+  string ps_name = f->info()->ps_name;
+  destruct(f);
   rm(fn);
-  return res + ({ !!err, f->info()->ps_name });
+  return res + ({ !!err, ps_name });
 ]], ({ 1, 1, 1, 1, 1, "PikeTest-Regular" }))
 
 dnl Functions used to crash when there is no font.
@@ -206,6 +213,8 @@ test_no_font([[set_size(0, 10)]])
 test_no_font([[list_encodings()]])
 test_no_font([[select_encoding("unic")]])
 
+test_do(ft_cleanup())
+test_do(add_constant("ft_cleanup"))
 test_do(add_constant("ft_face"))
 test_do(add_constant("FT_BDF"))
 test_do(add_constant("FT_TTF"))
