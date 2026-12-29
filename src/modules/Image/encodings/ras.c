@@ -4,23 +4,25 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! submodule RAS
-**!
-**!	This submodule keep the RAS (Sun Raster, files commonly use the
-**!	'sun' file extension) encode/decode capabilities of the
-**!	<ref>Image</ref> module.
-**!
-**! The format was commonly used in the 1990:s for images in reasearch
-**! papers and such, since SUN workstations was the standard computer
-**! in university settings.
-**!
-**! The format uses RLE compression, supports rgb24, 8-bit
-**! palette, grayscale and monochrome without alpha channels.
-**!
-**! see also: Image, Image.Image, Image.Colortable
-*/
+/*! @module Image
+ */
+
+/*! @module RAS
+ *!
+ *! This submodule keeps the RAS (Sun Raster, files commonly use the
+ *! 'sun' file extension) encode/decode capabilities of the
+ *! @[Image] module.
+ *!
+ *! The format was commonly used in the 1990:s for images in research
+ *! papers and such, since SUN workstations were the standard computer
+ *! in university settings.
+ *!
+ *! The format uses RLE compression, supports rgb24, rgb32, 8-bit and
+ *! 4-bit palette, grayscale and monochrome without alpha channels.
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Image], @[Image.Colortable]
+ */
 #include "global.h"
 
 #include "stralloc.h"
@@ -50,7 +52,7 @@ struct rasterfile {
   INT32 ras_magic;              /* magic number */
   INT32 ras_width;              /* width (pixels) of image */
   INT32 ras_height;             /* height (pixels) of image */
-  INT32 ras_depth;              /* depth (1, 8, or 24 bits) of pixel */
+  INT32 ras_depth;              /* depth (1, 4, 8, 24 or 32 bits) of pixel */
   INT32 ras_length;             /* length (bytes) of image */
   INT32 ras_type;               /* type of file; see RT_* below */
   INT32 ras_maptype;            /* type of colormap; see RMT_* below */
@@ -133,18 +135,25 @@ void img_ras__decode(INT32 args)
   f_aggregate_mapping(4);
 }
 
+/* The number of bytes in a row, which is padded to 16 bits. */
+static size_t ras_row_bytes(INT32 width, int depth)
+{
+  return ((size_t)width * depth + 15) / 16 * 2;
+}
+
 void img_ras_decode(INT32 args)
 {
    struct pike_string *str;
    struct rasterfile rs;
-   struct object *o, *ctab=NULL;
+   struct object *o;
    struct image *img;
    rgb_group *rgb;
+   rgb_group palette[256];
    unsigned char *src, *tmpdata=NULL;
    ptrdiff_t len;
+   size_t row_bytes;
    INT32 x, y;
-   size_t numcolors = 0;
-   struct nct_flat_entry *entries = NULL;
+   int has_palette = 0;
 
    get_all_args(NULL, args, "%n", &str);
 
@@ -156,13 +165,14 @@ void img_ras_decode(INT32 args)
    if(rs.ras_magic != 0x59a66a95)
      Pike_error("Image.RAS.decode: bad magic\n");
 
-   if(rs.ras_type < 0 || rs.ras_type > RT_BYTE_ENCODED)
+   if(rs.ras_type < 0 || rs.ras_type > RT_FORMAT_RGB)
      Pike_error("Image.RAS.decode: unsupported ras_type %d\n", rs.ras_type);
 
-   if(rs.ras_maptype < 0 || rs.ras_maptype > RMT_EQUAL_RGB)
+   if(rs.ras_maptype < 0 || rs.ras_maptype > RMT_RAW)
      Pike_error("Image.RAS.decode: unsupported ras_maptype %d\n", rs.ras_maptype);
 
-   if(rs.ras_depth != 1 && rs.ras_depth != 8 && rs.ras_depth != 24)
+   if(rs.ras_depth != 1 && rs.ras_depth != 4 && rs.ras_depth != 8 &&
+      rs.ras_depth != 24 && rs.ras_depth != 32)
      Pike_error("Image.RAS.decode: unsupported ras_depth %d\n", rs.ras_depth);
 
    if(rs.ras_width < 0)
@@ -170,9 +180,6 @@ void img_ras_decode(INT32 args)
 
    if(rs.ras_height < 0)
      Pike_error("Image.RAS.decode: negative ras_height\n");
-
-   if(rs.ras_length < 0)
-     Pike_error("Image.RAS.decode: negative ras_length\n");
 
    if(rs.ras_maplength < 0)
      Pike_error("Image.RAS.decode: negative ras_maplength\n");
@@ -189,175 +196,105 @@ void img_ras_decode(INT32 args)
 
      src += rs.ras_maplength;
      len -= rs.ras_maplength;
-     if(len && (rs.ras_maplength&1)) {
-       src++;
-       --len;
-     }
 
-     switch(rs.ras_maptype) {
-      case RMT_NONE:
-	Pike_error("Image.RAS.decode: RMT_NONE colormap has length != 0 ( == %d )\n", rs.ras_maplength);
-	break;
-      case RMT_EQUAL_RGB:
-	{
-	  INT32 col, ncol = rs.ras_maplength / 3;
-	  unsigned char *red = map;
-	  unsigned char *green = red + ncol;
-	  unsigned char *blue = green + ncol;
-	  for(col=0; col<ncol; col++) {
-	    push_int(*red++);
-	    push_int(*green++);
-	    push_int(*blue++);
-	    f_aggregate(3);
-	  }
-	  f_aggregate(ncol);
-	  ctab = clone_object(image_colortable_program,1);
-	}
-	break;
+     /* The contents of other maps are unknown, so ignore them. */
+     if(rs.ras_maptype == RMT_EQUAL_RGB) {
+       INT32 col, ncol = rs.ras_maplength / 3;
+       /* Colors outside the map are black. */
+       memset(palette, 0, sizeof(palette));
+       for(col=0; col<ncol && col<256; col++) {
+         palette[col].r = map[col];
+         palette[col].g = map[col + ncol];
+         palette[col].b = map[col + ncol*2];
+       }
+       has_palette = ncol > 0;
      }
-
    }
 
-   if(rs.ras_length) {
-     if(rs.ras_length > len) {
-       /* Better to proceed and make a partly black image? */
-       if(ctab != NULL)
-	 free_object(ctab);
-       Pike_error("Image.RAS.decode: image data truncated\n");
-     } else
-       len = rs.ras_length;
-   }
+   /* Don't trust ras_length. It is 0 in old files, and for compressed
+    * images some programs store the length of the uncompressed data. */
 
-   if( (double)((rs.ras_width+1)&~1)*3*(double)rs.ras_height > (double)INT_MAX )
+   if(!len)
+     Pike_error("Image.RAS.decode: no image data\n");
+
+   row_bytes = ras_row_bytes(rs.ras_width, rs.ras_depth);
+
+   if( (double)MAXIMUM(row_bytes, (size_t)rs.ras_width * 3) *
+       (double)rs.ras_height > (double)INT_MAX )
        Pike_error("Too large RAS image (overflow imminent).\n");
 
-   if(rs.ras_type == RT_BYTE_ENCODED) {
-     INT32 img_sz = 0;
-     switch(rs.ras_depth) {
-      case 1:
-	img_sz = ((rs.ras_width+15)>>4)*2*rs.ras_height;
-	break;
-      case 8:
-	img_sz = ((rs.ras_width+1)&~1)*rs.ras_height;
-	break;
-      case 24:
-	img_sz = ((rs.ras_width+1)&~1)*3*rs.ras_height;
-	break;
+   if(!has_palette && rs.ras_depth <= 8) {
+     /* Grayscale. 0 is white in monochrome images, but otherwise black. */
+     int i, n = 1 << rs.ras_depth;
+     memset(palette, 0, sizeof(palette));
+     for(i=0; i<n; i++) {
+       int c = n == 2 ? (i? 0:255) : i*255/(n-1);
+       palette[i].r = palette[i].g = palette[i].b = c;
      }
+   }
+
+   push_int(rs.ras_width);
+   push_int(rs.ras_height);
+   push_object(o=clone_object(image_program,2));
+   img=get_storage(o,image_program);
+
+   if(rs.ras_type == RT_BYTE_ENCODED) {
+     size_t img_sz = row_bytes * rs.ras_height;
      tmpdata = xalloc(img_sz);
      len = unpack_rle(src, len, tmpdata, img_sz);
      src = tmpdata;
    }
 
-   push_int(rs.ras_width);
-   push_int(rs.ras_height);
-   o=clone_object(image_program,2);
-   img=get_storage(o,image_program);
-   rgb=img->img;
-   if(ctab != NULL) {
-     struct neo_colortable *ctable =
-       get_storage(ctab, image_colortable_program);
-     if(ctable!=NULL && ctable->type==NCT_FLAT) {
-       numcolors = ctable->u.flat.numentries;
-       entries = ctable->u.flat.entries;
-     }
-   }
+   /* The pixels that are missing in a truncated file are left black. */
+   for(y=0; y<rs.ras_height && len>0; y++) {
+     INT32 width = rs.ras_width;
 
-   for(y=0; y<rs.ras_height; y++)
+     if((size_t)len < row_bytes)
+       width = MINIMUM(width, len * 8 / rs.ras_depth);
+
+     rgb = img->img + (ptrdiff_t)y * rs.ras_width;
+
      switch(rs.ras_depth) {
+      case 32:
       case 24:
-	for(x=0; x<rs.ras_width; x++) {
-	  if(len<3) {
-	    /* Better to proceed and make a partly black image? */
-	    if(tmpdata != NULL)
-	      free(tmpdata);
-	    if(ctab != NULL)
-	      free_object(ctab);
-	    free_object(o);
-	    Pike_error("Image.RAS.decode: image data too short\n");
-	  }
-	  rgb->b = *src++;
-	  rgb->g = *src++;
-	  rgb->r = *src++;
-	  rgb++;
-	  len -= 3;
-	}
-	if(rs.ras_width & 1) {
-	  src++;
-	  --len;
-	}
-	break;
+        {
+          unsigned char *p = src;
+          for(x=0; x<width; x++, rgb++) {
+            /* The unused byte is first. */
+            if(rs.ras_depth == 32) p++;
+            if(rs.ras_type == RT_FORMAT_RGB) {
+              rgb->r = p[0];
+              rgb->b = p[2];
+            } else {
+              rgb->b = p[0];
+              rgb->r = p[2];
+            }
+            rgb->g = p[1];
+            p += 3;
+          }
+        }
+        break;
       case 8:
-	for(x=0; x<rs.ras_width; x++) {
-	  if(len<1) {
-	    /* Better to proceed and make a partly black image? */
-	    if(tmpdata != NULL)
-	      free(tmpdata);
-	    if(ctab != NULL)
-	      free_object(ctab);
-	    free_object(o);
-	    Pike_error("Image.RAS.decode: image data too short\n");
-	  }
-	  if(*src<numcolors)
-	    *rgb++ = entries[*src++].color;
-	  else {
-	    rgb++;
-	    src++;
-	  }
-	  --len;
-	}
-	if(rs.ras_width & 1) {
-	  src++;
-	  --len;
-	}
-	break;
+        for(x=0; x<width; x++)
+          *rgb++ = palette[src[x]];
+        break;
+      case 4:
+        for(x=0; x<width; x++)
+          *rgb++ = palette[(x&1)? src[x>>1]&15 : src[x>>1]>>4];
+        break;
       case 1:
-	{
-	  int bits = 0, data = 0;
-	  for(x=0; x<rs.ras_width; x++) {
-	    if(!bits) {
-	      if(len<2) {
-		/* Better to proceed and make a partly black image? */
-		if(tmpdata != NULL)
-		  free(tmpdata);
-		if(ctab != NULL)
-		  free_object(ctab);
-		free_object(o);
-		Pike_error("Image.RAS.decode: image data too short\n");
-	      }
-	      data = (src[0]<<8)|src[1];
-	      src += 2;
-	      len -= 2;
-	      bits = 16;
-	    }
-	    if(data&0x8000)
-	      if(numcolors>1)
-		*rgb = entries[1].color;
-	      else
-		rgb->r = rgb->g = rgb->b = 0;
-	    else
-	      if(numcolors>0)
-		*rgb = entries[0].color;
-	      else
-		rgb->r = rgb->g = rgb->b = 0xff;
-	    rgb++;
-	    data<<=1;
-	    --bits;
-	  }
-	  if(rs.ras_width & 1) {
-	    src++;
-	    --len;
-	  }
-	}
-	break;
+        for(x=0; x<width; x++)
+          *rgb++ = palette[(src[x>>3] >> (7-(x&7))) & 1];
+        break;
      }
+
+     src += row_bytes;
+     len -= row_bytes;
+   }
 
    if(tmpdata != NULL)
      free(tmpdata);
-   if(ctab != NULL)
-     free_object(ctab);
-   pop_n_elems(args);
-   push_object(o);
+   stack_pop_n_elems_keep_top(args);
 }
 
 
@@ -476,24 +413,23 @@ static void img_ras_encode(INT32 args)
 
   if(ct) {
     struct pike_string *cts;
-    ptrdiff_t i, n = image_colortable_size(ct);
+    ptrdiff_t i, m, n = image_colortable_size(ct);
     unsigned char *tmp;
     if(n < 1)
       Pike_error("There are no colors in the colortable.\n");
+    /* Add an unused color if needed, to keep the length even. */
+    m = n + (n&1);
     rs.ras_depth = 8;
     rs.ras_maptype = RMT_EQUAL_RGB;
-    rs.ras_maplength = (INT32)n*3;
-    cts = begin_shared_string(rs.ras_maplength+(rs.ras_maplength&1));
-    if(rs.ras_maplength & 1) {
-      STR0(cts)[rs.ras_maplength] = '\0';
-      rs.ras_maplength++;
-    }
-    tmp = xalloc(rs.ras_maplength);
+    rs.ras_maplength = (INT32)m*3;
+    cts = begin_shared_string(rs.ras_maplength);
+    memset(STR0(cts), 0, rs.ras_maplength);
+    tmp = xalloc(n*3);
     image_colortable_write_rgb(ct, tmp);
     for(i=0; i<n; i++) {
       STR0(cts)[i] = tmp[i*3];
-      STR0(cts)[i+n] = tmp[i*3+1];
-      STR0(cts)[i+2*n] = tmp[i*3+2];
+      STR0(cts)[i+m] = tmp[i*3+1];
+      STR0(cts)[i+2*m] = tmp[i*3+2];
     }
     free(tmp);
     push_string(end_shared_string(cts));
@@ -514,17 +450,7 @@ static void img_ras_encode(INT32 args)
       rs.ras_depth = 1;
   }
 
-  switch(rs.ras_depth) {
-   case 1:
-     llen = ((img->xsize+15)>>4)*2;
-     break;
-   case 8:
-     llen = ((img->xsize+1)&~1);
-     break;
-   case 24:
-     llen = ((img->xsize+1)&~1)*3;
-     break;
-  }
+  llen = (INT32)ras_row_bytes(img->xsize, rs.ras_depth);
 
   rs.ras_length = llen*img->ysize;
 
