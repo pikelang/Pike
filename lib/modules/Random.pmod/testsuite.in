@@ -221,4 +221,30 @@ test_do([[
     error("Wrong\n");
 ]])
 
+dnl After a fork the generators give different data in the parent and
+dnl the child, right after a draw in the parent. 64 bytes, so that
+dnl Random.Fast doesn't take them from a hardware generator.
+test_any([[
+#if constant(fork)
+  object fast = Random.Fast();
+  fast->random_string(64);
+  Crypto.Random.random_string(64);
+  Stdio.File r = Stdio.File();
+  Stdio.File w = r->pipe();
+  object|zero child = fork();
+  string mine = fast->random_string(64) + Crypto.Random.random_string(64);
+  if (!child) {
+    w->write(mine);
+    _exit(0);
+  }
+  w->close();
+  string theirs = r->read();
+  child->wait();
+  return (sizeof(theirs) == 128) && (theirs[..63] != mine[..63]) &&
+    (theirs[64..] != mine[64..]);
+#else
+  return 1;
+#endif
+]], 1)
+
 END_MARKER

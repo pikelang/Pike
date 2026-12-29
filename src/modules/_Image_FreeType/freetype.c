@@ -116,7 +116,7 @@ static void image_ft_error(const char *msg, FT_Error errcode)
 /* Returns zero (the replacement character) for characters that aren't in
  * the font. NB: FreeType truncates the character code to 32 bits.
  */
-static FT_UInt get_char_index( INT_TYPE c )
+static FT_UInt get_char_index( INT64 c )
 {
   if( c < 0 || (UINT64)c > 0xffffffffU )
     return 0;
@@ -201,13 +201,13 @@ static void image_ft_face_write_char( INT32 args )
 {
   FT_GlyphSlot slot;
   FT_Error errcode;
-  INT_TYPE c;
+  INT64 c;
   int x, y;
   struct image *i;
   struct object *o;
   rgb_group *d;
 
-  get_all_args( NULL, args, "%i", &c );
+  get_all_args( NULL, args, "%l", &c );
   CHECK_FACE();
 
   /* NB: Bitmap fonts can be used without setting the size. */
@@ -295,9 +295,9 @@ static void image_ft_face_write_char( INT32 args )
  */
 static void image_ft_face_get_kerning( INT32 args )
 {
-  INT_TYPE l, r;
+  INT64 l, r;
   FT_Vector kern;
-  get_all_args( NULL, args, "%i%i", &l, &r );
+  get_all_args( NULL, args, "%l%l", &l, &r );
   CHECK_FACE();
   if( FT_Get_Kerning( TFACE, get_char_index( l ), get_char_index( r ),
                       ft_kerning_default, &kern ) )

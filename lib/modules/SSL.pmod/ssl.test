@@ -4132,6 +4132,78 @@ array test_critical_eku(ProtocolVersion version)
   return res;
 }
 
+// A session is only resumed while the peer certificate stored in it
+// is still acceptable: after set_trusted_issuers() stops trusting its
+// issuer, the handshake falls back to a full one, where the
+// certificate (or its absence) is refused. On the server for client
+// certificates, and on the client for the server's certificate.
+// Returns, for each handshake, whether it completed (or the alert of
+// the refusing side) and whether the session was resumed.
+array test_resume_trust(ProtocolVersion version)
+{
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State other_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  string other_ca = Standards.X509.make_root_certificate(other_key, 3600,
+    ([ "commonName": "Other CA" ]));
+  string cert(object key) {
+    return Standards.X509.make_site_certificate(
+      Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+      ([ "commonName": "localhost" ]));
+  };
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State ckey = Crypto.RSA()->generate_key(1024);
+  string scert = cert(skey), ccert = cert(ckey);
+  TlsCtx ctx() {
+    TlsCtx c = TlsCtx();
+    c->max_version = version;
+    return c;
+  };
+  // Runs a handshake, offering session if given.
+  array run(object cctx, object sctx, object|zero session,
+            object alerts) {
+    [object cl, object s, int answered] =
+      tls_handshake(cctx, sctx, 0, lambda(object ctx, string name) {
+          return SSL.ClientConnection(ctx, name, session);
+        });
+    return ({ (cl->state | s->state) & CONNECTION_handshaking ?
+              alerts->alert : "done", s->reuse });
+  };
+  array res = ({});
+
+  // The server and the client certificate.
+  TlsCtx sctx = ctx();
+  sctx->add_cert(skey, ({ scert }));
+  sctx->auth_level = AUTHLEVEL_require;
+  sctx->set_trusted_issuers(({ ({ ca }) }));
+  sctx->set_authorities(({ ca, other_ca }));
+  TlsCtx with_cert = ctx();
+  with_cert->add_cert(ckey, ({ ccert }));
+  TlsCtx no_cert = ctx();
+  [object first, object s1, int a1] = tls_handshake(with_cert, sctx);
+  object session = first->session;
+  res += ({ run(no_cert, sctx, session, sctx) });
+  sctx->set_trusted_issuers(({ ({ other_ca }) }));
+  sctx->alert = 0;
+  res += ({ run(no_cert, sctx, session, sctx) });
+  sctx->alert = 0;
+  res += ({ run(with_cert, sctx, session, sctx) });
+
+  // The client and the server certificate.
+  TlsCtx server = ctx();
+  server->add_cert(skey, ({ scert }));
+  TlsCtx client = ctx();
+  client->auth_level = AUTHLEVEL_require;
+  client->set_trusted_issuers(({ ({ ca }) }));
+  [first, s1, a1] = tls_handshake(client, server);
+  session = first->session;
+  res += ({ run(client, server, session, client) });
+  client->set_trusted_issuers(({ ({ other_ca }) }));
+  res += ({ run(client, server, session, client) });
+  return res;
+}
+
 // Handshakes in TLS 1.2 where the certificate list in the server's or
 // the client's Certificate message is replaced on the way. Returns
 // whether the handshake finished, the error from got_data() if any,
@@ -4569,6 +4641,14 @@ int main()
                   "done",
                   "done", "done", ALERT_bad_certificate, "done", "done",
                   ALERT_bad_certificate }));
+
+  test_equal("Resumption after a trust change",
+             lambda() { return test_resume_trust(PROTOCOL_TLS_1_2); },
+             ({ ({ "done", 1 }),
+                ({ ALERT_bad_certificate, 0 }),
+                ({ ALERT_bad_certificate, 0 }),
+                ({ "done", 1 }),
+                ({ ALERT_bad_certificate, 0 }) }));
 
   test_equal("Certificates with invalid RSA keys", test_invalid_rsa_keys,
              ({ ({ 1, 0, ({}) }) }) +

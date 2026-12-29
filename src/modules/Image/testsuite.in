@@ -941,7 +941,8 @@ test_x_truecolor(24, [[0xff0000, 0xff00, 0xff]])
 test_x_truecolor(32, [[0xff0000, 0xff00, 0xff]])
 test_x_truecolor(32, [[0xff, 0xff00, 0xff0000]])
 test_x_truecolor(32, [[0x3ff00000, 0xffc00, 0x3ff]])
-test_x_truecolor(32, [[0xffe00000, 0x1ffc00, 0x3ff]])
+dnl Pass the high-bit mask as a signed 32-bit value also on 32-bit Pike.
+test_x_truecolor(32, [[-0x200000, 0x1ffc00, 0x3ff]])
 test_eval_error( Image.X.decode_truecolor("\1\2\3\4", 1, 1, 32, 8, 0,
                                           11, 21, 11, 10, 11, 0) )
 
@@ -1304,8 +1305,21 @@ test_any_equal([[
 ]])
 test_layer_mode(negdivide, [[100,0,255]], [[200,10,0]], [[129,255,0]])
 dnl The lightness is unchanged.
-test_layer_mode(hls_saturate, [[150,120,110]], [[255,0,0]], [[255,67,4]])
-test_layer_mode(hls_desaturate, [[255,0,0]], [[150,120,110]], [[147,107,107]])
+define(test_layer_mode_near,[[
+test_true([[
+  array(int) got = Image.lay(({ Image.Layer(Image.Image(1, 1, $2)),
+    Image.Layer((["image":Image.Image(1, 1, $3), "mode":"$1"])) }))
+    ->image()->getpixel(0, 0);
+  array(int) expected = ({ $4 });
+  for (int i = 0; i < 3; i++)
+    if (abs(got[i] - expected[i]) > 1) return 0;
+  return 1;
+]])
+]])
+dnl HLS conversion can round a channel one step differently between platforms.
+test_layer_mode_near(hls_saturate, [[150,120,110]], [[255,0,0]], [[255,67,4]])
+test_layer_mode_near(hls_desaturate, [[255,0,0]], [[150,120,110]],
+                     [[147,107,107]])
 
 dnl The other components are unchanged, i.e. from the bottom layer (S).
 define(test_layer_description,[[

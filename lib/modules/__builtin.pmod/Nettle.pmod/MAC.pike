@@ -106,6 +106,11 @@ class State
   //!   @endarray
   //!   on success.
   //!
+  //! @note
+  //!   A JWS whose header has a @expr{"crit"@} parameter is
+  //!   refused, as no critical header extensions are supported
+  //!   (@rfc{7515:4.1.11@}).
+  //!
   //! @seealso
   //!   @[jose_sign()], @rfc{7515:3.5@}
   array(mapping(string(7bit):string(7bit)|int)|string(8bit))|zero
@@ -121,6 +126,9 @@ class State
         Pike.Lazy.Standards.JSON.decode_utf8(
           Pike.Lazy.MIME.decode_base64url(segments[0]));
       if (!mappingp(headers)) return 0;
+      // No critical header extensions are supported, so a JWS
+      // that lists any must be refused (RFC 7515 4.1.11).
+      if (has_index(headers, "crit")) return 0;
       if (headers->alg != alg) return 0;
       string(7bit) tbs = sprintf("%s.%s", segments[0], segments[1]);
       init(tbs);

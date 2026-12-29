@@ -601,11 +601,17 @@ protected void create(Context ctx, string(8bit)|void server_name,
 {
   ::create(ctx);
   handshake_state = STATE_wait_for_hello;
+  // A session whose server certificate the current settings no
+  // longer accept isn't offered for resumption.
   if (session &&
-      (!server_name || session->server_name == server_name)) {
+      (!server_name || session->server_name == server_name) &&
+      resumable([object(Session)]session)) {
     // Reuse the session.
     this_program::session = session;
   } else {
+    // A full handshake with the server the session was for, so that
+    // its certificate is checked against that name.
+    if (!server_name && session) server_name = session->server_name;
     this_program::session = Session();
     this_program::session->server_name = server_name;
     this_program::session->ffdhe_groups = ctx->ffdhe_groups;

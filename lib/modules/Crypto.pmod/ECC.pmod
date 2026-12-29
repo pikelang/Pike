@@ -327,6 +327,9 @@ class Curve {
 	headers = [mapping(string(7bit):string(7bit)|int)](mixed)
 	  Standards.JSON.decode(utf8_to_string(MIME.decode_base64url(segments[0])));
 	if (!mappingp(headers)) return 0;
+        // No critical header extensions are supported, so a JWS
+        // that lists any must be refused (RFC 7515 4.1.11).
+        if (has_index(headers, "crit")) return 0;
 	.Hash h;
 	switch(headers->alg) {
         case "ES256":
@@ -743,6 +746,9 @@ class _Curve25519 {
 	headers = [mapping(string(7bit):string(7bit)|int)](mixed)
 	  Standards.JSON.decode(utf8_to_string(MIME.decode_base64url(segments[0])));
 	if (!mappingp(headers)) return 0;
+        // No critical header extensions are supported, so a JWS
+        // that lists any must be refused (RFC 7515 4.1.11).
+        if (has_index(headers, "crit")) return 0;
 	if (headers->alg != "EdDSA") return 0;
 	string(7bit) tbs = sprintf("%s.%s", segments[0], segments[1]);
 	string(8bit) sign = MIME.decode_base64url(segments[2]);
@@ -1075,6 +1081,9 @@ class _Curve448 {
         headers = [mapping(string(7bit):string(7bit)|int)](mixed)
           Standards.JSON.decode(utf8_to_string(MIME.decode_base64url(segments[0])));
         if (!mappingp(headers)) return 0;
+        // No critical header extensions are supported, so a JWS
+        // that lists any must be refused (RFC 7515 4.1.11).
+        if (has_index(headers, "crit")) return 0;
         if (headers->alg != "EdDSA") return 0;
         string(7bit) tbs = sprintf("%s.%s", segments[0], segments[1]);
         string(8bit) sign = MIME.decode_base64url(segments[2]);

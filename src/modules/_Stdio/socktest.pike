@@ -64,7 +64,8 @@ void exit_test (int failure)
 {
   if (failure) num_failed++;
   Tools.Testsuite.report_result (max (num_tests - num_failed, 0), num_failed);
-  exit (failure);
+  if (failure) exit (failure);
+  exit(!!num_failed);
 }
 
 void fd_fail (string msg, mixed... args)
@@ -165,16 +166,17 @@ class Socket {
       if(tmp >= 0)
       {
 	output_buffer=output_buffer[tmp..];
+        return;
       } else {
-        log_msg("Socket %d: Failed to write all data.\n", num);
-	exit_test(1);
+        log_msg("Socket %d: Failed to write all data. errno: %d (%s)\n",
+                num, o->errno(), strerror(o->errno()));
+        num_failed++;
       }
-    }else{
-      o->set_write_callback(0);
-      o->close("w");
-      output_finished++;
-      cleanup();
     }
+    o->set_write_callback(0);
+    o->close("w");
+    output_finished++;
+    cleanup();
   }
 
   void read_callback(mixed id, string foo)
@@ -948,6 +950,7 @@ void accept_callback()
   object o=port1::accept();
   if(!o)
   {
+    if (port1::errno() == System.EWOULDBLOCK) return;	// Spurious.
     fd_fail("Accept failed, errno: %d, %O\n",
 	    port1::errno(), strerror(port1::errno()));
   }

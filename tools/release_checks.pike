@@ -1,13 +1,69 @@
 #charset utf-8
 
-string|zero get_url_data(string url)
+string|zero get_url_data(string url, void|int timeout_seconds)
 {
+  // The synchronous HTTP helper can wait indefinitely for response headers.
+  if (!timeout_seconds) timeout_seconds = 60;
+  string|zero data;
+  string|zero failure;
+  string target = url;
+  int done, redirects;
+  mixed timeout_id;
+  Protocols.HTTP.Query query;
+  function fetch;
+
+  fetch = lambda() {
+    query = Protocols.HTTP.Query();
+    query->timeout = timeout_seconds;
+    query->data_timeout = timeout_seconds;
+    query->set_callbacks(lambda(Protocols.HTTP.Query response) {
+      if (response->status / 100 == 3 && response->headers->location) {
+        if (redirects++ >= 5) {
+          failure = "too many redirects";
+          done = 1;
+          return;
+        }
+        target = (string)Standards.URI(response->headers->location, target);
+        response->close();
+        fetch();
+      } else if (response->status / 100 == 2) {
+        response->timed_async_fetch(lambda(Protocols.HTTP.Query completed) {
+          data = completed->data();
+          done = 1;
+        }, lambda(Protocols.HTTP.Query failed) {
+          failure = "response body timed out or failed";
+          done = 1;
+        });
+      } else {
+        failure = sprintf("HTTP status %d", response->status);
+        done = 1;
+      }
+    }, lambda(Protocols.HTTP.Query failed) {
+      failure = "connection timed out or failed";
+      done = 1;
+    });
+    Protocols.HTTP.do_async_method("GET", target, UNDEFINED,
+                                   (["User-Agent": "Pike-Release-Checks/1.0"]),
+                                   query);
+  };
+
   mixed err = catch {
-      return Protocols.HTTP.get_url_data(url);
-    };
-  write("Failed to get network data for %s.\n"
-        "Error: %s", url, master()->describe_error(err));
-  return UNDEFINED;
+    timeout_id = call_out(lambda() {
+      failure = sprintf("timed out after %d seconds", timeout_seconds);
+      done = 1;
+    }, timeout_seconds);
+    fetch();
+    while (!done) Pike.DefaultBackend();
+  };
+  if (timeout_id) remove_call_out(timeout_id);
+  if (query) query->close();
+  if (err || failure || zero_type(data)) {
+    write("Failed to get network data for %s: %s\n", url,
+          err ? master()->describe_error(err) :
+          failure || "empty response");
+    return UNDEFINED;
+  }
+  return data;
 }
 
 // Ok, so this test is stupid
@@ -131,7 +187,7 @@ int test_charset_table(string t) {
 
 int test_unicode() {
   string readme =
-    get_url_data("http://ftp.unicode.org/Public/UNIDATA/ReadMe.txt");
+    get_url_data("https://www.unicode.org/Public/UNIDATA/ReadMe.txt");
   if (!readme) {
     write("Skipping UnicodeData.txt check due to missing info.\n");
     return 0;

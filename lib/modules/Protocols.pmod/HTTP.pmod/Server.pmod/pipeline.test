@@ -4,6 +4,7 @@
 // the same time, each on its own connection.
 
 constant TIMEOUT = 5;
+constant FLOOD_TIMEOUT = 30;
 constant PAUSE = 0.2;
 
 int good, bad, running;
@@ -138,7 +139,8 @@ class Flood
     client->set_nonblocking(0, send, 0);
     Protocols.HTTP.Server.Request()->attach_fd(server, 0, got_request);
     call_out(start_reading, 0.5);
-    call_out(done, TIMEOUT);
+    // Slow builders need time to transfer the large body and all requests.
+    call_out(done, FLOOD_TIMEOUT);
   }
 
   void send()

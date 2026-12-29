@@ -439,7 +439,7 @@ void image_neo_f_encode(INT32 args)
           /* Big-endian */
           unsigned INT32 v =
             (((unsigned INT32)(*(src++) & 0x03)) *
-             0x40008000) & 0x80008000UL;
+             0x80004000) & 0x80008000UL;
 #endif
           a |= v>>i;
         }
@@ -453,7 +453,7 @@ void image_neo_f_encode(INT32 args)
           /* Big-endian */
           unsigned INT32 v =
             (((unsigned INT32)(*(src++) & 0x03)) *
-             0x00400080) & 0x00800080;
+             0x00800040) & 0x00800080;
 #endif
           a |= v>>i;
         }

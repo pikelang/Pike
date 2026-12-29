@@ -62,7 +62,7 @@ test_truncated(WebP_lossless, webp, WebP)
 test_truncated(WebP_alpha, webp, WebP)
 test_false( Image.Dims.get_JPEG(Stdio.FakeFile("x\xd8" + JPEG[2..])) )
 
-test_eq( Image._decode(Image.NEO.encode(Image.Image(320, 200)))->format,
+test_eq([[ Image._decode(Image.NEO.encode(Image.Image(320, 200)))->format ]],
          "NEO" )
 
 define(test_circle_layer,[[

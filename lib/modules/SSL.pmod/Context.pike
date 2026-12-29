@@ -1059,6 +1059,10 @@ array(string(8bit)) authorities_cache = ({});
 //! If this array is left empty, and the context is set to verify
 //! certificates, a certificate chain must have a root that is self
 //! signed.
+//!
+//! @note
+//!   A session made before a change is only resumed if the peer
+//!   certificate stored in it is still accepted.
 void set_trusted_issuers(array(array(string(8bit))) issuers)
 {
   trusted_issuers = issuers;

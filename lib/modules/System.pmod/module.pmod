@@ -147,7 +147,8 @@ private constant Stdio = _static_modules._Stdio;
 private function(string, string:string) normalize_unicode =
   [function(string, string:string)]Pike.Lazy.Unicode.normalize;
 
-protected int(0..1) compare_stat(Stdio.Stat st, Stdio.Stat st2)
+protected int(0..1) compare_stat(object(Stdio.Stat)|zero st,
+                                 object(Stdio.Stat)|zero st2)
 {
   if (!st && !st2) return 1;
   return st && st2 &&
@@ -268,8 +269,8 @@ utf8_string normalize_path(utf8_string path)
       if (i < 0) i = sizeof(path);
       if (i) {
         utf8_string seg = [object(utf8_string)]path[sizeof(prefix)-1..i-1];
-        Stdio.Stat st = file_stat(seg);
-        Stdio.Stat st2 = file_stat(path[..i-1]);
+        object(Stdio.Stat)|zero st = file_stat(seg);
+        object(Stdio.Stat)|zero st2 = file_stat(path[..i-1]);
         if (compare_stat(st, st2)) {
           path = [object(utf8_string)]path[sizeof(prefix)-1..];
         }

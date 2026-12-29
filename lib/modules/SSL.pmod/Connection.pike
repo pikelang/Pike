@@ -560,6 +560,59 @@ private array(Standards.X509.TBSCertificate)|zero
   if(!sizeof(certs))
     return 0;
 
+  mapping|zero result = verified_chain(certs);
+  if (!result) return 0;
+
+  // NB: On a server (with a certificate requested), server_name is
+  //     the name the client asked for, which a client certificate
+  //     doesn't need to match.
+  if (session->server_name && (certificate_state != CERT_requested) &&
+      sizeof([array](result->certificates || ({})))) {
+    array(Standards.X509.TBSCertificate) certs =
+      [array(Standards.X509.TBSCertificate)](result->certificates);
+    Standards.X509.TBSCertificate cert = certs[-1];
+    array(string) globs = Standards.PKCS.Certificate.
+      decode_distinguished_name(cert->subject)->commonName - ({ 0 });
+    if (cert->ext_subjectAltName_dNSName) {
+      globs += cert->ext_subjectAltName_dNSName;
+    }
+
+    array(string) split_server_name = lower_case(session->server_name) / ".";
+
+    result->verified = 0;
+
+OUTER: foreach (map(globs, lower_case);; string the_glob) {
+      array(string) split_glob = the_glob / ".";
+
+      if (sizeof(split_glob) != sizeof(split_server_name))
+        continue;
+
+      foreach (split_glob; int i; string the_glob) {
+        if (!glob(the_glob, split_server_name[i]))
+          continue OUTER;
+      }
+
+      result->verified = 1;
+      break;
+    }
+  }
+
+  // This data isn't actually used internally.
+  session->cert_data = result;
+
+  if(result->verified)
+    return [array(Standards.X509.TBSCertificate)]result->certificates;
+
+  return 0;
+}
+
+// The checks of a peer certificate chain that depend on the trust
+// settings of the context: an issuer among the authorities, if any
+// are set, a chain that verifies against the trusted issuers, and a
+// leaf certificate that allows the peer's role. Returns the result
+// of Standards.X509.verify_certificate_chain(), or 0.
+private mapping|zero verified_chain(array(string) certs)
+{
   // See if the issuer of the certificate is acceptable. This means
   // the issuer of the certificate must be one of the authorities.
   // NOTE: This code is only relevant when acting as a server dealing
@@ -603,47 +656,22 @@ private array(Standards.X509.TBSCertificate)|zero
                        (result->certificates || ({}))))
     return 0;
 
-  // NB: On a server (with a certificate requested), server_name is
-  //     the name the client asked for, which a client certificate
-  //     doesn't need to match.
-  if (session->server_name && (certificate_state != CERT_requested) &&
-      sizeof([array](result->certificates || ({})))) {
-    array(Standards.X509.TBSCertificate) certs =
-      [array(Standards.X509.TBSCertificate)](result->certificates);
-    Standards.X509.TBSCertificate cert = certs[-1];
-    array(string) globs = Standards.PKCS.Certificate.
-      decode_distinguished_name(cert->subject)->commonName - ({ 0 });
-    if (cert->ext_subjectAltName_dNSName) {
-      globs += cert->ext_subjectAltName_dNSName;
-    }
+  return result;
+}
 
-    array(string) split_server_name = lower_case(session->server_name) / ".";
-
-    result->verified = 0;
-
-OUTER: foreach (map(globs, lower_case);; string the_glob) {
-      array(string) split_glob = the_glob / ".";
-
-      if (sizeof(split_glob) != sizeof(split_server_name))
-        continue;
-
-      foreach (split_glob; int i; string the_glob) {
-        if (!glob(the_glob, split_server_name[i]))
-          continue OUTER;
-      }
-
-      result->verified = 1;
-      break;
-    }
-  }
-
-  // This data isn't actually used internally.
-  session->cert_data = result;
-
-  if(result->verified)
-    return [array(Standards.X509.TBSCertificate)]result->certificates;
-
-  return 0;
+//! Whether @[s], a session that is about to be resumed, is still
+//! acceptable under the current settings of the context. A resumed
+//! handshake has no Certificate message, so the peer certificate
+//! chain stored in the session is checked again here: the trusted
+//! issuers, the authorities or the @[Context.auth_level] may have
+//! changed since the session was made.
+protected int(0..1) resumable(Session s)
+{
+  array(string) certs = s->peer_certificate_chain || ({});
+  if (!sizeof(certs))
+    return context->auth_level < AUTHLEVEL_require;
+  if (context->auth_level == AUTHLEVEL_none) return 1;
+  return !!verified_chain(certs);
 }
 
 // Checks the sizes of the public keys in the certificates from the
