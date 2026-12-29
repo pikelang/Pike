@@ -437,7 +437,10 @@ test_any([[
   int t = gethrtime();
   // NB: The backend may return after a wakeup.
   while (!called && gethrtime() - t < 5000000) b(5.0);
-  return called && gethrtime() - t < 2500000;
+  int elapsed = gethrtime() - t;
+  if (called && elapsed < 2500000) return 1;
+  return sprintf("called=%d, rounds=%d, elapsed=%d us, pending=%d",
+                 called, rounds, elapsed, sizeof(b->call_out_info()));
 ]], 1)
 cond([[ all_constants()->thread_create ]], [[
 test_any([[
