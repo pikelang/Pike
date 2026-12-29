@@ -783,6 +783,16 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_eval_error((1<<70) < class {}())
   test_eval_error((1<<70) < "x")
   test_eval_error((1<<70) / class {}())
+  test_eval_error((1<<70) / Gmp.mpz(0))
+  test_eq((1<<70) / Gmp.mpz(-3), -393530540239137101142)
+  dnl The result object used to be lost when the divisor was invalid.
+  test_any([[
+    object o = class {}();
+    int big = 1<<70;
+    int before = _memory_usage()->num_objects;
+    for (int i = 0; i < 1000; i++) catch { mixed x = big / o; };
+    return _memory_usage()->num_objects - before < 500;
+  ]], 1)
   test_eval_error((1<<70) & class {}())
 
   // Conversion to mpq is exact.
