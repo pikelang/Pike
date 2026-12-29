@@ -1335,6 +1335,8 @@ protected void internal_poll()
       SSL3_DEBUG_MSG ("ssl_read_callback: Calling accept callback %O\n",
 		      accept_callback);
       accept_callback(this, callback_id);
+      // There may already be data or a close to report too.
+      if (this && conn) schedule_poll();
       return;
     }
   }
