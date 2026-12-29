@@ -819,6 +819,65 @@ test_encoding(PNM,,)
 dnl test_encoding(PVR,,)
 test_encoding(RAS,,)
 test_encoding(TGA,,)
+
+dnl TGA files with different layouts. The arguments are color map type, image
+dnl type, first color, number of colors, bits per color, width, height, bits
+dnl per pixel, descriptor, data, image and alpha.
+define(test_tga,[[
+  test_any_equal([[
+    mapping m = Image.TGA._decode(sprintf("\0%c%c%-2c%-2c%c\0\0\0\0%-2c%-2c%c%c",
+                                          $1, $2, $3, $4, $5, $6, $7, $8, $9) +
+                                  $10);
+    return ({ (string)m->image, (string)m->alpha });
+  ]], [[ ({ $11, $12 }) ]])
+]])
+
+dnl 16-bit colors, with and without the attribute bit.
+test_tga(0, 2, 0, 0, 0, 4, 1, 16, 0x20, "\0\x7c\xe0\3\x1f\0\x21\x84",
+         "\xff\0\0\0\xff\0\0\0\xff\b\b\b", "\xff"*12)
+test_tga(0, 2, 0, 0, 0, 2, 1, 16, 0x21, "\0\xfc\xe0\3",
+         "\xff\0\0\0\xff\0", "\xff\xff\xff\0\0\0")
+test_tga(0, 2, 0, 0, 0, 2, 1, 16, 0x21, "\0\x7c\xe0\3",
+         "\xff\0\0\0\xff\0", "\xff"*6)
+test_tga(0, 2, 0, 0, 0, 1, 1, 15, 0x20, "\0\x7c", "\xff\0\0", "\xff"*3)
+test_tga(0, 10, 0, 0, 0, 3, 1, 16, 0x20, "\x81\0\x7c\0\x1f\0",
+         "\xff\0\0\xff\0\0\0\0\xff", "\xff"*9)
+
+dnl Color maps. Colors outside them are black.
+test_tga(1, 1, 0, 2, 16, 3, 1, 8, 0x20, "\0\x7c\x1f\0" "\1\0\2",
+         "\0\0\xff\xff\0\0\0\0\0", "\xff"*9)
+test_tga(1, 1, 5, 2, 24, 3, 1, 8, 0x20, "abcdef" "\6\5\xff",
+         "fedcba\0\0\0", "\xff"*9)
+test_tga(1, 1, 0, 2, 32, 2, 1, 8, 0x20, "abcdefgh" "\1\0",
+         "gfecba", "hhhddd")
+test_tga(1, 1, 256, 2, 24, 2, 1, 16, 0x20, "abcdef" "\1\1\0\1",
+         "fedcba", "\xff"*6)
+test_tga(1, 2, 0, 2, 24, 1, 1, 24, 0x20, "abcdef" "ghi", "ihg", "\xff"*3)
+
+dnl Alpha, and wrong numbers of alpha bits.
+test_tga(0, 2, 0, 0, 0, 1, 1, 32, 0x28, "abcd", "cba", "ddd")
+test_tga(0, 2, 0, 0, 0, 1, 1, 32, 0x24, "abcd", "cba", "ddd")
+test_tga(0, 2, 0, 0, 0, 1, 1, 32, 0x20, "abcd", "cba", "\xff"*3)
+test_tga(0, 3, 0, 0, 0, 2, 1, 16, 0x28, "abcd", "aaaccc", "bbbddd")
+test_tga(0, 2, 0, 0, 0, 1, 1, 32, 0x28,
+         "abcd" + "\0"*494 + "\2" + "\x16\0\0\0\0\0\0\0TRUEVISION-XFILE.\0",
+         "cba", "\xff"*3)
+test_tga(0, 2, 0, 0, 0, 1, 1, 32, 0x28,
+         "abcd" + "\0"*494 + "\3" + "\x16\0\0\0\0\0\0\0TRUEVISION-XFILE.\0",
+         "cba", "ddd")
+
+dnl Orientation and truncated data.
+test_tga(0, 3, 0, 0, 0, 2, 2, 8, 0x00, "abcd", "cccdddaaabbb", "\xff"*12)
+test_tga(0, 3, 0, 0, 0, 2, 2, 8, 0x10, "abcd", "dddcccbbbaaa", "\xff"*12)
+test_tga(0, 3, 0, 0, 0, 2, 2, 8, 0x30, "abcd", "bbbaaadddccc", "\xff"*12)
+test_tga(0, 3, 0, 0, 0, 3, 1, 8, 0x20, "ab", "aaabbb\0\0\0", "\xff"*9)
+test_tga(0, 11, 0, 0, 0, 3, 1, 8, 0x20, "\2ab", "aaabbb\0\0\0", "\xff"*9)
+
+test_eval_error( Image.TGA.decode("\0\0\2") )
+test_eval_error( Image.TGA.decode("\0\0\2" + "\0"*13 + "\x18\x20" + "abc") )
+test_eval_error( Image.TGA.decode("\0\1\1\0\0\2\0\x18\0\0\0\0\1\0\1\0\b\x20" "abcde") )
+test_eval_error( Image.TGA.decode("\0\1\1\0\0\2\0\b\0\0\0\0\1\0\1\0\b\x20" "abcdef") )
+
 dnl test_encoding(WBF,[[
 dnl   object c=Image.Colortable(({Image.Color.white,Image.Color.black}));
 dnl   img=c*img;
