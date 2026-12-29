@@ -3396,6 +3396,95 @@ test_any_equal([[
        ({ "done", 1 }),
        ({ SSL.Constants.ALERT_bad_certificate, 0 }) }))
 
+dnl The server name: a session that a client made without verifying
+dnl is only resumed once it verifies if the server certificate is for
+dnl the name, as a full handshake checks it. NB: The issuer is
+dnl trusted, so that only the name can fail.
+test_any_equal([[
+  import SSL.Constants;
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  array res = ({});
+  foreach(({ "localhost", "other.example" }), string name) {
+    string scert = Standards.X509.make_site_certificate(
+      Standards.X509.decode_certificate(ca), ca_key, skey, 3600,
+      ([ "commonName": name ]));
+    object server = tls_ctx();
+    server->add_cert(skey, ({ scert }), ({ "localhost" }));
+    object client = tls_ctx();
+    client->auth_level = AUTHLEVEL_none;
+    client->set_trusted_issuers(({ ({ ca }) }));
+    [object first, object s1, int a1] = tls_handshake(client, server);
+    object session = first->session;
+    client->auth_level = AUTHLEVEL_verify;
+    client->alert = 0;
+    [object cl, object s, int answered] =
+      tls_handshake(client, server, 0, lambda(object ctx, string n) {
+          return SSL.ClientConnection(ctx, n, session);
+        });
+    res += ({ ({ (cl->state | s->state) & CONNECTION_handshaking ?
+                 client->alert : "done", s->reuse }) });
+  }
+  return res;
+]], ({ ({ "done", 1 }),
+       ({ SSL.Constants.ALERT_bad_certificate, 0 }) }))
+
+dnl The key sizes: a session whose peer key is larger than the limit
+dnl now allows isn't resumed, on the client for the server's key, and
+dnl on the server for the client's. The full handshake refuses it.
+test_any_equal([[
+  import SSL.Constants;
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  string cert(object key) {
+    return Standards.X509.make_site_certificate(
+      Standards.X509.decode_certificate(ca), ca_key, key, 3600,
+      ([ "commonName": "localhost" ]));
+  };
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  Crypto.Sign.State ckey = Crypto.RSA()->generate_key(1024);
+  string scert = cert(skey), ccert = cert(ckey);
+  // Runs a handshake, offering session. Returns whether it completed
+  // (or the alert of the refusing side) and whether the session was
+  // resumed.
+  array run(object cctx, object sctx, object session, object alerts) {
+    [object cl, object s, int answered] =
+      tls_handshake(cctx, sctx, 0, lambda(object ctx, string name) {
+          return SSL.ClientConnection(ctx, name, session);
+        });
+    return ({ (cl->state | s->state) & CONNECTION_handshaking ?
+              alerts->alert : "done", s->reuse });
+  };
+  array res = ({});
+
+  object server = tls_ctx();
+  server->add_cert(skey, ({ scert }));
+  object client = tls_ctx();
+  client->auth_level = AUTHLEVEL_none;
+  [object first, object s1, int a1] = tls_handshake(client, server);
+  client->max_rsa_bits = 512;
+  client->alert = 0;
+  res += ({ run(client, server, first->session, client) });
+
+  object sctx = tls_ctx();
+  sctx->add_cert(skey, ({ scert }));
+  sctx->auth_level = AUTHLEVEL_require;
+  sctx->set_trusted_issuers(({ ({ ca }) }));
+  sctx->set_authorities(({ ca }));
+  object with_cert = tls_ctx();
+  with_cert->auth_level = AUTHLEVEL_none;
+  with_cert->add_cert(ckey, ({ ccert }));
+  [first, s1, a1] = tls_handshake(with_cert, sctx);
+  sctx->max_rsa_bits = 512;
+  sctx->alert = 0;
+  res += ({ run(with_cert, sctx, first->session, sctx) });
+  return res;
+]], ({ ({ SSL.Constants.ALERT_unsupported_certificate, 0 }),
+       ({ SSL.Constants.ALERT_unsupported_certificate, 0 }) }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

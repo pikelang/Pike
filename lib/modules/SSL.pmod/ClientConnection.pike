@@ -21,6 +21,22 @@ protected Standards.ASN1.Types.Identifier peer_key_purpose()
   return Standards.PKCS.Identifiers.kp_ids.serverAuth;
 }
 
+// A session is also only resumed while the server certificate stored
+// in it is for the server name, as in a full handshake (see
+// verify_certificate_chain()). The session may have been made when
+// the certificate wasn't verified.
+protected int(0..1) resumable(Session s)
+{
+  if (!::resumable(s)) return 0;
+  array(string(8bit)) certs = s->peer_certificate_chain || ({});
+  if (!s->server_name || !sizeof(certs) ||
+      (context->auth_level == AUTHLEVEL_none))
+    return 1;
+  object(Standards.X509.TBSCertificate)|zero leaf =
+    decode_peer_certificate(certs[0]);
+  return !!leaf && certificate_has_name(leaf, s->server_name);
+}
+
 protected string _sprintf(int t)
 {
   if (t == 'O') return sprintf("SSL.ClientConnection(%s)", describe_state());

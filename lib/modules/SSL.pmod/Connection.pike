@@ -325,7 +325,7 @@ Packet heartbleed_packet()
 
 // Decode a certificate from the peer. A certificate that can't be
 // decoded makes decode_certificate() return 0 or throw.
-private Standards.X509.TBSCertificate|zero
+protected Standards.X509.TBSCertificate|zero
   decode_peer_certificate(string cert)
 {
   object(Standards.X509.TBSCertificate)|zero tbs;
@@ -399,31 +399,7 @@ private array(Standards.X509.TBSCertificate)|zero
       sizeof([array](result->certificates || ({})))) {
     array(Standards.X509.TBSCertificate) certs =
       [array(Standards.X509.TBSCertificate)](result->certificates);
-    Standards.X509.TBSCertificate cert = certs[-1];
-    array(string) globs = Standards.PKCS.Certificate.
-      decode_distinguished_name(cert->subject)->commonName - ({ 0 });
-    if (cert->ext_subjectAltName_dNSName) {
-      globs += cert->ext_subjectAltName_dNSName;
-    }
-
-    array(string) split_server_name = lower_case(session->server_name) / ".";
-
-    result->verified = 0;
-
-OUTER: foreach (map(globs, lower_case);; string the_glob) {
-      array(string) split_glob = the_glob / ".";
-
-      if (sizeof(split_glob) != sizeof(split_server_name))
-        continue;
-
-      foreach (split_glob; int i; string the_glob) {
-        if (!glob(the_glob, split_server_name[i]))
-          continue OUTER;
-      }
-
-      result->verified = 1;
-      break;
-    }
+    result->verified = certificate_has_name(certs[-1], session->server_name);
   }
 
   // This data isn't actually used internally.
@@ -432,6 +408,36 @@ OUTER: foreach (map(globs, lower_case);; string the_glob) {
   if(result->verified)
     return [array(Standards.X509.TBSCertificate)]result->certificates;
 
+  return 0;
+}
+
+// Whether cert, the peer's own certificate, is for name: one of its
+// commonNames or dNSName subjectAltNames matches it, label by label,
+// where a label may be a glob.
+protected int(0..1) certificate_has_name(Standards.X509.TBSCertificate cert,
+                                         string name)
+{
+  array(string) globs = Standards.PKCS.Certificate.
+    decode_distinguished_name(cert->subject)->commonName - ({ 0 });
+  if (cert->ext_subjectAltName_dNSName) {
+    globs += cert->ext_subjectAltName_dNSName;
+  }
+
+  array(string) split_server_name = lower_case(name) / ".";
+
+OUTER: foreach (map(globs, lower_case);; string the_glob) {
+    array(string) split_glob = the_glob / ".";
+
+    if (sizeof(split_glob) != sizeof(split_server_name))
+      continue;
+
+    foreach (split_glob; int i; string the_glob) {
+      if (!glob(the_glob, split_server_name[i]))
+        continue OUTER;
+    }
+
+    return 1;
+  }
   return 0;
 }
 
@@ -492,22 +498,25 @@ private mapping|zero verified_chain(array(string) certs)
 //! acceptable under the current settings of the context. A resumed
 //! handshake has no Certificate message, so the peer certificate
 //! chain stored in the session is checked again here: the trusted
-//! issuers, the authorities or the @[Context.auth_level] may have
-//! changed since the session was made.
+//! issuers, the authorities, the @[Context.auth_level] or the key
+//! size limits (@[Context.max_rsa_bits], @[Context.max_dsa_bits]) may
+//! have changed since the session was made.
 protected int(0..1) resumable(Session s)
 {
-  array(string) certs = s->peer_certificate_chain || ({});
+  array(string(8bit)) certs = s->peer_certificate_chain || ({});
   if (!sizeof(certs))
     return context->auth_level < AUTHLEVEL_require;
+  // A full handshake refuses keys that are too large, also with
+  // AUTHLEVEL_none, eg after max_rsa_bits has been lowered.
+  if (!peer_key_sizes_ok(certs)) return 0;
   if (context->auth_level == AUTHLEVEL_none) return 1;
   return !!verified_chain(certs);
 }
 
-// Checks the sizes of the public keys in the certificates from the
-// peer against the limits in the context, before any of them is
-// used. Only the first is used with AUTHLEVEL_none. Sends an
-// unsupported_certificate alert and returns 0 if a key is too large.
-protected int(0..1) check_peer_key_sizes(array(string(8bit)) certs)
+// Whether the public keys in the certificates from the peer are
+// within the limits in the context. Only the first is used with
+// AUTHLEVEL_none.
+private int(0..1) peer_key_sizes_ok(array(string(8bit)) certs)
 {
   if (context->auth_level == AUTHLEVEL_none) certs = certs[..0];
   foreach(certs, string(8bit) cert) {
@@ -517,11 +526,21 @@ protected int(0..1) check_peer_key_sizes(array(string(8bit)) certs)
     catch { tbs = Standards.X509.decode_certificate(cert); };
     object(Crypto.Sign.State)|zero key = tbs && tbs->public_key &&
       tbs->public_key->pkc;
-    if (key && !context->peer_key_size_ok(key)) {
-      send_packet(alert(ALERT_fatal, ALERT_unsupported_certificate,
-                        "Certificate key too large.\n"));
-      return 0;
-    }
+    if (key && !context->peer_key_size_ok(key)) return 0;
+  }
+  return 1;
+}
+
+// Checks the sizes of the public keys in the certificates from the
+// peer against the limits in the context, before any of them is
+// used. Sends an unsupported_certificate alert and returns 0 if a key
+// is too large.
+protected int(0..1) check_peer_key_sizes(array(string(8bit)) certs)
+{
+  if (!peer_key_sizes_ok(certs)) {
+    send_packet(alert(ALERT_fatal, ALERT_unsupported_certificate,
+                      "Certificate key too large.\n"));
+    return 0;
   }
   return 1;
 }

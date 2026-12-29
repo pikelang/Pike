@@ -2154,6 +2154,11 @@ o SSL
     has dropped its issuer. A full handshake is done instead. Reported
     by Taehwan Choi, Independent Researcher <ctlight@gmail.com>.
 
+  - A client no longer resumes a session whose server certificate
+    isn't for the server name, and neither side resumes one whose
+    peer key exceeds max_rsa_bits or max_dsa_bits. A full handshake
+    is done instead.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
