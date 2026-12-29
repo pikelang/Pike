@@ -1,0 +1,208 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// An SSL.File that is only used in blocking mode must release its socket
+// without help from the backend, also when the handshake fails.
+
+#if constant(thread_create)
+
+int ok, failed;
+
+void check(string name, mixed got, mixed expected)
+{
+  if (equal(got, expected)) {
+    ok++;
+    return;
+  }
+  failed++;
+  Tools.Testsuite.log_msg("SSL.File blocking close: %s: Got %O, expected %O.\n",
+                          name, got, expected);
+}
+
+SSL.Context server_ctx = SSL.Context();
+
+int freed;
+
+class Socket
+{
+  inherit Stdio.File;
+  protected void _destruct() { freed++; }
+}
+
+SSL.Context client_context(int refuse)
+{
+  SSL.Context ctx = SSL.Context();
+  if (refuse) {
+    // Doesn't trust the server's self-signed certificate.
+    ctx->auth_level = SSL.Constants.AUTHLEVEL_require;
+    ctx->trusted_issuers_cache = ([]);
+  }
+  return ctx;
+}
+
+// Returns a connected pair of sockets.
+array(Stdio.File) socket_pair()
+{
+  Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+  Stdio.File client = Socket();
+  if (!client->connect("127.0.0.1", (int)(port->query_address() / " ")[1]))
+    error("Failed to connect.\n");
+  Stdio.File server = port->accept();
+  port->close();
+  return ({ client, server });
+}
+
+// Returns the client's and the server's SSL.File and socket after a
+// handshake in blocking mode, and whether they succeeded.
+array handshake(int refuse)
+{
+  [Stdio.File c, Stdio.File s] = socket_pair();
+  SSL.File server = SSL.File(s, server_ctx);
+  server->set_blocking();
+  server->set_timeout(20.0);
+  Thread.Thread t = Thread.Thread(server->accept);
+  SSL.File client = SSL.File(c, client_context(refuse));
+  client->set_blocking();
+  client->set_timeout(20.0);
+  int client_ok = !!client->connect("localhost");
+  return ({ client, c, server, s, client_ok, t->wait() });
+}
+
+void test_close(int refuse)
+{
+  string what = refuse ? "refused" : "accepted";
+  int call_outs = sizeof(call_out_info());
+  [SSL.File client, Stdio.File c, SSL.File server, Stdio.File s,
+   int client_ok, int server_ok] = handshake(refuse);
+  check(what + ", client handshake", client_ok, !refuse);
+  check(what + ", server handshake", server_ok, !refuse);
+  check(what + ", call outs", sizeof(call_out_info()) - call_outs, 0);
+  if (refuse) check(what + ", errno", !!client->errno(), 1);
+  check(what + ", client close", client->close(), 1);
+  check(what + ", client socket open", !!c->is_open(), 0);
+  check(what + ", client open", client->is_open(), 0);
+  catch { server->close(); };
+  check(what + ", server socket open", !!s->is_open(), 0);
+  check(what + ", second close", client->close(), 1);
+  check(what + ", call outs after close",
+        sizeof(call_out_info()) - call_outs, 0);
+}
+
+// Neither end is closed, only dropped.
+void test_drop(int refuse)
+{
+  string what = refuse ? "refused" : "accepted";
+  void run() { handshake(refuse); };
+  run();
+  gc();
+  int before = freed;
+  for (int i = 0; i < 5; i++) run();
+  gc();
+  check(what + ", dropped sockets", freed - before, 5);
+}
+
+void test_unused()
+{
+  // Closed before any handshake.
+  [Stdio.File c, Stdio.File s] = socket_pair();
+  SSL.File f = SSL.File(c, client_context(0));
+  check("unused, close", f->close(), 1);
+  check("unused, socket open", !!c->is_open(), 0);
+  s->close();
+
+  // The stream is left open by a clean close, and if the SSL.File is only
+  // dropped.
+  [c, s] = socket_pair();
+  f = SSL.File(c, client_context(0));
+  f->set_blocking();
+  f->close(0, 1);
+  check("unused, socket open after clean close", !!c->is_open(), 1);
+  destruct(f);
+  check("unused, socket open after destruct", !!c->is_open(), 1);
+  c->close();
+  s->close();
+
+  // The stream is already closed.
+  [c, s] = socket_pair();
+  f = SSL.File(c, client_context(0));
+  c->close();
+  check("unused, close after stream", f->close(), 1);
+  s->close();
+}
+
+// The program can go on using the socket if it has kept it.
+void test_keep_socket()
+{
+  [SSL.File client, Stdio.File c, SSL.File server, Stdio.File s,
+   int client_ok, int server_ok] = handshake(1);
+  destruct(client);
+  check("kept socket open", !!c->is_open(), 1);
+  c->close();
+  server->close();
+}
+
+// Callbacks must still be called after a handshake in blocking mode.
+void test_callbacks(int keep)
+{
+  string what = keep ? "blocking with callbacks" : "nonblocking";
+  [SSL.File client, Stdio.File c, SSL.File server, Stdio.File s,
+   int client_ok, int server_ok] = handshake(0);
+  string got = "";
+  int accepted, closed;
+  void read_cb(mixed id, string data) { got += data; };
+  void close_cb() { closed++; };
+  void accept_cb() { accepted++; };
+  if (keep) {
+    client->set_accept_callback(accept_cb);
+  } else {
+    client->set_nonblocking(read_cb, 0, close_cb);
+    server->write("hello");
+    server->close();
+  }
+  int deadline = time() + 20;
+  while (time() < deadline && !(keep ? accepted : closed))
+    Pike.DefaultBackend(0.1);
+  if (keep) {
+    check(what + ", accept callback", accepted, 1);
+  } else {
+    check(what + ", data", got, "hello");
+    check(what + ", close callback", closed, 1);
+  }
+  client->close();
+  catch { server->close(); };
+}
+
+int main()
+{
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(2048);
+  server_ctx->add_cert(key, ({
+      Standards.X509.make_selfsigned_certificate(key, 3600, ([
+          "commonName": "localhost" ])) }), ({ "*" }));
+
+  // The backend isn't run until test_callbacks().
+  mixed err = catch {
+    foreach (({ 0, 1 }), int refuse) {
+      test_close(refuse);
+      test_drop(refuse);
+    }
+    test_unused();
+    test_keep_socket();
+    test_callbacks(0);
+    test_callbacks(1);
+  };
+  if (err) {
+    failed++;
+    Tools.Testsuite.log_msg("SSL.File blocking close: %s\n",
+                            describe_backtrace(err));
+  }
+  Tools.Testsuite.report_result(ok, failed);
+  return !!failed;
+}
+
+#else
+
+int main()
+{
+  Tools.Testsuite.report_result(0, 0, 1);
+}
+
+#endif

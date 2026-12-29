@@ -1,0 +1,201 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// Data and a close that have already arrived when the accept callback of an
+// SSL.File is called must be reported to the other callbacks as well.
+
+#if constant(thread_create)
+
+int ok, failed;
+
+void check(string name, mixed got, mixed expected)
+{
+  if (equal(got, expected)) {
+    ok++;
+    return;
+  }
+  failed++;
+  Tools.Testsuite.log_msg("SSL.File accept callback: %s: "
+                          "Got %O, expected %O.\n", name, got, expected);
+}
+
+SSL.Context server_ctx = SSL.Context();
+
+// Returns a connected pair of sockets.
+array(Stdio.File) socket_pair()
+{
+  Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+  Stdio.File client = Stdio.File();
+  if (!client->connect("127.0.0.1", (int)(port->query_address() / " ")[1]))
+    error("Failed to connect.\n");
+  Stdio.File server = port->accept();
+  port->close();
+  return ({ client, server });
+}
+
+// The callbacks, in the order they are called.
+array(string) calls = ({});
+string got = "";
+SSL.File file;
+function in_accept;
+
+void accept_cb()
+{
+  calls += ({ "accept" });
+  if (in_accept) in_accept();
+}
+
+void read_cb(mixed id, string data)
+{
+  if (!has_value(calls, "read")) calls += ({ "read" });
+  got += data;
+}
+
+void close_cb() { calls += ({ "close" }); }
+
+void run_backend(string last)
+{
+  int deadline = time() + 20;
+  while (time() < deadline && !has_value(calls, last))
+    Pike.DefaultBackend(0.1);
+  // There should be no more calls.
+  for (int i = 0; i < 5; i++) Pike.DefaultBackend(0.01);
+}
+
+void reset(function|void f)
+{
+  calls = ({});
+  got = "";
+  in_accept = f;
+}
+
+// A handshake in blocking mode, after which the client is switched to
+// nonblocking mode.
+void test_switch(string name, function|void f, array(string) expected,
+                 string data)
+{
+  reset(f);
+  [Stdio.File c, Stdio.File s] = socket_pair();
+  SSL.File server = SSL.File(s, server_ctx);
+  server->set_blocking();
+  Thread.Thread t = Thread.Thread(server->accept);
+  file = SSL.File(c, SSL.Context());
+  file->set_blocking();
+  check(name + ", client handshake", !!file->connect("localhost"), 1);
+  check(name + ", server handshake", t->wait(), 1);
+  server->write("hello");
+  server->close();
+  file->set_nonblocking(read_cb, 0, close_cb, 0, 0, accept_cb);
+  run_backend(expected[-1]);
+  check(name + ", callbacks", calls, expected);
+  check(name + ", data", got, data);
+  if (file) catch { file->close(); };
+}
+
+// A nonblocking server. The client has sent its last handshake message, the
+// data and the close before the server reads any of it.
+void test_nonblocking(string data, function|void f)
+{
+  string name = sprintf("nonblocking, %d bytes%s", sizeof(data),
+                        f ? ", callbacks set in the accept callback" : "");
+  reset(f);
+  [Stdio.File c, Stdio.File s] = socket_pair();
+  file = SSL.File(s, server_ctx);
+  if (f)
+    file->set_accept_callback(accept_cb);
+  else
+    file->set_nonblocking(read_cb, 0, close_cb, 0, 0, accept_cb);
+  file->accept();
+  Thread.Thread t = Thread.Thread(lambda() {
+      SSL.File client = SSL.File(c, SSL.Context());
+      client->set_blocking();
+      if (!client->connect("localhost")) return 0;
+      client->write(data);
+      client->close();
+      return 1;
+    });
+  int deadline = time() + 20;
+  while (time() < deadline && t->status() == Thread.THREAD_RUNNING) {
+    Pike.DefaultBackend(0.0);
+    sleep(0.1);
+  }
+  check(name + ", client", t->wait(), 1);
+  run_backend("close");
+  check(name + ", callbacks", calls,
+        sizeof(data) ? ({ "accept", "read", "close" }) :
+        ({ "accept", "close" }));
+  check(name + ", data", got == data, 1);
+  file->close();
+}
+
+// The write callback is called too, and nothing is called over and over.
+void test_write()
+{
+  reset();
+  [Stdio.File c, Stdio.File s] = socket_pair();
+  file = SSL.File(s, server_ctx);
+  int writes;
+  file->set_nonblocking(read_cb, lambda() {
+                                   if (!writes++) {
+                                     calls += ({ "write" });
+                                     file->write("hello");
+                                   }
+                                 }, close_cb, 0, 0, accept_cb);
+  file->accept();
+  Thread.Thread t = Thread.Thread(lambda() {
+      SSL.File client = SSL.File(c, SSL.Context());
+      client->set_blocking();
+      if (!client->connect("localhost")) return "";
+      string res = client->read(5);
+      client->close();
+      return res;
+    });
+  run_backend("close");
+  check("write, callbacks", calls, ({ "accept", "write", "close" }));
+  check("write, data", t->wait(), "hello");
+  check("write, few calls", writes < 10, 1);
+  file->close();
+}
+
+int main()
+{
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(2048);
+  server_ctx->add_cert(key, ({
+      Standards.X509.make_selfsigned_certificate(key, 3600, ([
+          "commonName": "localhost" ])) }), ({ "*" }));
+
+  mixed err = catch {
+    test_switch("switch", 0, ({ "accept", "read", "close" }), "hello");
+    // The accept callback can end the connection, or the callbacks.
+    test_switch("close in callback", lambda() { file->close(); },
+                ({ "accept" }), "");
+    test_switch("destruct in callback", lambda() { destruct(file); },
+                ({ "accept" }), "");
+    test_switch("set_blocking in callback",
+                lambda() { file->set_blocking(); got = file->read(5); },
+                ({ "accept" }), "hello");
+    function set_callbacks = lambda() {
+      file->set_nonblocking(read_cb, 0, close_cb);
+    };
+    foreach (({ "", "hello", "x" * 100000 }), string data) {
+      test_nonblocking(data);
+      test_nonblocking(data, set_callbacks);
+    }
+    test_write();
+  };
+  if (err) {
+    failed++;
+    Tools.Testsuite.log_msg("SSL.File accept callback: %s\n",
+                            describe_backtrace(err));
+  }
+  Tools.Testsuite.report_result(ok, failed);
+  return !!failed;
+}
+
+#else
+
+int main()
+{
+  Tools.Testsuite.report_result(0, 0, 1);
+}
+
+#endif
