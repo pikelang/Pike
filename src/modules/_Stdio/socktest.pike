@@ -64,7 +64,8 @@ void exit_test (int failure)
 {
   if (failure) num_failed++;
   Tools.Testsuite.report_result (max (num_tests - num_failed, 0), num_failed);
-  exit (failure);
+  if (failure) exit (failure);
+  exit(!!num_failed);
 }
 
 void fd_fail (string msg, mixed... args)
