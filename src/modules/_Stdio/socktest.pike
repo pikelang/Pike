@@ -166,16 +166,17 @@ class Socket {
       if(tmp >= 0)
       {
 	output_buffer=output_buffer[tmp..];
+        return;
       } else {
-        log_msg("Socket %d: Failed to write all data.\n", num);
-	exit_test(1);
+        log_msg("Socket %d: Failed to write all data. errno: %d (%s)\n",
+                num, o->errno(), strerror(o->errno()));
+        num_failed++;
       }
-    }else{
-      o->set_write_callback(0);
-      o->close("w");
-      output_finished++;
-      cleanup();
     }
+    o->set_write_callback(0);
+    o->close("w");
+    output_finished++;
+    cleanup();
   }
 
   void read_callback(mixed id, string foo)
