@@ -1531,6 +1531,11 @@ static void mpzmod_div(INT32 args)
 
   if (mpz_call_rop(args, LFUN_RDIVIDE, NULL)) return;
 
+  /* NB: This may throw an error, so do it before res is created. */
+  if (TYPEOF(sp[-1]) != T_FLOAT && TYPEOF(sp[-1]) != T_INT &&
+      !mpz_sgn(get_mpz(sp-1, 1, "`/", 1, 1)))
+    SIMPLE_DIVISION_BY_ZERO_ERROR ("`/");
+
   res = fast_clone_object(THIS_PROGRAM);
   mpz_set(OBTOMPZ(res), THIS);
 
@@ -1577,12 +1582,7 @@ static void mpzmod_div(INT32 args)
     break;
 
   default:
-    if (!mpz_sgn(get_mpz(sp-1, 1, "`/", 1, 1)))
-    {
-      free_object(res);
-      SIMPLE_DIVISION_BY_ZERO_ERROR ("`/");
-    }
-
+    /* Converted above. */
     mpz_fdiv_q(OBTOMPZ(res), OBTOMPZ(res), OBTOMPZ(sp[-1].u.object));
   }
 
