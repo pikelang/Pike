@@ -18158,6 +18158,11 @@ test_any([[
 ]], "__attribute__(\"dot_marker\", int)")
 
 // Constant dot lookup must retain warning attributes on declarations.
+test_any([[
+  return compile_string("#pragma no_experimental_warnings\n"
+                        "__experimental__ class A { int value = 17; }\n"
+                        "int run() { return A()->value; }\n")()->run();
+]], 17)
 test_compile_warning(
   class A { __deprecated__ constant X = 17; }
   int x = A.X;
