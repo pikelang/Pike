@@ -19,7 +19,7 @@ test_do([[
   Stdio.write_file(base + "/root/a.txt", "A");
   Stdio.write_file(base + "/root/sub/b.txt", "B");
   add_constant("BASE", base);
-  add_constant("F", Filesystem.System("/")->chroot(base + "/root"));
+  add_constant("F", Filesystem.System()->chroot(base + "/root"));
 ]])
 
 test_eq(F->cwd(), "")

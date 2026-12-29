@@ -166,7 +166,7 @@ test_any([[
     Stdio.write_file(base + "/root/a.txt", "A");
     Stdio.write_file(base + "/root/sub/b..txt", "B");
 
-    Server server = Server(Filesystem.System("/")->chroot(base + "/root"));
+    Server server = Server(Filesystem.System()->chroot(base + "/root"));
 
     // Returns the content of the served file, or the error code.
     string|int get(string path)
