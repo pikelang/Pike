@@ -2700,12 +2700,15 @@ PIKECLASS RandomInterface
 {
   CVAR UINT64 int_buffer;
   CVAR int   buffer_bits;
+  /* The process that int_buffer was filled in. */
+  CVAR int   buffer_pid;
 
 #ifdef PIKE_NULL_IS_SPECIAL
   INIT
   {
     THIS->int_buffer = 0;
     THIS->buffer_bits = 0;
+    THIS->buffer_pid = 0;
   }
 #endif
 
@@ -2739,7 +2742,17 @@ PIKECLASS RandomInterface
     }
 #endif
     THIS->buffer_bits = 64;
+    THIS->buffer_pid = getpid();
     pop_stack();
+  }
+
+  /* Drops the bits in int_buffer if it was filled in another
+     process. A process forked from the one that filled it would
+     otherwise use the same bits as that process. */
+  static void drop_forked_bits()
+  {
+    if (THIS->buffer_bits && (THIS->buffer_pid != getpid()))
+      THIS->buffer_bits = 0;
   }
 
   /* Generates a number 0<=c<limit from random bits taken from the
@@ -2754,6 +2767,7 @@ PIKECLASS RandomInterface
 
     if(limit <= 1) return 0;
 
+    drop_forked_bits();
     bits = my_log2(limit-1)+1;
     mask = (((UINT64)1)<<bits)-1;
     for(i=0; i<1000; i++)
@@ -2795,6 +2809,7 @@ PIKECLASS RandomInterface
   {
     UINT64 value;
     if(f<=0.0) RETURN 0.0;
+    drop_forked_bits();
     if (THIS->buffer_bits < 64)
         fill_int_buffer();
     value = THIS->int_buffer;
