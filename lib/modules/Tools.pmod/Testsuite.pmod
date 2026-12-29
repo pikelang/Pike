@@ -552,14 +552,18 @@ class Test
       plugins += ({ p });
   }
 
-  //! Applies all the plugins on the source code contained in this
-  //! test and returns the result.
-  string prepare_source()
+  string prepare_source(string src)
   {
-    string src = source;
     foreach(plugins;; Plugin plugin)
       src = plugin->preprocess(src);
     return src;
+  }
+
+  //! Applies all the plugins on the source code contained in this
+  //! test and returns the result.
+  variant string prepare_source()
+  {
+    return prepare_source(source);
   }
 
   protected void dmalloc_name(int set)

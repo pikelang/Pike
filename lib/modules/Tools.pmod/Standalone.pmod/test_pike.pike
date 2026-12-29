@@ -1047,7 +1047,9 @@ int main(int argc, array(string) argv)
             if(!(tmp=cond_cache[condition]))
             {
               mixed err = catch {
-                  tmp=!!(test->compile("mixed c() { return "+condition+"; }")()->c());
+                  string src =
+                    test->prepare_source("mixed c() { return "+condition+"; }");
+                  tmp=!!(test->compile(src)()->c());
                 };
 
               if(err) {
