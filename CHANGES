@@ -2019,6 +2019,13 @@ o Protocols.WebSocket
   server's certificate can't be verified, Connection()->onclose is now
   called.
 
+o Random.Fast
+
+  - Random.Fast, and so Crypto.Random, now seeds its generator again
+    in a forked process before generating data. Before, a parent and
+    a child could produce the same data. Reported by Taehwan Choi,
+    Independent Researcher <ctlight@gmail.com>.
+
 o Runtime
 
   - Fixed AMD64 machine-code array indexing with local operands, including

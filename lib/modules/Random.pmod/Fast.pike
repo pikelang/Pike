@@ -9,9 +9,9 @@
 //! If a hardware RNG is present it will be used instead of Fortuna
 //! for random strings shorter than 48 bytes.
 //!
-//! In case of a process fork it is possible that the random
-//! generators will produce identical results for up to one megabyte
-//! of generated data.
+//! After a process fork the generator in each process is given new
+//! seed material before it is used, so the processes generate
+//! independent random values.
 
 inherit Builtin.RandomInterface;
 inherit Nettle.Fortuna : Fortuna;
@@ -24,14 +24,20 @@ protected .Interface rnd = .System();
 
 protected int counter;
 
+// The process that the generator was last seeded in.
+protected int pid;
+
 protected void create()
 {
   counter = 0;
+  pid = getpid();
   reseed(rnd->random_string(32));
 }
 
 string(8bit) random_string(int(0..) length)
 {
+  if( pid != getpid() )
+    create();
 #if constant(Random.Hardware)
   /*
     Tested on a Intel(R) Core(TM) i5-4460  CPU @ 3.20GHz
