@@ -787,7 +787,8 @@ int(-1..1) handle_handshake(int type, string(8bit) data, string(8bit) raw)
 #endif
           old_session = sizeof(id) && context->lookup_session(id);
         }
-        if (old_session && old_session->reusable_as(session))
+        if (old_session && old_session->reusable_as(session) &&
+            resumable(old_session))
         {
 	  SSL3_DEBUG_MSG("SSL.ServerConnection: Reusing session %O\n", id);
 
