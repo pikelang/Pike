@@ -895,7 +895,8 @@ test_x_truecolor(24, [[0xff0000, 0xff00, 0xff]])
 test_x_truecolor(32, [[0xff0000, 0xff00, 0xff]])
 test_x_truecolor(32, [[0xff, 0xff00, 0xff0000]])
 test_x_truecolor(32, [[0x3ff00000, 0xffc00, 0x3ff]])
-test_x_truecolor(32, [[0xffe00000, 0x1ffc00, 0x3ff]])
+dnl Pass the high-bit mask as a signed 32-bit value also on 32-bit Pike.
+test_x_truecolor(32, [[-0x200000, 0x1ffc00, 0x3ff]])
 test_eval_error( Image.X.decode_truecolor("\1\2\3\4", 1, 1, 32, 8, 0,
                                           11, 21, 11, 10, 11, 0) )
 
