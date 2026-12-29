@@ -123,15 +123,10 @@ struct tga_header
   guint8 descriptor;
 };
 
-struct tga_footer
-{
-  guint32 extensionAreaOffset;
-  guint32 developerDirectoryOffset;
+/* The footer is the offsets of the extension area and the developer
+   directory, 4 bytes each, the signature, a dot and a null. */
 #define TGA_SIGNATURE "TRUEVISION-XFILE"
-  gchar signature[16];
-  gchar dot;
-  gchar null;
-};
+#define TGA_FOOTER_SIZE 26
 
 struct buffer
 {
@@ -147,24 +142,44 @@ struct image_alpha
   struct object *ao;
 };
 
-static struct image_alpha ReadImage (struct buffer *, struct tga_header *);
+static struct image_alpha ReadImage (struct buffer *, struct tga_header *,
+                                     int);
+
+/* Offset of the attributes type in the extension area. */
+#define TGA_EXT_ATTRIBUTES 494
+
+/* Returns the attributes type from the extension area of a version 2
+   file, or -1 if there is none. 1 and 2 mean that the alpha channel
+   holds undefined data. */
+static int attributes_type(struct pike_string *str)
+{
+  unsigned char *s = STR0(str);
+  size_t len = str->len;
+  size_t offset;
+
+  if (len < sizeof(struct tga_header) + TGA_FOOTER_SIZE ||
+      memcmp(s + len - 18, TGA_SIGNATURE, 16))
+    return -1;
+
+  s += len - TGA_FOOTER_SIZE;
+  offset = s[0] | (s[1] << 8) | (s[2] << 16) | ((size_t)s[3] << 24);
+  if (!offset || len <= TGA_EXT_ATTRIBUTES ||
+      offset >= len - TGA_EXT_ATTRIBUTES)
+    return -1;
+  return STR0(str)[offset + TGA_EXT_ATTRIBUTES];
+}
 
 static struct image_alpha load_image(struct pike_string *str)
 {
   struct tga_header hdr;
-  /* struct tga_footer footer; */
   struct buffer buffer;
-  INT32 image_ID = -1;
 
   buffer.str = str->str;
   buffer.len = str->len;
 
-  if(buffer.len < ((sizeof(struct tga_footer)+sizeof(struct tga_header))))
+  /* The footer only exists in version 2 files. */
+  if(buffer.len < sizeof(struct tga_header))
     Pike_error("Data (%ld bytes) is too short\n", (long)buffer.len);
-
-
-/*   memcpy(&footer, (buffer.str+(buffer.len-sizeof(struct tga_footer))), */
-/*          sizeof( struct tga_footer) ); */
 
   hdr = *((struct tga_header *)buffer.str);
   buffer.len -= sizeof(struct tga_header);
@@ -172,18 +187,19 @@ static struct image_alpha load_image(struct pike_string *str)
   buffer.str += hdr.idLength;
   buffer.len -= hdr.idLength;
 
-  if( (hdr.bpp != 8) && (hdr.bpp != 16) && (hdr.bpp != 24) && (hdr.bpp != 32) )
+  if( (hdr.bpp != 8) && (hdr.bpp != 15) && (hdr.bpp != 16) &&
+      (hdr.bpp != 24) && (hdr.bpp != 32) )
     Pike_error("Unsupported TGA file (bpp==%d)\n", hdr.bpp);
 
   if( hdr.imageType > 11 )
     Pike_error("Unsupported TGA image type\n");
 
-  if(buffer.len < 3)
+  if(!buffer.len)
     Pike_error("Not enough data in buffer to decode a TGA image\n");
   if (buffer.len > str->len - sizeof(struct tga_header))
     Pike_error("Malformed TGA header.\n");
 
-  return ReadImage (&buffer, &hdr);
+  return ReadImage (&buffer, &hdr, attributes_type(str));
 }
 
 static ptrdiff_t std_fread (unsigned char *buf,
@@ -292,7 +308,7 @@ static ptrdiff_t rle_fread (guchar *buf, size_t datasize, size_t nelems,
     {
       /* Allocate the state buffer if we haven't already. */
       if (!statebuf)
-        statebuf = malloc (RLE_PACKETSIZE * datasize);
+        statebuf = xalloc (RLE_PACKETSIZE * datasize);
       p = statebuf;
     }
 
@@ -316,9 +332,14 @@ static ptrdiff_t rle_fread (guchar *buf, size_t datasize, size_t nelems,
     else
     {
       /* Read in the buffer. */
-      if (std_fread (p, bytes, 1, fp) != 1) {
-	free(statebuf);
-        return j / datasize;
+      k = std_fread (p, datasize, bytes / datasize, fp) * datasize;
+      if (k < bytes) {
+        /* Truncated file. Keep the pixels that are there. */
+        k = MINIMUM (k, buflen - j);
+        if (p == statebuf)
+          memcpy (buf + j, statebuf, k);
+        free(statebuf);
+        return (j + k) / datasize;
       }
     }
 
@@ -421,26 +442,42 @@ static ptrdiff_t rle_fwrite (guchar *buf, size_t datasize, size_t nelems,
   return nelems;
 }
 
-static unsigned short extract_le_short( unsigned char **data )
-{
-  (*data)+=2;
-  return (*data)[-2] | ((*data)[-1]<<8);
-}
-
 static unsigned char c5to8bit( unsigned char v )
 {
   return (v << 3) + (v >> 2);
 }
 
-static struct image_alpha ReadImage(struct buffer *fp, struct tga_header *hdr)
+/* Decode a color from the file, with the size in bytes. */
+static void decode_color(const unsigned char *s, int size, rgb_group *color,
+                         unsigned char *alpha)
 {
-  int width, height, bpp, abpp, pbpp, bypp;
-  int pelbytes=0, rle=0;
+  if (size == 2)
+  {
+    /* ARRRRRGG GGGBBBBB, little endian. */
+    unsigned int pixel = s[0] | (s[1] << 8);
+    color->r = c5to8bit((pixel >> 10) & 31);
+    color->g = c5to8bit((pixel >> 5) & 31);
+    color->b = c5to8bit(pixel & 31);
+    *alpha = (pixel & 0x8000) ? 255 : 0;
+  }
+  else
+  {
+    color->b = s[0];
+    color->g = s[1];
+    color->r = s[2];
+    *alpha = size > 3 ? s[3] : 255;
+  }
+}
+
+static struct image_alpha ReadImage(struct buffer *fp, struct tga_header *hdr,
+                                    int attributes)
+{
+  int width, height, bpp, bypp;
+  int pelbytes=0, rle=0, has_alpha, colors=0;
   unsigned char *cmap=NULL, *data;
   int itype=0;
-  int really_no_alpha = 0;
-  ptrdiff_t pels, npels, read_so_far = 0;
-  ptrdiff_t (*myfread)(unsigned char *, size_t, size_t, struct buffer *);
+  ptrdiff_t pels, npels;
+  ONERROR cmap_err, data_err;
 
   /* Find out whether the image is horizontally or vertically reversed.
      The GIMP likes things left-to-right, top-to-bottom. */
@@ -452,28 +489,16 @@ static struct image_alpha ReadImage(struct buffer *fp, struct tga_header *hdr)
   width = (hdr->widthHi << 8) | hdr->widthLo;
   height = (hdr->heightHi << 8) | hdr->heightLo;
 
+  if (!width || !height)
+    Pike_error("TGA: image without pixels\n");
+
   bpp = hdr->bpp;
-  abpp = hdr->descriptor & TGA_DESC_ABITS;
-  if (hdr->imageType == TGA_TYPE_COLOR ||
-      hdr->imageType == TGA_TYPE_COLOR_RLE)
-    pbpp = MINIMUM (bpp / 3, 8) * 3;
-  else if (abpp < bpp)
-    pbpp = bpp - abpp;
-  else
-    pbpp = bpp;
+  bypp = ROUNDUP_DIVIDE(bpp, 8);
 
-  if (abpp + pbpp > bpp)
-  {
-    /* Assume that alpha bits were set incorrectly. */
-    abpp = bpp - pbpp;
-  }
-  else if (abpp + pbpp < bpp)
-  {
-    /* Again, assume that alpha bits were set incorrectly. */
-    abpp = bpp - pbpp;
-    really_no_alpha = 1;
-  }
-
+  /* The number of alpha bits is often wrong, so only use it to see if
+     there is an alpha channel. */
+  has_alpha = (hdr->descriptor & TGA_DESC_ABITS) &&
+    attributes != 1 && attributes != 2;
 
   if((double)width * (double)height * bpp  > (double)INT_MAX )
     Pike_error("Too large image (width * height * bpp overflows)\n");
@@ -487,17 +512,12 @@ static struct image_alpha ReadImage(struct buffer *fp, struct tga_header *hdr)
 
    case TGA_TYPE_MAPPED:
      itype = INDEXED;
-
-     /* Find the size of palette elements. */
-     pbpp = MINIMUM (hdr->colorMapSize / 3, 8) * 3;
-     if (pbpp < hdr->colorMapSize)
-       abpp = hdr->colorMapSize - pbpp;
-     else
-       abpp = 0;
-
-     if (bpp != 8)
-       /* We can only cope with 8-bit indices. */
-       Pike_error ("TGA: index sizes other than 8 bits are unimplemented\n");
+     if (bpp != 8 && bpp != 16)
+       Pike_error ("TGA: index sizes other than 8 and 16 bits are "
+                   "unimplemented\n");
+     if (hdr->colorMapType != 1)
+       Pike_error ("TGA: indexed image has invalid color map type %d\n",
+                   hdr->colorMapType);
      break;
 
    case TGA_TYPE_GRAY_RLE:
@@ -516,76 +536,71 @@ static struct image_alpha ReadImage(struct buffer *fp, struct tga_header *hdr)
 
    case TGA_TYPE_COLOR:
      itype = RGB;
-     if (bpp != 24 && bpp != 32)
+     if (bpp == 8)
        Pike_error("Malformed TGA.\n");
      break;
 
    default:
      Pike_error ("TGA: unrecognized image type %d\n", hdr->imageType);
   }
-  /* Check that we have a color map only when we need it. */
-  if (itype == INDEXED)
-  {
-    if (hdr->colorMapType != 1)
-      Pike_error ("TGA: indexed image has invalid color map type %d\n",
-              hdr->colorMapType);
-  }
-  else if (hdr->colorMapType != 0)
-  {
-    Pike_error ("TGA: non-indexed image has invalid color map type %d\n",
-            hdr->colorMapType);
-  }
 
   if (hdr->colorMapType == 1)
   {
-    /* We need to read in the colormap. */
-    int index, length, colors;
+    int index, length;
+    size_t bytes;
 
     index = (hdr->colorMapIndexHi << 8) | hdr->colorMapIndexLo;
     length = (hdr->colorMapLengthHi << 8) | hdr->colorMapLengthLo;
-
-    if (length == 0)
-      Pike_error ("TGA: invalid color map length %d\n", length);
-
     pelbytes = ROUNDUP_DIVIDE (hdr->colorMapSize, 8);
-    colors = length + index;
-    cmap = xcalloc (colors * pelbytes, 1);
+    bytes = (size_t)length * pelbytes;
 
-    /* Read in the rest of the colormap. */
-    if (std_fread (cmap + (index * pelbytes), pelbytes, length, fp) != length)
+    if (itype == INDEXED)
     {
-      free(cmap);
-      Pike_error ("TGA: error reading colormap\n");
+      if (length == 0)
+        Pike_error ("TGA: invalid color map length %d\n", length);
+
+      if (hdr->colorMapSize != 15 && hdr->colorMapSize != 16 &&
+          hdr->colorMapSize != 24 && hdr->colorMapSize != 32)
+        Pike_error ("TGA: unsupported color map entry size %d\n",
+                    hdr->colorMapSize);
     }
 
-    /* Now pretend as if we only have 8 bpp. */
-    abpp = 0;
-    pbpp = 8;
-  }
+    if (fp->len < bytes)
+      Pike_error ("TGA: error reading colormap\n");
 
+    if (itype == INDEXED)
+    {
+      colors = length + index;
+      cmap = xcalloc (colors, pelbytes);
+      memcpy (cmap + index * pelbytes, fp->str, bytes);
+    }
+
+    /* Other images may have a color map too, but don't use it. */
+    fp->str += bytes;
+    fp->len -= bytes;
+  }
+  else if (hdr->colorMapType != 0)
+    Pike_error ("TGA: invalid color map type %d\n", hdr->colorMapType);
+
+  SET_ONERROR(cmap_err, free, cmap);
 
   /* Allocate the data. */
-  data = malloc (ROUNDUP_DIVIDE((width * height * bpp), 8));
-  if(!data)
-    Pike_error("TGA: malloc failed\n");
+  npels = (ptrdiff_t)width*height;
+  data = xcalloc (npels, bypp);
+  SET_ONERROR(data_err, free, data);
 
+  /* Suck in the data. Missing pixels are left as zero. */
   if (rle)
-    myfread = rle_fread;
+    pels = rle_fread(data, bypp, npels, fp);
   else
-    myfread = std_fread;
-
-  npels = width*height;
-  bypp = ROUNDUP_DIVIDE(bpp,8);
- /* Suck in the data. */
-  pels = myfread(data+read_so_far,bypp,npels,fp);
-  read_so_far += pels;
-  npels -= pels;
-  if(npels)
-    memset( data+(read_so_far*bypp), 0, npels*bypp );
+    pels = std_fread(data, bypp, npels, fp);
+  if (pels < npels)
+    memset(data + pels*bypp, 0, (npels - pels)*bypp);
 
   /* Now convert the data to two image objects.  */
   {
-    int x, y;
+    ptrdiff_t n;
+    int seen_alpha = 0;
     struct image_alpha i;
     unsigned char *sd = data;
     rgb_group *id;
@@ -604,70 +619,50 @@ static struct image_alpha ReadImage(struct buffer *fp, struct tga_header *hdr)
 
     id = i.img->img;
     ad = i.alpha->img;
-    if( bpp == 16 && pbpp == 15 && itype == RGB )
+
+    /* Color maps with 32 bits always have alpha. */
+    if (itype == INDEXED && pelbytes == 4)
+      has_alpha = 1;
+
+    for (n = 0; n < npels; n++, sd += bypp, id++, ad++)
     {
-      for( y = 0; y<height; y++ )
-        for(x = 0; x<width; x++)
-        {
-          unsigned short pixel = extract_le_short(&sd);
-          id->b = c5to8bit((unsigned char)(pixel & 31));
-          id->g = c5to8bit((unsigned char)((pixel & 922)>>5));
-          id->r = c5to8bit((unsigned char)((pixel & 31744)>>10));
-          id++;
-        }
-    }
-    else /* 8 bits / channel. Simple and fast implementation.  */
-    {
+      unsigned char alpha = 255;
+
       switch( itype )
       {
        case INDEXED:
-         for(y = 0; y<height; y++)
-           for(x = 0; x<width; x++)
-           {
-             int cmapind = (*sd)*pelbytes;
-             id->b = cmap[cmapind++];
-             id->g = cmap[cmapind++];
-             (id++)->r = cmap[cmapind++];
-             if(pelbytes>3)
-             {
-               ad->r = ad->g = ad->b = cmap[cmapind];
-	       ad++;
-             }
-             sd++;
-           }
+         {
+           int index = bypp == 2 ? sd[0] | (sd[1] << 8) : sd[0];
+           /* Colors outside the color map are black. */
+           if (index < colors)
+             decode_color(cmap + index * pelbytes, pelbytes, id, &alpha);
+         }
          break;
        case GRAY:
-         for(y = 0; y<height; y++)
-           for(x = 0; x<width; x++)
-           {
-             id->r =  id->g = id->b = *(sd++);
-	     id++;
-             if(abpp && bpp == 16)
-             {
-               ad->r = ad->g = ad->b = *(sd++);
-	       ad++;
-             }
-           }
+         id->r = id->g = id->b = sd[0];
+         if (bypp == 2)
+           alpha = sd[1];
          break;
        case RGB:
-         for(y = 0; y<height; y++)
-           for(x = 0; x<width; x++)
-           {
-             id->b = *(sd++);
-             id->g = *(sd++);
-             (id++)->r = *(sd++);
-             if(abpp)
-             {
-               if( !really_no_alpha )
-	       {
-                 ad->r = ad->g = ad->b = *sd;
-		 ad++;
-	       }
-               sd++;
-             }
-           }
+         decode_color(sd, bypp, id, &alpha);
+         break;
+      }
+
+      if (has_alpha)
+      {
+        ad->r = ad->g = ad->b = alpha;
+        seen_alpha |= alpha;
       }
     }
+
+    /* Many programs declare the attribute bit in 16-bit colors, but
+       leave it cleared in all of them. */
+    if (has_alpha && !seen_alpha &&
+        (itype == INDEXED ? pelbytes : itype == RGB ? bypp : 0) == 2)
+      memset(i.alpha->img, 255, npels * sizeof(rgb_group));
+
+    UNSET_ONERROR(data_err);
+    UNSET_ONERROR(cmap_err);
     free (data);
     if(cmap) free (cmap);
     if(horzrev)
