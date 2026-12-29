@@ -267,34 +267,40 @@ int verify_certificate_chain(array(string) certs)
      sizeof([array](result->certificates || ({})))) {
     array(Standards.X509.TBSCertificate) certs =
       [array(Standards.X509.TBSCertificate)](result->certificates);
-    Standards.X509.TBSCertificate cert = certs[-1];
-    array(string) globs = Standards.PKCS.Certificate.
-      decode_distinguished_name(cert->subject)->commonName - ({ 0 });
-    if (cert->ext_subjectAltName_dNSName) {
-      globs += cert->ext_subjectAltName_dNSName;
-    }
-
-    array(string) split_server_name = lower_case(session->server_name) / ".";
-
-    result->verified = 0;
-
-OUTER: foreach (map(globs, lower_case);; string the_glob) {
-      array(string) split_glob = the_glob / ".";
-
-      if (sizeof(split_glob) != sizeof(split_server_name))
-        continue;
-
-      foreach (split_glob; int i; string the_glob) {
-        if (!glob(the_glob, split_server_name[i]))
-          continue OUTER;
-      }
-
-      result->verified = 1;
-      break;
-    }
+    result->verified = certificate_has_name(certs[-1], session->server_name);
   }
 
   return [int(0..1)](result->verified);
+}
+
+// Whether cert, the peer's own certificate, is for name: one of its
+// commonNames or dNSName subjectAltNames matches it, label by label,
+// where a label may be a glob.
+protected int(0..1) certificate_has_name(Standards.X509.TBSCertificate cert,
+                                         string name)
+{
+  array(string) globs = Standards.PKCS.Certificate.
+    decode_distinguished_name(cert->subject)->commonName - ({ 0 });
+  if (cert->ext_subjectAltName_dNSName) {
+    globs += cert->ext_subjectAltName_dNSName;
+  }
+
+  array(string) split_server_name = lower_case(name) / ".";
+
+OUTER: foreach (map(globs, lower_case);; string the_glob) {
+    array(string) split_glob = the_glob / ".";
+
+    if (sizeof(split_glob) != sizeof(split_server_name))
+      continue;
+
+    foreach (split_glob; int i; string the_glob) {
+      if (!glob(the_glob, split_server_name[i]))
+        continue OUTER;
+    }
+
+    return 1;
+  }
+  return 0;
 }
 
 // The checks of a peer certificate chain that depend on the trust

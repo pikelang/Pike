@@ -2323,6 +2323,66 @@ test_any_equal([[
        ({ "done", 1 }),
        ({ SSL.Constants.ALERT_bad_certificate, 0 }) }))
 
+dnl The server name: a session that a client made without verifying
+dnl is only resumed once it verifies if the server certificate is for
+dnl the name, as a full handshake checks it. NB: The issuer is
+dnl trusted, so that only the name can fail.
+test_any_equal([[
+  import SSL.Constants;
+  class Ctx {
+    inherit SSL.Context;
+    int alert;
+    SSL.Alert alert_factory(object con, int(1..2) level, int(8bit) desc,
+                            ProtocolVersion version, string|void message)
+    {
+      if ((level == ALERT_fatal) && !alert) alert = desc;
+      return ::alert_factory(con, level, desc, version, message);
+    }
+  };
+  string drain(object con) {
+    string res = "";
+    for (string|int d = con->to_write(); stringp(d) && sizeof(d);
+         d = con->to_write())
+      res += d;
+    return res;
+  };
+  // Runs a handshake with the server name localhost, offering session
+  // if given. Returns the client connection, whether it completed (or
+  // the client's alert) and whether the session was resumed.
+  array run(object cctx, object sctx, object session) {
+    object c = SSL.ClientConnection(cctx, "localhost", session);
+    object s = SSL.ServerConnection(sctx);
+    for (int i = 0; i < 10; i++) {
+      string d = drain(c);
+      if (sizeof(d)) s->got_data(d);
+      d = drain(s);
+      if (!sizeof(d)) break;
+      c->got_data(d);
+    }
+    return ({ c, (c->state | s->state) & CONNECTION_handshaking ?
+              cctx->alert : "done", s->reuse });
+  };
+  Crypto.Sign.State ca_key = Crypto.RSA()->generate_key(1024);
+  string ca = Standards.X509.make_root_certificate(ca_key, 3600,
+    ([ "commonName": "Test CA" ]));
+  Crypto.Sign.State skey = Crypto.RSA()->generate_key(1024);
+  array res = ({});
+  foreach(({ "localhost", "other.example" }), string name) {
+    string scert = Standards.X509.make_site_certificate(
+      Standards.X509.decode_certificate(ca), ca_key, skey, 3600,
+      ([ "commonName": name ]));
+    object server = Ctx();
+    server->add_cert(skey, ({ scert }), ({ "localhost" }));
+    object client = Ctx();
+    client->set_trusted_issuers(({ ({ ca }) }));
+    object session = run(client, server, 0)[0]->session;
+    client->verify_certificates = 1;
+    res += ({ run(client, server, session)[1..] });
+  }
+  return res;
+]], ({ ({ "done", 1 }),
+       ({ SSL.Constants.ALERT_bad_certificate, 0 }) }))
+
 test_do( add_constant("S") )
 
 END_MARKER

@@ -283,6 +283,20 @@ Packet certificate_verify_packet()
 			  struct->pop_data());
 }
 
+// A session is also only resumed while the server certificate stored
+// in it is for the server name, as in a full handshake (see
+// verify_certificate_chain()). The session may have been made when
+// the certificate wasn't verified.
+protected int(0..1) resumable(Session s)
+{
+  if (!::resumable(s)) return 0;
+  array(string(8bit)) certs = s->peer_certificate_chain || ({});
+  if (!s->server_name || !sizeof(certs) || !context->verify_certificates)
+    return 1;
+  Standards.X509.TBSCertificate leaf = decode_peer_certificate(certs[0]);
+  return !!leaf && certificate_has_name(leaf, s->server_name);
+}
+
 //! Initialize a new @[ClientConnection].
 //!
 //! @param ctx
