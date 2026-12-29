@@ -795,6 +795,14 @@ static void finished_p(struct callback *UNUSED(foo), void *UNUSED(b),
   mt_unlock(&queue_mutex);
 }
 
+/* The default backend, and thus the callback, is gone before the module
+ * at exit. */
+static void callback_freed(struct callback *UNUSED(cb), void *UNUSED(arg),
+                           void *UNUSED(ignored))
+{
+  my_callback = NULL;
+}
+
 /*! @decl void create( Stdio.Port port, RequestProgram program, @
  *!                    function(RequestProgram, mixed:void) request_handler, @
  *!                    mixed arg, int cache_size, @
@@ -913,7 +921,7 @@ static void f_accept_with_http_parse(INT32 nargs)
   args->log = loop->log;
 
   if(!my_callback)
-    my_callback = add_backend_callback( finished_p, 0, 0 );
+    my_callback = add_backend_callback( finished_p, 0, callback_freed );
 
   for( i = 0; i<8; i++ )
     th_farm((void (*)(void *))low_accept_loop, (void *)loop);
@@ -1334,21 +1342,26 @@ PIKE_MODULE_INIT
 PIKE_MODULE_EXIT
 {
 #ifdef _REENTRANT
-  struct log *log = aap_first_log;
+  struct log *log;
+  struct loop *loop;
+  int i;
   /* This is very dangerous, since the
    * accept threads are still going strong.
    */
 
-  /* Tell the handle_timeouts thread to go and die.
-   * It will be dead in ~1s.
-   * We wait at the end of this function to ensure that this time
-   * has passed.
-   */
+  /* Tell the accept threads and the timeout thread to stop before
+   * freeing loops and their logs. */
+  for(loop = first_loop; loop; loop = loop->next)
+    stop_loop(loop);
 #ifdef HAVE_TIMEOUTS
   aap_exit_timeouts();
 #endif
-
   free_dead_loops();
+  for(i=0; first_loop && i<100; i++)
+  {
+    sysleep(0.01);
+    free_dead_loops();
+  }
 
   /* Lock all the global mutexes. This will freeze the accept threads
    * sooner or later. At least no more requests will be done to the
@@ -1365,6 +1378,8 @@ PIKE_MODULE_EXIT
    * the cache and log structures.
    */
 
+  /* NB: Not before free_dead_loops(), since that may free logs. */
+  log = aap_first_log;
   while(log)
   {
     mt_lock( &log->log_lock ); /* This lock is _not_ unlocked again.. */
@@ -1412,6 +1427,7 @@ PIKE_MODULE_EXIT
 
   if (my_callback) {
     remove_callback(my_callback);
+    my_callback = NULL;
   }
 
   free_program(c_request_program);
