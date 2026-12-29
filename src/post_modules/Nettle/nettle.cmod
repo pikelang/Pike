@@ -279,6 +279,10 @@ program_flags PROGRAM_CLEAR_STORAGE;
  *!
  *! To use this class an entropy accumulator needs to be implemented
  *! and supply the @[reseed()] method with new entopy.
+ *!
+ *! In case of a process fork the generators in both processes will
+ *! continue to generate identical results until they are reseeded.
+ *! @[Crypto.Random] reseeds after a fork.
  */
 PIKECLASS Fortuna
 program_flags PROGRAM_CLEAR_STORAGE;

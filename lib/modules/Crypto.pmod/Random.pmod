@@ -6,6 +6,10 @@
 //! designed to give you the best possible random number generation.
 //! The current design is based on the Fortuna PRNG, but uses the
 //! system random source as input.
+//!
+//! After a process fork the generator in each process is given new
+//! seed material before it is used, so the processes generate
+//! independent random values.
 
 protected class RND
 {
@@ -13,8 +17,12 @@ protected class RND
 
   protected function(int:string(8bit)) source;
 
+  // The process that the generator was last seeded in.
+  protected int pid;
+
   protected void create()
   {
+    pid = getpid();
 #if constant(Nettle.NT)
     source = Nettle.NT.CryptContext(0, 0, Nettle.NT.PROV_RSA_FULL,
                                     Nettle.NT.CRYPT_VERIFYCONTEXT )->read;
@@ -47,8 +55,10 @@ protected class RND
     // An alternative here would be to asynchronously pull data every
     // 100 ms to hide entropy consumption from an external obserer,
     // but that requires a backend, and is likely a waste of effort.
-    if( last_seed->peek()>0.1 )
+    if( (last_seed->peek()>0.1) || (pid != getpid()) ) {
+      pid = getpid();
       reseed(source(32));
+    }
     return ::random_string(len);
   }
 }
