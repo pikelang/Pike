@@ -149,6 +149,13 @@ pike -x test_pike -v3 lib/modules/Protocols.pmod/WebSocket.test
           periodically instead.</dd>
         <dt>-m, --mem, --memory</dt>
         <dd>Report memory allocations after the tests.</dd>
+        <dt>--leaks</dt>
+        <dd>Repeat each successful test in a forked process, and fail
+          those that use more memory every time. This works in any build,
+          and also shows what kind of thing is lost. A test may grow by
+          design, if it adds to something that is kept. Tests that hang
+          when repeated, or that run while there are other threads, are
+          counted as not checked.</dd>
         <dt>-S, --omit-slow-tests</dt>
         <dd>This causes the symbol <tt>OMIT_SLOW_TESTS</tt> to be #defined,
           allowing tests that take time to detect slow machines and reduce

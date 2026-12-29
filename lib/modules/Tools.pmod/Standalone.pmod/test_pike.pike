@@ -614,13 +614,111 @@ class TestMaster
 // Main program
 //
 
+// How many times find_leak() must see memory grow, and how many seconds
+// it may take.
+#define LEAK_ROUNDS 10
+#define LEAK_TIMEOUT 60
+
+//! What is allocated right now. The number of bytes is what malloc() has
+//! handed out, and not the size of the process, which also depends on
+//! when freed memory is returned to the system.
+protected mapping(string:int) memory_in_use()
+{
+  mapping(string:int) m = _memory_usage();
+  mapping(string:int) res = ([]);
+  if (m->malloc_block_bytes)
+    res->bytes = m->malloc_block_bytes - m->free_block_bytes;
+  foreach (({ "array", "mapping", "multiset", "object", "program" }), string t)
+    res[t + "s"] = m["num_" + t + "s"];
+  return res;
+}
+
+//! Run a test some more times.
+//!
+//! @returns
+//!   Returns a description of what grew in every round, and @expr{0@}
+//!   if nothing did.
+protected string|zero repeat_test(Tools.Testsuite.Test test)
+{
+  program p;
+  if (catch (p = test->compile()) || !p) return 0;
+
+  void run(int times) {
+    while (times--)
+      catch {
+        object o = p();
+        if (functionp(o->a)) o->a();
+        if (functionp(o->b)) o->b();
+      };
+  };
+
+  // Let caches and the like fill up first.
+  run(1);
+  mapping(string:int) before = memory_in_use();
+  float t = gauge { run(1); };
+  mapping(string:int) after = memory_in_use();
+  if (!sizeof(filter(indices(after),
+                     lambda(string k) { return after[k] > before[k]; })))
+    return 0;
+
+  int calls = limit(1, (int)(0.1 / max(t, 0.001)), 10);
+  mapping(string:int) lost;
+  run(calls);
+  gc();
+  before = memory_in_use();
+  for (int round = 0; round < LEAK_ROUNDS; round++) {
+    run(calls);
+    gc();
+    after = memory_in_use();
+    mapping(string:int) grown = ([]);
+    foreach (after; string k; int v)
+      if (v - before[k] >= calls && (!lost || lost[k]))
+        grown[k] = v - before[k] + (lost && lost[k]);
+    if (!sizeof(grown)) return 0;
+    lost = grown;
+    before = after;
+  }
+  return map(sort(indices(lost)),
+             lambda(string k) {
+               return sprintf("%d %s", lost[k] / (LEAK_ROUNDS * calls), k);
+             }) * ", ";
+}
+
+//! Check whether a test that has succeeded loses memory. It is repeated
+//! in a forked process, so that later tests aren't affected.
+//!
+//! @returns
+//!   Returns a description of what was lost, @expr{""@} if nothing was,
+//!   and @expr{0@} if the test couldn't be checked: when there are other
+//!   threads, or if it hangs or crashes when it is repeated.
+protected string|zero find_leak(Tools.Testsuite.Test test)
+{
+#if constant(fork)
+  Stdio.File res = Stdio.File();
+  Stdio.File child_res = res->pipe();
+  object|zero pid;
+  if (!child_res || catch (pid = fork())) return 0;
+  if (!pid) {
+    catch (child_res->write("%s\n", repeat_test(test) || ""));
+    // Leave without any cleanup.
+    kill(getpid(), signum("SIGKILL"));
+  }
+  child_res->close();
+  string answer = res->peek(LEAK_TIMEOUT) == 1 ? res->read() : "";
+  pid->kill(signum("SIGKILL"));
+  pid->wait();
+  if (has_suffix(answer, "\n")) return answer[..<1];
+#endif
+  return 0;
+}
+
 int main(int argc, array(string) argv)
 {
   int watchdog_pid, subprocess, failed_cond;
   int verbose, prompt, successes, errors, t, check, asmdebug, optdebug;
   int skipped;
   array(string) forked;
-  int start, fail, mem;
+  int start, fail, mem, leaks, leaks_unchecked;
   int loop=1;
   int end=0x7fffffff;
   string extra_info="";
@@ -696,6 +794,7 @@ int main(int argc, array(string) argv)
     ({"opt",Getopt.MAY_HAVE_ARG,({"--optimizer-debug"})}),
 #endif
     ({"mem",Getopt.NO_ARG,({"-m","--mem","--memory"})}),
+    ({"leaks",Getopt.NO_ARG,({"--leaks"})}),
     ({"auto",Getopt.MAY_HAVE_ARG,({"-a","--auto"})}),
     ({"notty",Getopt.NO_ARG,({"-T","--notty"})}),
 #ifdef HAVE_DEBUG
@@ -763,6 +862,7 @@ int main(int argc, array(string) argv)
         case "asm": asmdebug+=foo(opt[1]); break;
         case "opt": optdebug+=foo(opt[1]); break;
 	case "mem": mem=1; break;
+        case "leaks": leaks=1; break;
 
         case "auto":
           if(stringp(opt[1]))
@@ -860,6 +960,7 @@ int main(int argc, array(string) argv)
     if (asmdebug) forked += ({ "--asm=" + asmdebug });
     if (optdebug) forked += ({ "--asm=" + optdebug });
     if (mem) forked += ({ "--memory" });
+    if (leaks) forked += ({ "--leaks" });
     // auto already handled.
     if (failed_cond) forked += ({ "--failed-cond" });
     if (all_constants()["OMIT_SLOW_TESTS"]) forked += ({ "--omit-slow-tests" });
@@ -1172,6 +1273,7 @@ int main(int argc, array(string) argv)
 	if(check > 1) _verify_internals();
 
         string fname = test->name();
+        int old_errors = errors;
 
         if(verbose>9) print_code(test->prepare_source());
         switch(test->type)
@@ -1623,6 +1725,22 @@ int main(int argc, array(string) argv)
 	  }
 	}
 
+        if (leaks && errors == old_errors &&
+            has_value(({ "TRUE", "FALSE", "EQ", "EQUAL", "APPROX",
+                         "EVAL_ERROR" }), test->type)) {
+          a = b = o = 0;
+          string|zero lost = find_leak(test);
+          if (!lost) {
+            leaks_unchecked++;
+            if (verbose > 1) log_msg("%s: Not checked for leaks.\n", fname);
+          } else if (sizeof(lost)) {
+            watchdog_show_last_test();
+            log_msg("%s loses memory. Per call: %s.\n", fname, lost);
+            print_code(source);
+            errors++;
+          }
+        }
+
 	if(check > 2) _verify_internals();
 
 	if(fail && errors)
@@ -1654,6 +1772,9 @@ int main(int argc, array(string) argv)
     }
     }
     report_size();
+    if (leaks_unchecked)
+      log_msg("%d tests were not checked for leaks.\n", leaks_unchecked);
+    leaks_unchecked = 0;
     if(mem)
     {
       int total;
@@ -1777,6 +1898,9 @@ Usage: test_pike [args] [testfiles]
                     Also run the very slow tests (RUN_VERY_SLOW_TESTS), which
                     are skipped by default.
 -m, --mem, --memory Print out memory allocations after the tests.
+--leaks             Repeat each test in a forked process, and fail those that
+                    use more memory every time. A test may also do that by
+                    design, if it adds to something that is kept.
 -a, --auto[=dir]    Let the test program find the testsuites automatically.
 -T, --notty         Format output for non-tty.
 -d, --debug         Opens a debug port.
