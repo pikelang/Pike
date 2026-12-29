@@ -140,9 +140,7 @@ define(test_missing_char,[[
 ]])
 test_missing_char('C')
 test_missing_char(-1)
-cond(Pike.get_runtime_info()->int_size == 64, [[
-  test_missing_char((1<<32) + 'A')
-]])
+test_missing_char((1<<32) + 'A')
 
 ]])
 
