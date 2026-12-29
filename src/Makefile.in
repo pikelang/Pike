@@ -841,7 +841,19 @@ just_verify: testsuites master-stamp
 	else args="--omit-slow-tests $$args" ; fi; \
 	$(RUNPIKE) -x test_pike $$args
 
-valgrind_just_verify: testsuites master-stamp
+# Fail instead of silently running the tests without valgrind.
+check_valgrind:
+	@if test "x$(VALGRIND)" = x ; then \
+	  echo "No valgrind to run. Configure with --with-valgrind, or give" >&2 ; \
+	  echo "VALGRIND=valgrind to make (gives more false reports)." >&2 ; \
+	  exit 1 ; \
+	elif set -- $(VALGRIND) && command -v "$$1" >/dev/null 2>&1 ; then :; \
+	else \
+	  echo "Can't find valgrind: $(VALGRIND)" >&2 ; \
+	  exit 1 ; \
+	fi
+
+valgrind_just_verify: check_valgrind testsuites master-stamp
 	if test "x$(TESTARGS)" = x ; then args="$(TESTARGS_NOFORK)" ; \
 	else args="$(TESTARGS)" ; fi; \
 	if test "x$(SLOW_PIKE)" = x ; then :; \
@@ -925,7 +937,7 @@ verify_all:
 	fi; \
 	$(MAKE) $(MAKE_FLAGS) SLOW_PIKE= "TESTARGS=--run-very-slow-tests $$args" verify
 
-valgrind_verify: testsuites tinstall
+valgrind_verify: check_valgrind testsuites tinstall
 	PIKE_MODULE_PATH=""; PIKE_INCLUDE_PATH=""; \
 	if test "$(TESTARGS)" = "" ; then args="$(TESTARGS_NOFORK)" ; else \
 	  args="$(TESTARGS)" ; fi; \
@@ -1035,7 +1047,7 @@ fast_verify_testsuite: testsuite
 run_hilfe: master.pike
 	$(RUNPIKE) $(ARGS)
 
-valgrind_hilfe: master.pike
+valgrind_hilfe: check_valgrind master.pike
 	$(VALGRIND) $(VALGRINDARGS) $(RUNPIKE) $(ARGS)
 
 feature_list:
