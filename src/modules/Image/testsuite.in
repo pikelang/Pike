@@ -927,6 +927,77 @@ test_pvr_encode(16, 16, 0x301, [[ ([ "vq":1 ]) ]], 0)
 test_eval_error( Image.PVR.encode(Image.Image(8, 9), ([ "vq":1 ])) )
 test_eval_error( Image.PVR.encode(Image.Image(65536, 1)) )
 test_encoding(RAS,,)
+
+dnl RAS files with different layouts. The arguments are width, height, depth,
+dnl length, type, color map type, color map, data and image.
+define(test_ras,[[
+  test_eq([[ (string)Image.RAS.decode(sprintf("\x59\xa6\x6a\x95%4c%4c%4c%4c%4c%4c%4c",
+                                              $1, $2, $3, $4, $5, $6,
+                                              sizeof($7)) + $7 + $8) ]],
+          [[ $9 ]])
+]])
+
+dnl True color. Rows are padded to 16 bits.
+test_ras(1, 2, 24, 8, 1, 0, "", "abc-def-", "cbafed")
+test_ras(1, 2, 24, 8, 3, 0, "", "abc-def-", "abcdef")
+test_ras(2, 1, 32, 8, 1, 0, "", "-abc-def", "cbafed")
+test_ras(2, 1, 32, 8, 3, 0, "", "-abc-def", "abcdef")
+test_ras(1, 2, 24, 0, 0, 0, "", "abc-def-", "cbafed")
+
+dnl Color maps. Colors outside them are black.
+test_ras(3, 2, 8, 8, 1, 1, "adgbehcfi", "\0\1\2-\2\1\3-", "abcdefghighidef\0\0\0")
+test_ras(3, 2, 4, 4, 1, 1, "adgbehcfi", "\x01\x2f\x21\x3f",
+         "abcdefghighidef\0\0\0")
+test_ras(1, 2, 1, 4, 1, 1, "adbecf", "\x80\0\0\0", "defabc")
+test_ras(2, 1, 8, 2, 1, 2, "abc", "de", "dddeee")
+
+dnl Grayscale and monochrome.
+test_ras(3, 1, 8, 4, 1, 0, "", "\0a\xff-", "\0\0\0aaa\xff\xff\xff")
+test_ras(3, 1, 4, 2, 1, 0, "", "\x05\xff", "\0\0\0UUU\xff\xff\xff")
+test_ras(1, 3, 1, 6, 1, 0, "", "\x80\0\0\0\x80\0", "\0\0\0\xff\xff\xff\0\0\0")
+test_ras(17, 2, 1, 8, 1, 0, "", "\0\0\x80\0\xff\xff\0\0",
+         "\xff"*48 + "\0"*51 + "\xff"*3)
+
+dnl Run-length encoding, where the length may be the uncompressed one.
+test_ras(6, 1, 8, 5, 2, 0, "", "\x80\3ab\x80\0", "aaaaaaaaaaaabbb\x80\x80\x80")
+test_ras(6, 1, 8, 6, 2, 0, "", "\x80\3ab\x80\0", "aaaaaaaaaaaabbb\x80\x80\x80")
+test_ras(4, 1, 8, 4, 2, 0, "", "a\x80\0b\x80\0", "aaa\200\200\200bbb\200\200\200")
+test_ras(4, 1, 8, 9000, 2, 0, "", "\x80\3a", "a"*12)
+
+dnl Truncated data and broken headers.
+test_ras(1, 2, 24, 8, 1, 0, "", "abc-de", "cba\0\0\0")
+define(test_ras_error,[[
+  test_eval_error([[
+    Image.RAS.decode(sprintf("\x59\xa6\x6a\x95%4c%4c%4c%4c%4c%4c%4c", $1) +
+                     "\0"*$2);
+  ]])
+]])
+test_ras_error([[1, 1, 7, 2, 1, 0, 0]], 8)
+test_ras_error([[1, 1, 8, 2, 4, 0, 0]], 8)
+test_ras_error([[1, 1, 8, 2, 1, 1, 9]], 8)
+test_ras_error([[1, 1, 8, 2, 1, 1, 6]], 6)
+test_ras_error([[-1, 1, 8, 2, 1, 0, 0]], 8)
+test_ras_error([[1, -1, 8, 2, 1, 0, 0]], 8)
+test_ras_error([[0x7fffffff, 0x7fffffff, 32, 2, 1, 0, 0]], 8)
+
+dnl The length of the rows, when the width is odd.
+test_any([[
+  for (int width = 1; width < 40; width++) {
+    Image.Image img = Image.Image(width, 5)->test(3);
+    object bw = Image.Colortable(({ ({ 0, 0, 0 }), ({ 255, 255, 255 }) }));
+    object ct = Image.Colortable(({ ({ 1, 2, 3 }), ({ 99, 50, 0 }),
+                                    ({ 9, 99, 250 }) }));
+    string s = Image.RAS.encode(img);
+    if (sizeof(s) != 32 + (width*3 + 1)/2*2 * 5) return ({ width, sizeof(s) });
+    if (Image.RAS.decode(s) != img) return ({ width, "rgb" });
+    if (Image.RAS.decode(Image.RAS.encode(bw->map(img))) != bw->map(img))
+      return ({ width, "monochrome" });
+    if (Image.RAS.decode(Image.RAS.encode(img, ([ "palette": ct ]))) !=
+        ct->map(img))
+      return ({ width, "palette" });
+  }
+  return 0;
+]], 0)
 test_encoding(TGA,,)
 
 dnl TGA files with different layouts. The arguments are color map type, image
