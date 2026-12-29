@@ -375,13 +375,11 @@ static void image_x_examine_mask(struct svalue *mask,
 					const char *what,
 					int *bits,int *shift)
 {
-   unsigned long x;
+   unsigned INT32 x;
    if (TYPEOF(*mask) != T_INT)
       Pike_error("Image.X.encode_truecolor_masks: illegal %s (expected integer)\n",what);
 
-   x=(unsigned long)mask->u.integer;
-   x&=(unsigned long)((INT32)-1); /* i hope this works... */
-   /* what i _really_ want to do is cast INT32 to unsigned INT32... */
+   x=(unsigned INT32)mask->u.integer;
 
    *bits=0;
    *shift=0;
