@@ -133,6 +133,7 @@ static inline void frame_set_save_sp(struct pike_frame *frame, struct svalue *sv
 
 #define PIKE_FRAME_RETURN_INTERNAL 1
 #define PIKE_FRAME_RETURN_POP 2
+#define PIKE_FRAME_POPPED 0x2000 /* The function has returned. */
 #define PIKE_FRAME_SAVE_LOCALS 0x4000 /* save_locals_bitmask is set */
 #define PIKE_FRAME_MALLOCED_LOCALS 0x8000
 

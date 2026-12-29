@@ -2502,6 +2502,7 @@ void LOW_POP_PIKE_FRAME_slow_path(struct pike_frame *frame)
     frame->num_locals = 0;
   }
 
+  frame->flags |= PIKE_FRAME_POPPED;
   frame->next=0;
 }
 
@@ -2537,13 +2538,21 @@ void gc_check_frame(struct pike_frame *f, const char *place)
   if (!f) return;
   marker_refs = debug_gc_check(f, place);
   if (marker_refs) return;
-  if(f->flags & PIKE_FRAME_MALLOCED_LOCALS)
+  /* A function that is still running needs what its frame refers to, so
+   * don't account for those references. They then count as external.
+   *
+   * NB: A frame that has been popped doesn't have any malloced locals if
+   *     no subscope uses them, but it may still be needed for its scope.
+   */
+  if(f->flags & (PIKE_FRAME_MALLOCED_LOCALS|PIKE_FRAME_POPPED))
   {
     if(f->current_object)
       debug_gc_check (f->current_object, " as current_object in a frame");
     if(f->current_program)
       debug_gc_check (f->current_program, " as current_program in a frame");
-    debug_gc_check_svalues (f->locals - 1, 1, " in malloced locals of a frame");
+    if(f->flags & PIKE_FRAME_MALLOCED_LOCALS)
+      debug_gc_check_svalues (f->locals - 1, 1,
+                              " in malloced locals of a frame");
     gc_check_frame(f->scope, " as scope frame of a frame");
   }
 }

@@ -6790,6 +6790,105 @@ test_any([[
   return y; x; z;
 ]], 7 * 5 + 4711 )
 
+dnl Functions in nested scopes that refer to each other should be freed by
+dnl the gc, also when a scope in between has no variables of its own.
+test_do([[
+  add_constant("scope_test", class { int marks; function|zero f; }());
+]])
+test_do([[
+  add_constant("ScopeTestMark", class {
+    int value = 17;
+    protected void create() { scope_test->marks++; }
+    protected void _destruct() { scope_test->marks--; }
+  });
+]])
+define(test_scope_freed, [[
+  test_any([[
+    void run() {
+      object m = ScopeTestMark();
+      function p;
+      $1;
+    };
+    gc();
+    int before = scope_test->marks;
+    for (int i = 0; i < 5; i++) run();
+    gc();
+    return scope_test->marks - before;
+  ]], 0)
+]])
+test_scope_freed([[ void f() { m; p; }; p = f; ]])
+test_scope_freed([[ void f() { void g() { m; }; p = g; }; f(); ]])
+test_scope_freed([[ void f() { void g() { m; }; p = g; }; f(); f(); p(); ]])
+test_scope_freed([[ void f() { function q; void g() { m; q; }; p = q = g; }; f(); ]])
+test_scope_freed([[
+  void f() { void g() { void h() { m; }; p = h; }; g(); g(); };
+  f();
+]])
+test_scope_freed([[
+  void foo() { m; };
+  void f() { void g() { foo(); }; p = g; };
+  f();
+]])
+test_scope_freed([[
+  void f(int x) { void g() { void h() { m; x; }; p = h; }; g(); };
+  f(1);
+]])
+dnl But not while they are used.
+test_any([[
+  function start() {
+    object m = ScopeTestMark();
+    function p;
+    int f() {
+      int g() { return m->value; };
+      p = g;
+      // Now only the running function and the cycle refer to the scope.
+      scope_test->f = 0;
+      gc();
+      return m->value + p();
+    };
+    return f;
+  };
+  scope_test->f = start();
+  return scope_test->f();
+]], 34)
+test_any([[
+  // The same in an inner function without variables.
+  function start() {
+    object m = ScopeTestMark();
+    function p;
+    int f() {
+      int g() {
+        int h() { return m->value; };
+        p = h;
+        scope_test->f = 0;
+        gc();
+        return m->value + p();
+      };
+      return g();
+    };
+    return f;
+  };
+  scope_test->f = start();
+  return scope_test->f();
+]], 34)
+test_any([[
+  function start() {
+    object m = ScopeTestMark();
+    function p;
+    void f() { int g() { return m->value; }; p = g; };
+    f();
+    return p;
+  };
+  function p = start();
+  gc();
+  return p();
+]], 17)
+test_any([[ gc(); return scope_test->marks; ]], 0)
+test_do([[
+  add_constant("scope_test");
+  add_constant("ScopeTestMark");
+]])
+
 test_any([[
    int x=1;
    void for10(function f) { for(int e=0;e<10;e++) f(); };
