@@ -699,12 +699,20 @@ protected string|zero find_leak(Tools.Testsuite.Test test)
   object|zero pid;
   if (!child_res || catch (pid = fork())) return 0;
   if (!pid) {
+#if constant(System.setpgrp)
+    // Have a process group, to be able to stop any processes that the
+    // test leaves running. The watchdog would otherwise wait for them.
+    catch (System.setpgrp());
+#endif
     catch (child_res->write("%s\n", repeat_test(test) || ""));
     // Leave without any cleanup.
     kill(getpid(), signum("SIGKILL"));
   }
   child_res->close();
   string answer = res->peek(LEAK_TIMEOUT) == 1 ? res->read() : "";
+#if constant(System.setpgrp)
+  catch (kill(-pid->pid(), signum("SIGKILL")));
+#endif
   pid->kill(signum("SIGKILL"));
   pid->wait();
   if (has_suffix(answer, "\n")) return answer[..<1];
@@ -1900,7 +1908,8 @@ Usage: test_pike [args] [testfiles]
 -m, --mem, --memory Print out memory allocations after the tests.
 --leaks             Repeat each test in a forked process, and fail those that
                     use more memory every time. A test may also do that by
-                    design, if it adds to something that is kept.
+                    design, if it adds to something that is kept. Tests that
+                    depend on files changed by earlier tests may fail.
 -a, --auto[=dir]    Let the test program find the testsuites automatically.
 -T, --notty         Format output for non-tty.
 -d, --debug         Opens a debug port.

@@ -155,7 +155,8 @@ pike -x test_pike -v3 lib/modules/Protocols.pmod/WebSocket.test
           and also shows what kind of thing is lost. A test may grow by
           design, if it adds to something that is kept. Tests that hang
           when repeated, or that run while there are other threads, are
-          counted as not checked.</dd>
+          counted as not checked. Tests that depend on files changed by
+          earlier tests may fail, since those changes are repeated too.</dd>
         <dt>-S, --omit-slow-tests</dt>
         <dd>This causes the symbol <tt>OMIT_SLOW_TESTS</tt> to be #defined,
           allowing tests that take time to detect slow machines and reduce
