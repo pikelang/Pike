@@ -122,6 +122,24 @@ static int got_port_event (struct fd_callback_box *box, int DEBUGUSED(event))
   return 0;
 }
 
+/* Start listening for connections, if the port is open and has an accept
+ * callback.
+ *
+ * The backend keeps a reference to the port as long as it wants events, so
+ * don't ask for any when the port is closed. Otherwise the port and all that
+ * the callback refers to would never be freed.
+ */
+static void enable_accept_cb (struct port *p)
+{
+  if (p->box.fd < 0 || UNSAFE_IS_ZERO (&p->accept_callback)) return;
+  if (!p->box.backend)
+    INIT_FD_CALLBACK_BOX (&p->box, default_backend, p->box.ref_obj,
+                          p->box.fd, PIKE_BIT_FD_READ, got_port_event, 0);
+  else
+    set_fd_callback_events (&p->box, PIKE_BIT_FD_READ, 0);
+  set_nonblocking(p->box.fd,1);
+}
+
 static void assign_accept_cb (struct port *p, struct svalue *cb)
 {
   assign_svalue(& p->accept_callback, cb);
@@ -133,14 +151,8 @@ static void assign_accept_cb (struct port *p, struct svalue *cb)
 #endif
       set_nonblocking(p->box.fd,0);
   }
-  else {
-    if (!p->box.backend)
-      INIT_FD_CALLBACK_BOX (&p->box, default_backend, p->box.ref_obj,
-			    p->box.fd, PIKE_BIT_FD_READ, got_port_event, 0);
-    else
-      set_fd_callback_events (&p->box, PIKE_BIT_FD_READ, 0);
-    set_nonblocking(p->box.fd,1);
-  }
+  else
+    enable_accept_cb (p);
 }
 
 static void do_close(struct port *p)
@@ -158,6 +170,11 @@ static void do_close(struct port *p)
 	goto retry;
       }
     change_fd_for_box (&p->box, -1);
+    /* Release the reference from the backend. The callback is kept, in case
+     * the port is opened again.
+     */
+    if (p->box.backend)
+      set_fd_callback_events (&p->box, 0, 0);
   }
 }
 
@@ -285,6 +302,7 @@ static void port_listen_fd(INT32 args)
 
   change_fd_for_box (&p->box, fd);
   if(cb) assign_accept_cb (p, cb);
+  else enable_accept_cb (p);
   p->my_errno=0;
   pop_n_elems(args);
   push_int(1);
@@ -434,6 +452,7 @@ static void port_bind(INT32 args)
 
   change_fd_for_box (&p->box, fd);
   if(args > 1) assign_accept_cb (p, Pike_sp+1-args);
+  else enable_accept_cb (p);
   p->my_errno=0;
   pop_n_elems(args);
   push_int(1);
@@ -547,6 +566,7 @@ static void bind_unix(INT32 args)
 
   change_fd_for_box (&p->box, fd);
   if (cb) assign_accept_cb (p, cb);
+  else enable_accept_cb (p);
   p->my_errno=0;
   pop_n_elems(args);
   push_int(1);
@@ -606,6 +626,7 @@ static void port_create(INT32 args)
 	p->my_errno=errno;
       }else{
 	if(args > 1) assign_accept_cb (p, Pike_sp+1-args);
+        else enable_accept_cb (p);
       }
     }
   }

@@ -1552,4 +1552,152 @@ test_any([[
   return in_cb;
 ]], 0)
 
+dnl A port with a callback that refers to the port itself should be freed
+dnl when it is closed or was never opened, but not while it is open.
+test_do([[
+  add_constant("port_test_freed", class { int count; }());
+]])
+test_do([[
+  add_constant("PortTestMark", class {
+    protected void _destruct() { port_test_freed->count++; }
+  });
+]])
+define(test_port_freed, [[
+  test_any([[
+    void run() {
+      object mark = PortTestMark();
+      Stdio.Port p = Stdio.Port();
+      function cb = lambda() { return ({ p, mark }); };
+      $1;
+    };
+    gc();
+    int before = port_test_freed->count;
+    for (int i = 0; i < 5; i++) run();
+    gc();
+    return port_test_freed->count - before;
+  ]], $2)
+]])
+test_port_freed([[ p->bind(0, cb, "127.0.0.1"); p->close() ]], 5)
+dnl Stdio.Port() without arguments is open, on any free port.
+test_port_freed([[
+  object raw = _Stdio._port();
+  raw->set_accept_callback(lambda() { return ({ raw, mark }); });
+  p->close();
+]], 5)
+test_port_freed([[ p->close(); p->set_accept_callback(cb) ]], 5)
+test_port_freed([[
+  p->set_backend(Pike.DefaultBackend);
+  p->bind(0, cb, "127.0.0.1");
+  p->close();
+]], 5)
+test_port_freed([[
+  p->bind(0, cb, "127.0.0.1");
+  p->close();
+  p->bind(0, cb, "127.0.0.1");
+  p->close();
+]], 5)
+dnl Failing to open it is no different. The address isn't a local one.
+test_port_freed([[
+  p->set_accept_callback(cb);
+  catch (p->bind(0, cb, "192.0.2.1"));
+  p->close();
+]], 5)
+test_any([[
+  // Nothing but the backend refers to the port. It should still answer.
+  int called;
+  string start() {
+    Stdio.Port p = Stdio.Port();
+    p->bind(0, lambda() { called++; p->accept()->close(); p->close(); },
+            "127.0.0.1");
+    return (p->query_address() / " ")[1];
+  };
+  int port = (int)start();
+  gc();
+  Stdio.File f = Stdio.File();
+  if (!f->connect("127.0.0.1", port)) return "Failed to connect.";
+  for (int i = 0; i < 100 && !called; i++) Pike.DefaultBackend(0.05);
+  f->close();
+  return called;
+]], 1)
+test_do([[
+  add_constant("port_test_freed");
+  add_constant("PortTestMark");
+]])
+
+dnl The callback is kept when a port is closed, and used when it is opened
+dnl again without a new one. One set before the port is opened works too.
+dnl Use the C class, as Stdio.Port()->bind() removes a callback that isn't
+dnl given again.
+define(test_port_reopen, [[
+  test_any([[
+    int called;
+    object p = _Stdio._port();
+    void cb() { called++; object f = p->accept(); f && f->close(); };
+    $1;
+    Stdio.File f = Stdio.File();
+    if (!f->connect("127.0.0.1", (int)(p->query_address() / " ")[1]))
+      return "Failed to connect.";
+    for (int i = 0; i < 100 && !called; i++) Pike.DefaultBackend(0.05);
+    f->close();
+    p->close();
+    return called;
+  ]], 1)
+]])
+test_port_reopen([[
+  p->bind(0, cb, "127.0.0.1");
+  p->close();
+  p->bind(0);
+]])
+test_port_reopen([[ p->set_accept_callback(cb); p->bind(0) ]])
+test_port_reopen([[ p->bind(0); p->set_accept_callback(cb) ]])
+cond([[ Stdio.Port()->bind_unix ]], [[
+  test_any([[
+    string path = combine_path(getcwd(), "port_test_" + getpid());
+    int called;
+    Stdio.Port p = Stdio.Port();
+    void cb() { called++; object f = p->accept(); f && f->close(); };
+    p->bind_unix(path, cb);
+    p->close();
+    rm(path);
+    int ok = p->bind_unix(path);
+    Stdio.File f = Stdio.File();
+    ok = ok && f->connect_unix(path);
+    for (int i = 0; ok && i < 100 && !called; i++) Pike.DefaultBackend(0.05);
+    f->close();
+    p->close();
+    rm(path);
+    return called;
+  ]], 1)
+]])
+
+dnl A callback can close its own port, and go on using its variables and the
+dnl connection it accepted.
+define(test_port_close_in_cb, [[
+  test_any_equal([[
+    array res = ({});
+    object|zero p = Stdio.Port();
+    string mark = "mark" + random(10);
+    string want = mark;
+    p->bind(0, lambda() {
+      Stdio.File f = p->accept();
+      $1;
+      gc();
+      res += ({ mark == want, f->write(mark), !!catch(p->accept()) });
+      f->close();
+    }, "127.0.0.1");
+    int port = (int)(p->query_address() / " ")[1];
+    // The second connection is still waiting when the port is closed.
+    array(Stdio.File) c = ({ Stdio.File(), Stdio.File() });
+    foreach (c, Stdio.File f)
+      if (!f->connect("127.0.0.1", port)) return "Failed to connect.";
+    for (int i = 0; i < 100 && !sizeof(res); i++) Pike.DefaultBackend(0.05);
+    for (int i = 0; i < 3; i++) Pike.DefaultBackend(0.0);
+    c->close();
+    return res;
+  ]], ({ 1, 5, 1 }))
+]])
+test_port_close_in_cb([[ p->close() ]])
+test_port_close_in_cb([[ destruct(p) ]])
+test_port_close_in_cb([[ object|zero q = p; p = 0; q->close(); q = 0 ]])
+
 END_MARKER

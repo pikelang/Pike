@@ -381,6 +381,7 @@ test_any_equal([[
   mixed truncated = catch { futures[6]->get(); };
   mixed invalid = catch { futures[7]->get(); };
   chunked_peer->close();
+  port->close();
   return result + ({ objectp(truncated) && !!truncated->con->errno,
                      !!invalid, futures[8]->get()->status,
                      futures[9]->get()->status });
