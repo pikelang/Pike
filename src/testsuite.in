@@ -19569,6 +19569,47 @@ test_any([[
 ]], 0)
 test_do_([[ catch { _do_call_outs(); }]])
 
+// A backend can be used after m_clear(). The call_outs used to be left in
+// its hash table after they had been freed.
+test_any_equal([[
+  Pike.Backend b = Pike.Backend();
+  int removed, called;
+  for (int i = 0; i < 100; i++)
+    b->call_out(lambda() { removed++; }, 0, "x" * i);
+  m_clear(b);
+  array left = b->call_out_info();
+  array(array) junk = map(enumerate(1000), lambda(int i) {
+                                             return allocate(8, i);
+                                           });
+  array(array) ids = ({});
+  for (int i = 0; i < 100; i++)
+    ids += ({ b->call_out(lambda() { called++; }, 0, i) });
+  foreach(ids[..49], array id) b->remove_call_out(id);
+  for (int i = 0; i < 100 && called < 50; i++) b(0.01);
+  return ({ sizeof(left), removed, called, sizeof(b->call_out_info()),
+            sizeof(junk) });
+]], ({ 0, 0, 50, 0, 1000 }))
+
+// Objects that add call_outs when they are destructed by m_clear().
+test_any_equal([[
+  Pike.Backend b = Pike.Backend();
+  int destructed, called;
+  class Foo(function(:void) cb) {
+    protected void _destruct() { cb(); }
+  };
+  void cb() {
+    destructed++;
+    b->call_out(lambda() { called++; }, 0);
+  };
+  for (int i = 0; i < 20; i++) b->call_out(lambda() { called++; }, 0, Foo(cb));
+  m_clear(b);
+  m_clear(b);
+  int left = sizeof(b->call_out_info());
+  b->call_out(lambda() { called += 100; }, 0);
+  for (int i = 0; i < 100 && !called; i++) b(0.01);
+  return ({ destructed, left, called });
+]], ({ 20, 0, 100 }))
+
 // - varargs
 test_any_equal([[
   mixed test(int a, mixed ... b) {
