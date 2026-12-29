@@ -53,9 +53,11 @@ xenofarm_post_build() {
 
   if [ "x$SKIP_VERIFY" = "x" ]; then
       log_start verify
-      # Note: verify and valgrind_verify perform the same actions
-      #       if not compiled --with-valgrind.
-      $MAKE METATARGET=valgrind_verify TESTARGS="-a -T -F" > \
+      verify_target=verify
+      if test -n "`sed -n 's/^VALGRIND=//p' "$BUILDDIR/Makefile"`"; then
+          verify_target=valgrind_verify
+      fi
+      $MAKE METATARGET="$verify_target" TESTARGS="-a -T -F" > \
             xenofarm_result/verifylog.txt 2>&1
       log_end $?
       [ $LASTERR = 0 ] || POST_RESULT=$LASTERR
