@@ -1015,7 +1015,8 @@ optional string(8bit) get_psk(string(8bit) id);
 //!   In TLS 1.3, a client certificate is only requested during the
 //!   handshake (post-handshake authentication isn't supported), and
 //!   a resumed session keeps the client certificate of the session
-//!   that issued its ticket.
+//!   that issued its ticket. It is only resumed while that
+//!   certificate is still accepted.
 int auth_level = AUTHLEVEL_none;
 
 //! Array of authorities that are accepted for client certificates.

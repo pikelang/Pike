@@ -539,12 +539,15 @@ protected object(Session)|zero try_resume_psk_1_3(string(8bit) psk_identity,
       !has_value(cipher_suites, candidate->cipher_suite) ||
       !has_value(context->preferred_suites, candidate->cipher_suite) ||
       ((context->auth_level >= AUTHLEVEL_require) &&
-       !candidate->peer_public_key)) {
+       !candidate->peer_public_key) ||
+      !resumable(candidate)) {
     // No usable ticket, expired, (RFC 8446 4.2.11: the PSK's hash
     // must match the selected cipher suite's) a suite we can't use
     // for resumption any more, or a session where the client didn't
     // authenticate when we now require it to (no CertificateRequest
     // can be sent when resuming) -- fall back to a full handshake.
+    // The same for a session whose client certificate the current
+    // settings no longer accept.
     return 0;
   }
 
