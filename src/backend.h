@@ -127,19 +127,21 @@ struct fd_callback_box
   struct object *ref_obj;	/**< If set, it's the object containing the box.
 				 * It then acts as the ref from the backend to
 				 * the object and is refcounted by the backend
-				 * whenever any event is wanted.
+                                 * whenever any event is wanted and fd isn't
+                                 * negative.
 				 *
 				 * It receives a ref for each when next and/or
-				 * events are non-zero. */
+                                 * events are non-zero. The latter only if fd
+                                 * isn't negative. */
   struct fd_callback_box *next;	/**< Circular list of active fds in a backend.
 				 * NULL if the fd is not active in some
 				 * backend. Note: ref_obj MUST be freed when
 				 * the box is unlinked. */
   int fd;			/**< Use change_fd_for_box to change this. May
-				 * be negative, in which case only the ref
-				 * magic on backend and ref_obj is done. The
-				 * backend might change a negative value to a
-				 * different negative value. */
+                                 * be negative, in which case the backend
+                                 * doesn't hold any ref to ref_obj for the
+                                 * events. The backend might change a negative
+                                 * value to a different negative value. */
   int events;			/**< Bitfield with wanted events. Always use
 				 * set_fd_callback_events to change this. It's
 				 * ok to have hooked boxes where no events are

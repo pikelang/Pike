@@ -1690,6 +1690,141 @@ test_any([[
   f->close();
   return called;
 ]], 1)
+
+dnl The same for files and UDP sockets that aren't open. The backend should
+dnl only keep them while they are.
+define(test_file_freed, [[
+  test_any([[
+    void run() {
+      object mark = PortTestMark();
+      Stdio.File f = Stdio.File();
+      function cb = lambda() { return ({ f, mark }); };
+      $1;
+    };
+    gc();
+    int before = port_test_freed->count;
+    for (int i = 0; i < 5; i++) run();
+    gc();
+    return port_test_freed->count - before;
+  ]], $2)
+]])
+test_file_freed([[ f->set_read_callback(cb) ]], 5)
+test_file_freed([[ f->set_write_callback(cb) ]], 5)
+test_file_freed([[ f->set_close_callback(cb) ]], 5)
+test_file_freed([[ f->set_callbacks(cb, cb, cb, cb, cb) ]], 5)
+test_file_freed([[
+  object raw = _Stdio.Fd();
+  raw->set_read_callback(lambda() { return ({ raw, mark }); });
+]], 5)
+test_file_freed([[
+  f->set_backend(Pike.DefaultBackend);
+  f->set_read_callback(cb);
+]], 5)
+test_file_freed([[
+  f->set_read_callback(cb);
+  f->set_backend(Pike.SmallBackend());
+]], 5)
+test_file_freed([[
+  f->set_read_callback(cb);
+  if (f->open("/nonexistent/file", "r")) error("Opened.\n");
+]], 5)
+test_file_freed([[
+  object other = f->pipe();
+  f->set_read_callback(cb);
+  f->close();
+]], 5)
+test_file_freed([[
+  object other = f->pipe();
+  f->set_read_callback(cb);
+  f->close();
+  f->set_read_callback(cb);
+]], 5)
+test_file_freed([[
+  object other = f->pipe();
+  f->set_read_callback(cb);
+  Stdio.File()->take_fd(f->release_fd());
+]], 5)
+dnl A callback set before the file is opened.
+test_file_freed([[
+  f->set_callbacks(cb, cb, cb, cb, cb);
+  object other = f->pipe();
+  f->close();
+]], 5)
+test_file_freed([[
+  f->set_read_callback(cb);
+  f->open_socket();
+  f->close();
+]], 5)
+test_file_freed([[
+  object raw = _Stdio.Fd();
+  raw->set_write_callback(lambda() { return ({ raw, mark }); });
+  raw->open_socket();
+  raw->close();
+]], 5)
+test_file_freed([[
+  Stdio.UDP u = Stdio.UDP();
+  u->set_read_callback(lambda(mapping m) { ({ u, mark }); });
+]], 5)
+
+dnl But an open one with a callback is kept, and callbacks set before it is
+dnl opened are called.
+define(test_file_kept, [[
+  test_any([[
+    string got = "";
+    object start() {
+      Stdio.File f = Stdio.File();
+      Stdio.File other;
+      void cb(mixed id, string data) { got += data; f->close(); };
+      $1;
+      return other;
+    };
+    object other = start();
+    gc();
+    other->write("hello");
+    for (int i = 0; i < 100 && got == ""; i++) Pike.DefaultBackend(0.05);
+    other->close();
+    return got;
+  ]], "hello")
+]])
+test_file_kept([[ other = f->pipe(); f->set_read_callback(cb) ]])
+test_file_kept([[ f->set_read_callback(cb); other = f->pipe() ]])
+test_file_kept([[
+  f->set_backend(Pike.DefaultBackend);
+  f->set_read_callback(cb);
+  gc();
+  other = f->pipe();
+]])
+test_any([[
+  // The C class, which Stdio.File doesn't help here.
+  int called;
+  object raw = _Stdio.Fd();
+  raw->set_write_callback(lambda() { called++; raw->close(); });
+  object other = raw->pipe();
+  for (int i = 0; i < 100 && !called; i++) Pike.DefaultBackend(0.05);
+  other->close();
+  return called;
+]], 1)
+test_file_kept([[
+  other = f->pipe();
+  f->set_read_callback(cb);
+  int fd = f->release_fd();
+  gc();
+  f->take_fd(fd);
+]])
+test_any([[
+  string got;
+  int start() {
+    Stdio.UDP u = Stdio.UDP();
+    u->set_read_callback(lambda(mapping m) { got = m->data; destruct(u); });
+    u->bind(0, "127.0.0.1");
+    return (int)(u->query_address() / " ")[1];
+  };
+  int port = start();
+  gc();
+  Stdio.UDP()->bind(0, "127.0.0.1")->send("127.0.0.1", port, "hello");
+  for (int i = 0; i < 100 && !got; i++) Pike.DefaultBackend(0.05);
+  return got;
+]], "hello")
 test_do([[
   add_constant("port_test_freed");
   add_constant("PortTestMark");

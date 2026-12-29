@@ -1786,6 +1786,34 @@ PIKECLASS Backend
      }
    }
 
+  /**
+   * Return nonzero if a hooked box holds a counted reference to ref_obj
+   * for the wanted events.
+   *
+   * There can't be any events without an fd, so nothing is held then.
+   * Otherwise an object that isn't open, and everything its callbacks
+   * refer to, would never be freed.
+   */
+  static int box_holds_ref (const struct fd_callback_box *box)
+  {
+    return box->ref_obj && box->events && box->fd >= 0;
+  }
+
+  /**
+   * Release a counted reference to the ref_obj of a box.
+   *
+   * Note: The object, and thereby the box, might be freed by this.
+   */
+  static void free_ref_obj (struct object *ref_obj)
+  {
+    /* Use gc safe method to allow calls from within the gc. */
+    /* box->ref_obj is only converted from a counted to
+     * non-counted ref, so it shouldn't be clobbered by the free. */
+    union anything u;
+    u.object = ref_obj;
+    gc_free_short_svalue (&u, T_OBJECT);
+  }
+
    /**
     * Update the backend that the box is associated with to
     * a new set of events to notify for.
@@ -1812,7 +1840,7 @@ PIKECLASS Backend
 #endif /* __NT__ */
     add_fd_box (box);
     if (fd >= 0) update_fd_set (me, fd, 0, box->events, box->flags);
-    if (box->ref_obj && box->events) add_ref (box->ref_obj);
+    if (box_holds_ref (box)) add_ref (box->ref_obj);
   }
 
   /**
@@ -1841,6 +1869,9 @@ PIKECLASS Backend
    */
   PMOD_EXPORT void unhook_fd_callback_box (struct fd_callback_box *box)
   {
+    struct object *ref_obj;
+    int refs;
+
     /* Accept an unhooked box; can happen when we're called from an
      * object exit hook due to being freed by free_object below. */
     if (!box->backend) {
@@ -1852,6 +1883,9 @@ PIKECLASS Backend
     check_box (box, INT_MAX);
     PDWERR("[%d]BACKEND[%d]: unhook_fd_callback_box: fd %d, object %p\n",
            THR_NO, box->backend->id, box->fd, box->ref_obj);
+
+    /* NB: Must be done before remove_fd_box(). */
+    refs = box_holds_ref (box);
 
     if (box->fd >= 0) {
       update_fd_set (box->backend, box->fd, box->events, 0, box->flags);
@@ -1866,23 +1900,12 @@ PIKECLASS Backend
      * otherwise the active list may get cut, which could cause
      * the remaining boxes on the list to be lost from the backend..
      */
-    if (unlink_box(box) && box->ref_obj) {
-      /* Use gc safe method to allow calls from within the gc. */
-      /* box->ref_obj is only converted from a counted to
-       * non-counted ref, so it shouldn't be clobbered by the free. */
-      union anything u;
-      u.object = box->ref_obj;
-      gc_free_short_svalue (&u, T_OBJECT);
-    }
+    refs += unlink_box(box);
 
-    if (box->ref_obj && box->events) {
-      /* Use gc safe method to allow calls from within the gc. */
-      /* box->ref_obj is only converted from a counted to
-       * non-counted ref, so it shouldn't be clobbered by the free. */
-      union anything u;
-      u.object = box->ref_obj;
-      gc_free_short_svalue (&u, T_OBJECT);
+    if ((ref_obj = box->ref_obj)) {
       box->events = 0;
+      /* NB: The box might be gone after the last one. */
+      while (refs--) free_ref_obj (ref_obj);
     }
   }
 
@@ -1904,19 +1927,12 @@ PIKECLASS Backend
     box->events = events;
     box->flags = flags;
 
-    if (box->ref_obj) {
+    if (box->ref_obj && box->fd >= 0) {
       if (!old_events) {
-	if (events) add_ref (box->ref_obj);
+        if (events) add_ref (box->ref_obj);
       }
       else
-	if (!events) {
-	  /* Use gc safe method to allow calls from within the gc. */
-	  /* box->ref_obj is only converted from a counted to
-	   * non-counted ref, so it shouldn't be clobbered by the free. */
-	  union anything u;
-	  u.object = box->ref_obj;
-	  gc_free_short_svalue (&u, T_OBJECT);
-	}
+        if (!events) free_ref_obj (box->ref_obj);
     }
   }
 
@@ -1961,6 +1977,11 @@ PIKECLASS Backend
 
   /**
    * Change the fd that a box refers to.
+   *
+   * Note: If the fd becomes negative while events are wanted, then the
+   * reference to ref_obj is released, which might free the object and
+   * thereby the box. The events are kept, and the reference is added
+   * again if the box gets a new fd.
    */
   PMOD_EXPORT void change_fd_for_box (struct fd_callback_box *box, int new_fd)
   {
@@ -1978,6 +1999,7 @@ PIKECLASS Backend
     }
 
     else {
+      int held_ref = box_holds_ref (box);
       check_box (box, INT_MAX);
 
       if (old_fd >= 0 ? old_fd != new_fd : new_fd >= 0) {
@@ -1997,6 +2019,11 @@ PIKECLASS Backend
 
       PDWERR("[%d]BACKEND[%d]: change_fd_for_box: fd from %d to %d\n",
              THR_NO, box->backend->id, old_fd, new_fd);
+
+      if (box_holds_ref (box)) {
+        if (!held_ref) add_ref (box->ref_obj);
+      }
+      else if (held_ref) free_ref_obj (box->ref_obj);
     }
   }
 
@@ -2168,16 +2195,12 @@ PIKECLASS Backend
 
     {FOR_EACH_ACTIVE_FD_BOX (me, box) {
 	check_box (box, INT_MAX);
-	if (box->ref_obj && box->events)
+        if (box_holds_ref (box))
 	  debug_gc_check (box->ref_obj, " as container object "
 			  "for an active callback in backend object");
       }}
-    {FOR_EACH_INACTIVE_FD_BOX (me, box) {
-	check_box (box, INT_MAX);
-	if (box->ref_obj && box->events)
-	  debug_gc_check (box->ref_obj, " as container object "
-			  "for an inactive callback in backend object");
-      }}
+    /* NB: Inactive boxes don't hold any references. */
+    {FOR_EACH_INACTIVE_FD_BOX (me, box) check_box (box, INT_MAX);}
   }
 
   GC_RECURSE
@@ -2192,11 +2215,7 @@ PIKECLASS Backend
     }
 
     {FOR_EACH_ACTIVE_FD_BOX (me, box) {
-	if (box->ref_obj && box->events)
-	  gc_recurse_short_svalue ((union anything *) &box->ref_obj, T_OBJECT);
-      }}
-    {FOR_EACH_INACTIVE_FD_BOX (me, box) {
-	if (box->ref_obj && box->events)
+        if (box_holds_ref (box))
 	  gc_recurse_short_svalue ((union anything *) &box->ref_obj, T_OBJECT);
       }}
   }

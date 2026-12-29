@@ -348,8 +348,15 @@ PIKECLASS Fd
     struct my_file *f = &THIS->my_file;
     struct object *o = Pike_fp->current_object;
     struct identifier *i;
+    size_t ev;
 
     f->box.backend = NULL;
+    for (ev = 0; ev < NELEM (f->event_cbs); ev++) {
+      SET_SVAL(f->event_cbs[ev], PIKE_T_INT, NUMBER_NUMBER, integer, 0);
+    }
+#ifdef HAVE_PIKE_SEND_FD
+    f->fd_info = NULL;
+#endif
     init_fd (-1, 0, 0);
     INIT_FD_CALLBACK_BOX(&f->box, NULL, o, f->box.fd, 0, got_fd_event, f->box.flags);
 
@@ -626,9 +633,12 @@ static int got_fd_event (struct fd_callback_box *box, int event)
   return 0;
 }
 
+/* NB: Leaves the callbacks and fd_info alone. The callbacks may have been set
+ *     before the file is opened, and are otherwise freed by close_fd(), which
+ *     also empties fd_info but keeps it allocated.
+ */
 static void init_fd(int fd, int open_mode, int flags)
 {
-  size_t ev;
   struct identifier *i;
   ERRNO=0;
 
@@ -642,12 +652,6 @@ static void init_fd(int fd, int open_mode, int flags)
 
   THIS->flags=flags;
   THIS->open_mode=open_mode;
-  for (ev = 0; ev < NELEM (THIS->event_cbs); ev++) {
-    SET_SVAL(THIS->event_cbs[ev], PIKE_T_INT, NUMBER_NUMBER, integer, 0);
-  }
-#ifdef HAVE_PIKE_SEND_FD
-  THIS->fd_info = NULL;
-#endif
 #if defined(HAVE_FD_FLOCK) || defined(HAVE_FD_LOCKF)
   THIS->key=0;
 #endif
