@@ -497,7 +497,8 @@ PIKECLASS Backend
   PMOD_EXPORT void backend_lower_timeout(struct Backend_struct *me,
 					 struct timeval *tv)
   {
-    if (my_timercmp(tv, <=, &me->next_timeout)) {
+    if (me->next_timeout.tv_sec < 0 ||
+        my_timercmp(tv, <=, &me->next_timeout)) {
       me->next_timeout = *tv;
     }
   }
