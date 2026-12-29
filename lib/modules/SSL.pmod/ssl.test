@@ -4201,6 +4201,46 @@ array test_resume_trust(ProtocolVersion version)
   res += ({ run(client, server, session, client) });
   client->set_trusted_issuers(({ ({ other_ca }) }));
   res += ({ run(client, server, session, client) });
+
+  // The server name: a session made without verifying is only resumed
+  // once the client verifies if the server certificate is for the
+  // name, as a full handshake checks it. NB: The issuer is trusted,
+  // so that only the name can fail.
+  string other_cert = Standards.X509.make_site_certificate(
+    Standards.X509.decode_certificate(ca), ca_key, skey, 3600,
+    ([ "commonName": "other.example" ]));
+  foreach(({ scert, other_cert }), string c) {
+    server = ctx();
+    server->add_cert(skey, ({ c }), ({ "localhost" }));
+    client = ctx();
+    client->set_trusted_issuers(({ ({ ca }) }));
+    [first, s1, a1] = tls_handshake(client, server);
+    session = first->session;
+    client->auth_level = AUTHLEVEL_verify;
+    client->alert = 0;
+    res += ({ run(client, server, session, client) });
+  }
+
+  // The key sizes: a session whose peer key is larger than the limit
+  // now allows isn't resumed, on the client for the server's key, and
+  // on the server for the client's. The full handshake refuses it.
+  server = ctx();
+  server->add_cert(skey, ({ scert }));
+  client = ctx();
+  [first, s1, a1] = tls_handshake(client, server);
+  session = first->session;
+  client->max_rsa_bits = 512;
+  client->alert = 0;
+  res += ({ run(client, server, session, client) });
+  sctx = ctx();
+  sctx->add_cert(skey, ({ scert }));
+  sctx->auth_level = AUTHLEVEL_require;
+  sctx->set_trusted_issuers(({ ({ ca }) }));
+  sctx->set_authorities(({ ca }));
+  [first, s1, a1] = tls_handshake(with_cert, sctx);
+  session = first->session;
+  sctx->max_rsa_bits = 512;
+  res += ({ run(with_cert, sctx, session, sctx) });
   return res;
 }
 
@@ -4653,7 +4693,13 @@ int main()
                      0 }),
                   ({ ALERT_bad_certificate, 0 }),
                   ({ "done", 1 }),
-                  ({ ALERT_bad_certificate, 0 }) }));
+                  ({ ALERT_bad_certificate, 0 }),
+                  // The server name.
+                  ({ "done", 1 }),
+                  ({ ALERT_bad_certificate, 0 }),
+                  // The key sizes.
+                  ({ ALERT_unsupported_certificate, 0 }),
+                  ({ ALERT_unsupported_certificate, 0 }) }));
 
   test_equal("Certificates with invalid RSA keys", test_invalid_rsa_keys,
              ({ ({ 1, 0, ({}) }) }) +

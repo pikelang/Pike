@@ -84,6 +84,11 @@ o SSL
   TLS 1.2 servers with RSA certificates now also work with clients that
   only list RSASSA-PSS signature algorithms.
 
+  A client no longer resumes a session whose server certificate isn't
+  for the server name, and neither side resumes one whose peer key
+  exceeds max_rsa_bits or max_dsa_bits. A full handshake is done
+  instead.
+
 o Gmp.mpf
 
   Preserve the sign of negative Gmp.mpz exponents in pow() without MPFR.
