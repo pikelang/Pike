@@ -949,6 +949,7 @@ void accept_callback()
   object o=port1::accept();
   if(!o)
   {
+    if (port1::errno() == System.EWOULDBLOCK) return;	// Spurious.
     fd_fail("Accept failed, errno: %d, %O\n",
 	    port1::errno(), strerror(port1::errno()));
   }
