@@ -952,6 +952,28 @@ test_any_equal([[
        ({ "message 2 1000" }), "",
        ({ "message 2 2097152" }) }))
 
+dnl The size limit applies to inflated messages.
+cond_resolv(Gz.deflate, [[
+test_any_equal([[
+  object w = WST();
+  array res = ({});
+  w->accept_args = ({ 0, ({ Protocols.WebSocket.permessagedeflate() }) });
+  w->on_accept = lambda(object c) { c->max_message_size = 100000; };
+  foreach (({ 100000, 100001, 1 << 20 }), int n) {
+    w->events = ({});
+    Stdio.File f =
+      w->open("Sec-WebSocket-Extensions: permessage-deflate\r\n");
+    string comp = Gz.deflate(-9)->deflate("\0" * n, Gz.SYNC_FLUSH)[..<4];
+    w->write(f, w->frame(2, comp, 0, 0, 0x40));
+    w->run(lambda() { return sizeof(w->events) > 1; });
+    res += ({ w->events[1..] });
+    f->close();
+  }
+  w->close();
+  return res;
+]], ({ ({ "message 2 100000" }), ({ "close 1009" }), ({ "close 1009" }) }))
+]])
+
 test_do(add_constant("WST"))
 
 test_any_equal([[
