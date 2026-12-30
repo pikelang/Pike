@@ -4019,6 +4019,17 @@ test_any([[
   return foo(1,2,3,4)|foo(1);
 ]], 0)
 
+test_any([[
+  // A range of more arguments than fit on the evaluator stack
+  array foo(int live, int n, mixed ... b) {
+    b = allocate(n, 17);
+    return backtrace(live)[-1][4..];
+  };
+  array a = foo(0, 150000), l = foo(1, 150000);
+  return equal(foo(0, 2), ({ 2, 17, 17 })) && equal(foo(1, 2), ({ 2, 17, 17 })) &&
+    sizeof(a) == 150001 && a[-1] == 17 && sizeof(l) == 150001 && l[-1] == 17;
+]], 1)
+
 define(test_backtrace_line_charset, [[
 test_any([[
   program p=compile_string(

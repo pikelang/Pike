@@ -3541,6 +3541,7 @@ PIKECLASS backtrace_frame
     INT_TYPE end = index;
     INT32 numargs = 3;
     INT32 i;
+    struct svalue *base = NULL;
 
     if (THIS->args)
       numargs += THIS->args->size;
@@ -3570,6 +3571,13 @@ PIKECLASS backtrace_frame
     apply_current(f_backtrace_frame_fill_in_file_and_line_fun_num, 0);
     pop_stack();
 
+    if (end_or_none && (index >= 0)) {
+      /* Collect the range into an array as we go. A negative index
+       * gives an error in the loop below.
+       */
+      AGGR_ARR_PROLOGUE(base, 1 + end - index);
+    }
+
     for (i = index; i <= end; i++) {
       switch(i) {
       case 0:	/* Filename */
@@ -3598,9 +3606,11 @@ PIKECLASS backtrace_frame
         }
         UNREACHABLE();
       }
+      if (base)
+        AGGR_ARR_CHECK(base, 120);
     }
-    if (end_or_none)
-      f_aggregate(1 + end - index);
+    if (base)
+      AGGR_ARR_EPILOGUE(base);
   }
 
   /*! @decl mixed `[]=(int index, mixed value)
@@ -3905,6 +3915,7 @@ PIKECLASS LiveBacktraceFrame
     INT_TYPE end = index;
     INT32 numargs = 3;
     INT32 i;
+    struct svalue *base = NULL;
     struct pike_frame *fp = THIS->fp;
     struct array *extra = NULL;
 
@@ -3949,6 +3960,13 @@ PIKECLASS LiveBacktraceFrame
     apply_current(f_LiveBacktraceFrame_fill_in_file_and_line_fun_num, 0);
     pop_stack();
 
+    if (end_or_none && (index >= 0)) {
+      /* Collect the range into an array as we go. A negative index
+       * gives an error in the loop below.
+       */
+      AGGR_ARR_PROLOGUE(base, 1 + end - index);
+    }
+
     for (i = index; i <= end; i++) {
       switch(i) {
       case 0:	/* Filename */
@@ -3985,9 +4003,11 @@ PIKECLASS LiveBacktraceFrame
         }
         UNREACHABLE();
       }
+      if (base)
+        AGGR_ARR_CHECK(base, 120);
     }
-    if (end_or_none)
-      f_aggregate(1 + end - index);
+    if (base)
+      AGGR_ARR_EPILOGUE(base);
   }
 
   PIKEFUN int(0..) `num_locals()
