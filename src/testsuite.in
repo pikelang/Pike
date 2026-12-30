@@ -7374,6 +7374,90 @@ test_program_recode([[
   array test() { object c = C(5); return ({ c->x, c->y, c->z }); }
 ]], ({ 5, 0, 7 }))
 
+// Variants that extend or override inherited functions.
+test_program_recode([[
+  class A { variant int f(int a) { return 1; }
+            variant int f(string a) { return 2; }
+            int a() { return f(1); } }
+  class B { local int g(int a) { return 3; } }
+  class C {
+    inherit A;
+    inherit B;
+    variant int f(float a) { return 4; }
+    variant int g(string a) { return 5; }
+    int h() { return 6; }
+  }
+  array test() {
+    object c = C();
+    return ({ c->f(1), c->f(\"\"), c->f(1.0), c->a(),
+              c->g(1), c->g(\"\"), c->h() });
+  }
+]], ({ 1, 2, 4, 1, 3, 5, 6 }))
+
+// Programs using generics. The types are checked too.
+test_program_recode([[
+  class G(<T>) {
+    T v;
+    T get() { return v; }
+    void set(T x) { v = x; }
+    array(T) all() { return ({ v }); }
+  }
+  array test() {
+    G(<string>) g = G(<string>)();
+    g->set(\"x\");
+    // The type of G has bindings for the generics.
+    return ({ g->get(), has_value(sprintf(\"%O\", _typeof(G)), \"bind\") });
+  }
+]], ({ "x", 1 }))
+
+// Inherits that bind generics, directly and via another generic.
+test_program_recode([[
+  class G(<T>) {
+    T v;
+    T get() { return v; }
+    array(T) all() { return ({ v }); }
+  }
+  class H { inherit G(<string>); int z = 7; }
+  class I(<U>) { inherit G(<mapping(int:U)>); U one() { return v[1]; }
+                 void put(U x) { v = ([ 1: x ]); } }
+  class J { inherit I(<float>); inherit H; string get() { return \"y\"; } }
+  string ty(mixed x) { return sprintf(\"%O\", _typeof(x)) - \" \"; }
+  array test() {
+    J j = J();
+    j->put(1.5);
+    H h = H();
+    h->v = \"x\";
+    return ({ h->get(), ty(h->all), h->z, j->one(), ty(j->one), j->get() });
+  }
+]], ({ "x", "function(:array({T=string}))", 7,
+        1.5, "function(:{U=float})", "y" }))
+
+// The identifiers get another order when decoded, as g() overloads an
+// inherited function. The bound types must still match.
+test_program_recode([[
+  class A { int g() { return 1; } }
+  class G(<T>) { inherit A; T f() { return 0; } T|int v; int g() { return 2; } }
+  class H { inherit G(<string>); }
+  array test() {
+    H h = H();
+    return ({ sprintf(\"%O\", _typeof(h->f)) - \" \",
+              sprintf(\"%O\", _typeof(h->g)) - \" \", h->g() });
+  }
+]], ({ "function(:{T=string})", "function(:int)", 2 }))
+
+// Generic class that is used before it is defined, and a generic class
+// that is implemented in C.
+test_program_recode([[
+  class H { G(<int>) g; int f() { g = G(<int>)(); g->v = 3; return g->v; } }
+  class G(<T>) { T v; this_program(<T>) self() { return this; } }
+  class P { inherit __builtin.Stack(<int>); int n = 4; }
+  array test() {
+    P p = P();
+    p->push(17);
+    return ({ H()->f(), objectp(G()->self()), p->pop(), p->n });
+  }
+]], ({ 3, 1, 17, 4 }))
+
 undefine([[test_program_recode]])
 
 

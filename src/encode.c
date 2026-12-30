@@ -176,6 +176,8 @@
 #define COUNTER_START (-MAX_SMALL)
 
 /* Entries used to encode the identifier_references table. */
+#define ID_ENTRY_BINDINGS       -6
+#define ID_ENTRY_GENERICS       -5
 #define ID_ENTRY_TYPE_CONSTANT	-4
 #define ID_ENTRY_EFUN_CONSTANT	-3
 #define ID_ENTRY_RAW		-2
@@ -664,6 +666,21 @@ static void encode_type(struct pike_type *t, struct encode_data *data)
       break;
     }
   }
+}
+
+/* Get the offset in p->identifiers for the identifier reference ref_no,
+ * or -1 if the identifier belongs to an inherited program.
+ *
+ * Programs with generics have all of p->identifiers copied (in the same
+ * order) to the programs that inherit them. Cf lower_inherit().
+ */
+static int copied_identifier_offset(struct program *p, int ref_no)
+{
+  struct reference *ref = PTR_FROM_INT(p, ref_no);
+  struct inherit *inh = INHERIT_FROM_PTR(p, ref);
+
+  if (inh->identifiers_prog != p) return -1;
+  return inh->identifiers_offset + ref->identifier_offset;
 }
 
 /* force_encode == 0: Maybe dump the thing later, and only a forward
@@ -1310,23 +1327,17 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	debug_malloc_touch(p);
 	pop_stack();
 
-        for (d = 0; d < p->num_inherits; d++) {
-          if (p->inherits[d].prog->num_generics) {
-            if (d) {
-              Pike_error("Encoding of inherits binding generics not supported (yet).\n");
-            } else {
-              Pike_error("Encoding of programs using generics not supported (yet).\n");
-            }
-          }
-        }
-
 	if( (p->flags & PROGRAM_HAS_C_METHODS) || p->event_handler )
 	{
 	  int has_local_c_methods = 0;
 	  for (d = 0; d < p->num_identifiers; d++) {
 	    struct identifier *id = p->identifiers + d;
-	    if (IDENTIFIER_IS_C_FUNCTION(id->identifier_flags) &&
-		!low_is_variant_dispatcher(id)) {
+            /* NB: Identifiers from inherits of programs with generics
+             *     are copied to the inheriting program.
+             */
+            if (IDENTIFIER_IS_C_FUNCTION(id->identifier_flags) &&
+                !(id->identifier_flags & IDENTIFIER_COPY) &&
+                !low_is_variant_dispatcher(id)) {
 	      has_local_c_methods = 1;
 	      break;
 	    }
@@ -1373,10 +1384,21 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	  /* Encode later (5). */
 	  EDB(1, fprintf(stderr, "%*sencode: delayed encoding of program\n",
 			 data->depth, ""));
-	  code_entry (TAG_PROGRAM, 5, data);
-          ETRACE({
-	      ENCODE_WERR(".entry   program, 5");
-	    });
+          if (p->num_generics) {
+            /* The number of generics is needed when creating types that
+             * refer to the program, which may be before it is decoded.
+             */
+            code_entry(TAG_PROGRAM, 6, data);
+            ETRACE({
+                ENCODE_WERR(".entry   program, 6");
+              });
+            encode_number(p->num_generics, data, "num_generics");
+          } else {
+            code_entry(TAG_PROGRAM, 5, data);
+            ETRACE({
+                ENCODE_WERR(".entry   program, 5");
+              });
+          }
 	  data->delayed = append_array (data->delayed, val);
 	  tmp = low_mapping_lookup (data->encoded, val);
 	  if (!tmp)
@@ -1440,6 +1462,18 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	}
 
 	EDB(5, dump_program_tables(p, data->depth));
+
+        /* Number of generics. The types and default bindings are
+         * ordinary constants (__generic_types__ and
+         * __generic_bindings__).
+         */
+        if (p->num_generics) {
+          encode_number(ID_ENTRY_GENERICS, data, NULL);
+          ETRACE({
+              ENCODE_WERR(".ident   generics");
+            });
+          encode_number(p->num_generics, data, "num_generics");
+        }
 
 	/* Encode the efun constants since they are needed by the optimizer. */
 	{
@@ -1517,8 +1551,13 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	      struct inherit *inh = INHERIT_FROM_PTR(p, ref);
 	      struct identifier *id = ID_FROM_PTR(p, ref);
 
-	      /* Skip identifiers that haven't been overloaded. */
-	      if (ref->id_flags & ID_INHERITED) {
+              /* Skip identifiers that haven't been overloaded.
+               *
+               * NB: Variant dispatchers get the flags of all of their
+               *     variants, so one that is defined in this program
+               *     has ID_INHERITED if any of the variants has.
+               */
+              if ((ref->id_flags & ID_INHERITED) && ref->inherit_offset) {
 		if ((ref->id_flags & (ID_VARIANT|ID_HIDDEN)) == ID_VARIANT) {
 		  /* Find the dispatcher. */
 		  int i = really_low_find_shared_string_identifier(id->name, p,
@@ -1879,7 +1918,8 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 
 		    for(k = 0; k < p->num_identifiers; k++) {
 		      other = p->identifiers + k;
-		      if (other->name == id->name) break;
+                      if ((other->name == id->name) &&
+                          !(other->identifier_flags & IDENTIFIER_COPY)) break;
 		    }
 		    if (other >= id) {
 		      /* variant before termination function. */
@@ -2080,6 +2120,50 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	      /* Number of identifier references. */
               encode_number(inh->prog->num_identifier_references, data,
                             "num_refs");
+
+              if (inh->prog->num_generics) {
+                /* The identifiers have been copied to this program with
+                 * the generics in their types bound. Encode the types
+                 * that may differ from those in the inherited program.
+                 *
+                 * NB: The identifiers may be in another order when
+                 *     decoded, so use the reference numbers.
+                 */
+                struct program *p2 = inh->prog;
+                struct identifier *copy =
+                  p->identifiers + inh->identifiers_offset;
+                char *bound = alloca(p2->num_identifiers);
+                int cnt = 0;
+
+                memset(bound, 0, p2->num_identifiers);
+                for (i = 0; i < p2->num_identifier_references; i++) {
+                  int no = copied_identifier_offset(p2, i);
+                  if ((no >= 0) && !bound[no] &&
+                      ((p2->identifiers[no].type != copy[no].type) ||
+                       (p2->identifiers[no].type->flags &
+                        PT_FLAG_MASK_GENERICS))) {
+                    bound[no] = 1;
+                    cnt++;
+                  }
+                }
+
+                encode_number(ID_ENTRY_BINDINGS, data, NULL);
+                ETRACE({
+                    ENCODE_WERR(".ident   bindings");
+                  });
+                encode_number(0, data, "modifiers");
+                encode_number(cnt, data, "num_bindings");
+
+                for (i = 0; i < p2->num_identifier_references; i++) {
+                  int no = copied_identifier_offset(p2, i);
+                  if ((no < 0) || !bound[no]) continue;
+                  bound[no] = 0;
+                  encode_number(i, data, "ref_no");
+                  ref_push_type_value(copy[no].type);
+                  encode_value2(Pike_sp-1, data, 0);
+                  pop_stack();
+                }
+              }
 
 	      inherit_num += inh->prog->num_inherits;
 
@@ -3951,15 +4035,25 @@ static void decode_value2(struct decode_data *data)
           STACK_LEVEL_CHECK(1);
 	  break;
 
+        case 6:                 /* Forward reference with generics. */
 	case 5: {		/* Forward reference for new-style encoding. */
+          int num_generics = 0;
           ETRACE({
-	      DECODE_WERR(".entry   program, 5");
+              DECODE_WERR(".entry   program, %d", (int)num);
 	    });
+          if (num == 6) {
+            decode_number(num_generics, data, "num_generics");
+            if ((num_generics < 1) || (num_generics > 10)) {
+              decode_error(data, NULL, "Bad number of generics: %d\n",
+                           num_generics);
+            }
+          }
           if (data->pass > 1 &&
 	      (tmp2=low_mapping_lookup(data->decoded, & entry_id))) {
             push_svalue(tmp2);
           } else {
             struct program *p = low_allocate_program(0);
+            p->num_generics = num_generics;
 
             push_program (p);
             EDB(2,
@@ -3991,6 +4085,8 @@ static void decode_value2(struct decode_data *data)
 	  struct pike_string *save_current_file;
 	  struct object *placeholder = NULL;
           int init_placeholder = 0;
+          int last_inherit = 0;
+          int num_generics = 0;
 	  INT_TYPE save_current_line;
           int delay;
 	  struct svalue start_counter = data->counter;
@@ -4094,9 +4190,19 @@ static void decode_value2(struct decode_data *data)
 	  /* We also don't want to generate deprecation warnings. */
 	  c->lex.pragmas |= ID_NO_DEPRECATION_WARNINGS;
 
-	  /* Start the new program. */
+          /* Start the new program.
+           *
+           * NB: Hide any generics, so that low_start_new_program() doesn't
+           *     attempt to restore the types and bindings from an earlier
+           *     pass. They are decoded as ordinary constants.
+           */
+          if (p) {
+            num_generics = p->num_generics;
+            p->num_generics = 0;
+          }
 	  low_start_new_program(p, COMPILER_PASS_FIRST, NULL, 0, NULL);
 	  p = Pike_compiler->new_program;
+          p->num_generics = num_generics;
 	  p->flags = p_flags;
 
 	  /* Kludge to get end_first_pass() to free the program. */
@@ -4258,6 +4364,19 @@ static void decode_value2(struct decode_data *data)
 #ifdef ENCODE_DEBUG
 	  data->depth+=2;
 #endif
+          if (entry_type == ID_ENTRY_GENERICS) {
+            ETRACE({
+                DECODE_WERR(".ident   generics");
+              });
+            decode_number(num_generics, data, "num_generics");
+            if ((num_generics < 1) || (num_generics > 10)) {
+              ref_push_program(p);
+              decode_error(data, Pike_sp - 1,
+                           "Bad number of generics: %d\n", num_generics);
+            }
+            Pike_compiler->num_generics = p->num_generics = num_generics;
+            decode_number(entry_type, data, NULL);
+          }
 	  while ((entry_type == ID_ENTRY_EFUN_CONSTANT) ||
 		 (entry_type == ID_ENTRY_TYPE_CONSTANT)) {
 	    INT32 efun_no;
@@ -4353,8 +4472,9 @@ static void decode_value2(struct decode_data *data)
 		}
 	      });
             decode_number(id_flags, data, "modifiers");
-	    if ((entry_type != ID_ENTRY_RAW) &&
-		(entry_type != ID_ENTRY_INHERIT)) {
+            if ((entry_type != ID_ENTRY_RAW) &&
+                (entry_type != ID_ENTRY_BINDINGS) &&
+                (entry_type != ID_ENTRY_INHERIT)) {
 	      /* Common identifier fields. */
 
 	      unsigned INT32 filename_strno;
@@ -4788,12 +4908,54 @@ static void decode_value2(struct decode_data *data)
 		 *
 		 * storage, inherits and identifier_references
 		 */
+                /* NB: Any generics are bound by ID_ENTRY_BINDINGS below. */
+                last_inherit = p->num_inherits;
 		lower_inherit(prog, parent, parent_identifier,
                               parent_offset + 42, id_flags, name, NULL);
 
 		pop_n_elems(3);
 	      }
 	      break;
+            case ID_ENTRY_BINDINGS:
+              {
+                struct inherit *inh = p->inherits + last_inherit;
+                int cnt;
+
+                if (!last_inherit || (inh->identifiers_prog != p)) {
+                  ref_push_program(p);
+                  decode_error(data, Pike_sp - 1,
+                               "Bindings for inherit without generics.\n");
+                }
+
+                decode_number(cnt, data, "num_bindings");
+                while (cnt-- > 0) {
+                  struct identifier *id;
+                  int no;
+
+                  decode_number(no, data, "ref_no");
+                  decode_value2(data);
+                  if (TYPEOF(Pike_sp[-1]) != T_TYPE) {
+                    ref_push_program(p);
+                    decode_error(data, Pike_sp - 1,
+                                 "Bad bound type (not a type): %pO\n",
+                                 Pike_sp - 2);
+                  }
+                  /* NB: decode_value2() may have reallocated the tables. */
+                  inh = p->inherits + last_inherit;
+                  if ((no < 0) ||
+                      (no >= inh->prog->num_identifier_references) ||
+                      ((no = copied_identifier_offset(inh->prog, no)) < 0)) {
+                    ref_push_program(p);
+                    decode_error(data, Pike_sp - 1,
+                                 "Bad reference for bound type.\n");
+                  }
+                  id = p->identifiers + inh->identifiers_offset + no;
+                  free_type(id->type);
+                  copy_pike_type(id->type, Pike_sp[-1].u.type);
+                  pop_stack();
+                }
+              }
+              break;
 	    default:
 	      decode_error(data, NULL, "Unsupported id entry type: %d\n",
 			   entry_type);
