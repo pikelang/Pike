@@ -3173,32 +3173,31 @@ int exist(string(8bit) path, int(1bit)|void do_not_follow_symlinks)
 //!   chmod
 int convert_modestring2int(string(7bit) mode_string)
 {
+  // The setuid, setgid and sticky bits depend on the position: a
+  // lower case letter also sets the execute bit at that position.
   constant user_permissions_letters2value =
     ([
       "r": 0400,
       "w": 0200,
       "x": 0100,
-      "s": 4000,
-      "S": 2000,
-      "t": 1000
+      "s": 04100,
+      "S": 04000
     ]);
   constant group_permissions_letters2value =
     ([
       "r": 0040,
       "w": 0020,
       "x": 0010,
-      "s": 4000,
-      "S": 2000,
-      "t": 1000
+      "s": 02010,
+      "S": 02000
     ]);
    constant other_permissions_letters2value =
     ([
       "r": 0004,
       "w": 0002,
       "x": 0001,
-      "s": 4000,
-      "S": 2000,
-      "t": 1000
+      "t": 01001,
+      "T": 01000
     ]);
   int result = 0;
   array arr_mode = mode_string / "";
@@ -3208,15 +3207,15 @@ int convert_modestring2int(string(7bit) mode_string)
   }
   for(int i = 1; i < 4; i++)
   {
-    result += user_permissions_letters2value[arr_mode[i]];
+    result |= user_permissions_letters2value[arr_mode[i]];
   }
   for(int i = 4; i < 7; i++)
   {
-    result += group_permissions_letters2value[arr_mode[i]];
+    result |= group_permissions_letters2value[arr_mode[i]];
   }
   for(int i = 7; i < 10; i++)
   {
-    result += other_permissions_letters2value[arr_mode[i]];
+    result |= other_permissions_letters2value[arr_mode[i]];
   }
   return result;
 }

@@ -472,4 +472,42 @@ test_terminfo_db([[
 ]], 0)
 test_true(Stdio.Terminfo.getTerm("../nosuch")->aliases)
 
+dnl Stdio.convert_modestring2int()
+test_eq( Stdio.convert_modestring2int("-rwxr-xr-x"), 0755 )
+test_eq( Stdio.convert_modestring2int("-rwsr-xr-x"), 04755 )
+test_eq( Stdio.convert_modestring2int("-rwSr--r--"), 04644 )
+test_eq( Stdio.convert_modestring2int("drwxr-s---"), 02750 )
+test_eq( Stdio.convert_modestring2int("drwxr-S---"), 02740 )
+test_eq( Stdio.convert_modestring2int("drwxrwxrwt"), 01777 )
+test_eq( Stdio.convert_modestring2int("drwxrwxrwT"), 01776 )
+
+dnl Stdio.cp(), recursive_mv(), recursive_rm() and mkdirhier()
+cond_begin([[ all_constants()->getuid ]])
+  test_do([[
+    string base = combine_path(getcwd(), "stdio_cp_test_" + getpid());
+    Stdio.recursive_rm(base);
+    mkdir(base);
+    add_constant("BASE", base);
+  ]])
+
+  dnl The special mode bits are kept.
+  test_do([[
+    mkdir(BASE + "/modes");
+    Stdio.write_file(BASE + "/modes/suid", "S");
+    chmod(BASE + "/modes/suid", 04755);
+    Stdio.write_file(BASE + "/modes/sgid", "G");
+    chmod(BASE + "/modes/sgid", 02750);
+    mkdir(BASE + "/modes/tmp");
+    chmod(BASE + "/modes/tmp", 01777);
+  ]])
+  test_true( Stdio.cp(BASE + "/modes", BASE + "/modes2") )
+  test_eq( file_stat(BASE + "/modes2/suid")->mode & 07777, 04755 )
+  test_eq( file_stat(BASE + "/modes2/sgid")->mode & 07777, 02750 )
+  test_eq( file_stat(BASE + "/modes2/tmp")->mode & 07777, 01777 )
+
+  test_do( Stdio.recursive_rm(BASE) )
+  test_false( Stdio.exist(BASE) )
+  test_do( add_constant("BASE") )
+cond_end // getuid
+
 END_MARKER

@@ -237,6 +237,11 @@ o Operator functions
   -4. It used to be rounded toward zero, except in constant expressions
   and when `/() was called as a function.
 
+o Stdio.convert_modestring2int()
+
+  The setuid, setgid and sticky bits are now converted correctly, so
+  Stdio.cp() keeps them.
+
 
 Incompatible changes
 --------------------
