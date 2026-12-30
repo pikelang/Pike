@@ -1191,6 +1191,17 @@ test_any([[
   return 0;
 ]], 0)
 test_eval_error( DSA->raw_sign(DSA->hash("abc", Crypto.SHA1), Gmp.mpz(-1)) )
+dnl The nonce is drawn from 64 bits more than q has.
+test_any([[
+  array(int) asked = ({});
+  DSA->set_random(lambda(int(0..) n) {
+                    asked += ({ n });
+                    return random_string(n);
+                  });
+  DSA->raw_sign(DSA->hash("abc", Crypto.SHA1));
+  DSA->set_random(random_string);
+  return sizeof(asked) == 1 && asked[0] * 8 >= DSA->get_q()->size() + 64;
+]], 1)
 dnl test_true( DSA->verify_rsaref("abc", DSA->sign_rsaref("abc")) )
 test_true( DSA->pkcs_verify("abc", Crypto.SHA1, DSA->pkcs_sign("abc", Crypto.SHA1)) )
 ]])

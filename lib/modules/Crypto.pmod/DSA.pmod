@@ -377,9 +377,12 @@ class State {
     return [object(Gmp.mpz)](Gmp.mpz(digest, 256) % q);
   }
 
+  //! Returns a random number in { 0, 1, ... n - 1 }. Draws 64 bits more
+  //! than @[n] has, as in FIPS 186-4 B.2.1, so that the reduction
+  //! modulo @[n] gives each value with almost the same probability.
   protected Gmp.mpz random_number(Gmp.mpz n)
   {
-    return [object(Gmp.mpz)](Gmp.mpz(random( [int(0..)]((q->size() + 10) / 8)),
+    return [object(Gmp.mpz)](Gmp.mpz(random( [int(0..)]((n->size() + 64 + 7) / 8)),
 				     256) % n);
   }
 
