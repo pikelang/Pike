@@ -18,6 +18,57 @@ test_any_equal([[
     entries->size;
 ]], ({ 1, 0 }))
 
+dnl Tar headers. TARFILE() makes a tar file of members ({ name, data,
+dnl type, linkname, fields }), where fields maps the offsets of header
+dnl fields to replace to their raw contents; TARLIST() lists one.
+test_do([[
+  function fld = lambda(string s, int n) { return (s + "\0" * n)[..n-1]; };
+  add_constant("TARFILE", lambda(array(array) members) {
+    string res = "";
+    foreach (members, array m) {
+      [string name, string data, int type, string link, mapping fields] =
+        m + ({ 0, 0, 0 })[sizeof(m) - 2..];
+      data = data || "";
+      string h = fld(name, 100) + fld("0000644", 8) +
+        fld("0000000", 8) * 2 + fld(sprintf("%011o", sizeof(data)), 12) +
+        fld("00000000000", 12) + " " * 8 + sprintf("%c", type || '0') +
+        fld(link || "", 100) + "ustar  \0";
+      h = fld(h, 512);
+      foreach (fields || ([]); int pos; string val)
+        h = h[..pos - 1] + val + h[pos + sizeof(val)..];
+      h = h[..147] + sprintf("%06o\0 ", `+(@(array(int))h)) + h[156..];
+      res += h + fld(data, (sizeof(data) + 511) & ~511);
+    }
+    return res + "\0" * 1024;
+  });
+  add_constant("TARLIST", lambda(string tar) {
+    object t = Filesystem.Tar("t.tar", UNDEFINED, Stdio.FakeFile(tar))->tar;
+    return map(t->entries, lambda(object r) {
+        return r->fullpath + (r->islnk ? " -> " + r->arch_linkname : "") +
+          (r->isreg ? " " + r->size : "");
+      });
+  });
+]])
+
+dnl Numbers in GNU base-256.
+test_equal( TARLIST(TARFILE(({ ({ "cover.txt", "C" * 1035, 0, 0,
+                                  ([ 124: "\x80" + "\0" * 9 + "\4\13" ]) }),
+                               ({ "after.txt", "A" }) }))),
+            ({ "/cover.txt 1035", "/after.txt 1" }) )
+test_any_equal([[
+  object t = Filesystem.Tar("t.tar", UNDEFINED, Stdio.FakeFile(TARFILE(({
+    ({ "a", "", 0, 0, ([ 108: "\x80\0\0\0\0\1\0\1",
+                         116: "\xff\xff\xff\xff\xff\xff\xff\xfe",
+                         136: "\xff" * 11 + "\xf0" ]) }) }))))->tar;
+  object r = t->entries[0];
+  return ({ r->uid, r->gid, r->mtime, r->size });
+]], ({ 65537, -2, -16, 0 }))
+
+test_do([[
+  add_constant("TARFILE");
+  add_constant("TARLIST");
+]])
+
 test_do( Filesystem.System() )
 test_do( Filesystem.Base() )
 test_do( Filesystem.Traversion(".") )

@@ -181,6 +181,23 @@ class _Tar
     //   "ustar\0""00"	POSIX ustar (Version 0?).
     //   "ustar  \0"	GNU tar (POSIX draft)
 
+    // A numeric field: octal digits, or if the high bit of the first
+    // byte is set, a big-endian two's complement binary number in the
+    // rest of the bits (GNU, for values too large for octal).
+    protected int number(string field)
+    {
+      int res;
+      if (sizeof(field) && field[0] & 0x80) {
+        res = field[0] & 0x3f;
+        foreach (field[1..];; int c)
+          res = res << 8 | c;
+        if (field[0] & 0x40)
+          res -= 1 << (6 + 8 * (sizeof(field) - 1));
+      } else
+        sscanf(field, "%o", res);
+      return res;
+    }
+
     void create(void|string s, void|int _pos)
     {
       if(!s)
@@ -197,12 +214,11 @@ class _Tar
 			     "%"+((string)TGNMLEN)+"s%8s%8s%167s");
       sscanf(a[0], "%s%*[\0]", arch_name);
       sscanf(a[1], "%o", mode);
-      sscanf(a[2], "%o", uid);
-      sscanf(a[3], "%o", gid);
-      sscanf(a[4], "%o", size);
+      uid = number(a[2]);
+      gid = number(a[3]);
       // A negative size would move the position back.
-      if (size < 0) size = 0;
-      sscanf(a[5], "%o", mtime);
+      size = max(number(a[4]), 0);
+      mtime = number(a[5]);
       sscanf(a[6], "%o", chksum);
       linkflag = a[7];
       sscanf(a[8], "%s%*[\0]", arch_linkname);

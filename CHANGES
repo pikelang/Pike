@@ -156,6 +156,8 @@ o Filesystem.Tar
   position back, so the same headers could be read over and over until
   memory ran out.
 
+  Sizes, times and ids in the GNU base-256 format are now read.
+
 o Parser.XML.DOM
 
   DOMParser()->get_external_entity() now returns 0, like the one in
