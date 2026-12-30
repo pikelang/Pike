@@ -209,6 +209,70 @@ test_any_equal([[
   return ({ sizeof(f->binds), f->binds[0] >= 1024, m->an[0]->a });
 ]], ({ 1, 1, "192.0.2.1" }))
 
+dnl Responses with another question, another ID or no QR bit are not
+dnl accepted; the question's name is compared without regard to case.
+test_any_equal([[
+  object f = FAKEDNS();
+  string other = f->name("other.example") + "\0\1\0\1";
+  string upper = f->name("WWW.Example.COM") + "\0\1\0\1";
+  string a1 = f->rr("www.example.com", 1, "\300\0\2\1");
+  string a66 = f->rr("other.example", 1, "\300\0\2\102");
+  object c = f->dns->client("127.0.0.1");
+  array res = ({});
+  foreach(({ "other", "id", "qr", "upper" }), string kind) {
+    f->handler = lambda(string q) {
+      switch (kind) {
+      case "other": return ({ f->response(q, ({ a66 }), other) });
+      case "id": return ({ sprintf("%2c", q[0] * 256 + q[1] + 1) +
+                           f->response(q, ({ a1 }))[2..] });
+      case "qr": return ({ q[..1] + "\1\200" + f->response(q, ({ a1 }))[4..] });
+      case "upper": return ({ f->response(q, ({ a1 }), upper) });
+      }
+    };
+    mapping m = c->do_sync_query(c->mkquery("www.example.com", 1, 1));
+    res += ({ m && m->an[0]->a });
+  }
+  return res;
+]], ({ 0, 0, 0, "192.0.2.1" }))
+
+dnl The async client ignores a response to another question, and a
+dnl packet that doesn't decode, and takes the response that follows.
+test_any_equal([[
+  object f = FAKEDNS();
+  string other = f->name("other.example") + "\0\1\0\1";
+  string a1 = f->rr("www.example.com", 1, "\300\0\2\1");
+  string a66 = f->rr("other.example", 1, "\300\0\2\102");
+  f->handler = lambda(string q) {
+    return ({ f->response(q, ({ a66 }), other), q[..5],
+              f->response(q, ({ a1, a1 }))[..<4],
+              f->response(q, ({ a1 })) });
+  };
+  object c = f->dns->async_client("127.0.0.1");
+  array res = ({});
+  c->do_query("www.example.com", 1, 1,
+              lambda(string d, mapping m) { res += ({ m && m->an->a }); });
+  for (int i = 0; i < 10 && !sizeof(res); i++) Pike.DefaultBackend(0.0);
+  c->close();
+  return res;
+]], ({ ({ "192.0.2.1" }) }))
+
+dnl The TCP client checks the response's ID.
+test_any_equal([[
+  object f = FAKEDNS();
+  string a1 = f->rr("www.example.com", 1, "\300\0\2\1");
+  int bad = 1;
+  f->tcp_handler = lambda(string q) {
+    string r = f->response(q, ({ a1 }));
+    if (bad) r = sprintf("%2c", q[0] * 256 + q[1] + 1) + r[2..];
+    return sprintf("%2H", r);
+  };
+  object c = f->dns->tcp_client("127.0.0.1");
+  mapping m1 = c->do_sync_query(c->mkquery("www.example.com", 1, 1));
+  bad = 0;
+  mapping m2 = c->do_sync_query(c->mkquery("www.example.com", 1, 1));
+  return ({ m1, m2 && m2->an[0]->a });
+]], ({ 0, "192.0.2.1" }))
+
 test_do( add_constant("FAKEDNS"); )
 
 dnl Protocols.WebSocket
