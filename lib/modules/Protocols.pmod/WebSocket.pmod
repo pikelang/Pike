@@ -79,6 +79,16 @@ string describe_opcode(FRAME op) {
     return sprintf("0x%x", op);
 }
 
+// Header names and values are sent as they are, so refuse those that
+// would end the header line.
+protected void check_headers(mapping(string:string) headers) {
+    foreach (headers; string name; string value)
+        foreach (({ name, value }), mixed s)
+            if (stringp(s) && (has_value(s, "\r") || has_value(s, "\n") ||
+                               has_value(s, "\0")))
+                error("Invalid character in header %O.\n", name);
+}
+
 //! Parses WebSocket frames.
 class Parser {
     //! Unparsed data.
@@ -472,6 +482,8 @@ class Connection {
     //! For @expr{wss://@} URLs the server's certificate is verified,
     //! see @[context].
     int connect(Standards.URI endpoint, void|mapping(string:string) extra_headers) {
+        if (extra_headers)
+          check_headers(extra_headers);
 	    this_program::endpoint = endpoint;
 		extra_headers = extra_headers || ([]);
 
@@ -729,7 +741,10 @@ class Request(function(array(string), Request:void) cb) {
 	    "Sec-WebSocket-Accept" : MIME.encode_base64(Crypto.SHA1.hash(s)),
             "Sec-WebSocket-Version" : (string)websocket_version,
 	]);
-	if (protocol) heads["Sec-WebSocket-Protocol"] = protocol;
+        if (protocol) {
+            check_headers(([ "Sec-WebSocket-Protocol": protocol ]));
+            heads["Sec-WebSocket-Protocol"] = protocol;
+        }
 	return heads;
     }
 

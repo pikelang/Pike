@@ -298,6 +298,11 @@ o Protocols.WebSocket
   server's certificate can't be verified, Connection()->onclose is now
   called.
 
+  - Protocols.WebSocket.Connection()->connect() throws an error for
+    extra headers with CR, LF or NUL, and
+    Protocols.WebSocket.Request()->websocket_accept() for a protocol
+    with any of these characters.
+
 o Nettle
 
   Support Nettle 4.0 while retaining the existing truncated digest
