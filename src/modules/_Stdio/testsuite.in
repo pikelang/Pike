@@ -937,6 +937,13 @@ test_any([[
   Stdio.Buffer b = Stdio.Buffer("hejhopphej");
   return search(b, "he", 1);
 ]], 7)
+test_equal([[ Stdio.Buffer("\1"*16)->read_ints(2, 8) ]],
+           [[ ({ 0x0101010101010101, 0x0101010101010101 }) ]])
+test_any([[
+  // More values than fit on the evaluator stack
+  array a = Stdio.Buffer("\1" * (8 * 150000))->read_ints(150000, 8);
+  return sizeof(a) == 150000 && a[-1] == 0x0101010101010101;
+]], 1)
 
 cond([[all_constants()->thread_create]], [[
 test_any([[
