@@ -702,6 +702,12 @@ o Protocols.WebSocket verifies wss:// servers.
   unless the server's certificate is issued by a certificate authority
   in the system's trust store and is for the host name in the URL.
 
+o Protocols.WebSocket limits the size of received messages.
+
+  A frame or a message larger than
+  Protocols.WebSocket.Connection()->max_message_size, 16 MiB by default,
+  now fails the connection with CLOSE_OVERFLOW.
+
 o Protocols.WebSocket refuses CR, LF and NUL in extra headers.
 
   Protocols.WebSocket.Connection()->connect() and

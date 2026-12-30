@@ -917,6 +917,41 @@ test_any_equal([[
   return res;
 ]], ({ "error", "error", "error", "error", "accepted", "connected" }))
 
+dnl Frame and message size limits.
+test_any_equal([[
+  object w = WST();
+  array res = ({});
+  w->accept_args = ({ 0, ({ Protocols.WebSocket.defragment }) });
+  foreach (({ "\x82\xff" + sprintf("%8c", 1 << 40) + "\0\0\0\0" + "x" * 1000,
+              w->frame(2, "x" * 1001),
+              w->frame(2, "x" * 600, 0, 1) + w->frame(0, "x" * 401),
+              w->frame(2, "x" * 600, 0, 1) + w->frame(0, "x" * 400) }),
+           string data) {
+    w->events = ({});
+    w->on_accept = lambda(object c) { c->max_message_size = 1000; };
+    Stdio.File f = w->open();
+    w->write(f, data);
+    string r = w->read(f, 2, lambda(string s) {
+                               return sizeof(w->events) > 1;
+                             });
+    res += ({ w->events[1..], r });
+    f->close();
+  }
+  w->on_accept = 0;
+  w->events = ({});
+  Stdio.File f = w->open();
+  w->write(f, w->frame(2, "x" * (2 << 20)));
+  w->run(lambda() { return has_value(w->events, "message 2 2097152"); });
+  res += ({ filter(w->events, has_prefix, "message") });
+  f->close();
+  w->close();
+  return res;
+]], ({ ({ "close 1009" }), "\x88\x02\x03\xf1",
+       ({ "close 1009" }), "\x88\x02\x03\xf1",
+       ({ "close 1009" }), "\x88\x02\x03\xf1",
+       ({ "message 2 1000" }), "",
+       ({ "message 2 2097152" }) }))
+
 test_do(add_constant("WST"))
 
 test_any_equal([[
