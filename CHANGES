@@ -940,6 +940,9 @@ o Web.Auth & Web.Api
 
 o Web.EngineIO & Web.SocketIO
 
+  Web.SocketIO accepts at most sio_server_maxattachments (10 by
+  default) binary attachments per packet.
+
 
 Enhancements to existing modules and functions
 ----------------------------------------------

@@ -110,6 +110,7 @@ final mapping(string:mixed) options = ([
 // Forcing the protocol SIO > 4 is a problem when a protocol <= 4 client
 // client connects.  So avoid presetting SIO > 4 here.
   "sio_server_maxslots":	4,
+  "sio_server_maxattachments":	10,	// Binary attachments per packet
   "maxdelay":			20*1000,  // = 20ms (unit in microseconds).
 ]);
 
@@ -569,7 +570,8 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
         ;
       else if (mappingp(v)) {
         if (v->_placeholder) {
-          level[i] = curbins[v->num];			// Fill in binary blobs
+          if (intp(v->num) && v->num >= 0 && v->num < sizeof(curbins))
+            level[i] = curbins[v->num];			// Fill in binary blobs
           continue;
         }
       } else
@@ -698,6 +700,14 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
               bins = (int)s;
             else
               curackid = (int)s;
+          // Binary packets have attachments, up to a limit; others none.
+          if ((curtype == BINARY_EVENT || curtype == BINARY_ACK)
+              ? bins < 1 || bins > conn.options->sio_server_maxattachments
+              : bins) {
+            bins = 0;
+            closedown();
+            break;
+          }
           foreach (curevent;; string s)
             i += sizeof(s);
           curevent = Standards.JSON.decode(([string]data)[i..]);
