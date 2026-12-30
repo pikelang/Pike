@@ -8970,6 +8970,23 @@ test_werror_charset("LANG=sv_SE.ISO-8859-15",
 test_werror_charset("CHARSET=utf-16", "\0a\0""1\0\n\0b\0\n\0\345\0\n\0\344\0\n\40\254\0\n", 1)
 undefine([[test_werror_charset]])
 
+dnl Process.sh_quote() quotes everything the shell would interpret.
+test_eq( Process.sh_quote("a b"), "a\\ b" )
+test_eq( Process.sh_quote("it's \"x\""), "it\\'s\\ \\\"x\\\"" )
+test_eq( [[ Process.sh_quote("ok-1.2/x=y:z,%+@_") ]], [[ "ok-1.2/x=y:z,%+@_" ]] )
+cond([[ Process.search_path("sh") ]], [[
+  test_any([[
+    array(string) words = ({
+      "a b", "x;echo y", "$(echo z)", "`echo z`", "a\nb", "a|cat",
+      "a&&echo b", "a>/dev/null", "*", "~", "#x", "a\tb", "", "'\"\\",
+      "${HOME}", "a\\\nb", "!x", "[a]", "{a,b}",
+    });
+    string cmd = "printf '%s|' " + map(words, Process.sh_quote) * " ";
+    mapping r = Process.run(({ "sh", "-c", cmd }));
+    return (r->stdout == words * "|" + "|") || r->stdout;
+  ]], 1)
+]])
+
 // multiset tests
 
 test_any([[multiset m=(<>);int e;

@@ -237,6 +237,13 @@ o Operator functions
   -4. It used to be rounded toward zero, except in constant expressions
   and when `/() was called as a function.
 
+o Process.sh_quote()
+
+  sh_quote() now escapes all characters that the shell would
+  interpret, such as ;, |, $, ` and newlines, and quotes an empty
+  string as ''. Strings with only backslashes, quotes and spaces are
+  quoted as before.
+
 
 Incompatible changes
 --------------------

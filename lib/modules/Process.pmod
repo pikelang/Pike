@@ -813,12 +813,30 @@ string search_path(string command)
    return locate_binary(search_path_entries, command);
 }
 
+//! Quote a string so that @tt{/bin/sh@} takes it as one word, with
+//! no expansions.
 //!
+//! Characters that the shell may give a meaning are escaped with
+//! a backslash, a newline is quoted with single quotes, and an empty
+//! string becomes @expr{"''"@}.
 string sh_quote(string s)
 {
-  return replace(s,
-	({"\\", "'", "\"", " "}),
-	({"\\\\", "\\'", "\\\"","\\ "}));
+  if (s == "") return "''";
+  String.Buffer res = String.Buffer(sizeof(s) * 2);
+  foreach(s; ; int c) {
+    if (c == '\n') {
+      // A backslash before a newline continues the line.
+      res->add("'\n'");
+    } else if ((c >= 128) ||
+               ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
+               ((c >= '0') && (c <= '9')) || has_value("@%+=:,./-_", c)) {
+      res->putchar(c);
+    } else {
+      res->putchar('\\');
+      res->putchar(c);
+    }
+  }
+  return res->get();
 }
 
 array(string) split_quoted_string(string s, int(0..1)|void nt_mode)
