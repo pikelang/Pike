@@ -220,16 +220,22 @@ class Client
   {
     // FIXME: Add support RFC5336 and the UTF8SMTP EHLO-extension.
     catch { address = utf8_to_string(address); };
+    // The MIME tokenizer takes 8-bit strings only, so the address is
+    // tokenized as UTF-8, and the words are decoded again.
     array(string|int) tokens =
-      MIME.decode_words_tokenized_remapped(address);
+      MIME.decode_words_tokenized_remapped(string_to_utf8(address));
     int in_hostname;
     foreach(tokens; int i; string|int token) {
       if (token == '@') in_hostname = 1;
       if (!stringp(token)) continue;
+      catch { token = utf8_to_string(token); };
       if (in_hostname) {
-	token = map(token/".", Standards.IDNA.to_ascii) * ".";
+        // The label separators of RFC 3490 3.1.
+        token = replace(token, ({ "\x3002", "\xff0e", "\xff61" }),
+                        ({ ".", ".", "." }));
+        token = map(token/".", Standards.IDNA.to_ascii) * ".";
       } else {
-	token = string_to_utf8(token);
+        token = string_to_utf8(token);
       }
       tokens[i] = token;
     }

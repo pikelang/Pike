@@ -2166,6 +2166,9 @@ o Protocols.SMTP
   - ClientHelper()->parse_addr() keeps quoted local parts quoted, and
     throws an error for an address with a NUL.
 
+  - Addresses with characters above U+00FF in the domain can be sent
+    to; they threw an error.
+
 o Protocols.WebSocket
 
   When the TLS handshake of a wss:// connection fails, eg because the
