@@ -581,6 +581,14 @@ o Val.Date()->encode_json()
   The date is now a JSON string. It used to be without quotes, which is
   not valid JSON.
 
+o Protocols.DNS
+
+  - Protocols.DNS.server now replaces UDP replies over 512 bytes by
+    the header and the question with the TC bit set, as dual_server
+    already did (it left out the question), so the client can ask
+    again over TCP. Servers that answer large replies should use
+    dual_server.
+
 
 New modules and functions
 -------------------------
