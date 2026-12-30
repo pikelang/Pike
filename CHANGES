@@ -74,6 +74,11 @@ o Compiler
     operator lfun is a variable or constant of a non-function type, or has
     certain overloaded types.
 
+o Sql
+
+  - Sql.pgsql throws an error for int2, int4 and oid parameters out of
+    range for the type, which were sent modulo 2^16 or 2^32.
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic
