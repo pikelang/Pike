@@ -47,7 +47,9 @@ class request_program
 
 mixed handle(object o)
 {
-  string url = o->not_query;
+  // Without "." and ".." segments or repeated slashes, so that it can
+  // be used in a redirect.
+  string url = combine_path("/", o->not_query);
   string f = combine_path(BASE, url[1..]);
   array|object s;
   if(f[-1] == '/' && (s = file_stat(f+"index.html"))) {
@@ -58,7 +60,8 @@ mixed handle(object o)
   if(!s || s[1] == -1 || search(f, BASE) == -1)
   {
     string nofile = "<title>No such file</title>"
-      "<h1>No such file or directory: "+f+"</h1>";
+      "<h1>No such file or directory: "+_Roxen.html_encode_string(f)+
+      "</h1>";
     o->reply_with_cache("HTTP/1.0 404 Unknown file\r\n"
 			"Content-type: text/html\r\n"
 			"Content-Length: "+sizeof(nofile)+"\r\n"
@@ -78,9 +81,10 @@ mixed handle(object o)
 		     "MIME-Version: 1.0\r\n"
 		     "Server: Neo-FastSpeed\r\n"
 		     "Connection: Keep-Alive\r\n");
-      string res = ("<title>Directory listing of "+url+"</title>"
-		    "<h1 align=center>Directory listing of "+
-		    url+"</h1>\n<pre>");
+      string res = ("<title>Directory listing of "+
+                    _Roxen.html_encode_string(url)+"</title>"
+                    "<h1 align=center>Directory listing of "+
+                    _Roxen.html_encode_string(url)+"</h1>\n<pre>");
       if(url != "/")
 	res += "<b><a href=../>Parent Directory...</a></b>\n\n";
       string file2;
@@ -99,9 +103,10 @@ mixed handle(object o)
 	  file2 = "@"+file;
 	else
 	  file2 = file;
-	res += sprintf("<a href=%s>%-30s</a> %15s %s\n",
-		       file, file2, sizetostring(size),
-		       ctype);
+        res += sprintf("<a href=\"%s\">%-30s</a> %15s %s\n",
+                       _Roxen.html_encode_string(file),
+                       _Roxen.html_encode_string(file2),
+                       sizetostring(size), ctype);
       }
       return o->reply_with_cache(head +
 				 "Content-Length: "+sizeof(res)+
