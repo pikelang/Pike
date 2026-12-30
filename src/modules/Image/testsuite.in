@@ -1512,4 +1512,48 @@ test_equal(Image.Image(10, 10)->
                              4, 5, 6, -5, 5)->
            getpixel(4, 5), ({ 4, 5, 6 }))
 
+
+dnl TIFF files. The first argument is an array of tags, each an array of
+dnl the tag, the type (3 short, 4 long or 5 rational) and the values, and
+dnl the second the image data, which is put first in the file at offset 8.
+define(tiff_file,[[
+  lambda(array(array) tags, string data) {
+    string ifd = sprintf("%-2c", sizeof(tags));
+    string ext = "";
+    int extoff = 8 + sizeof(data) + 2 + 12*sizeof(tags) + 4;
+    foreach (sort(tags), array t) {
+      string v = sprintf(t[1] == 3 ? "%{%-2c%}" : "%{%-4c%}", t[2..]);
+      int count = t[1] == 5 ? (sizeof(t) - 2) / 2 : sizeof(t) - 2;
+      if (sizeof(v) <= 4)
+        ifd += sprintf("%-2c%-2c%-4c%-4s", t[0], t[1], count,
+                       v + "\0" * (4 - sizeof(v)));
+      else {
+        ifd += sprintf("%-2c%-2c%-4c%-4c", t[0], t[1], count,
+                       extoff + sizeof(ext));
+        ext += v;
+      }
+    }
+    return sprintf("II*\0%-4c", 8 + sizeof(data)) + data + ifd + "\0\0\0\0" +
+      ext;
+  }($1, $2)
+]])
+dnl An uncompressed RGB file with one strip of the given size and offset.
+define(tiff_rgb,[[
+  tiff_file(({ ({ 256, 4, $1 }), ({ 257, 4, $2 }), ({ 258, 3, 8, 8, 8 }),
+               ({ 259, 3, 1 }), ({ 262, 3, 2 }), ({ 273, 4, $4 }),
+               ({ 277, 3, 3 }), ({ 278, 4, $2 }), ({ 279, 4, $3 }) }),
+            "\100" * 6)
+]])
+cond_resolv(Image.TIFF._decode, [[
+  test_equal( (array)Image.TIFF.decode(tiff_rgb(2, 1, 6, 8))->getpixel(1, 0),
+              ({ 64, 64, 64 }) )
+dnl A strip that starts at the end of the file is a read error of 0 bytes.
+  test_true( lambda(string d) {
+    mixed err = catch {
+      Image.TIFF.decode(replace(d, "\21\1\4\0\1\0\0\0\10\0\0\0",
+                                sprintf("\21\1\4\0\1\0\0\0%-4c", sizeof(d))));
+    };
+    return err && !has_value(describe_error(err), "got -1");
+  }(tiff_rgb(2, 1, 6, 8)) )
+]])
 END_MARKER
