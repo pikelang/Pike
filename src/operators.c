@@ -3562,12 +3562,18 @@ PMOD_EXPORT void o_multiply(void)
       {
 	struct array *ret;
 	struct svalue *pos;
-	INT32 e;
-	if(sp[-1].u.integer < 0)
+        INT_TYPE e, count = sp[-1].u.integer;
+        size_t size = sp[-2].u.array->size;
+        if(count < 0)
 	  SIMPLE_BAD_ARG_ERROR("`*", 2, "int(0..)");
-	ret=allocate_array(sp[-2].u.array->size * sp[-1].u.integer);
+        /* An empty result needs no copying, however large the count. */
+        if (!size) count = 0;
+        /* Array sizes are INT32. */
+        if ((unsigned INT_TYPE)count > MAX_INT32 / (size ? size : 1))
+          Pike_error("Too large array.\n");
+        ret=allocate_array(size * count);
 	pos=ret->item;
-	for(e=0;e<sp[-1].u.integer;e++,pos+=sp[-2].u.array->size)
+        for(e=0;e<count;e++,pos+=sp[-2].u.array->size)
 	  assign_svalues_no_free(pos,
 				 sp[-2].u.array->item,
 				 sp[-2].u.array->size,
@@ -3663,15 +3669,23 @@ PMOD_EXPORT void o_multiply(void)
       {
 	struct pike_string *ret;
 	char *pos;
-	INT_TYPE e;
+        INT_TYPE e, count = sp[-1].u.integer;
 	ptrdiff_t len;
-	if(sp[-1].u.integer < 0)
+        size_t size = sp[-2].u.string->len;
+        if(count < 0)
 	  SIMPLE_BAD_ARG_ERROR("`*", 2, "int(0..)");
-	ret=begin_wide_shared_string(sp[-2].u.string->len * sp[-1].u.integer,
+        /* An empty result needs no copying, however large the count. */
+        if (!size) count = 0;
+        /* Leave room for the shift and terminator in
+         * begin_wide_shared_string().
+         */
+        if ((unsigned INT_TYPE)count > (((size_t)-1) >> 3) / (size ? size : 1))
+          Pike_error("String is too large.\n");
+        ret=begin_wide_shared_string(size * count,
 				     sp[-2].u.string->size_shift);
 	pos=ret->str;
 	len=sp[-2].u.string->len << sp[-2].u.string->size_shift;
-	for(e=0;e<sp[-1].u.integer;e++,pos+=len)
+        for(e=0;e<count;e++,pos+=len)
 	  memcpy(pos,sp[-2].u.string->str,len);
 	pop_n_elems(2);
 	push_string(low_end_shared_string(ret));
