@@ -193,7 +193,7 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
 	    if (array(object) derattribs = ASN1_GET_ATTR_ARRAY (derent)) { \
 	      string dn;						\
 	      {SET_DN;}							\
-	      ResultEntry attrs = (["dn": dn]);				\
+              ResultEntry attrs = ([]);					\
 	      foreach (derattribs, object derattr) {			\
 		string attr;						\
 		{SET_ATTR;}						\
@@ -219,6 +219,8 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
 			    "multivalued attribute assumed.\n", attr);	\
 		);							\
 	      }								\
+              /* After the attributes, in case one is called dn. */	\
+              attrs->dn = dn;						\
 	      res += ({attrs});						\
 	    }								\
 	  }								\
@@ -230,11 +232,12 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
 	    if (array(object) derattribs = ASN1_GET_ATTR_ARRAY (derent)) { \
 	      string dn;						\
 	      {SET_DN;}							\
-	      ResultEntry attrs = (["dn": ({dn})]);			\
+              ResultEntry attrs = ([]);					\
 	      foreach (derattribs, object derattr) {			\
 		string attr;						\
 		{SET_ATTR;}						\
 	      }								\
+              attrs->dn = ({dn});					\
 	      res += ({attrs});						\
 	    }								\
 	  }								\
