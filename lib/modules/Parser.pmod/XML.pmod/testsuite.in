@@ -890,4 +890,40 @@ test_any([[
 ]], "XML header must be at the first byte in the document.")
 
 // Validating
+
+dnl Paths through a content model that lead to the same state are kept
+dnl as one state, instead of one per path.
+test_program_equal([[
+  int most;
+  class V {
+    inherit Parser.XML.Validating : V;
+    class Element {
+      inherit V::Element;
+      int accept_element(string|zero name)
+      {
+        int res = ::accept_element(name);
+        most = max(most, sizeof(content_matcher));
+        return res;
+      }
+    }
+  }
+  mixed a()
+  {
+    array res = ({});
+    foreach (({ "(a|a)*", "(a*)*", "((a*)*)*", "(a|b)*" }), string model) {
+      array(string) errors = ({});
+      most = 0;
+      V()->parse("<!DOCTYPE r [<!ELEMENT r " + model + "><!ELEMENT a EMPTY>"
+                 "<!ELEMENT b EMPTY>]><r>" + "<a/>" * 6 + "</r>",
+                 lambda(string type, string name, mapping attrs,
+                        mixed data, mixed ... extra) {
+                   if (type == "error") errors += ({ data });
+                   return 0;
+                 });
+      res += ({ most }) + errors;
+    }
+    return res;
+  }
+]], [[ ({ 1, 1, 1, 1 }) ]])
+
 END_MARKER
