@@ -24,6 +24,18 @@ cond([[all_constants()->odbc_utf16_sqlite]], [[
     db->big_query("INSERT INTO t VALUES (1, 'v1')");
     return db->big_query("SELECT k, v FROM t")->fetch_row();
   ]], ({ "1", "v1" }))
+
+  dnl An error message longer than the buffer should be cut to fit.
+  test_any([[
+    object db = class {
+        inherit Odbc.odbc;
+        protected void create(string dsn) { create_dsn(dsn); }
+      }("DRIVER=SQLite3;Database=:memory:");
+    catch { db->big_query("SELECT * FROM t" + "A" * 3000); };
+    string err = db->error();
+    return stringp(err) && sizeof(err) > 400 && sizeof(err) < 511 &&
+      !has_value(err, "\0");
+  ]], 1)
 ]])
 test_do(add_constant("odbc_utf16_sqlite"))
 
