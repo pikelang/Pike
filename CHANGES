@@ -176,6 +176,8 @@ o Filesystem.Tar
 
   Sizes, times and ids in the GNU base-256 format are now read.
 
+  A GNU long name now ends at its first NUL.
+
 o Parser.XML.DOM
 
   DOMParser()->get_external_entity() now returns 0, like the one in
