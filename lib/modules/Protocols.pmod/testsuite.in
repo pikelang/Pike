@@ -1075,6 +1075,22 @@ test_equal([[
 ]], ({ "* STATUS INBOX (MESSAGES 1)\r\na1 OK STATUS done\r\n",
        "* BYE Line too long\r\nclosed" }))
 
+dnl Literals larger than max_literal_size are refused.
+test_equal([[
+  lambda() {
+    object t = IMAPT();
+    array res = ({ t->send("a1 STATUS {999999999}\r\n") });
+    t->conn->io->max_literal_size = 10;
+    res += ({ t->send("a2 STATUS {11}\r\n"),
+              t->send("a3 STATUS {10}\r\n"),
+              t->send("0123456789 (MESSAGES)\r\n") });
+    t->close();
+    return res;
+  }()
+]], ({ "a1 BAD Literal too large\r\n", "a2 BAD Literal too large\r\n",
+       "+ Ready\r\n",
+       "* STATUS 0123456789 (MESSAGES 1)\r\na3 OK STATUS done\r\n" }))
+
 test_do(add_constant("IMAPT"))
 
 dnl Protocols.Line

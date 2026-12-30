@@ -651,6 +651,11 @@ o Protocols.Line
     than max_line_length, 1 MiB by default, and by default close the
     connection. The IMAP server says BYE first.
 
+o Protocols.IMAP.server
+
+  - A command with a literal larger than max_literal_size, 64 MiB by
+    default, now gets a BAD response instead of the literal being read.
+
 
 New modules and functions
 -------------------------
