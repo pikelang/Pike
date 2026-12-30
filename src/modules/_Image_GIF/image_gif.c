@@ -1393,12 +1393,14 @@ void image_gif_netscape_loop_block(INT32 args)
  *!   @[_decode()]
  */
 
-static void _decode_get_extension(unsigned char **s,
-				  size_t *len)
+/* These return the number of values pushed, 0 if the block is truncated. */
+
+static int _decode_get_extension(unsigned char **s,
+                                     size_t *len)
 {
    int ext;
 
-   if (*len<3) { (*s)+=*len; (*len)=0; return; }
+   if (*len<3) { (*s)+=*len; (*len)=0; return 0; }
 
    ext=(*s)[1];
 
@@ -1436,10 +1438,11 @@ static void _decode_get_extension(unsigned char **s,
    if (*len) { (*len)-=1; (*s)+=1; }
 
    f_aggregate(3);
+   return 1;
 }
 
-static void _decode_get_render(unsigned char **s,
-			       size_t *len)
+static int _decode_get_render(unsigned char **s,
+                                  size_t *len)
 {
    int bpp;
 
@@ -1468,7 +1471,13 @@ static void _decode_get_render(unsigned char **s,
    z    0 (end)
 */
 
-   if (*len<10) { *len=0; return; }
+   if (*len<11 ||
+       (((*s)[9]&128) && *len<11+((size_t)6<<((*s)[9]&7))))
+   {
+      (*s)+=*len;
+      *len=0;
+      return 0;
+   }
 
    push_int( GIF_RENDER );
    push_int( (*s)[1]+((*s)[2]<<8) );
@@ -1479,29 +1488,16 @@ static void _decode_get_render(unsigned char **s,
    push_int( !!((*s)[9]&64) );
 
    if ( ((*s)[9]&128) ) {
-      if ((*len)>10+(size_t)(3<<bpp) )
-      {
-	 push_string(make_shared_binary_string((char *)(*s)+10,3<<bpp));
-	 (*s)+=10+(3<<bpp);
-	 (*len)-=10+(3<<bpp);
-      }
-      else
-      {
-	 push_int(0);
-	 push_int(0);
-	 push_int(0);
-	 push_int(0);
-	 *len=0;
-	 f_aggregate(10);
-	 return;
-      }
+      push_string(make_shared_binary_string((char *)(*s)+10,3<<bpp));
+      (*s)+=10+(3<<bpp);
+      (*len)-=10+(3<<bpp);
    } else {
       push_int(0);
       (*s)+=10;
       (*len)-=10;
    }
 
-   if (*len) { push_int(**s); (*s)++; (*len)--; } else push_int(0);
+   push_int(**s); (*s)++; (*len)--;
 
    if (*len && **s) {
       struct string_builder data;
@@ -1530,6 +1526,7 @@ static void _decode_get_render(unsigned char **s,
    if (*len) { (*len)-=1; (*s)+=1; }
 
    f_aggregate(9);
+   return 1;
 }
 
 static void image_gif___decode(INT32 args)
@@ -1644,8 +1641,8 @@ static void image_gif___decode(INT32 args)
       if (*s==0x3b && len==1) break;
       switch (*s)
       {
-	 case 0x21: _decode_get_extension(&s, &len); n++; break;
-	 case 0x2c: _decode_get_render(&s, &len); n++; break;
+         case 0x21: n+=_decode_get_extension(&s, &len); continue;
+         case 0x2c: n+=_decode_get_render(&s, &len); continue;
 	 case 0x3b:
 	    push_int(GIF_ERROR_TOO_MUCH_DATA);
 	    push_string(make_shared_binary_string((char *)s+1,len-1));
@@ -1663,7 +1660,7 @@ static void image_gif___decode(INT32 args)
 	    n++;
 	    break;
       }
-      if (!len) break;
+      break; /* there is nothing more after an error */
    }
 
    /* all done */
@@ -1731,7 +1728,9 @@ static void image_gif___decode(INT32 args)
  *!   @endarray
  *!
  *! @throws
- *!   Throws an error if the header is missing or incomplete.
+ *!   Throws an error if the header is missing or incomplete, or if the LZW
+ *!   code size of an image is invalid. Other errors in the LZW data are
+ *!   ignored, and the pixels that can't be decoded are black.
  *!
  *! @example
  *!   // Draw all images, as decode() does.
@@ -1783,10 +1782,9 @@ fprintf(stderr,"_gif_decode_lzw(%lx,%lu,%d,%lx,%lx,%lx,%lu,%d)\n",
    nct=get_storage(ncto,image_colortable_program);
    if (!nct || nct->type!=NCT_FLAT) return; /* uh? */
 
-   if (len<2) return;
-   q=s[0]|(s[1]<<8);
-   bit=16;
-   s+=2; len-=2;
+   if (!dlen || obits<1 || obits>11) return;
+
+   q=0;
 
    last=clearcode;
 
@@ -1802,8 +1800,12 @@ fprintf(stderr,"_gif_decode_lzw(%lx,%lu,%d,%lx,%lx,%lx,%lu,%d)\n",
    c[endcode].len=0;
    last_last_seq = c+clearcode;
 
-   while (bit>0)
+   for (;;)
    {
+      while (bit<bits && len)
+         q|=((*s)<<bit),bit+=8,s++,len--;
+      if (bit<bits) break; /* no more data */
+
       /* get next code */
 
       n=q&mask;
@@ -1849,76 +1851,60 @@ fprintf(stderr,"_gif_decode_lzw(%lx,%lu,%d,%lx,%lx,%lx,%lu,%d)\n",
       } else {
 	 struct lzwc *myc;
 	 rgb_group *d,*da=NULL;
+         size_t skip;
 	 unsigned short lc;
 	 myc=c+n;
 
-	 if (myc->len>dlen)
-	 {
-#ifdef GIF_DEBUG
-	    fprintf(stderr,"cancel at dlen left=%lu\n",dlen);
-#endif
-	    break;
-	 }
+         /* Ignore the pixels that are outside the image. */
+         skip=myc->len>dlen? myc->len-dlen:0;
+         d=(dest+=myc->len-skip);
+         if (alpha) da=(alpha+=myc->len-skip);
+         dlen-=myc->len-skip;
 
-	 d=(dest+=myc->len);
-	 if (alpha) da=(alpha+=myc->len);
-	 dlen-=myc->len;
+         for (;;)
+         {
+            lc=myc->c;
+            if (skip) skip--;
+            else
+            {
+               d--;
+               if (lc<nct->u.flat.numentries)
+                  *d=nct->u.flat.entries[lc].color;
+               if (alpha) {
+                  if (tidx==lc)
+                     *(--da)=black;
+                  else
+                     *(--da)=white;
+               }
+            }
+            if (myc->prev==0xffff) break;
+            myc=c+myc->prev;
+         }
 
-	 for (;;)
-	 {
-	    lc=myc->c;
-            d--;
-            if (lc<nct->u.flat.numentries)
-               *d=nct->u.flat.entries[lc].color;
-	    if (alpha) {
-	       if (tidx==lc)
-		  *(--da)=black;
-	       else
-		  *(--da)=white;
-	    }
-	    if (myc->prev==0xffff) break;
-	    myc=c+myc->prev;
-	 }
+         if (!dlen) break;
 
 	 last_last_seq = myc;  // Keep for use in next iteration
 
-	 if (last!=clearcode && last!=m)
-	 {
-	    c[m].prev=last;
-	    c[m].len=c[last].len+1;
-	    c[m].c=lc;
-	 }
-	 last=n;
-
-	 m++;
-	 if (m>=maxcode) {
-	    if (m==MAX_GIF_CODE)
-	    {
-#ifdef GIF_DEBUG
-	       fprintf(stderr,"too many codes at %lx\n",s);
-#endif
-	       m--;
-	       bits=12;
-	    }
-	    else
-	    {
-	       bits++;
-	       mask=(1<<bits)-1;
-	       maxcode<<=1;
-	       if (maxcode>MAX_GIF_CODE)
-	       {
-#ifdef GIF_DEBUG
-		  fprintf(stderr,"cancel; gif codes=%ld m=%ld\n",maxcode,m);
-#endif
-		  break; /* error! too much codes */
-	       }
-	    }
-	 }
+         /* When all codes are used, the table is kept as it is until the
+          * next clear code. */
+         if (m<MAX_GIF_CODE)
+         {
+            if (last!=clearcode)
+            {
+               c[m].prev=last;
+               c[m].len=c[last].len+1;
+               c[m].c=lc;
+            }
+            m++;
+            if (m==maxcode && bits<12)
+            {
+               bits++;
+               mask=(1<<bits)-1;
+               maxcode<<=1;
+            }
+         }
+         last=n;
       }
-
-
-      while (bit<bits && len)
-	 q|=((*s)<<bit),bit+=8,s++,len--;
    }
 #ifdef GIF_DEBUG
    fprintf(stderr,"end. bit=%d\n",bit);
@@ -2024,7 +2010,9 @@ void image_gif__decode(INT32 args)
 			"array has illegal contents "
 			"(illegal type(s) in block array in position %d)\n",i);
 
-               if (b->item[7].u.integer > 12 || b->item[7].u.integer < 2)
+               /* The code size doesn't matter if there are no pixels. */
+               if ((b->item[7].u.integer > 12 || b->item[7].u.integer < 1) &&
+                   b->item[3].u.integer && b->item[4].u.integer)
                   Pike_error("Image.GIF._decode: given (__decode'd) "
                              "array has illegal contents "
                              "(illegal bit count in block array in position %d)\n",
@@ -2082,8 +2070,9 @@ void image_gif__decode(INT32 args)
 	       }
 	       else
 	       {
-		  push_int(0);
-		  if (lcto)
+                  aimg=NULL;
+                  push_int(0);
+                  if (lcto)
 		     _gif_decode_lzw((unsigned char *)
 				     b->item[8].u.string->str, /* lzw string */
 				     b->item[8].u.string->len, /* lzw len */
@@ -2633,10 +2622,9 @@ void image_gif__encode(INT32 args)
        TYPEOF(sp[-args]) != T_ARRAY)
       Pike_error("Image.GIF._encode: Illegal argument (expected array)\n");
 
-   add_ref(a=sp[-args].u.array);
+   a=sp[-args].u.array; /* The arguments are kept on the stack until done. */
    pos=0;
    n=0;
-   pop_n_elems(args);
 
    if (a->size<4)
       Pike_error("Image.GIF._encode: Given array too small\n");
@@ -2648,7 +2636,6 @@ void image_gif__encode(INT32 args)
    if (TYPEOF(a->item[3]) != T_ARRAY
       || a->item[3].u.array->size<3)
    {
-      free_array(a);
       Pike_error("Image.GIF._encode: Illegal type on array index 3 (expected array)\n");
    }
 
@@ -2665,7 +2652,6 @@ void image_gif__encode(INT32 args)
    {
       if (TYPEOF(a->item[pos]) != T_ARRAY)
       {
-	 free_array(a);
 	 Pike_error("Image.GIF._encode: Illegal type on array index %d (expected array)\n",pos);
       }
       b=a->item[pos].u.array;
@@ -2673,7 +2659,6 @@ void image_gif__encode(INT32 args)
       if (b->size<1
 	  || TYPEOF(b->item[0]) != T_INT)
       {
-	 free_array(a);
 	 Pike_error("Image.GIF._encode: Illegal array on array index %d\n",pos);
       }
 
@@ -2681,7 +2666,6 @@ void image_gif__encode(INT32 args)
       {
          if (b->size<11)
          {
-            free_array(a);
             Pike_error("Image.GIF._encode: Illegal array on array index %d\n",pos);
          }
 	 push_svalue(a->item+pos);
@@ -2701,9 +2685,9 @@ void image_gif__encode(INT32 args)
 
    image_gif_end_block(0); n++;
 
-   free_array(a);
 
    f_add(n); /* add the strings */
+   stack_pop_n_elems_keep_top(args);
 }
 
 /** lzw stuff ***************************************************/
@@ -2929,38 +2913,23 @@ static void image_gif_lzw_decode(INT32 args)
 
 	 last_last_seq = myc;
 
-	 if (last!=clearcode)
-	 {
-            c[m].prev = (unsigned short)last;
-	    c[m].len=c[last].len+1;
-	    c[m].c=lc;
-	 }
-	 last=n;
-
-	 m++;
-	 if (m>=maxcode - earlychange) {
-	    if (m==MAX_GIF_CODE - earlychange)
-	    {
-#ifdef GIF_DEBUG
-	       fprintf(stderr,"too many codes at %lx\n",s);
-#endif
-	       m--;
-	       bits=12;
-	    }
-	    else
-	    {
-	       bits++;
-	       mask=(1<<bits)-1;
-	       maxcode<<=1;
-	       if (maxcode>MAX_GIF_CODE)
-	       {
-#ifdef GIF_DEBUG
-		  fprintf(stderr,"cancel; gif codes=%ld m=%ld\n",maxcode,m);
-#endif
-		  break; /* error! too much codes */
-	       }
-	    }
-	 }
+         if (m<MAX_GIF_CODE)
+         {
+            if (last!=clearcode)
+            {
+               c[m].prev = (unsigned short)last;
+               c[m].len=c[last].len+1;
+               c[m].c=lc;
+            }
+            m++;
+            if (m==maxcode-earlychange && bits<12)
+            {
+               bits++;
+               mask=(1<<bits)-1;
+               maxcode<<=1;
+            }
+         }
+         last=n;
       }
 
       if (reversebits)

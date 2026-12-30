@@ -162,6 +162,52 @@ test_do([[
   add_constant("img");
 ]])
 
+dnl Small and damaged files.
+test_do([[ add_constant("gif_head", "GIF89a\2\0\2\0\200\0\0\0\0\0\377\0\0") ]])
+dnl test_blocks(data after the header, first elements of the blocks)
+define(test_blocks,[[
+  test_any_equal([[
+    array a = Image.GIF._decode(gif_head + $1);
+    return column(a[4..], 0);
+  ]], [[ ({ $2 }) ]])
+]])
+define(test_pixels,[[
+  test_any_equal([[
+    array a = Image.GIF._decode(gif_head + $1);
+    return (array)(string)a[4][3];
+  ]], [[ $2 ]])
+]])
+dnl One byte of LZW data, code size 1, too many and too few pixels.
+test_pixels([[",\0\0\0\0\1\0\1\0\0\2\1\14\0;"]], [[ ({ 255, 0, 0 }) ]])
+test_pixels([[",\0\0\0\0\1\0\1\0\0\1\1\66\0;"]], [[ ({ 255, 0, 0 }) ]])
+test_pixels([[",\0\0\0\0\2\0\1\0\0\2\2\214\13\0;"]], [[ ({ 255, 0, 0 })*2 ]])
+test_pixels([[",\0\0\0\0\2\0\1\0\0\2\1\14\0;"]], [[ ({ 255, 0, 0, 0, 0, 0 }) ]])
+test_do([[ add_constant("gif_pixel", ",\0\0\0\0\1\0\1\0\0\2\1\14\0") ]])
+test_blocks([[gif_pixel + ";"]], Image.GIF.RENDER)
+test_blocks([[gif_pixel]], [[ Image.GIF.RENDER, Image.GIF.ERROR_PREMATURE_EOD ]])
+test_blocks([[""]], Image.GIF.ERROR_PREMATURE_EOD)
+test_blocks([["!"]], Image.GIF.ERROR_PREMATURE_EOD)
+test_blocks([["!\376"]], Image.GIF.ERROR_PREMATURE_EOD)
+test_blocks([["!\376\5abc"]], [[ Image.GIF.EXTENSION, Image.GIF.ERROR_PREMATURE_EOD ]])
+test_blocks([[",\0\0\0\0\1"]], Image.GIF.ERROR_PREMATURE_EOD)
+test_blocks([[",\0\0\0\0\1\0\1\0\0"]], Image.GIF.ERROR_PREMATURE_EOD)
+test_blocks([[",\0\0\0\0\1\0\1\0\200\0\0\0\0\0"]], Image.GIF.ERROR_PREMATURE_EOD)
+test_blocks([[gif_pixel + ";abc"]], [[ Image.GIF.RENDER, Image.GIF.ERROR_TOO_MUCH_DATA ]])
+test_blocks([[gif_pixel + "abc"]], [[ Image.GIF.RENDER, Image.GIF.ERROR_UNKNOWN_DATA ]])
+test_eval_error([[Image.GIF._decode(gif_head + ",\0\0\0\0\1\0\1\0\0\0\1\14\0;")]])
+test_eval_error([[Image.GIF._decode(gif_head + ",\0\0\0\0\1\0\1\0\0\15\1\14\0;")]])
+test_do([[ add_constant("gif_head"); add_constant("gif_pixel"); ]])
+dnl The alpha channel must not be changed by a later interlaced image.
+test_any([[
+  Image.Colortable c = Image.Colortable(({ Image.Color.black, Image.Color.red }));
+  Image.Image i = Image.Image(8, 8), alpha = Image.Image(8, 8, 255, 255, 255)
+                                             ->box(0, 0, 7, 2, 0, 0, 0);
+  array a = Image.GIF._decode(Image.GIF.header_block(8, 8, c, 0, 0, 0, 0, 0, 0, 0) +
+    Image.GIF.render_block(i, c, 0, 0, 0, alpha) +
+    Image.GIF.render_block(i, c, 0, 0, 0, 1, -1, 1) + Image.GIF.end_block());
+  return a[4][4] == alpha && !a[5][4];
+]], 1)
+
 dnl LZW. The reversed data was made according to the TIFF specification.
 test_eq(Image.GIF.lzw_encode("abab", 1, 1), "\x80\x18\x4c\x50\x28\x08")
 define(test_lzw,[[
@@ -177,6 +223,48 @@ define(test_lzw_all,[[
   test_lzw([[$1]], 0, 1)
   test_lzw([[$1]], 1, 1)
 ]])
+dnl A full table is kept until the next clear code. The codes are written by
+dnl hand, since the encoder always clears the table when it is full.
+test_any([[
+  // Returns LZW data with 9 to 12 bit codes and the data it represents.
+  array(string) make(int reverse) {
+    array(string) table = map(enumerate(256), String.int2char) + ({ 0, 0 });
+    Random.Deterministic rnd = Random.Deterministic(42);
+    array(string) bits = ({ sprintf("%09b", 256) });
+    String.Buffer res = String.Buffer();
+    string last;
+    int width = 9;
+    for (int i; i < 6000; i++) {
+      int code = i%3 ? rnd->random(256) : sizeof(table)-1-rnd->random(2);
+      if (!table[code]) code = 65;
+      bits += ({ sprintf("%0*b", width, code) });
+      string str = table[code];
+      res->add(str);
+      if (last && sizeof(table) < 4096) table += ({ last + str[..0] });
+      if (sizeof(table) == 1<<width && width < 12) width++;
+      last = str;
+    }
+    bits += ({ sprintf("%0*b", width, 257) });
+    string all = reverse ? bits*"" : predef::reverse(map(bits, predef::reverse)*"");
+    all = reverse ? all + "0"*(-sizeof(all)&7) : predef::reverse(all) + "0"*(-sizeof(all)&7);
+    string data = (string)map(all/8, lambda(string b) {
+      return array_sscanf(reverse ? b : predef::reverse(b), "%b")[0]; });
+    return ({ data, res->get() });
+  };
+  foreach (({ 0, 1 }), int reverse) {
+    [string data, string expected] = make(reverse);
+    if (Image.GIF.lzw_decode(data, 0, reverse) != expected) return reverse+1;
+    if (reverse) continue;
+    expected += "\0"*(-sizeof(expected)&255);
+    string pal = (string)map(enumerate(768), `/, 3);
+    int h = sizeof(expected)/256;
+    Image.Image i = Image.GIF.decode(({ 256, h, 256, pal, ({ 0, 0, 0 }),
+      ({ Image.GIF.RENDER, 0, 0, 256, h, 0, 0, 8, data }) }));
+    if ((string)i != (string)Image.PNM.decode(sprintf("P5 256 %d 255\n%s", h, expected)))
+      return 3;
+  }
+  return 0;
+]], 0)
 test_lzw_all("")
 test_lzw_all("a")
 test_lzw_all("a"*100000)
