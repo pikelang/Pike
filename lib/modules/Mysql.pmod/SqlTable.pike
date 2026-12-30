@@ -1473,7 +1473,10 @@ protected void add_mysql_value (String.Buffer buf, string col_name, mixed val)
   }
   else if (val == Val.null)
     buf->add ("NULL");
-  else {
+  else if (floatp (val) ||
+           (objectp (val) && (Program.inherits (object_program (val), Gmp.mpq) ||
+                              Program.inherits (object_program (val), Gmp.mpz) ||
+                              Program.inherits (object_program (val), Gmp.mpf)))) {
 #ifdef MYSQL_DEBUG
     if (objectp (val) && functionp (val->den)) {
       // Allow Gmp.mpq for float fields, and for int fields if they
@@ -1493,6 +1496,8 @@ protected void add_mysql_value (String.Buffer buf, string col_name, mixed val)
 #endif
     buf->add ((string) val);
   }
+  else
+    error ("Cannot use %t value for `%s`: %O\n", val, col_name, val);
 }
 
 protected string make_insert_clause (array(mapping(string:mixed)) records)

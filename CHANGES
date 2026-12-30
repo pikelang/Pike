@@ -247,6 +247,13 @@ o Postgres
   "postgres://", which libpq would take as connection strings that
   can set the host and other connection parameters.
 
+o Mysql.SqlTable
+
+  Record values other than strings, integers, floats, Gmp numbers
+  and Val.null are now refused with an error. They were written into
+  the query as they were, unquoted.
+
+
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
 
