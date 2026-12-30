@@ -264,6 +264,9 @@ o Nettle
   Hash, MAC and AEAD State objects now throw an error when they are
   used while another thread updates them.
 
+  Nettle.Fortuna()->random_string() now throws an error until the
+  generator has been seeded with reseed().
+
 o SSL
 
   - Invalid padding in CBC records now always gives a bad_record_mac

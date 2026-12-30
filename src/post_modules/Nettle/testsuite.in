@@ -1852,6 +1852,8 @@ test_any([[
   return Crypto.AES()->set_encrypt_key(key)->crypt("\0"*15+"\4");
 ]], F->random_string(16))
 test_do( add_constant("F"); )
+dnl An unseeded Fortuna refuses to generate data.
+test_eval_error( Nettle.Fortuna()->random_string(16) )
 
 // crypt_md5
 
