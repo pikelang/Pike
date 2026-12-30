@@ -481,6 +481,9 @@ class Process
 
   protected void killer() {
     remove_call_out(watcher);
+    // The process may have exited and been waited for since the
+    // timeout was set, and then its pid may belong to another process.
+    if (status() >= 2) return;
 #if constant(kill)
     ::kill(signum("SIGKILL"));
 #endif

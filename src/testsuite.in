@@ -8417,6 +8417,22 @@ cond([[ all_constants()->kill ]], [[
   ]], ({ 0, 1 }))
 ]])
 
+dnl The "timeout" of a process that has exited and been waited for
+dnl doesn't fire.
+cond([[ all_constants()->kill && Process.search_path("sh") ]], [[
+  test_any([[
+    int called;
+    Process.Process p =
+      Process.Process(({ "sh", "-c", "exit 0" }),
+                      ([ "timeout": 1,
+                         "timeout_callback": lambda() { called++; } ]));
+    p->wait();
+    int t = time();
+    while (time() - t < 3) Pike.DefaultBackend(0.1);
+    return called;
+  ]], 0)
+]])
+
 // multiset tests
 
 test_any([[multiset m=(<>);int e;

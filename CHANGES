@@ -2018,6 +2018,9 @@ o Process.Process
   kill() on a process object without a process now fails with ESRCH,
   instead of signalling every process that the user may signal.
 
+  The "timeout" no longer kills, or calls the timeout callback for, a
+  process that has exited.
+
 o Protocols.HTTP.Query
 
   Fixed timeout calculation for asynchronous requests.
