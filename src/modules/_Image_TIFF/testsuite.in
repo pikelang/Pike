@@ -112,6 +112,38 @@ test_any_equal([[
   return ({ m->xsize, m->ysize });
 ]], [[ ({ 7, 4 }) ]])
 
+test_eq(Image.TIFF.decode_header(TIFF_test(0,
+  ({ ({ 274, 3, 1, 6 }) }), ""))->Orientation, 6)
+
+dnl BigTIFF has 64-bit positions and counts.
+test_any_equal([[
+  array res = ({});
+  for (int be = 0; be < 2; be++) {
+    string data = be ?
+      "MM\0+\0\10\0\0" + "\0\0\0\0\0\0\0\20" + "\0\0\0\0\0\0\0\3" +
+      sprintf("%2c%2c%8c%2c\0\0\0\0\0\0", 256, 3, 1, 7) +
+      sprintf("%2c%2c%8c%8c", 257, 16, 1, 4) +
+      sprintf("%2c%2c%8c%2c%2c%2c\0\0", 258, 3, 3, 8, 16, 32) :
+      "II+\0\10\0\0\0" + "\20\0\0\0\0\0\0\0" + "\3\0\0\0\0\0\0\0" +
+      sprintf("%-2c%-2c%-8c%-2c\0\0\0\0\0\0", 256, 3, 1, 7) +
+      sprintf("%-2c%-2c%-8c%-8c", 257, 16, 1, 4) +
+      sprintf("%-2c%-2c%-8c%-2c%-2c%-2c\0\0", 258, 3, 3, 8, 16, 32);
+    mapping m = Image.TIFF.decode_header(data);
+    res += ({ m->xsize, m->ysize, m->BitsPerSample });
+    for (int i = 16; i < sizeof(data); i++)
+      Image.TIFF.decode_header(data[..i]);
+  }
+  return res;
+]], [[ ({ 7, 4, "8,16,32", 7, 4, "8,16,32" }) ]])
+dnl The number of values, their position and the position of the directory
+dnl don't fit in a native integer.
+test_equal([[Image.TIFF.decode_header("II+\0\10\0\0\0\20\0\0\0\0\0\0\0"
+  "\2\0\0\0\0\0\0\0" "\17\1\2\0" + "\377" * 16 +
+  "\20\1\2\0\11\0\0\0\0\0\0\0" + "\377" * 8)]],
+           [[ ([ "type": "image/tiff", "byte_order": "II" ]) ]])
+test_equal([[Image.TIFF.decode_header("II+\0\10\0\0\0" + "\377" * 8)]],
+           [[ ([ "type": "image/tiff", "byte_order": "II" ]) ]])
+
 cond_begin([[ Image.TIFF["encode"] ]])
 
 test_do([[
@@ -230,11 +262,139 @@ test_any_equal([[
             (int)round(m->ydpy), m->image->getpixel(0, 0) });
 ]], [[ ({ "pixels/cm", 100.0, 50.0, 254, 127, ({ 127, 127, 127 }) }) ]])
 
+dnl TIFF_pixels(w, h, spp, bits, format, photometric, data, tags) decodes
+dnl an uncompressed little endian image, and returns the brightness, or the
+dnl color, of all pixels followed by alpha if there is an alpha channel.
+test_any([[
+  add_constant("TIFF_pixels", lambda(int w, int h, int spp, int bits,
+                                     int format, int photometric,
+                                     string data, array|void more) {
+    array tags = ({
+      ({ 256, 3, 1, w }), ({ 257, 3, 1, h }), ({ 259, 3, 1, 1 }),
+      ({ 262, 3, 1, photometric }), ({ 277, 3, 1, spp }) }) + (more || ({}));
+    int n = sizeof(tags) + 4, pos = 14 + 12 * n;
+    string values = sprintf("%-2c", bits) * max(spp, 2) +
+      sprintf("%-2c", format) * max(spp, 2);
+    int data_pos = pos + sizeof(values);
+    int half = sizeof(values) / 2;
+    tags += ({
+      ({ 258, 3, spp, spp > 2 ? sprintf("%-4c", pos) : values[..3] }),
+      ({ 339, 3, spp, spp > 2 ? sprintf("%-4c", pos + half) :
+         values[half..half + 3] }),
+      ({ 273, 4, 1, data_pos }), ({ 279, 4, 1, sizeof(data) }) });
+    sort(column(tags, 0), tags);
+    mapping m = Image.TIFF._decode(TIFF_test(0, tags, values + data));
+    array res = ({});
+    for (int y = 0; y < m->image->ysize(); y++)
+      for (int x = 0; x < m->image->xsize(); x++) {
+        array p = m->image->getpixel(x, y);
+        res += ({ equal(p, ({ p[0] }) * 3) ? p[0] : p });
+        if (m->extra_samples)
+          res += ({ m->alpha->getpixel(x, y)[0] });
+      }
+    return res;
+  });
+  return 0;
+]], 0)
+
+dnl Unsigned integers, both when white is the highest value and the lowest.
+test_equal(TIFF_pixels(4, 1, 1, 3, 1, 1, "\6\160"), ({ 0, 36, 145, 255 }))
+test_equal(TIFF_pixels(4, 1, 1, 3, 1, 0, "\6\160"), ({ 255, 219, 110, 0 }))
+test_equal(TIFF_pixels(2, 2, 1, 12, 1, 1, "\0\17\377\200\0\20"),
+           ({ 0, 255, 128, 1 }))
+test_equal(TIFF_pixels(3, 1, 1, 24, 1, 1, "\1\2\3\0\0\200\377\377\377"),
+           ({ 3, 128, 255 }))
+test_equal(TIFF_pixels(2, 1, 1, 32, 1, 1, "\1\2\3\4\0\0\0\200"),
+           ({ 4, 128 }))
+test_equal(TIFF_pixels(1, 1, 1, 64, 1, 1, "\1\2\3\4\5\6\7\10"), ({ 8 }))
+
+dnl Signed integers. 8 bits are treated as unsigned.
+test_equal(TIFF_pixels(3, 1, 1, 16, 2, 1, "\0\200\0\0\377\177"),
+           ({ 0, 128, 255 }))
+test_equal(TIFF_pixels(3, 1, 1, 8, 2, 1, "\0\177\377"), ({ 0, 127, 255 }))
+
+dnl Floating point numbers, including infinity and NaN.
+test_equal(TIFF_pixels(6, 1, 1, 16, 3, 1,
+                       "\0\0\0\70\0\74\0\274\0\174\1\174"),
+           ({ 0, 128, 255, 0, 255, 0 }))
+test_equal(TIFF_pixels(3, 1, 1, 24, 3, 1, "\0\0\0\0\0\76\0\0\77"),
+           ({ 0, 128, 255 }))
+test_equal(TIFF_pixels(5, 1, 1, 32, 3, 1,
+                       sprintf("%{%-4F%}", ({ 0.0, 0.25, 1.0, 7.0, -1.0 }))),
+           ({ 0, 64, 255, 255, 0 }))
+test_equal(TIFF_pixels(2, 1, 1, 64, 3, 1, sprintf("%-8F%-8F", 0.5, 1.0)),
+           ({ 128, 255 }))
+dnl The lowest and highest value are given in the file, as FLOAT.
+test_equal(TIFF_pixels(3, 1, 1, 32, 3, 1,
+                       sprintf("%{%-4F%}", ({ 100.0, 150.0, 200.0 })),
+                       ({ ({ 340, 11, 1, sprintf("%-4F", 100.0) }),
+                          ({ 341, 11, 1, sprintf("%-4F", 200.0) }) })),
+           ({ 0, 128, 255 }))
+
+dnl RGB, CMYK and separate planes.
+test_equal(TIFF_pixels(2, 1, 3, 4, 1, 2, "\17\203\17"),
+           [[ ({ ({ 0, 255, 136 }) , ({ 51, 0, 255 }) }) ]])
+test_equal(TIFF_pixels(1, 1, 3, 32, 3, 2,
+                       sprintf("%{%-4F%}", ({ 0.0, 1.0, 0.5 }))),
+           [[ ({ ({ 0, 255, 128 }) }) ]])
+test_equal(TIFF_pixels(1, 1, 4, 16, 1, 5, "\0\0\377\377\0\0\0\200"),
+           [[ ({ ({ 127, 0, 127 }) }) ]])
+
+dnl Alpha that the colors are, or aren't, already multiplied by.
+test_equal(TIFF_pixels(1, 1, 2, 32, 3, 1, sprintf("%-4F%-4F", 1.0, 0.5),
+                       ({ ({ 338, 3, 1, 2 }) })), ({ 128, 128 }))
+test_equal(TIFF_pixels(1, 1, 2, 32, 3, 1, sprintf("%-4F%-4F", 0.25, 0.5),
+                       ({ ({ 338, 3, 1, 1 }) })), ({ 64, 128 }))
+
+dnl White in L*a*b* is white.
+test_equal(TIFF_pixels(1, 1, 3, 8, 1, 8, "\377\0\0"), ({ 255 }))
+
+dnl Complex numbers aren't supported.
+test_eval_error(TIFF_pixels(1, 1, 1, 64, 6, 1, "\0" * 8))
+
+dnl All orientations of a 3x2 image. The pixels are stored in the order
+dnl 1 2 3 4 5 6.
+test_any_equal([[
+  array res = ({});
+  foreach (({ 8, 32 }), int bits) {
+    string data = bits == 8 ? "\1\2\3\4\5\6" :
+      sprintf("%{%-4c%}", map(({ 1, 2, 3, 4, 5, 6 }), `<<, 24));
+    res += ({ map(enumerate(8, 1, 1), lambda(int o) {
+        return (array(string))TIFF_pixels(3, 2, 1, bits, 1, 1, data,
+          ({ ({ 274, 3, 1, o }) })) * "";
+      }) });
+  }
+  return res;
+]], [[ ({ ({ "123456", "321654", "654321", "456123",
+             "142536", "415263", "635241", "362514" }) }) * 2 ]])
+test_any_equal([[
+  mapping m = Image.TIFF._decode(TIFF_test(0, ({
+    ({ 256, 3, 1, 3 }), ({ 257, 3, 1, 1 }), ({ 258, 3, 1, 8 }),
+    ({ 259, 3, 1, 1 }), ({ 262, 3, 1, 1 }), ({ 273, 4, 1, 174 }),
+    ({ 274, 3, 1, 6 }), ({ 277, 3, 1, 1 }), ({ 279, 4, 1, 3 }),
+    ({ 282, 5, 1, 158 }), ({ 283, 5, 1, 166 }), ({ 296, 3, 1, 2 }) }),
+    sprintf("%-4c%-4c%-4c%-4c\1\2\3", 100, 1, 50, 1)));
+  return ({ m->image->xsize(), m->image->ysize(), m->alpha->xsize(),
+            m->xres, m->yres, m->xdpy, m->ydpy });
+]], [[ ({ 1, 3, 1, 50.0, 100.0, 50.0, 100.0 }) ]])
+
+dnl The second of two strips is after the end of the file. The first one
+dnl should still be decoded.
+test_any_equal([[
+  Image.Image img = Image.TIFF.decode(TIFF_test(0, ({
+    ({ 256, 3, 1, 1 }), ({ 257, 3, 1, 2 }), ({ 258, 3, 1, 8 }),
+    ({ 259, 3, 1, 1 }), ({ 262, 3, 1, 1 }), ({ 273, 4, 2, 122 }),
+    ({ 277, 3, 1, 1 }), ({ 278, 3, 1, 1 }), ({ 279, 3, 2, "\1\0\1\0" }) }),
+    sprintf("%-4c%-4c\177", 130, 5000)));
+  return ({ img->ysize(), img->getpixel(0, 0) });
+]], [[ ({ 2, ({ 127, 127, 127 }) }) ]])
+
 test_eval_error(Image.TIFF.decode(""))
 test_eval_error(Image.TIFF.decode("Hello world"))
 test_eval_error(Image.TIFF._decode("II*\0\xff\xff\0\0"))
 test_eval_error(Image.TIFF.encode(Image.Image()))
 
+test_do(add_constant("TIFF_pixels"))
 test_do(add_constant("TIFF_img"))
 cond_end
 

@@ -38,6 +38,8 @@
 #include "bignum.h"
 #include "../Image/image.h"
 
+#include <math.h>
+
 #ifdef INLINE
 #undef INLINE
 #endif
@@ -153,7 +155,8 @@ static tsize_t read_buffer( thandle_t bh, tdata_t d, tsize_t len )
   avail = buffer_handle->real_len-buffer_handle->offset;
   TRACE("\toffset:%d real_len:%d avail:%d\n",
 	buffer_handle->offset, buffer_handle->real_len, avail);
-  if(!avail) return -1;
+  /* The offset can be after the end of the data in broken files. */
+  if(avail <= 0) return 0;
   len = MINIMUM(avail, len);
   memcpy(data, buffer_handle->str+buffer_handle->offset, len);
   buffer_handle->offset += len;
@@ -190,6 +193,18 @@ static toff_t seek_buffer(thandle_t bh, toff_t seek, int seek_type )
   TRACE("seek_buffer(%p,%d,%s)\n", buffer_handle,seek,
         (seek_type == SEEK_CUR?"SEEK_CUR":
          (seek_type==SEEK_SET?"SEEK_SET":"SEEK_END")));
+  if (!buffer_handle->extendable)
+  {
+    /* Reading. It's fine to seek past the end, but not to read there. */
+    ptrdiff_t pos = (ptrdiff_t)seek;
+    if (seek_type == SEEK_CUR)
+      pos += buffer_handle->offset;
+    else if (seek_type == SEEK_END)
+      pos += buffer_handle->real_len;
+    if (pos < 0) return (toff_t)-1;
+    return buffer_handle->offset = pos;
+  }
+
   switch(seek_type)
   {
    case SEEK_CUR:
@@ -470,13 +485,393 @@ static const char *photoNames[] = {
     "CIE L*a*b*",				/* PHOTOMETRIC_CIELAB */
 };
 
+/* The properties of an image that is decoded by decode_samples(). */
+struct samples
+{
+  uint32 w, h;
+  uint16 bits, spp, format, photometric, planar;
+  int colors;           /* Number of color channels. */
+  int alpha;            /* The channel with alpha, or -1. */
+  int premultiplied;    /* The colors are already multiplied by alpha. */
+  double min, max;      /* Range for floating point values. */
+  uint16 *cmap[3];      /* Palette. */
+  int cmap_shift;
+};
+
+/* Checks if there are only 8-bit values in the palette. Some old files
+ * have that, although the values should have 16 bits. This is the same
+ * check as in libtiff.
+ */
+static int colormap_shift(uint16 *r, uint16 *g, uint16 *b, int n)
+{
+  int i;
+  for (i = 0; i < n; i++)
+    if (r[i] > 255 || g[i] > 255 || b[i] > 255)
+      return 8;
+  return 0;
+}
+
+/* Returns sample number n in a row, as an unsigned integer. libtiff has
+ * already converted samples with whole bytes to the native byte order.
+ */
+static UINT64 get_sample(const unsigned char *row, size_t n, int bits)
+{
+  switch (bits)
+  {
+  case 8:
+    return row[n];
+  case 16:
+    return ((const uint16 *)row)[n];
+  case 24:
+    row += n*3;
+#if PIKE_BYTEORDER == 1234
+    return row[0] | (row[1]<<8) | ((UINT64)row[2]<<16);
+#else
+    return row[2] | (row[1]<<8) | ((UINT64)row[0]<<16);
+#endif
+  case 32:
+    return ((const uint32 *)row)[n];
+  case 64:
+    return ((const UINT64 *)row)[n];
+  default:
+    {
+      UINT64 res = 0;
+      size_t pos = n*bits;
+      int i;
+      for (i = 0; i < bits; i++, pos++)
+        res = (res<<1) | ((row[pos>>3] >> (7-(pos&7))) & 1);
+      return res;
+    }
+  }
+}
+
+/* Converts a floating point sample with 16, 24, 32 or 64 bits. */
+static double float_sample(UINT64 v, int bits)
+{
+  int mant, bias, e;
+  double m;
+
+  if (bits == 64)
+  {
+    double d;
+    memcpy(&d, &v, sizeof(d));
+    return d;
+  }
+  if (bits == 32)
+  {
+    float f;
+    uint32 u = (uint32)v;
+    memcpy(&f, &u, sizeof(f));
+    return f;
+  }
+  mant = bits == 16 ? 10 : 16;
+  bias = bits == 16 ? 15 : 63;
+  e = (int)(v >> mant) & (bias*2 + 1);
+  m = (double)(v & (((UINT64)1<<mant)-1)) / (double)(1<<mant);
+  if (e == bias*2 + 1)          /* Infinity or NaN. */
+    m = m ? 0.0 : 1e30;
+  else
+    m = e ? ldexp(1.0 + m, e-bias) : ldexp(m, 1-bias);
+  return (v >> (bits-1)) ? -m : m;
+}
+
+/* Converts a sample to the range 0 to 255. */
+static int scale_sample(const struct samples *s, UINT64 v)
+{
+  double d;
+
+  if (s->format == SAMPLEFORMAT_IEEEFP)
+  {
+    d = (float_sample(v, s->bits) - s->min) / (s->max - s->min);
+    if (!(d > 0.0)) return 0;   /* Also NaN. */
+    if (d >= 1.0) return 255;
+    return (int)(d*255.0 + 0.5);
+  }
+
+  /* The lowest signed value is black, and the highest is white. See
+   * rgba_image_ok() about 8 bits. */
+  if (s->format == SAMPLEFORMAT_INT && s->bits != 8)
+    v ^= (UINT64)1 << (s->bits-1);
+
+  if (s->bits == 8) return (int)v;
+  if (s->bits > 8) return (int)(v >> (s->bits-8));
+  return (int)(v*255 / ((1<<s->bits)-1));
+}
+
+/* Converts a strip or a tile to 8 bits per channel. The channels of an
+ * image with separate planes are handled one at a time.
+ *
+ * data is a temporary image with four or five channels per pixel: the
+ * colors followed by alpha.
+ */
+static void convert_block(const struct samples *s, const unsigned char *block,
+                          tsize_t row_size, uint32 x0, uint32 y0,
+                          uint32 bw, uint32 bh, int plane,
+                          unsigned char *data, int channels)
+{
+  uint32 x, y;
+  int c;
+  int spp = s->planar == PLANARCONFIG_SEPARATE ? 1 : s->spp;
+
+  if (bw > s->w - x0) bw = s->w - x0;
+  if (bh > s->h - y0) bh = s->h - y0;
+
+  for (y = 0; y < bh; y++)
+  {
+    const unsigned char *row = block + y*row_size;
+    unsigned char *d = data + ((size_t)(y0 + y)*s->w + x0)*channels;
+
+    for (x = 0; x < bw; x++, d += channels)
+    {
+      if (s->photometric == PHOTOMETRIC_PALETTE && plane <= 0)
+      {
+        UINT64 v = get_sample(row, (size_t)x*spp, s->bits);
+        for (c = 0; c < 3; c++)
+          d[c] = (unsigned char)(s->cmap[c][v] >> s->cmap_shift);
+      }
+      else
+      {
+        for (c = 0; c < s->colors; c++)
+          if (plane < 0 || plane == c)
+            d[c] = scale_sample(s, get_sample(row, (size_t)x*spp +
+                                              (plane < 0 ? c : 0), s->bits));
+      }
+      if (s->alpha >= 0 && (plane < 0 || plane == s->alpha))
+        d[channels-1] =
+          scale_sample(s, get_sample(row, (size_t)x*spp +
+                                     (plane < 0 ? s->alpha : 0), s->bits));
+    }
+  }
+}
+
+/* Decodes the kinds of samples that TIFFReadRGBAImage() can't handle:
+ * floating point, signed integers and unusual numbers of bits.
+ *
+ * The result is in the same format as from TIFFReadRGBAImageOriented(),
+ * with the pixels in the order they are stored.
+ *
+ * Returns zero if the image isn't supported.
+ */
+static int decode_samples(TIFF *tif, uint32 w, uint32 h, uint32 *raster)
+{
+  struct samples s;
+  uint16 extra = 0, *extras = NULL, inkset = INKSET_CMYK;
+  unsigned char *block, *data;
+  size_t i, pixels = (size_t)w*h;
+  int channels, plane, planes, ok = 0;
+  tsize_t size, row_size;
+
+  memset(&s, 0, sizeof(s));
+  s.w = w;
+  s.h = h;
+  s.alpha = -1;
+  TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &s.bits);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &s.spp);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLEFORMAT, &s.format);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &s.planar);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &extra, &extras);
+  if (!TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &s.photometric))
+    s.photometric = s.spp - extra >= 3 ? PHOTOMETRIC_RGB :
+      PHOTOMETRIC_MINISBLACK;
+
+  switch (s.format)
+  {
+  case SAMPLEFORMAT_VOID:
+    s.format = SAMPLEFORMAT_UINT;
+    /* FALLTHRU */
+  case SAMPLEFORMAT_UINT:
+  case SAMPLEFORMAT_INT:
+    if (!s.bits || (s.bits > 32 && s.bits != 64)) return 0;
+    break;
+  case SAMPLEFORMAT_IEEEFP:
+    if (s.bits != 16 && s.bits != 24 && s.bits != 32 && s.bits != 64)
+      return 0;
+    if (!TIFFGetField(tif, TIFFTAG_SMINSAMPLEVALUE, &s.min) ||
+        !TIFFGetField(tif, TIFFTAG_SMAXSAMPLEVALUE, &s.max) ||
+        !(s.max > s.min) || s.max - s.min > 1e300)
+    {
+      s.min = 0.0;
+      s.max = 1.0;
+    }
+    break;
+  default:
+    return 0;
+  }
+
+  switch (s.photometric)
+  {
+  case PHOTOMETRIC_MINISWHITE:
+  case PHOTOMETRIC_MINISBLACK:
+    s.colors = 1;
+    break;
+  case PHOTOMETRIC_RGB:
+    s.colors = 3;
+    break;
+  case PHOTOMETRIC_SEPARATED:
+    TIFFGetFieldDefaulted(tif, TIFFTAG_INKSET, &inkset);
+    if (inkset != INKSET_CMYK) return 0;
+    s.colors = 4;
+    break;
+  case PHOTOMETRIC_PALETTE:
+    if (s.bits > 16 || s.format != SAMPLEFORMAT_UINT ||
+        !TIFFGetField(tif, TIFFTAG_COLORMAP,
+                      &s.cmap[0], &s.cmap[1], &s.cmap[2]))
+      return 0;
+    s.cmap_shift = colormap_shift(s.cmap[0], s.cmap[1], s.cmap[2], 1<<s.bits);
+    s.colors = 1;
+    break;
+  default:
+    return 0;
+  }
+  if (s.spp < s.colors) return 0;
+
+  if (extra && s.spp > s.colors && s.photometric != PHOTOMETRIC_PALETTE &&
+      (extras[0] == EXTRASAMPLE_ASSOCALPHA ||
+       extras[0] == EXTRASAMPLE_UNASSALPHA))
+  {
+    s.alpha = s.colors;
+    s.premultiplied = extras[0] == EXTRASAMPLE_ASSOCALPHA;
+  }
+
+  channels = s.colors < 4 ? 4 : 5;
+  if (TIFFIsTiled(tif))
+  {
+    size = TIFFTileSize(tif);
+    row_size = TIFFTileRowSize(tif);
+  }
+  else
+  {
+    size = TIFFStripSize(tif);
+    row_size = TIFFScanlineSize(tif);
+  }
+  if (size <= 0 || row_size <= 0) return 0;
+
+  if (!(block = calloc(1, size))) return 0;
+  if (!(data = calloc(pixels, channels)))
+  {
+    free(block);
+    return 0;
+  }
+
+  /* Missing parts of a broken image are black. */
+  planes = s.planar == PLANARCONFIG_SEPARATE ? s.colors + (s.alpha >= 0) : 1;
+  for (plane = 0; plane < planes; plane++)
+  {
+    int p = s.planar == PLANARCONFIG_SEPARATE ? plane : -1;
+    uint32 x, y;
+
+    if (TIFFIsTiled(tif))
+    {
+      uint32 tw = 0, th = 0;
+      TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tw);
+      TIFFGetField(tif, TIFFTAG_TILELENGTH, &th);
+      if (!tw || !th) break;
+      for (y = 0; y < h; y += th)
+      {
+        for (x = 0; x < w; x += tw)
+        {
+          memset(block, 0, size);
+          if (TIFFReadEncodedTile(tif, TIFFComputeTile(tif, x, y, 0, plane),
+                                  block, size) < 0)
+            continue;
+          ok = 1;
+          convert_block(&s, block, row_size, x, y, tw, th, p, data, channels);
+          if (tw >= w - x) break;
+        }
+        if (th >= h - y) break;
+      }
+    }
+    else
+    {
+      uint32 rows = 0;
+      TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rows);
+      if (!rows) break;
+      if (rows > h) rows = h;
+      for (y = 0; y < h; y += rows)
+      {
+        memset(block, 0, size);
+        if (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, y, plane),
+                                 block, size) >= 0)
+        {
+          ok = 1;
+          convert_block(&s, block, row_size, 0, y, w, rows, p, data, channels);
+        }
+        if (rows >= h - y) break;
+      }
+    }
+  }
+  free(block);
+
+  if (ok)
+  {
+    const unsigned char *d = data;
+    for (i = 0; i < pixels; i++, d += channels)
+    {
+      uint32 r = d[0], g = d[1], b = d[2];
+      uint32 a = s.alpha >= 0 ? d[channels-1] : 255;
+      if (s.photometric == PHOTOMETRIC_SEPARATED)
+      {
+        uint32 k = 255 - d[3];
+        r = k*(255-r)/255;
+        g = k*(255-g)/255;
+        b = k*(255-b)/255;
+      }
+      else if (s.photometric == PHOTOMETRIC_MINISWHITE)
+        r = g = b = 255-r;
+      else if (s.photometric == PHOTOMETRIC_MINISBLACK)
+        g = b = r;
+      if (s.alpha >= 0 && !s.premultiplied)
+      {
+        r = (r*a + 127)/255;
+        g = (g*a + 127)/255;
+        b = (b*a + 127)/255;
+      }
+      raster[i] = r | (g<<8) | (b<<16) | (a<<24);
+    }
+  }
+  free(data);
+  return ok;
+}
+
+/* Returns 1 if TIFFReadRGBAImage() can decode the image correctly. */
+static int rgba_image_ok(TIFF *tif)
+{
+  char message[1024];
+  uint16 format = SAMPLEFORMAT_UINT, bits = 1, photometric = 0;
+  TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLEFORMAT, &format);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bits);
+  /* Signed samples are treated as unsigned. That is kept for 8 bits, since
+   * many of those files contain unsigned values anyway. */
+  if (format == SAMPLEFORMAT_INT && bits != 8) return 0;
+  /* These are not found by TIFFRGBAImageOK(). */
+  if (TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &photometric))
+    switch (photometric)
+    {
+    case PHOTOMETRIC_RGB:
+      if (bits < 8) return 0;
+      break;
+    case PHOTOMETRIC_SEPARATED:
+    case PHOTOMETRIC_PALETTE:
+      if (bits > 8) return 0;
+      break;
+    }
+  return TIFFRGBAImageOK(tif, message);
+}
+
 void low_image_tiff_decode( struct buffer *buf,
                             struct imagealpha *res,
                             int image_only)
 {
   TIFF *tif;
   unsigned int i;
-  uint32 w, h, pixels, *raster,  *s;
+  uint32 w = 0, h = 0, x, y, pixels, *raster,  *s;
+  uint16 orientation = ORIENTATION_TOPLEFT, photometric = 0;
+  uint16 compression = 0;
+  int rotated, ok = 0, stop = 0;
+#ifdef TIFFTAG_WHITEPOINT
+  int set_white = 0;
+  float white[2];
+#endif
   tsize_t bytes_needed;
   rgb_group *di, *da=NULL;
   tif = TIFFClientOpen("memoryfile", "r", (thandle_t) buf,
@@ -493,6 +888,11 @@ void low_image_tiff_decode( struct buffer *buf,
    */
   (void)TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &w);
   (void)TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &h);
+
+  if (!w || !h) {
+    TIFFClose(tif);
+    Pike_error("Image.TIFF: The image is empty.\n");
+  }
 
   if (DO_UINT32_MUL_OVERFLOW(w, h, &pixels)
 	|| pixels > 0x7fffffff) {
@@ -526,61 +926,124 @@ void low_image_tiff_decode( struct buffer *buf,
                w, h);
   }
 
-  if(!TIFFReadRGBAImage(tif, w, h, raster, 0)) {
+  _TIFFmemset(raster, 0, bytes_needed);
+
+  TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &orientation);
+  if (orientation < ORIENTATION_TOPLEFT || orientation > ORIENTATION_LEFTBOT)
+    orientation = ORIENTATION_TOPLEFT;
+
+  if (!rgba_image_ok(tif))
+    ok = decode_samples(tif, w, h, raster);
+
+  if (!ok)
+  {
+#ifdef TIFFTAG_WHITEPOINT
+    /* White in L*a*b* is relative to the white point of the image. libtiff
+     * doesn't adapt it to the white point of the screen, which makes the
+     * image yellowish, unless they are the same.
+     */
+    if (TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &photometric) &&
+        photometric == PHOTOMETRIC_CIELAB)
+    {
+      float *old, d65[2] = { 0.3127f, 0.3290f };
+      if (TIFFGetField(tif, TIFFTAG_WHITEPOINT, &old))
+      {
+        white[0] = old[0];
+        white[1] = old[1];
+        set_white = 1;
+      }
+      else
+        set_white = 2;
+      TIFFSetField(tif, TIFFTAG_WHITEPOINT, d65);
+    }
+#endif
+#ifdef COMPRESSION_OJPEG
+    /* Normally the rest of a broken image is decoded, but libtiff can
+     * hang if it continues after an error in this format. */
+    if (TIFFGetField(tif, TIFFTAG_COMPRESSION, &compression) &&
+        compression == COMPRESSION_OJPEG)
+      stop = 1;
+#endif
+    /* Asking for the orientation of the image gives the pixels in the
+     * order they are stored. libtiff can only do part of the work for the
+     * rotated orientations.
+     */
+    ok = TIFFReadRGBAImageOriented(tif, w, h, raster, orientation, stop);
+#ifdef TIFFTAG_WHITEPOINT
+    if (set_white == 1)
+      TIFFSetField(tif, TIFFTAG_WHITEPOINT, white);
+    else if (set_white)
+      TIFFUnsetField(tif, TIFFTAG_WHITEPOINT);
+#endif
+  }
+
+  if (!ok) {
     TIFFClose (tif);
     _TIFFfree (raster);
     Pike_error("Failed to read TIFF data: %s\n", last_tiff_error);
   }
 
+  rotated = orientation >= ORIENTATION_LEFTTOP;
 
-  push_int(w);
-  push_int(h);
+  push_int(rotated ? h : w);
+  push_int(rotated ? w : h);
   res->img = clone_object(image_program, 2);
   if(!image_only)
   {
-    push_int(w);
-    push_int(h);
+    push_int(rotated ? h : w);
+    push_int(rotated ? w : h);
     res->alpha = clone_object(image_program, 2);
     da = ((struct image *)get_storage(res->alpha,image_program))->img;
   }
   di = ((struct image *)get_storage(res->img,image_program))->img;
 
-  for(i=0; i<h*w; i++)
-  {
-    uint32 p = *s;
-    di->r = (unsigned char)(p & 255);
-    di->g = (unsigned char)((p>>8) & 255);
-    (di++)->b = (unsigned char)((p>>16) & 255);
-    if(!image_only)
+  s = raster;
+  for (y = 0; y < h; y++)
+    for (x = 0; x < w; x++)
     {
-      da->r = da->g = da->b = (unsigned char)((p>>24) & 255);
-      da++;
+      uint32 p = *(s++);
+      size_t pos;
+      switch (orientation)
+      {
+      default:
+      case ORIENTATION_TOPLEFT:  pos = (size_t)y*w + x;               break;
+      case ORIENTATION_TOPRIGHT: pos = (size_t)y*w + (w-1-x);         break;
+      case ORIENTATION_BOTRIGHT: pos = (size_t)(h-1-y)*w + (w-1-x);   break;
+      case ORIENTATION_BOTLEFT:  pos = (size_t)(h-1-y)*w + x;         break;
+      case ORIENTATION_LEFTTOP:  pos = (size_t)x*h + y;               break;
+      case ORIENTATION_RIGHTTOP: pos = (size_t)x*h + (h-1-y);         break;
+      case ORIENTATION_RIGHTBOT: pos = (size_t)(w-1-x)*h + (h-1-y);   break;
+      case ORIENTATION_LEFTBOT:  pos = (size_t)(w-1-x)*h + y;         break;
+      }
+      di[pos].r = (unsigned char)(p & 255);
+      di[pos].g = (unsigned char)((p>>8) & 255);
+      di[pos].b = (unsigned char)((p>>16) & 255);
+      if(!image_only)
+        da[pos].r = da[pos].g = da[pos].b = (unsigned char)((p>>24) & 255);
     }
-    s++;
-  }
   _TIFFfree(raster);
-  if(!image_only)
-  {
-    apply( res->alpha, "mirrory", 0);
-    free_object(res->alpha);
-    res->alpha = sp[-1].u.object;
-    sp--;
-    dmalloc_touch_svalue(sp);
-  }
-  apply( res->img, "mirrory", 0);
-  free_object(res->img);
-  res->img = sp[-1].u.object;
-  sp--;
-  dmalloc_touch_svalue(sp);
   if(!image_only)
   {
     char *stmp;
     float xres, yres, ftmp, *ftmpp;
     uint16 tmp16, tmp16b, *tmp16p, *tmp16p2, *tmp16p3;
     int hasxres, hasyres;
-    if ((hasxres = TIFFGetField(tif, TIFFTAG_XRESOLUTION, &xres)))
+    hasxres = TIFFGetField(tif, TIFFTAG_XRESOLUTION, &xres);
+    hasyres = TIFFGetField(tif, TIFFTAG_YRESOLUTION, &yres);
+    if (rotated)
+    {
+      /* The resolution is stored for the image as it was before it was
+       * rotated. */
+      int has = hasxres;
+      hasxres = hasyres;
+      hasyres = has;
+      ftmp = hasyres ? xres : 0.0;
+      if (hasxres) xres = yres;
+      yres = ftmp;
+    }
+    if (hasxres)
       { push_static_text( "xres" );   push_float( xres ); }
-    if ((hasyres = TIFFGetField(tif, TIFFTAG_YRESOLUTION, &yres)))
+    if (hasyres)
       { push_static_text( "yres" );   push_float( yres ); }
     if (TIFFGetField(tif, TIFFTAG_RESOLUTIONUNIT, &tmp16))
       { push_static_text( "unit" );
@@ -737,17 +1200,12 @@ void low_image_tiff_decode( struct buffer *buf,
       f_aggregate(2);
     }
 
-    /* libtiff can't decode palette images with more than 8 bits. */
+    /* Larger palettes would use too much of the stack. */
     if (TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &tmp16) && tmp16 <= 8 &&
         TIFFGetField(tif, TIFFTAG_COLORMAP, &tmp16p, &tmp16p2, &tmp16p3))
     {
-      int l, n = 1<<tmp16, shift = 0;
-
-      /* The values should have 16 bits, but some old files only use 8.
-       * This is the same check as in libtiff. */
-      for (l = 0; l < n; l++)
-        if (tmp16p[l] > 255 || tmp16p2[l] > 255 || tmp16p3[l] > 255)
-          shift = 8;
+      int l, n = 1<<tmp16;
+      int shift = colormap_shift(tmp16p, tmp16p2, tmp16p3, n);
 
       push_static_text("colormap");
       for (l = 0; l < n; l++)
@@ -821,6 +1279,18 @@ static void image_tiff_decode( INT32 args )
  *! multiplied by alpha, as if the image was placed on a black
  *! background. Use @[_decode()] to get the alpha channel.
  *!
+ *! All values are converted to 8 bits per color. Floating point values
+ *! are expected to be between 0.0 and 1.0, unless the file contains the
+ *! lowest and highest value. Signed integers with more than 8 bits are
+ *! shown with the lowest possible value as black, and the highest as
+ *! white. Complex numbers are not supported.
+ *!
+ *! The image is flipped and rotated according to the orientation in the
+ *! file.
+ *!
+ *! If only a part of a broken file can be decoded, the contents of the
+ *! rest of the image are undefined.
+ *!
  *! @throws
  *!   Throws an error if the image can't be decoded.
  *!
@@ -830,8 +1300,8 @@ static void image_tiff_decode( INT32 args )
 
 /*! @decl mapping(string:mixed) _decode(string(8bit) data)
  *!
- *! Decodes the first image in a TIFF file, together with information
- *! about it. Only @expr{"image"@} and @expr{"alpha"@} are always present.
+ *! Decodes the first image in a TIFF file, in the same way as
+ *! @[decode()], together with information about it. Only @expr{"image"@} and @expr{"alpha"@} are always present.
  *!
  *! @returns
  *!   @mapping
@@ -860,7 +1330,7 @@ static void image_tiff_decode( INT32 args )
  *!         @value "unknown"
  *!       @endstring
  *!     @member Image.Colortable "colormap"
- *!       The palette, for images that have one.
+ *!       The palette, for images that have one with at most 256 colors.
  *!     @member array(string|int) "extra_samples"
  *!       The meaning of every channel in addition to the colors. Unknown
  *!       values are returned as integers.

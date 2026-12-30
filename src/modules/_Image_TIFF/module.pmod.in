@@ -11,8 +11,10 @@ private constant BYTE = 1;
 private constant ASCII = 2;
 private constant SHORT = 3;
 private constant LONG = 4;
+private constant LONG8 = 16;  // Only in BigTIFF.
 
-private constant type_sizes = ([ BYTE: 1, ASCII: 1, SHORT: 2, LONG: 4 ]);
+private constant type_sizes = ([ BYTE: 1, ASCII: 1, SHORT: 2, LONG: 4,
+                                 LONG8: 8 ]);
 
 private mapping photometric(int value) {
   mapping res = ([ "PhotometricInterpretation": value ]);
@@ -38,9 +40,9 @@ private string bits_per_sample(int|array(int) value) {
 private mapping(int:mapping(string:mixed)) tiff_tags = ([
   254: ([ "type": ({ LONG }),
           "prop": ({ "NewSubfileType" }) ]),
-  256: ([ "type": ({ SHORT, LONG }),
+  256: ([ "type": ({ SHORT, LONG, LONG8 }),
           "prop": ({ "ImageWidth", "xsize" }) ]),
-  257: ([ "type": ({ SHORT, LONG }),
+  257: ([ "type": ({ SHORT, LONG, LONG8 }),
           "prop": ({ "ImageLength", "ysize" }) ]),
   258: ([ "type": ({ SHORT }),
           "prop": ({ "BitsPerSample" }),
@@ -54,6 +56,8 @@ private mapping(int:mapping(string:mixed)) tiff_tags = ([
           "prop": ({ "Make" }) ]),
   272: ([ "type": ({ ASCII }),
           "prop": ({ "Model" }) ]),
+  274: ([ "type": ({ SHORT }),
+          "prop": ({ "Orientation" }) ]),
   277: ([ "type": ({ SHORT }),
           "prop": ({ "SamplesPerPixel" }) ]),
   296: ([ "type": ({ SHORT }),
@@ -70,15 +74,19 @@ private mapping(int:mapping(string:mixed)) tiff_tags = ([
 
 // Returns the value of a tag, or UNDEFINED if it isn't complete.
 //
-// entry is the last four bytes of the directory entry, which contain
-// either the value itself or its position in the file.
+// entry is the last part of the directory entry, which contains either the
+// value itself or its position in the file. It has four bytes, or eight in
+// BigTIFF files.
 private int|string|array(int) read_value(string data, string entry,
                                          int type, int count,
                                          int(0..1) little_endian) {
   int total = count * type_sizes[type];
-  if (total > 4) {
+  if (total > sizeof(data)) return UNDEFINED;
+  if (total > sizeof(entry)) {
     int pos;
-    sscanf(entry, little_endian ? "%-4c" : "%4c", pos);
+    sscanf(entry, "%" + (little_endian ? "-" : "") + sizeof(entry) + "c",
+           pos);
+    if (pos > sizeof(data)) return UNDEFINED;
     entry = data[pos..pos + total - 1];
   }
   else
@@ -100,21 +108,29 @@ private int|string|array(int) read_value(string data, string entry,
   return count == 1 ? values[0] : values;
 }
 
-private mapping extract_IFD(string data, int pos, int(0..1) little_endian) {
-  constant IFD_SIZE = 12;
-  string fmt = little_endian ? "%-2c%-2c%-4c%4s" : "%2c%2c%4c%4s";
+private mapping extract_IFD(string data, int pos, int(0..1) little_endian,
+                            int(0..1) big_tiff) {
+  int entry_size = big_tiff ? 20 : 12;
+  int count_size = big_tiff ? 8 : 2;
+  string fmt = big_tiff ? "%2c%2c%8c%8s" : "%2c%2c%4c%4s";
+  string count_fmt = "%" + count_size + "c";
   mapping res = ([]);
 
-  int entries;
-  if (sscanf(data[pos..pos + 1], little_endian ? "%-2c" : "%2c",
-             entries) != 1)
-    return res;
-  pos += 2;
+  if (little_endian) {
+    fmt = big_tiff ? "%-2c%-2c%-8c%8s" : "%-2c%-2c%-4c%4s";
+    count_fmt = "%-" + count_size + "c";
+  }
 
-  for (int i = 0; i < entries; i++, pos += IFD_SIZE) {
+  int entries;
+  if (pos > sizeof(data) ||
+      sscanf(data[pos..pos + count_size - 1], count_fmt, entries) != 1)
+    return res;
+  pos += count_size;
+
+  for (int i = 0; i < entries; i++, pos += entry_size) {
     int tag, type, count;
     string entry;
-    if (sscanf(data[pos..pos + IFD_SIZE - 1], fmt,
+    if (sscanf(data[pos..pos + entry_size - 1], fmt,
                tag, type, count, entry) != 4)
       break;
 
@@ -145,7 +161,7 @@ private mapping extract_IFD(string data, int pos, int(0..1) little_endian) {
 
 
 //! Reads information about the first image in a TIFF file, without
-//! decoding it.
+//! decoding it. BigTIFF files are also supported.
 //!
 //! This function is available even if Pike has been compiled without
 //! @tt{libtiff@}.
@@ -169,6 +185,12 @@ private mapping extract_IFD(string data, int pos, int(0..1) little_endian) {
 //!       Width and height of the image in pixels. @expr{"xsize"@} and
 //!       @expr{"ImageWidth"@} are the same, and so are
 //!       @expr{"ysize"@} and @expr{"ImageLength"@}.
+//!     @member int(1..8) "Orientation"
+//!       How the image should be flipped and rotated to be shown. The
+//!       decoding functions do that. The values are the same as in EXIF,
+//!       and 1 means that nothing should be done. The width and height
+//!       above are swapped compared to the decoded image if the value is
+//!       5 or higher.
 //!     @member int "PhotometricInterpretation"
 //!       How the colors are stored, as a number.
 //!     @member string "color_space"
@@ -244,10 +266,19 @@ public mapping(string:mixed)|zero decode_header(string(8bit) data) {
 
   // The magic number and the position of the first directory.
   if (sscanf(data[2..7], little_endian ? "%-2c%-4c" : "%2c%4c",
-             magic, pos) < 1 || magic != 42)
+             magic, pos) < 1)
+    return 0;
+  if (magic == 43) {
+    // BigTIFF, which has 64-bit positions.
+    int size;
+    if (sscanf(data[4..15], little_endian ? "%-2c%*2c%-8c" : "%2c%*2c%8c",
+               size, pos) != 3 || size != 8)
+      return 0;
+  }
+  else if (magic != 42)
     return 0;
 
   return ([ "type": "image/tiff",
             "byte_order": data[..1] ]) +
-    extract_IFD(data, pos, little_endian);
+    extract_IFD(data, pos, little_endian, magic == 43);
 }
