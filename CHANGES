@@ -290,6 +290,9 @@ o Protocols.HTTP.Server
   isn't only digits. A Content-Length over max_request_size is
   answered with 413 Request Entity Too Large.
 
+  response_and_finish() leaves out the data of 1xx, 204 and 304
+  responses, and in Shuffler mode of responses to HEAD too.
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't
