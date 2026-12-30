@@ -592,6 +592,44 @@ test_any_equal([[
 ]], ({ ({ "first", "second" }), 2, 3, 1 }))
 ]])
 
+dnl The final transfer coding decides how the body is framed, and a
+dnl Content-Length is ignored when there are transfer codings.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  string fake = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nPOISON";
+  string chunked = sprintf("%x\r\n%s\r\n0\r\n\r\n", sizeof(fake), fake);
+  string second = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n"
+    "Content-Length: 6\r\n\r\nsecond";
+  array res = ({});
+  foreach (({ "Transfer-Encoding: chunked \r\n",
+              "Transfer-Encoding: gzip, chunked\r\n",
+              "Transfer-Encoding: gzip\r\nTransfer-Encoding: Chunked\r\n",
+              "Transfer-Encoding: gzip\r\n" }), string te) {
+    object srv = HCT(lambda(Stdio.File f, object s) {
+        while (string req = s->read_request(f)) {
+          if (!has_prefix(req, "GET /1 ")) {
+            f->write(second);
+            continue;
+          }
+          f->write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n" + te +
+                   "Content-Length: 4\r\n\r\n" +
+                   (has_suffix(te, "gzip\r\n") ? fake : chunked));
+          if (has_suffix(te, "gzip\r\n")) break;
+        }
+      });
+    Protocols.HTTP.Query q = Protocols.HTTP.Query();
+    q = Protocols.HTTP.do_method("GET", srv->url("/1"), 0, 0, q);
+    string first = q->data();
+    q = Protocols.HTTP.do_method("GET", srv->url("/2"), 0, 0, q);
+    res += ({ ({ first == fake || first, q->data(), srv->connections }) });
+    q->close();
+    srv->stop();
+  }
+  return res;
+]], ({ ({ 1, "second", 1 }), ({ 1, "second", 1 }), ({ 1, "second", 1 }),
+       ({ 1, "second", 2 }) }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER
