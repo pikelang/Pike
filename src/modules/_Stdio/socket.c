@@ -497,6 +497,14 @@ static void bind_unix(INT32 args)
 
   get_all_args(NULL, args, "%n.%*", &path, &cb);
 
+  if (string_has_null(path)) {
+    /* Filenames with NUL are not supported. */
+    p->my_errno = ENOENT;
+    pop_n_elems(args);
+    push_int(0);
+    return;
+  }
+
   /* NOTE: Some operating systems (eg Linux 2.6) do not support
    *       paths longer than what fits into a plain struct sockaddr_un.
    */

@@ -2486,6 +2486,9 @@ o Stdio.File, Stdio.Port
   This defaults to OpenBSD. Use --enable-socket-wakeup-workaround or
   --disable-socket-wakeup-workaround to override it.
 
+  bind_unix() and connect_unix() now fail with ENOENT for a path with
+  a NUL, instead of using the part before it.
+
 o Stdio.Port
 
   Improved handling of accept callbacks that have been destructed or

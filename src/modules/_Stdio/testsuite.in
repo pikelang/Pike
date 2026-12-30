@@ -1923,4 +1923,29 @@ test_any([[
 ]], -1)
 ]])
 
+dnl A Unix socket path with a NUL is not cut at the NUL.
+cond([[ Stdio.Port()->bind_unix && Stdio.File()->connect_unix ]], [[
+  test_any_equal([[
+    string dir = "nul_socket_test_" + getpid();
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    Stdio.Port p = Stdio.Port();
+    int r1 = p->bind_unix(dir + "/a.sock\0/x");
+    int e1 = p->errno();
+    int ex = Stdio.exist(dir + "/a.sock");
+    p->close();
+    int r2 = p->bind_unix("\0nul_socket_test_" + getpid());
+    p->close();
+    Stdio.Port q = Stdio.Port();
+    q->bind_unix(dir + "/b.sock");
+    Stdio.File f = Stdio.File();
+    int r3 = f->connect_unix(dir + "/b.sock\0.x");
+    int e3 = f->errno();
+    f->close();
+    q->close();
+    Stdio.recursive_rm(dir);
+    return ({ r1, e1 == System.ENOENT, ex, r2, r3, e3 == System.ENOENT });
+  ]], ({ 0, 1, 0, 0, 0, 1 }))
+]])
+
 END_MARKER

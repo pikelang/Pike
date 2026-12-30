@@ -5943,6 +5943,14 @@ static void file_connect_unix( INT32 args )
       (Pike_sp[-args].u.string->size_shift) )
     Pike_error("Illegal argument. Expected string(8bit)\n");
 
+  if (string_has_null(Pike_sp[-args].u.string)) {
+    /* Filenames with NUL are not supported. */
+    ERRNO = errno = ENOENT;
+    pop_n_elems(args);
+    push_int(0);
+    return;
+  }
+
   /* NOTE: Some operating systems (eg Linux 2.6) do not support
    *       paths longer than what fits into a plain struct sockaddr_un.
    */
