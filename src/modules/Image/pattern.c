@@ -271,7 +271,7 @@ static void init_colorrange(rgb_group *cr,struct svalue *s,char *where)
 		       " of colorrange\n",where,i);
 
       if (*vp>1) *vp=1;
-      else if (*vp<0) *vp=0;
+      else if (!(*vp>=0)) *vp=0; /* also NaN */
       vp++;
 
       if (!image_color_svalue(s->u.array->item+i+1,&rgbt))
@@ -288,6 +288,14 @@ static void init_colorrange(rgb_group *cr,struct svalue *s,char *where)
    }
    *vp=v[0]+1+1.0/(COLORRANGE_LEVELS-1);
    lrgb=*rgbp=rgb[0]; /* back to original color */
+
+   /* The levels below the first value have the first color. */
+   for (i=0; i<(int)(v[0]*(COLORRANGE_LEVELS-1)); i++)
+   {
+      cr[i].r = (COLORTYPE)rgb[0].r;
+      cr[i].g = (COLORTYPE)rgb[0].g;
+      cr[i].b = (COLORTYPE)rgb[0].b;
+   }
 
    for (k=1,i=(int)(v[0]*(COLORRANGE_LEVELS-1));
 	k<=s->u.array->size/2; k++)
