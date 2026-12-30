@@ -563,6 +563,15 @@ o Parser.XML.DOM.DOMParser no longer reads external entities.
   entities are only read by a subclass that provides them. It used
   to open the system id as a file name relative to the document.
 
+o Protocols.DNS only decodes complete messages.
+
+  Protocols.DNS.protocol()->decode_res() and decode_entries() now throw
+  an error for a message that ends before the records its header
+  counts, a record whose data goes past the end of the message, A and
+  AAAA records of the wrong length and names longer than 255 octets.
+  A message with the TC (truncated) bit set keeps the complete records
+  before the end.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the
