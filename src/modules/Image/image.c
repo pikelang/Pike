@@ -1072,6 +1072,8 @@ void image_clone(INT32 args)
    SET_ONERROR(err, my_free_object, o);
    img=(struct image*)(o->storage);
    *img=*THIS;
+   /* Not THIS's buffer, which an error below would free. */
+   img->img=NULL;
 
    if (args)
    {
@@ -1086,6 +1088,9 @@ void image_clone(INT32 args)
 
    if (img->xsize<0) img->xsize=1;
    if (img->ysize<0) img->ysize=1;
+
+   if (image_too_big(img->xsize,img->ysize))
+      Pike_error("Image.Image->clone(): image too large (>2Gpixels)\n");
 
    img->img=xalloc(sizeof(rgb_group)*img->xsize*img->ysize+RGB_VEC_PAD);
    if (THIS->img)

@@ -1470,4 +1470,16 @@ test_eval_error(Image.Image(10,10)->scale(6553.7,6553.6))
 test_eq(Image.Image(10,10)->scale(20,30)->ysize(), 30)
 test_eq(Image.Image(10,10)->scale(2.5)->xsize(), 25)
 
+dnl clone() with a size of 2^32 pixels or more, and with bad colors.
+test_eval_error(Image.Image()->clone(1<<33, 1<<31))
+test_eval_error(Image.Image(10,10)->clone(65536, 65536))
+test_eq(Image.Image(10,10)->clone(20,30)->ysize(), 30)
+test_any([[
+  Image.Image a = Image.Image(64, 64, 1, 2, 3);
+  mixed bad = "x";
+  catch { a->clone(64, 64, bad, bad, bad); };
+  Image.Image b = Image.Image(64, 64, 200, 201, 202);
+  return equal(a->getpixel(5, 5), ({ 1, 2, 3 }));
+]], 1)
+
 END_MARKER
