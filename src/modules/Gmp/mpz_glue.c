@@ -677,6 +677,9 @@ static void mpzmod_create(INT32 args)
 
     if (TYPEOF(sp[1-args]) != T_INT)
       SIMPLE_ARG_TYPE_ERROR ("create", 2, "int");
+    /* Don't let a large base be truncated to a valid one. */
+    if ((sp[1-args].u.integer < -256) || (sp[1-args].u.integer > 256))
+      Pike_error("Invalid base.\n");
 
     if (sp[-args].u.string->flags & STRING_CLEAR_ON_EXIT) {
       THIS_OBJECT->flags |= OBJECT_CLEAR_ON_EXIT;
@@ -829,6 +832,8 @@ static void mpzmod_digits(INT32 args)
   {
     if (TYPEOF(sp[-args]) != T_INT)
       SIMPLE_ARG_TYPE_ERROR ("digits", 1, "int");
+    if ((sp[-args].u.integer < -256) || (sp[-args].u.integer > 256))
+      Pike_error("Invalid base.\n");
     base = sp[-args].u.integer;
   }
 
@@ -1101,9 +1106,10 @@ static void mpzmod_size(INT32 args)
   {
     if (TYPEOF(sp[-args]) != T_INT)
       SIMPLE_ARG_TYPE_ERROR ("size", 1, "int");
-    base = sp[-args].u.integer;
-    if ((base != 256) && (base != -256) && ((base < 2) || (base > 62)))
+    if ((sp[-args].u.integer != 256) && (sp[-args].u.integer != -256) &&
+        ((sp[-args].u.integer < 2) || (sp[-args].u.integer > 62)))
       SIMPLE_ARG_ERROR ("size", 1, "Invalid base.");
+    base = sp[-args].u.integer;
   }
   pop_n_elems(args);
 

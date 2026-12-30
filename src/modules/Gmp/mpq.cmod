@@ -538,6 +538,9 @@ float_fallback:
 	  case T_STRING:
 	    if (TYPEOF(*base) != T_INT)
 	      SIMPLE_ARG_TYPE_ERROR ("create", 2, "int");
+            /* Don't let a large base be truncated to a valid one. */
+            if ((base->u.integer < 0) || (base->u.integer > 256))
+              Pike_error("invalid base.\n");
 	    get_mpq_from_digits(THISMPQ, x->u.string, base->u.integer);
 	    break;
 

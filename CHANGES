@@ -2040,6 +2040,8 @@ o Gmp
   64-bit systems) now cause an error instead of a crash, e.g.
   1 << (1 << 62).
 
+  Bases that don't fit in a C int now cause an error.
+
 o Graphics.Graph
 
   Fix rendering of line-style legend plupps.
