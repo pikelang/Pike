@@ -1004,105 +1004,80 @@ INT32 *get_order(struct array *v, cmpfun fun)
   return current_order;
 }
 
-/* Returns CMPFUN_UNORDERED if no relation is established through lfun
- * calls, or -CMPFUN_UNORDERED if no order defining lfuns (i.e. `< or
- * `>) were found. */
-static int lfun_cmp (const struct svalue *a, const struct svalue *b)
+/* Calls the comparison lfun in o, an object or anything else, with
+ * arg. Returns -1 if there is no such lfun, otherwise whether the
+ * result was true. The program is looked up anew for every call,
+ * since an earlier call may have destructed the object.
+ */
+static int call_cmp_lfun(const struct svalue *o, const struct svalue *arg,
+                         int lfun)
 {
   struct program *p;
-  int default_res = -CMPFUN_UNORDERED, fun;
+  int fun, res;
 
-  if (TYPEOF(*a) == T_OBJECT && (p = a->u.object->prog)) {
-    if ((fun = FIND_LFUN(p->inherits[SUBTYPEOF(*a)].prog, LFUN_LT)) != -1) {
-      push_svalue(b);
-      apply_low(a->u.object,
-		fun + p->inherits[SUBTYPEOF(*a)].identifier_level, 1);
-      if(!UNSAFE_IS_ZERO(Pike_sp-1))
-      {
-	pop_stack();
-	return -1;
-      }
-      pop_stack();
-      default_res = CMPFUN_UNORDERED;
-    }
+  if (TYPEOF(*o) != T_OBJECT || !(p = o->u.object->prog)) return -1;
+  fun = FIND_LFUN(p->inherits[SUBTYPEOF(*o)].prog, lfun);
+  if (fun == -1) return -1;
+  push_svalue(arg);
+  apply_low(o->u.object, fun + p->inherits[SUBTYPEOF(*o)].identifier_level, 1);
+  res = !UNSAFE_IS_ZERO(Pike_sp-1);
+  pop_stack();
+  return res;
+}
 
-    if ((fun = FIND_LFUN(p->inherits[SUBTYPEOF(*a)].prog, LFUN_GT)) != -1) {
-      push_svalue(b);
-      apply_low(a->u.object,
-		fun + p->inherits[SUBTYPEOF(*a)].identifier_level, 1);
-      if(!UNSAFE_IS_ZERO(Pike_sp-1))
-      {
-	pop_stack();
-	return 1;
-      }
-      pop_stack();
-      default_res = CMPFUN_UNORDERED;
-    }
+/* Returns CMPFUN_UNORDERED if no relation is established through lfun
+ * calls, or -CMPFUN_UNORDERED if no order defining lfuns (i.e. `< or
+ * `>) were found.
+ *
+ * a and b usually point into an array that the lfuns may change, so
+ * they are copied, and references to them are kept on the stack for
+ * as long as the lfuns may run.
+ */
+static int lfun_cmp (const struct svalue *a_ptr, const struct svalue *b_ptr)
+{
+  struct svalue a = *a_ptr, b = *b_ptr;
+  int default_res = -CMPFUN_UNORDERED, res, r;
 
-    /* NB: It's not a good idea to use LFUN_EQ here if
-     *     there is neither LFUN_LT nor LFUN_GT, since
-     *     the sorting order may get confused, which
-     *     will cause merge_array_with_order() to fail.
-     */
-    if ((default_res == CMPFUN_UNORDERED) &&
-	(fun = FIND_LFUN(p->inherits[SUBTYPEOF(*a)].prog, LFUN_EQ)) != -1) {
-      push_svalue(b);
-      apply_low(a->u.object,
-		fun + p->inherits[SUBTYPEOF(*a)].identifier_level, 1);
-      if (!UNSAFE_IS_ZERO(Pike_sp-1)) {
-	pop_stack();
-	return 0;
-      }
-      pop_stack();
-    }
+  push_svalue(a_ptr);
+  push_svalue(b_ptr);
+
+  if ((r = call_cmp_lfun(&a, &b, LFUN_LT)) >= 0) {
+    if (r) { res = -1; goto done; }
+    default_res = CMPFUN_UNORDERED;
+  }
+  if ((r = call_cmp_lfun(&a, &b, LFUN_GT)) >= 0) {
+    if (r) { res = 1; goto done; }
+    default_res = CMPFUN_UNORDERED;
+  }
+  /* NB: It's not a good idea to use LFUN_EQ here if
+   *     there is neither LFUN_LT nor LFUN_GT, since
+   *     the sorting order may get confused, which
+   *     will cause merge_array_with_order() to fail.
+   */
+  if ((default_res == CMPFUN_UNORDERED) &&
+      (call_cmp_lfun(&a, &b, LFUN_EQ) > 0)) {
+    res = 0;
+    goto done;
   }
 
-  if(TYPEOF(*b) == T_OBJECT && (p = b->u.object->prog)) {
-    if ((fun = FIND_LFUN(p->inherits[SUBTYPEOF(*b)].prog, LFUN_LT)) != -1) {
-      push_svalue(a);
-      apply_low(b->u.object,
-		fun + p->inherits[SUBTYPEOF(*b)].identifier_level, 1);
-      if(!UNSAFE_IS_ZERO(Pike_sp-1))
-      {
-	pop_stack();
-	return 1;
-      }
-      pop_stack();
-      default_res = CMPFUN_UNORDERED;
-    }
-
-    if ((fun = FIND_LFUN(p->inherits[SUBTYPEOF(*b)].prog, LFUN_GT)) != -1) {
-      push_svalue(a);
-      apply_low(b->u.object,
-		fun + p->inherits[SUBTYPEOF(*b)].identifier_level, 1);
-      if(!UNSAFE_IS_ZERO(Pike_sp-1))
-      {
-	pop_stack();
-	return -1;
-      }
-      pop_stack();
-      default_res = CMPFUN_UNORDERED;
-    }
-
-    /* NB: It's not a good idea to use LFUN_EQ here if
-     *     there is neither LFUN_LT nor LFUN_GT, since
-     *     the sorting order may get confused, which
-     *     will cause merge_array_with_order() to fail.
-     */
-    if ((default_res == CMPFUN_UNORDERED) &&
-	(fun = FIND_LFUN(p->inherits[SUBTYPEOF(*b)].prog, LFUN_EQ)) != -1) {
-      push_svalue(a);
-      apply_low(b->u.object,
-		fun + p->inherits[SUBTYPEOF(*b)].identifier_level, 1);
-      if (!UNSAFE_IS_ZERO(Pike_sp-1)) {
-	pop_stack();
-	return 0;
-      }
-      pop_stack();
-    }
+  if ((r = call_cmp_lfun(&b, &a, LFUN_LT)) >= 0) {
+    if (r) { res = 1; goto done; }
+    default_res = CMPFUN_UNORDERED;
+  }
+  if ((r = call_cmp_lfun(&b, &a, LFUN_GT)) >= 0) {
+    if (r) { res = -1; goto done; }
+    default_res = CMPFUN_UNORDERED;
+  }
+  if ((default_res == CMPFUN_UNORDERED) &&
+      (call_cmp_lfun(&b, &a, LFUN_EQ) > 0)) {
+    res = 0;
+    goto done;
   }
 
-  return default_res;
+  res = default_res;
+ done:
+  pop_n_elems(2);
+  return res;
 }
 
 static int obj_or_func_cmp (const struct svalue *a, const struct svalue *b)
