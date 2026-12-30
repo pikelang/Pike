@@ -193,6 +193,7 @@ PIKECLASS AEAD
     CVAR pike_nettle_crypt_func crypt;
     CVAR void *ctx;
     CVAR int key_size;
+    CVAR int iv_set;
 
 #define GET_META()	(((struct Nettle_AEAD_struct *)parent_storage(1, Nettle_AEAD_program))->meta)
 
@@ -219,6 +220,7 @@ PIKECLASS AEAD
 
       THIS->crypt = meta->encrypt;
       THIS->key_size = key->len;
+      THIS->iv_set = 0;
 
       RETURN this_object();
     }
@@ -245,6 +247,7 @@ PIKECLASS AEAD
       meta->set_decrypt_key(THIS->ctx, key->len, (const uint8_t*)key->str);
       THIS->crypt = meta->decrypt;
       THIS->key_size = key->len;
+      THIS->iv_set = 0;
 
       RETURN this_object();
     }
@@ -300,6 +303,9 @@ PIKECLASS AEAD
 
       if (!THIS->ctx || !THIS->crypt || !meta)
 	Pike_error("CipherState not properly initialized.\n");
+
+      if (meta->iv_size && !THIS->iv_set)
+        Pike_error("The iv has not been set.\n");
 
       NO_WIDE_STRING(data);
 
@@ -382,6 +388,9 @@ PIKECLASS AEAD
      *!
      *! Set the iv/nonce (if supported) for the AEAD.
      *!
+     *! The key must be set first, and the iv must be set after
+     *! the key and before @[update()], @[crypt()] and @[digest()].
+     *!
      *! @returns
      *!   Returns @expr{this@} in order to simplify chaining
      *!   of function calls.
@@ -396,6 +405,9 @@ PIKECLASS AEAD
       if (!ctx || !meta)
 	Pike_error("State not properly initialized.\n");
 
+      if (!THIS->crypt)
+        Pike_error("The key must be set before the iv.\n");
+
       iv->flags |= STRING_CLEAR_ON_EXIT;
       NO_WIDE_STRING(iv);
 
@@ -407,6 +419,7 @@ PIKECLASS AEAD
       }
 
       meta->set_iv(ctx, iv->len, STR0(iv));
+      THIS->iv_set = 1;
 
       push_object(this_object());
     }
@@ -431,6 +444,9 @@ PIKECLASS AEAD
 
       if (!ctx || !meta)
 	Pike_error("State not properly initialized.\n");
+
+      if (meta->iv_size && !THIS->iv_set)
+        Pike_error("The iv has not been set.\n");
 
       NO_WIDE_STRING(data);
 
@@ -470,6 +486,9 @@ PIKECLASS AEAD
       if (!THIS->ctx || !meta)
 	Pike_error("State not properly initialized.\n");
 
+      if (meta->iv_size && !THIS->iv_set)
+        Pike_error("The iv has not been set.\n");
+
       if (!arg)
 	length = meta->digest_size;
       else
@@ -496,6 +515,7 @@ PIKECLASS AEAD
       THIS->ctx = NULL;
       THIS->crypt = NULL;
       THIS->key_size = 0;
+      THIS->iv_set = 0;
     }
 #endif
 
