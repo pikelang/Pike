@@ -127,6 +127,22 @@ int main()
       ([ "host": addr, "x-foo": "bar", "x-a": ({ "1", "2" }) ]), "" }) }));
   });
 
+  // The headers that Connection names are not forwarded either.
+  Case("Options", GET("/options", "Connection: close, X-Hop\r\n"
+                      "X-Hop: 1\r\nX-Keep: 2\r\n"
+                      "Connection: x-other\r\nX-Other: 3\r\n"), lambda(int status, array result) {
+    check("Options", ({ status, result }), ({ 200, ({ "GET /options HTTP/1.0",
+      ([ "host": addr, "x-keep": "2" ]), "" }) }));
+  });
+
+  // A Content-Length that Connection names is still forwarded, since
+  // the body needs it.
+  Case("Length option", "POST http://" + addr + "/cl HTTP/1.0\r\n"
+       "Connection: Content-Length\r\nContent-Length: 3\r\n\r\nfoo", lambda(int status, array result) {
+    check("Length option", ({ status, result }), ({ 200, ({ "POST /cl HTTP/1.0",
+      ([ "host": addr, "content-length": "3" ]), "foo" }) }));
+  });
+
   Case("Body", "POST http://" + addr + "/body HTTP/1.0\r\n"
        "Content-Length: 11\r\n\r\nfoo\r\n\r\nbar!", lambda(int status, array result) {
     check("Body", ({ status, result }), ({ 200, ({ "POST /body HTTP/1.0",

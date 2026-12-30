@@ -216,9 +216,10 @@ protected int flatten_headers()
         bad = 1;
   }
 
-  // Several Transfer-Encoding headers make one list of codings.
-  if( arrayp(request_headers["transfer-encoding"]) )
-    request_headers["transfer-encoding"] *= ", ";
+  // Join list-valued headers before flattening single-value headers.
+  foreach( ({ "transfer-encoding", "connection" }), string name )
+    if( arrayp(request_headers[name]) )
+      request_headers[name] *= ", ";
 
   foreach( singular_headers, string x )
     if( arrayp(request_headers[x]) )
