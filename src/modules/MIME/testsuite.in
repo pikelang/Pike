@@ -196,4 +196,27 @@ test_any([[
          nm == 2 && n <= 1000000000 && suffix == "";
 ]], 1)
 
+dnl A generated boundary that occurs in a part is not used. MIME is
+dnl compiled again here with a random() that gives the boundary in the
+dnl first part on its first call.
+test_any_equal([[
+  string path = (Program.defined(MIME.Message) / ":")[..<1] * ":";
+  int calls;
+  mapping consts = all_constants() + ([
+    "random": lambda(mixed x) { return calls++ ? 42 : 123456789; } ]);
+  object handler = class {
+      mapping c;
+      protected void create(mapping c) { this::c = c; }
+      mapping get_default_module() { return c; }
+    }(consts);
+  object m = compile_string(Stdio.read_file(path), path, handler)();
+  object msg = m->Message("x\r\n", ([ "content-type": "multipart/mixed" ]),
+                          ({ m->Message("--'ThIs-RaNdOm-StRiNg-/=_.123456789:\r\n"
+                                        "Content-Type: text/x-no\r\n\r\nno\r\n",
+                                        ([ "content-type": "text/plain" ])),
+                             m->Message("b", ([ "content-type": "text/plain" ])) }));
+  string s = (string)msg;
+  return ({ calls, sizeof(MIME.Message(s)->body_parts) });
+]], ({ 2, 2 }))
+
 END_MARKER

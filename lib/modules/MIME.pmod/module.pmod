@@ -1248,7 +1248,6 @@ class Message {
   protected string cast( string dest_type )
   {
     string data;
-    object body_part;
     
     if (dest_type != "string")
       return UNDEFINED;
@@ -1257,17 +1256,27 @@ class Message {
     
     if (body_parts) {
       
+      array(string) parts = map(body_parts, lambda(object part) {
+                                               return (string)part;
+                                             });
+
       if (!boundary) {
 	if (type != "multipart") {
 	  type = "multipart";
 	  subtype = "mixed";
 	}
-	setboundary( generate_boundary( ) );
+        // The boundary must not occur in the parts (RFC 2046 5.1.1).
+        string b;
+        do {
+          b = generate_boundary();
+        } while (has_value(data, "--" + b) ||
+                 sizeof(filter(parts, has_value, "--" + b)));
+        setboundary( b );
       }
       
       data += "\r\n";
-      foreach( body_parts, body_part )
-	data += "--"+boundary+"\r\n"+((string)body_part)+"\r\n";
+      foreach( parts, string part )
+        data += "--"+boundary+"\r\n"+part+"\r\n";
       data += "--"+boundary+"--\r\n";
     }
     
