@@ -1,15 +1,158 @@
 START_MARKER
 
-cond_resolv( Image.SVG.decode, [[
+cond_begin([[ master()->resolv("Image.SVG.decode") ]])
 
-  test_equal( Image.SVG.decode_header( #string "SRCDIR/pike.svg" ),
-  ([ "type" : "image/svg",
-     "xsize": 468,
-     "ysize": 203 ]) )
+test_equal( Image.SVG.decode_header( #string "SRCDIR/pike.svg" ),
+([ "type" : "image/svg",
+   "xsize": 468,
+   "ysize": 203 ]) )
 
-  test_equal( Image.SVG.decode( #string "SRCDIR/pike.svg" )->xsize(), 468 )
-  test_true( mappingp( Image.SVG._decode( #string "SRCDIR/pike.svg" ) ) )
-  test_true( objectp(Image.SVG.decode_layers( #string "SRCDIR/pike.svg" )[0]) )
+test_equal( Image.SVG.decode( #string "SRCDIR/pike.svg" )->xsize(), 468 )
+test_true( mappingp( Image.SVG._decode( #string "SRCDIR/pike.svg" ) ) )
+test_true( objectp(Image.SVG.decode_layers( #string "SRCDIR/pike.svg" )[0]) )
 
-]])
+test_any([[
+  // Makes an SVG file with the given attributes and contents. The default
+  // is a red 10x5 rectangle at (5, 5).
+  add_constant("svg", lambda(string attrs, string|void body) {
+    return "<svg xmlns='http://www.w3.org/2000/svg' " + attrs + ">" +
+      (body || "<rect x='5' y='5' width='10' height='5' fill='red'/>") +
+      "</svg>";
+  });
+  // Returns the size of the image, and the first and last position of the
+  // rectangle. Checks that nothing else is drawn.
+  add_constant("svg_box", lambda(string data, mapping|void options) {
+    mapping m = Image.SVG._decode(data, options);
+    mapping h = Image.SVG.decode_header(data, options);
+    array box = m->alpha->find_autocrop();
+    int w = box[2] - box[0] + 1, h2 = box[3] - box[1] + 1;
+    Image.Image red = Image.Image(m->xsize, m->ysize)->
+      paste(Image.Image(w, h2, 255, 0, 0), box[0], box[1]);
+    Image.Image white = Image.Image(m->xsize, m->ysize)->
+      paste(Image.Image(w, h2, 255, 255, 255), box[0], box[1]);
+    if (m->image != red || m->alpha != white) return "Wrong picture";
+    if (h->xsize != m->xsize || h->ysize != m->ysize ||
+        m->image->xsize() != m->xsize || m->image->ysize() != m->ysize)
+      return "Wrong size";
+    return ({ m->xsize, m->ysize, box });
+  });
+  return 0;
+]], 0)
+test_do( add_constant("svg_20", svg("width='20' height='20'")) )
+
+dnl Scaling
+test_equal( svg_box(svg_20), ({ 20, 20, ({ 5, 5, 14, 9 }) }) )
+test_equal( svg_box(svg_20, 0), ({ 20, 20, ({ 5, 5, 14, 9 }) }) )
+test_equal( svg_box(svg_20, ([ "scale": 2.0 ])),
+            ({ 40, 40, ({ 10, 10, 29, 19 }) }) )
+test_equal( svg_box(svg_20, ([ "scale": 3 ])),
+            ({ 60, 60, ({ 15, 15, 44, 29 }) }) )
+test_equal( svg_box(svg_20, ([ "xsize": 40 ])),
+            ({ 40, 40, ({ 10, 10, 29, 19 }) }) )
+test_equal( svg_box(svg_20, ([ "ysize": 40, "scale": 9.0 ])),
+            ({ 40, 40, ({ 10, 10, 29, 19 }) }) )
+test_equal( svg_box(svg_20, ([ "xsize": 60, "ysize": 40 ])),
+            ({ 60, 40, ({ 15, 10, 44, 19 }) }) )
+test_equal( svg_box(svg("width='40' height='20' viewBox='0 0 20 10'"),
+                    ([ "xsize": 80 ])),
+            ({ 80, 40, ({ 20, 20, 59, 39 }) }) )
+test_equal( Image.SVG.decode_header(#string "SRCDIR/pike.svg",
+                                    ([ "xsize": 1 ]))->ysize, 1 )
+
+dnl Invalid options
+test_eval_error( Image.SVG.decode(svg_20, ([ "xsize": 0 ])) )
+test_eval_error( Image.SVG.decode(svg_20, ([ "xsize": -5 ])) )
+test_eval_error( Image.SVG.decode(svg_20, ([ "ysize": 40.0 ])) )
+test_eval_error( Image.SVG.decode(svg_20, ([ "ysize": 40000 ])) )
+test_eval_error( Image.SVG.decode_header(svg_20, ([ "scale": 0 ])) )
+test_eval_error( Image.SVG.decode_header(svg_20, ([ "scale": -1.0 ])) )
+test_eval_error( Image.SVG.decode_header(svg_20, ([ "scale": "2" ])) )
+test_eval_error( Image.SVG.decode(svg_20, ([ "scale": 10000 ])) )
+
+dnl Files without a complete size
+test_equal( svg_box(svg("viewBox='0 0 30 20'")),
+            ({ 30, 20, ({ 5, 5, 14, 9 }) }) )
+test_equal( svg_box(svg("viewBox='0 0 30 20'"), ([ "ysize": 40 ])),
+            ({ 60, 40, ({ 10, 10, 29, 19 }) }) )
+test_equal( svg_box(svg("width='100%' height='100%' viewBox='0 0 30 20'")),
+            ({ 30, 20, ({ 5, 5, 14, 9 }) }) )
+test_equal( svg_box(svg("width='60' viewBox='0 0 30 20'")),
+            ({ 60, 40, ({ 10, 10, 29, 19 }) }) )
+test_equal( svg_box(svg("height='40' viewBox='0 0 30 20'")),
+            ({ 60, 40, ({ 10, 10, 29, 19 }) }) )
+dnl Before librsvg 2.46, the empty margins are left out here, and the sizes
+dnl are whole numbers.
+test_true( equal(svg_box(svg("")), ({ 15, 10, ({ 5, 5, 14, 9 }) })) ||
+           Image.SVG.decode_header(svg(""))->xsize == 10 )
+test_true( (< 20, 21 >)[Image.SVG.decode_header(
+             svg("width='20.7' height='1.4'"))->xsize] )
+test_equal( Image.SVG.decode_header(svg("width='1in' height='72pt'")),
+            ([ "type": "image/svg", "xsize": 90, "ysize": 90 ]) )
+test_eval_error( Image.SVG.decode(svg("width='0' height='0'")) )
+test_eval_error( Image.SVG.decode(svg("", "")) )
+
+dnl Colors and alpha
+test_any_equal([[
+  mapping m = Image.SVG._decode(svg("width='2' height='1'",
+    "<rect width='1' height='1' fill='#c86432' fill-opacity='0.5'/>"));
+  array c = m->image->getpixel(0, 0);
+  return ({ max(@map(({ c[0] - 200, c[1] - 100, c[2] - 50 }), abs)) < 2,
+            abs(m->alpha->getpixel(0, 0)[0] - 128) < 2,
+            m->image->getpixel(1, 0), m->alpha->getpixel(1, 0) });
+]], [[ ({ 1, 1, ({ 0, 0, 0 }), ({ 0, 0, 0 }) }) ]])
+
+dnl Character encodings. The id contains the characters, and the rectangle
+dnl is only drawn in the right place if both of them are read correctly.
+test_any_equal([[
+  string file(string encoding, string id) {
+    return "<?xml version='1.0' encoding='" + encoding + "'?>" + svg("width='20' height='20'",
+      "<style>#" + id + " { fill: red }</style>"
+      "<rect id='" + id + "' x='5' y='5' width='10' height='5'/>");
+  };
+  array expected = svg_box(svg_20);
+  string bom = "\xef\xbb\xbf";
+  return map(({
+    file("UTF-8", "\xe5\xe4"),                     // Decoded.
+    file("UTF-8", "\xe5\x1234"),
+    file("ISO-8859-1", "\xe5\x1234"),
+    string_to_utf8(file("UTF-8", "\xe5\x1234")),   // Not decoded.
+    bom + string_to_utf8(file("UTF-8", "\xe5\x1234")),
+    file("ISO-8859-1", "\xe5\xe4"),
+    "\xfe\xff" + string_to_unicode(file("UTF-16", "\xe5\x1234")),
+  }), lambda(string s) { return equal(svg_box(s), expected); });
+]], [[ ({ 1, 1, 1, 1, 1, 1, 1 }) ]])
+dnl The style above has to match the text exactly.
+test_any([[
+  string s = svg("width='20' height='20'", "<style>#\xe5 { fill: red }"
+    "</style><rect id='\xe4' width='10' height='5' fill='blue'/>");
+  return equal(Image.SVG.decode(s)->getpixel(5, 2), ({ 0, 0, 255 }));
+]], 1)
+
+dnl Broken data
+test_eval_error( Image.SVG.decode("") )
+test_eval_error( Image.SVG.decode("Hello world") )
+test_eval_error( Image.SVG.decode("<a/>") )
+test_eval_error( Image.SVG.decode(svg_20[..sizeof(svg_20) / 2]) )
+test_eval_error( Image.SVG.decode_header("\x1234") )
+test_true( has_prefix(describe_error(catch(Image.SVG.decode("Hello"))),
+                      "Failed to decode SVG: ") )
+
+dnl The other functions
+test_true( Image.SVG.decode(svg_20, ([ "scale": 2 ])) ==
+           Image.SVG._decode(svg_20, ([ "scale": 2 ]))->image )
+test_any_equal([[
+  array(Image.Layer) l = Image.SVG.decode_layers(svg_20, ([ "scale": 2 ]));
+  mapping m = Image.SVG._decode(svg_20, ([ "scale": 2 ]));
+  return ({ sizeof(l), l[0]->image() == m->image,
+            l[0]->alpha() == m->alpha });
+]], ({ 1, 1, 1 }))
+test_equal( Image._decode(svg_20)->format, "SVG" )
+test_equal( Image.SVG._decode(svg_20)->type, "image/svg" )
+
+test_do( add_constant("svg") )
+test_do( add_constant("svg_box") )
+test_do( add_constant("svg_20") )
+
+cond_end
+
 END_MARKER

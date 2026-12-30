@@ -15,7 +15,7 @@ if test x$with_svg = xyes ; then
 
   PIKE_PROG_PKG_CONFIG
 
-  if ${PKG_CONFIG} librsvg-2.0 2>/dev/null ; then
+  if ${PKG_CONFIG} 'librsvg-2.0 >= 2.14' 2>/dev/null ; then
     SVG_CFLAGS="`${PKG_CONFIG} librsvg-2.0 --cflags`"
     SVG_LIBS="`${PKG_CONFIG} librsvg-2.0 --libs`"
     SVG_VERSION="`${PKG_CONFIG} librsvg-2.0 --modversion`"

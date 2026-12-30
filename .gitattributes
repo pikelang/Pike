@@ -1000,7 +1000,6 @@ Makefile.rl -space_indent tab_indent
 /src/post_modules/_ADT/sequence.h mixed_indent
 /src/post_modules/_ADT/testsuite.in mixed_indent
 /src/post_modules/_Image_SVG/configure.in mixed_indent
-/src/post_modules/_Image_SVG/svg.c mixed_indent
 /src/post_modules/_Image_WebP/image_webp.cmod mixed_indent
 /src/post_modules/_Regexp_PCRE/module.pmod.in mixed_indent
 /src/post_modules/_Regexp_PCRE/pcre_glue.cmod mixed_indent
