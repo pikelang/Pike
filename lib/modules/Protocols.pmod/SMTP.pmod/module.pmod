@@ -1586,9 +1586,23 @@ class Server {
    {
      object fd = fdport->accept();
      if(!fd)
-       error("Can't accept connections from socket\n");
+     {
+       // Typically out of file descriptors. The pending connection
+       // keeps the port readable, so stop accepting for a second
+       // instead of failing again at once.
+       werror("SMTP.Server: Can't accept connections: %s\n",
+              strerror(fdport->errno()));
+       fdport->set_accept_callback(0);
+       call_out(resume_accept, 1);
+       return;
+     }
      Connection(fd, config);
      destruct(fd);
+   }
+
+   protected void resume_accept()
+   {
+     fdport->set_accept_callback(accept_callback);
    }
 
    //!	Create a receiving SMTP server. It implements @rfc{2821@},
@@ -1673,6 +1687,7 @@ class Server {
 
    protected void _destruct()
    {
+     remove_call_out(resume_accept);
      catch {
        fdport->close();
        destruct(fdport);
