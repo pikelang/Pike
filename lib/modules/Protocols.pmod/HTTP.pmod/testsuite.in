@@ -1041,4 +1041,18 @@ test_any_equal([[
 ]], ({ ({}), ({ "b=2", "c=3", "d=4", "e=5" }),
        ({ "b=2", "c=3", "d=4", "e=5", "f=6" }) }))
 
+dnl Max-Age sets the cookie's lifetime, before Expires.
+test_any_equal([[
+  Protocols.HTTP.Session sess = Protocols.HTTP.Session();
+  Standards.URI at = Standards.URI("http://h.example/");
+  foreach (({ "sid=abc", "sid=; Max-Age=0",
+              "new=1; Expires=Thu, 31 Dec 2099 23:59:59 GMT; Max-Age=0",
+              "old=1; Max-Age=100; Expires=Thu, 01 Jan 1970 00:00:01 GMT",
+              "neg=1; Max-Age=-5", "bad=1; Max-Age=1x", "nil=1; Max-Age=" }),
+           string c)
+    sess->set_http_cookie(c, at);
+  int expires = sess->cookie_lookup["h.example:80"]->old->expires - time();
+  return ({ sort(sess->get_cookies(at)), expires > 90 && expires <= 100 });
+]], ({ ({ "bad=1", "nil=1", "old=1" }), 1 }))
+
 END_MARKER
