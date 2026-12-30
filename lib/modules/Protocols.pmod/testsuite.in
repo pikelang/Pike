@@ -874,6 +874,49 @@ test_any_equal([[
 ]], ({ "ws /ws", "message 1 \"early\"", "message 1 \"early2\"",
        "message 1 \"late\"" }))
 
+dnl CR and LF in extra headers.
+test_any_equal([[
+  object w = WST();
+  array res = ({});
+  foreach (({ ([ "X-Test": "a\r\nInjected: yes" ]),
+              ([ "X-Test\nInjected: yes": "a" ]),
+              ([ "X-Test": "a" ]) }), mapping extra) {
+    w->accept_args = ({ 0, 0, extra });
+    w->on_request = lambda(object req) {
+      mixed err = catch { w->conn = req->websocket_accept(@w->accept_args); };
+      res += ({ err ? "error" : "accepted" });
+      if (err) req->response_and_finish(([ "error": 500 ]));
+    };
+    Stdio.File f = w->connect();
+    w->write(f, w->handshake + "\r\n");
+    string r = w->read(f, 5, lambda(string s) {
+                               return has_value(s, "\r\n\r\n");
+                             });
+    if (has_value(r, "Injected")) res += ({ "injected" });
+    f->close();
+    Stdio.Port raw = Stdio.Port(0, 0, "127.0.0.1");
+    object c = Protocols.WebSocket.Connection();
+    mixed err = catch {
+      c->connect(sprintf("ws://%s/", replace(raw->query_address(), " ", ":")),
+                 extra);
+    };
+    res += ({ err ? "error" : "connected" });
+    if (!err) {
+      Stdio.File s = raw->accept();
+      s->set_nonblocking();
+      r = w->read(s, 5, lambda(string s) {
+                          return has_value(s, "\r\n\r\n");
+                        });
+      if (has_value(r, "Injected")) res += ({ "injected" });
+      s->close();
+    }
+    destruct(c);
+    raw->close();
+  }
+  w->close();
+  return res;
+]], ({ "error", "error", "error", "error", "accepted", "connected" }))
+
 test_do(add_constant("WST"))
 
 test_any_equal([[

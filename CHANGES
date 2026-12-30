@@ -702,6 +702,12 @@ o Protocols.WebSocket verifies wss:// servers.
   unless the server's certificate is issued by a certificate authority
   in the system's trust store and is for the host name in the URL.
 
+o Protocols.WebSocket refuses CR, LF and NUL in extra headers.
+
+  Protocols.WebSocket.Connection()->connect() and
+  Protocols.WebSocket.Request()->websocket_accept() now throw an error
+  for extra headers, or a protocol, with any of these characters.
+
 o Regexp.PCRE
 
   Regexp.PCRE and the convenience functions in Regexp now use PCRE2

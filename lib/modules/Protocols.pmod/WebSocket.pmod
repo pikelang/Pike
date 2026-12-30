@@ -179,6 +179,16 @@ string encode_websocket_extensions(mapping(string:mapping) ext) {
   return res->get();
 }
 
+// Header names and values are sent as they are, so refuse those that
+// would end the header line.
+protected void check_headers(mapping(string:string) headers) {
+    foreach (headers; string name; string value)
+        foreach (({ name, value }), mixed s)
+            if (stringp(s) && (has_value(s, "\r") || has_value(s, "\n") ||
+                               has_value(s, "\0")))
+                error("Invalid character in header %O.\n", name);
+}
+
 //! Parses one WebSocket frame. Throws an error if there isn't enough data in the buffer.
 protected Frame low_parse(Connection con, Stdio.Buffer buf) {
     int opcode, len;
@@ -556,6 +566,7 @@ class Connection {
                 void|mapping(string:string) extra_headers,
                 void|array extensions) {
         if (stringp(endpoint)) endpoint = Standards.URI(endpoint);
+        if (extra_headers) check_headers(extra_headers);
         this_program::endpoint = endpoint;
         this_program::extra_headers = extra_headers = extra_headers || ([]);
 
@@ -1055,7 +1066,10 @@ class Request(function(array(string), Request:void) cb) {
             "Server" : agent,
 	]);
 
-        if (extra_headers) heads += extra_headers;
+        if (extra_headers) {
+            check_headers(extra_headers);
+            heads += extra_headers;
+        }
 
         array _extensions;
         mapping rext = ([]);
@@ -1075,7 +1089,10 @@ class Request(function(array(string), Request:void) cb) {
                 heads["Sec-WebSocket-Extensions"] = encode_websocket_extensions(rext);
         }
 
-	if (protocol) heads["Sec-Websocket-Protocol"] = protocol;
+        if (protocol) {
+            check_headers(([ "Sec-Websocket-Protocol": protocol ]));
+            heads["Sec-Websocket-Protocol"] = protocol;
+        }
 
 	return ({ heads, _extensions });
     }
