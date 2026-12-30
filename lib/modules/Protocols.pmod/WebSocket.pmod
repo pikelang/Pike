@@ -1373,11 +1373,23 @@ class _permessagedeflate {
             frame->rsv &= ~RSV1;
 
             if (!uncompress) uncompress = Gz.inflate(-options->decompressionWindowSize);
-            if (mixed err = catch(frame->data = uncompress->inflate(frame->data + "\0\0\377\377"))) {
-                con->fail(CLOSE_EXTENSION);
-                master()->handle_error(err);
-                return 0;
+            // Inflate in pieces, so that the size limit is checked as
+            // the message grows.
+            string data = frame->data + "\0\0\377\377";
+            String.Buffer res = String.Buffer();
+            for (int i = 0; i < sizeof(data); i += 1024) {
+                if (mixed err = catch(res->add(uncompress->inflate(data[i..i + 1023])))) {
+                    con->fail(CLOSE_EXTENSION);
+                    master()->handle_error(err);
+                    return 0;
+                }
+                if (sizeof(res) > con->max_message_size) {
+                    con->fail(CLOSE_OVERFLOW);
+                    WS_WERR(1, "Inflated message too large.\n");
+                    return 0;
+                }
             }
+            frame->data = res->get();
         }
 
         return frame;
