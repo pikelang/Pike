@@ -2004,6 +2004,11 @@ o Crypto & Nettle
   - Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
     validates its parameters, to avoid killing the process with SIGFPE.
 
+  - The Crypto.Hash.SCRAM client prepares the password with SASLprep
+    (RFC 4013) and UTF-8 instead of Standards.IDNA.to_ascii(), which
+    failed for passwords over 63 characters and changed non-ASCII
+    ones.
+
 o Bz2 and Gz
 
   Bz2 handles streams with more than 2 GiB of output without overflowing

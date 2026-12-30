@@ -1365,6 +1365,39 @@ class SCRAM
     return [string(7bit)]r;
   }
 
+  // SASLprep (RFC 4013) of a password, encoded as UTF-8. A password
+  // that SASLprep prohibits is used as it is.
+  private string(8bit) saslprep(string pass) {
+    // Non-ASCII spaces (RFC 3454 C.1.2) are mapped to space, and the
+    // characters "commonly mapped to nothing" (B.1) are removed.
+    string s = replace(pass, ([
+      "\xa0":" ", "\x1680":" ", "\x2000":" ", "\x2001":" ", "\x2002":" ",
+      "\x2003":" ", "\x2004":" ", "\x2005":" ", "\x2006":" ", "\x2007":" ",
+      "\x2008":" ", "\x2009":" ", "\x200a":" ", "\x200b":" ", "\x202f":" ",
+      "\x205f":" ", "\x3000":" ",
+      "\xad":"", "\x34f":"", "\x1806":"", "\x180b":"", "\x180c":"",
+      "\x180d":"", "\x200c":"", "\x200d":"", "\x2060":"", "\xfe00":"",
+      "\xfe01":"", "\xfe02":"", "\xfe03":"", "\xfe04":"", "\xfe05":"",
+      "\xfe06":"", "\xfe07":"", "\xfe08":"", "\xfe09":"", "\xfe0a":"",
+      "\xfe0b":"", "\xfe0c":"", "\xfe0d":"", "\xfe0e":"", "\xfe0f":"",
+      "\xfeff":"",
+    ]));
+    s = Unicode.normalize(s, "NFKC");
+    // Prohibited output (C.1.2, C.2.1, C.2.2, C.3 to C.9).
+    if (array_sscanf(s, "%*[^\0-\x1f\x7f-\xa0\x340\x341\x6dd\x70f\x180e"
+                     "\x1680\x2000-\x200f\x2028-\x202f\x205f-\x2063"
+                     "\x206a-\x206f\x2ff0-\x2ffb\x3000\xd800-\xf8ff"
+                     "\xfdd0-\xfdef\xfeff\xfff9-\xffff\x1d173-\x1d17a"
+                     "\x1fffe\x1ffff\x2fffe\x2ffff\x3fffe\x3ffff"
+                     "\x4fffe\x4ffff\x5fffe\x5ffff\x6fffe\x6ffff"
+                     "\x7fffe\x7ffff\x8fffe\x8ffff\x9fffe\x9ffff"
+                     "\xafffe\xaffff\xbfffe\xbffff\xcfffe\xcffff"
+                     "\xdfffe\xdffff\xe0001\xe0020-\xe007f"
+                     "\xefffe-\x10ffff]%n")[0] != sizeof(s))
+      s = pass;
+    return string_to_utf8(s);
+  }
+
   private string(7bit) clientproof(string(8bit) salted_password) {
     _HMAC.State hmacsaltedpw = HMAC(salted_password);
     salted_password = hmacsaltedpw("Client Key");
@@ -1460,7 +1493,7 @@ class SCRAM
   //!   @[client_3]
   string(7bit)|zero client_2(string(8bit) line, string pass) {
     constant format = "r=%s,s=%s,i=%d";
-    string(7bit) punypass = "";
+    string(8bit) punypass = "";
     string(7bit)|zero validated_r;
     string(7bit)|zero response;
     if (!catch([string(8bit)|zero r, string(8bit) salt, int iters] =
@@ -1471,10 +1504,7 @@ class SCRAM
       string(7bit) newline = sprintf("c=biws,r=%s", validated_r);
       first = sprintf("%s,r=%s,s=%s,i=%d,%s",
 		      first[3..], validated_r, salt, iters, newline);
-      if (pass != "")
-	punypass = [string(7bit)]Standards.IDNA.to_ascii(pass);
-      else
-	punypass = "";
+      punypass = saslprep(pass);
       salt = MIME.decode_base64([string(7bit)]salt);
       string(8bit) key = sprintf("%s,%s,%d", punypass, salt, iters);
       if (!(r = SCRAM_get_salted_password(key))) {
