@@ -1743,6 +1743,13 @@ o Debug.size_object()
 
 o Fixed multiple integer over- and underflow bugs.
 
+o Filesystem.Tar
+
+  extract() no longer writes outside the destination through symbolic
+  links. An entry whose path goes through a link that leads out of the
+  destination is now an error, and a link or a file with other hard
+  links in the place of a file entry is replaced instead of written to.
+
 o Gdbm
 
   Assigning values through db[key] now works. indices() and values() now
