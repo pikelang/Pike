@@ -3232,16 +3232,52 @@ void image_distancesq(INT32 args)
 #define ISF_LEFT 4
 #define ISF_RIGHT 8
 
-void isf_seek(int mode,int ydir,INT32 low_limit,INT32 x1,INT32 x2,INT32 y,
-	      rgb_group *src,rgb_group *dest,INT32 xsize,INT32 ysize,
-	      rgb_group rgb,int reclvl)
+/* The spans that isf_seek() is still to scan from. */
+struct isf_span
+{
+   int mode,ydir;
+   INT32 x1,x2,y;
+};
+
+struct isf_work
+{
+   struct isf_span *spans;
+   size_t n,size;
+};
+
+static void isf_free_work(struct isf_work *w)
+{
+   free(w->spans);
+}
+
+static void isf_push(struct isf_work *w,int mode,int ydir,
+                     INT32 x1,INT32 x2,INT32 y)
+{
+   struct isf_span *span;
+   if (w->n==w->size)
+   {
+      w->spans=xrealloc(w->spans,sizeof(struct isf_span)*w->size*2);
+      w->size*=2;
+   }
+   span=w->spans+w->n++;
+   span->mode=mode;
+   span->ydir=ydir;
+   span->x1=x1;
+   span->x2=x2;
+   span->y=y;
+}
+
+static void isf_seek(struct isf_work *w,
+                     int mode,int ydir,INT32 low_limit,INT32 x1,INT32 x2,
+                     INT32 y,rgb_group *src,rgb_group *dest,
+                     INT32 xsize,INT32 ysize,rgb_group rgb)
 {
    INT32 x,xr;
    INT32 j;
 
 #ifdef DEBUG_ISF
-   fprintf(stderr,"isf_seek reclvl=%d mode=%d, ydir=%d, low_limit=%d, x1=%d, x2=%d, y=%d, src=%lx, dest=%lx, xsize=%d, ysize=%d, rgb=%d,%d,%d\n",reclvl,
-	   mode,ydir,low_limit,x1,x2,y,src,dest,xsize,ysize,rgb.r,rgb.g,rgb.b);
+   fprintf(stderr,"isf_seek mode=%d, ydir=%d, low_limit=%d, x1=%d, x2=%d, y=%d, src=%lx, dest=%lx, xsize=%d, ysize=%d, rgb=%d,%d,%d\n",
+           mode,ydir,low_limit,x1,x2,y,src,dest,xsize,ysize,rgb.r,rgb.g,rgb.b);
 #endif
 
 #define MARK_DISTANCE(_dest,_value) \
@@ -3269,8 +3305,7 @@ fprintf(stderr," %d,%d,%d)\n",src[x+y*xsize].r,src[x+y*xsize].g,src[x+y*xsize].b
       }
       if (x1>x)
       {
-	 isf_seek(ISF_LEFT,-ydir,low_limit,
-		  x,x1-1,y,src,dest,xsize,ysize,rgb,reclvl+1);
+         isf_push(w,ISF_LEFT,-ydir,x,x1-1,y);
       }
       x1=x;
    }
@@ -3297,8 +3332,7 @@ fprintf(stderr," %d,%d,%d)\n",src[x+y*xsize].r,src[x+y*xsize].g,src[x+y*xsize].b
       }
       if (x2<x)
       {
-	 isf_seek(ISF_RIGHT,-ydir,low_limit,
-		  x2+1,x,y,src,dest,xsize,ysize,rgb,reclvl+1);
+         isf_push(w,ISF_RIGHT,-ydir,x2+1,x,y);
       }
       x2=x;
    }
@@ -3315,8 +3349,7 @@ fprintf(stderr," %d,%d,%d)\n",src[x+y*xsize].r,src[x+y*xsize].g,src[x+y*xsize].b
 	   (j=DISTANCE(rgb,src[x+y*xsize])) >low_limit)
       {
 	 if (xr<x)
-	    isf_seek(ISF_LEFT*(xr==x1),ydir,low_limit,
-		     xr,x-1,y,src,dest,xsize,ysize,rgb,reclvl+1);
+            isf_push(w,ISF_LEFT*(xr==x1),ydir,xr,x-1,y);
 	 while (++x<=x2)
 	    if ( (j=DISTANCE(rgb,src[x+y*xsize])) <=low_limit) break;
 	 xr=x;
@@ -3329,8 +3362,7 @@ fprintf(stderr," %d,%d,%d)\n",src[x+y*xsize].r,src[x+y*xsize].g,src[x+y*xsize].b
       x++;
    }
    if (x>xr)
-      isf_seek((ISF_LEFT*(xr==x1))|ISF_RIGHT,ydir,low_limit,
-	       xr,x-1,y,src,dest,xsize,ysize,rgb,reclvl+1);
+      isf_push(w,(ISF_LEFT*(xr==x1))|ISF_RIGHT,ydir,xr,x-1,y);
 }
 
 /*! @decl object select_from(int x,int y)
@@ -3411,12 +3443,30 @@ void image_select_from(INT32 args)
 
    if (x>=0 && x<img->xsize && y>=0 && y<img->ysize)
    {
-      isf_seek(ISF_LEFT|ISF_RIGHT,1,low_limit,x,x,y,
-	       THIS->img,img->img,img->xsize,img->ysize,
-               pixel(THIS,x,y),0);
-      isf_seek(ISF_LEFT|ISF_RIGHT,-1,low_limit,x,x,y,
-	       THIS->img,img->img,img->xsize,img->ysize,
-               pixel(THIS,x,y),0);
+      struct isf_work w;
+      ONERROR err, werr;
+      int ydir;
+
+      SET_ONERROR(err,do_free_object,o);
+      w.n=0;
+      w.size=64;
+      w.spans=xalloc(sizeof(struct isf_span)*w.size);
+      SET_ONERROR(werr,isf_free_work,&w);
+
+      for (ydir=1; ydir>=-1; ydir-=2)
+      {
+         isf_push(&w,ISF_LEFT|ISF_RIGHT,ydir,x,x,y);
+         while (w.n)
+         {
+            struct isf_span span=w.spans[--w.n];
+            isf_seek(&w,span.mode,span.ydir,low_limit,span.x1,span.x2,
+                     span.y,THIS->img,img->img,img->xsize,img->ysize,
+                     pixel(THIS,x,y));
+         }
+      }
+
+      CALL_AND_UNSET_ONERROR(werr);
+      UNSET_ONERROR(err);
 
       MARK_DISTANCE(pixel(img,x,y),0);
    }
