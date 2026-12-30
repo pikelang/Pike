@@ -99,6 +99,28 @@ test_true( Standards.PKCS.Signature )
 
 test_false( Standards.PKCS.Signature.decode_signed("0\0z") )
 
+cond_resolv(Nettle.ECC_Curve, [[
+dnl A PKCS#8 EC key whose two curves differ gives 0.
+test_any_equal([[
+  import Standards.ASN1.Types;
+  object k = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  Sequence inner = Sequence(({ Integer(1),
+                               OctetString(sprintf("%32c", k->get_private_key())),
+                               TaggedType0(Crypto.ECC.SECP_256R1->pkcs_named_curve_id()) }));
+  string pkcs8(object outer) {
+    return Sequence(({ Integer(0),
+                       Sequence(({ Standards.PKCS.Identifiers.ec_id,
+                                   outer->pkcs_named_curve_id() })),
+                       OctetString(inner->get_der()) }))->get_der();
+  };
+  return map(({ Crypto.ECC.SECP_256R1, Crypto.ECC.SECP_384R1 }),
+             lambda(object c) {
+               object key = Standards.PKCS.parse_private_key(pkcs8(c));
+               return key && key->get_curve()->name();
+             });
+]], ({ "SECP_256R1", 0 }))
+]])
+
 test_do( add_constant("PKCS") )
 
 END_MARKER
