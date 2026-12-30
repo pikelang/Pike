@@ -8852,6 +8852,40 @@ test_any([[
   return r->exitcode ? sprintf("exit %d", r->exitcode) : r->stdout;
 ]], "ok")
 
+// werror() converts to the charset of the locale. This is done without
+// loading Stdio, which takes most of the startup time of a small script,
+// except for charsets that need the Charset module.
+//
+// $1 is an environment variable, $2 is the expected output, and
+// $3 is 1 if Stdio is expected to be loaded.
+define(test_werror_charset, [[
+  test_any_equal([[
+    mapping env = getenv() - (< "CHARSET", "LC_ALL", "LC_CTYPE", "LANG" >);
+    env += mkmapping(({ ($1/"=")[0] }), ({ ($1/"=")[1..]*"=" }));
+    mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #{
+      werror("a%d\n", 1);
+      werror("b\n");
+      werror(({ "\345", "\n" }));
+      werror("%s\n", "\344");
+      catch { werror("\x20ac\n"); };
+      write("%d", sizeof(filter(indices(master()->programs), has_value,
+                                "/Stdio.pmod/")) > 0);
+      return 0;
+    #} }), ([ "env": env ]));
+    return ({ r->exitcode, r->stderr, r->stdout });
+  ]], [[ ({ 0, $2, "$3" }) ]])
+]])
+test_werror_charset("LC_ALL=C.UTF-8",
+                    "a1\nb\n\303\245\n\303\244\n\342\202\254\n", 0)
+test_werror_charset("LC_CTYPE=sv_SE.utf8",
+                    "a1\nb\n\303\245\n\303\244\n\342\202\254\n", 0)
+test_werror_charset("LANG=sv_SE.ISO-8859-1", "a1\nb\n\345\n\344\n", 0)
+test_werror_charset("LANG=C", "a1\nb\n\345\n\344\n", 0)
+test_werror_charset("LANG=sv_SE.ISO-8859-15",
+                    "a1\nb\n\345\n\344\n\244\n", 1)
+test_werror_charset("CHARSET=utf-16", "\0a\0""1\0\n\0b\0\n\0\345\0\n\0\344\0\n\40\254\0\n", 1)
+undefine([[test_werror_charset]])
+
 // multiset tests
 
 test_any([[multiset m=(<>);int e;

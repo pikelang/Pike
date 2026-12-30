@@ -4497,8 +4497,8 @@ void _main(array(string(0..255)) orig_argv)
       object compat_master = get_compat_master (compat_major, compat_minor);
     }
 
-    // Strap Stdio and Gmp.
-    main_resolv( "Stdio.FILE" );
+    // Strap Stdio (if needed by werror()) and Gmp.
+    if (!get_builtin_werror()) main_resolv( "Stdio.FILE" );
     main_resolv( "Gmp.bignum" );
 
     arguments_parsed = 1;
@@ -4652,7 +4652,7 @@ void _main(array(string(0..255)) orig_argv)
   } else {
     cur_compat_ver = Version (compat_major, compat_minor);
 
-    main_resolv( "Stdio.FILE" );
+    if (!get_builtin_werror()) main_resolv( "Stdio.FILE" );
     main_resolv( "Gmp.bignum" );
 
     arguments_parsed = 1;
@@ -7023,10 +7023,53 @@ object get_compat_master(int major, int minor)
   return this;
 }
 
+private int utf8_werror(string|array(string) what, mixed ... args)
+{
+  if (sizeof(args)) {
+    if (arrayp(what)) what *= "";
+    what = sprintf(what, @args);
+  }
+  if (arrayp(what))
+    what = map(what, string_to_utf8);
+  else
+    what = string_to_utf8(what);
+  return Files()->_stderr->write(what);
+}
+
+// Get a function that writes to stderr in the charset of the current
+// locale without use of any modules, or zero if Stdio.FILE is needed.
+//
+// Loading Stdio.FILE takes most of the startup time of a small script,
+// and is not possible while compiling a module that it depends on.
+//
+// NB: Keep the selection of charset in sync with
+//     Stdio.FILE()->set_charset().
+private function(string, mixed ...:int)|zero get_builtin_werror()
+{
+  string|zero charset = getenv("CHARSET");
+  if (!charset) {
+    string|zero locale =
+      getenv("LC_ALL") || getenv("LC_CTYPE") || getenv("LANG");
+    if (locale) sscanf(locale, "%*s.%s", charset);
+  }
+  switch (charset && lower_case(charset)) {
+  case 0:
+  case "ascii":
+  case "iso-8859-1":
+    return Files()->_stderr->write;
+  case "utf-8":
+  case "utf8":
+    return utf8_werror;
+  }
+  return 0;
+}
+
 private function(string, mixed ...:int) locale_werror_cache;
 protected void locale_werror(mixed ... args)
 {
   function(string, mixed ...:int) werror = locale_werror_cache;
+  if (!werror)
+    werror = locale_werror_cache = get_builtin_werror();
   if (!werror) {
     if (arguments_parsed && catch {
       locale_werror_cache = Files()->_stderr->write;
