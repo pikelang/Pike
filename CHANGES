@@ -43,6 +43,10 @@ o Charset
   that follows a lead byte but isn't a valid trail byte. The lead
   byte becomes U+FFFD and the ASCII character is kept.
 
+  The UTF-7.5 decoder now refuses invalid bytes, sequences with
+  invalid trail bytes and non-shortest forms. An invalid lead byte
+  used to turn the rest of the input into NUL characters.
+
 o Image.XPM
 
   The updated Pike module can again be loaded by older Pike 8.0
