@@ -32,6 +32,9 @@
 #endif
 
 #define RUNTIME_RESOLVE(X) master()->resolv(#X)
+
+// The longest chunk size line, with chunk extensions, that is accepted.
+#define MAX_CHUNK_LINE 65536
 /****** variables **************************************************/
 
 // open
@@ -692,7 +695,18 @@ void async_fetch_read(mixed dummy,string data)
    }
 }
 
-// Untimed fetches leave chunk decoding errors to data().
+// A chunked body that can't be read fails the request, if there is a
+// fail callback. Returns 1 if it did. Untimed fetches leave chunk
+// decoding errors to data().
+protected int(0..1) async_chunk_error()
+{
+  if (!request_fail)
+    return 0;
+  close_connection();
+  low_async_failed(System.EIO);
+  return 1;
+}
+
 void async_fetch_read_chunked(mixed dummy, string data) {
     TOUCH_TIMEOUT_WATCHDOG();
     int np = -1, f;
@@ -708,17 +722,25 @@ OUTER: while (sizeof(buf) > cpos) {
 		    if (np) cpos = f+np+4;
 		    else {
                         if (search(buf, "\r\n\r\n", f) >= 0) break;
+                        if (max_header_size &&
+                            sizeof(buf) - f > max_header_size) {
+                          if (async_chunk_error())
+                            return;
+                          break;
+                        }
 			return;
 		    }
 		    continue OUTER;
 		}
-                if (request_fail) {
-                    close_connection();
-                    low_async_failed(System.EIO);
-                    return;
-                }
+                if (async_chunk_error())
+                  return;
 		break;
 	    }
+            if (sizeof(buf) - cpos > MAX_CHUNK_LINE) {
+              if (async_chunk_error())
+                return;
+              break;
+            }
 	    return;
 	} while(0);
 	remove_async_timeout();
@@ -1223,11 +1245,20 @@ string data(int|void max_length)
 	 {
 	    if (len==0)
 	    {
+               int from = 0;
 	       for (;;)
 	       {
 		  int i;
-		  if ((i=search(rbuf,"\r\n\r\n"))==-1)
+                  if ((i=search(rbuf,"\r\n\r\n",from))==-1)
 		  {
+                     if (max_header_size && sizeof(rbuf) > max_header_size) {
+                        if (timeout_co)
+                          remove_call_out(timeout_co);
+                        errno = System.EIO;
+                        close_connection();
+                        return 0;
+                     }
+                     from = max(sizeof(rbuf) - 3, 0);
                      DBG ("<- data() read\n");
 		     s=con->read(8192,1);
                      TOUCH_TIMEOUT_WATCHDOG();
@@ -1289,6 +1320,14 @@ string data(int|void max_length)
 	 }
 	 else
 	 {
+            if (sizeof(rbuf) > MAX_CHUNK_LINE) {
+               // Not a chunk size line.
+               if (timeout_co)
+                 remove_call_out(timeout_co);
+               errno = System.EIO;
+               close_connection();
+               return 0;
+            }
             DBG ("<- data() read 3\n");
 	    s=con->read(8192,1);
             TOUCH_TIMEOUT_WATCHDOG();
