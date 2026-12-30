@@ -12,6 +12,13 @@
 //!   the user enough privileges to write to it. It will be care
 //!   of this driver to create the database tables itself.
 //!
+//! @note
+//!   Keys are compared exactly, and may be at most 255 bytes long. A
+//!   table made by older versions keeps its keys in a column that
+//!   ignores case and trailing spaces, where a key that differs from
+//!   a stored one only in that way can't be set until the stored one
+//!   is deleted.
+//!
 //! @thanks
 //!   Thanks to Francesco Chemolli <kinkie@@roxen.com> for the contribution.
 
@@ -20,8 +27,13 @@
 inherit Cache.Storage.Base;
 
 #define MAX_KEY_SIZE "255"
+// Matches the key exactly, also in tables made by older versions, where
+// cachekey is a varchar that ignores case and trailing spaces: the
+// first comparison can use the index, the second is exact.
+#define KEY_IS "cachekey=%s and cachekey=binary %s"
+
 #define CREATION_QUERY "create table cache ( \
-cachekey varchar(" MAX_KEY_SIZE ") not null primary key, \
+cachekey varbinary(" MAX_KEY_SIZE ") not null primary key, \
 atime timestamp, \
 ctime timestamp, \
 etime timestamp, \
@@ -118,7 +130,8 @@ void delete(string key, void|int(0..1) hard, void|multiset already_deleted) {
   if (have_dependants) {
     if (already_deleted && already_deleted[key]) // already deleted. Skip
       return;
-    mixed rv=db->query("select dependants from cache where cachekey=%s",key);
+    mixed rv=db->query("select dependants from cache where " KEY_IS,
+                       key, key);
     if (rv && sizeof(rv) && rv[0]->dependants) { // there are dependants
       dependants=decode_value(rv[0]->dependants);
     }
@@ -126,7 +139,7 @@ void delete(string key, void|int(0..1) hard, void|multiset already_deleted) {
   }
   
   if (already_deleted) already_deleted[key]=1;
-  db->query("delete from cache where cachekey=%s",key);
+  db->query("delete from cache where " KEY_IS, key, key);
   
   if (dependants) {
     foreach (indices(dependants),string dep) {
@@ -142,7 +155,9 @@ void set(string key, mixed value,
          void|multiset(string) dependants) {
   debug("setting value for key %s (e: %d, v: %f",key,expire_time,
         preciousness?preciousness:1.0);
-  db->query("delete from cache where cachekey=%s",key);
+  if (sizeof(string_to_utf8(key)) > (int)MAX_KEY_SIZE)
+    error("Cache key longer than " MAX_KEY_SIZE " bytes: %O.\n", key);
+  db->query("delete from cache where " KEY_IS, key, key);
   db->query("insert into cache "
             "(cachekey,atime,ctime,etime,cost,data, dependants) "
             "values(%s,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,%s,%s,%s,%s)",
@@ -164,12 +179,12 @@ int(0..0)|Cache.Data get(string key,void|int notouch) {
   catch (result=db->query("select unix_timestamp(atime) as atime,"
                           "unix_timestamp(ctime) as ctime,"
                           "unix_timestamp(etime) as etime,cost,data "
-                          "from cache where cachekey=%s", key));
+                          "from cache where " KEY_IS, key, key));
   if (!result || !sizeof(result))
     return 0;
   if (!notouch)
     catch(db->query("update cache set atime=CURRENT_TIMESTAMP "
-                    "where cachekey=%s", key));
+                    "where " KEY_IS, key, key));
   return Data(result[0]);
 }
 

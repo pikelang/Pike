@@ -130,6 +130,13 @@ o Calendar
   abbreviations in the timezone parser and generator. The generator
   preserves its output files if an input is missing or invalid.
 
+o Cache.Storage.MySQL
+
+  Keys are compared exactly: keys that differed only in case, accents
+  or trailing spaces shared one row. New tables keep the keys in a
+  varbinary column, and set() refuses keys over 255 bytes, which were
+  cut short.
+
 o Concurrent.Future
 
   delay() now preserves an explicitly assigned backend throughout its
