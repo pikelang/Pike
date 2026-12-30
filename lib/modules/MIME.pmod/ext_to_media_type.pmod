@@ -1708,11 +1708,20 @@ protected mapping ext2type = ([
 
 ]);
 
-//! @decl string ext_to_media_type(string extension)
+//! @decl string|zero ext_to_media_type(string extension)
 //! @belongs MIME
-//! Returns the MIME media type for the provided filename @tt{extension@}.
-//! Currently 469 file extensions are known to this method. Zero will
-//! be returned on unknown file extensions.
+//! Returns the MIME media type for the provided filename @[extension],
+//! e.g. @expr{"text/html"@} for @expr{"html"@}. More than 1200 file
+//! extensions are known to this method. Zero will be returned on unknown
+//! file extensions.
+//!
+//! The @[extension] should be given without the leading period. It is case
+//! sensitive, and all known extensions are in lower case.
+//!
+//! @note
+//!   All known extensions can be listed by casting @[ext_to_media_type]
+//!   to a mapping, which has the extensions as indices and the media types
+//!   as values.
 
 protected string `()(string ext) {
   return small_ext2type[ext] || ext2type[ext];

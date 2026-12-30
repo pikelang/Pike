@@ -88,7 +88,10 @@ unsigned char rfc822ctype[1<<CHAR_BIT];
 
 /*! @decl constant TOKENIZE_KEEP_ESCAPES
  *!
- *! Don't unquote backslash-sequences in quoted strings during tokenizing.
+ *! Treat backslashes in quoted strings as ordinary characters during
+ *! tokenizing, instead of as the start of an escape sequence. This also
+ *! means that @expr{\"@} ends the quoted string.
+ *!
  *! This is used for bug-compatibility with Microsoft...
  *!
  *! @seealso
@@ -416,25 +419,31 @@ static void decode_base32( INT32 args, const char *name, const SIGNED char *tab)
 
 /** Functions implementing Pike functions **/
 
-/*! @decl string decode_base64(string encoded_data)
+/*! @decl string(8bit) decode_base64(string(7bit) encoded_data)
  *!
  *! This function decodes data encoded using the @tt{base64@}
  *! transfer encoding.
  *!
+ *! Characters that aren't part of the encoding, e.g. linebreaks, are ignored.
+ *! The decoding stops at the first padding character (@expr{"="@}), if any.
+ *!
  *! @seealso
- *! @[MIME.encode_base64()], @[MIME.decode()]
+ *! @[MIME.encode_base64()], @[MIME.decode_base64url()], @[MIME.decode()]
  */
 static void f_decode_base64( INT32 args )
 {
   decode_base64(args, "decode_base64", base64rtab);
 }
 
-/*! @decl string decode_base64url(string encoded_data)
+/*! @decl string(8bit) decode_base64url(string(7bit) encoded_data)
  *!
  *! Decode strings according to @rfc{4648@} base64url encoding.
  *!
+ *! Characters that aren't part of the encoding, e.g. linebreaks, are ignored.
+ *! The decoding stops at the first padding character (@expr{"="@}), if any.
+ *!
  *! @seealso
- *! @[MIME.decode_base64]
+ *! @[MIME.encode_base64url()], @[MIME.decode_base64()]
  */
 static void f_decode_base64url( INT32 args )
 {
@@ -448,6 +457,8 @@ static void f_decode_base64url( INT32 args )
  *!
  *! This is an ad hoc encoding similar to @tt{base64@} that several
  *! password hashing algorithms use for entries in the password database.
+ *!
+ *! Characters that aren't part of the encoding are ignored.
  *!
  *! @note
  *!   This is NOT a MIME-compliant encoding, and MUST NOT
@@ -492,25 +503,36 @@ static void f_decode_crypt64( INT32 args )
   push_string(finish_string_builder(&s));
 }
 
-/*! @decl string decode_base32(string encoded_data)
+/*! @decl string(8bit) decode_base32(string(7bit) encoded_data)
  *!
- *! This function decodes data encoded using the @tt{base32@}
- *! transfer encoding.
+ *! Decode strings according to @rfc{4648@} base32 encoding. Both upper
+ *! and lower case letters are accepted.
+ *!
+ *! Characters that aren't part of the encoding, e.g. linebreaks, are ignored.
+ *! The decoding stops at the first padding character (@expr{"="@}), if any.
+ *!
+ *! @note
+ *!   This is not a MIME transfer encoding, and it is not supported
+ *!   by @[MIME.decode()].
  *!
  *! @seealso
- *! @[MIME.encode_base32()], @[MIME.decode()]
+ *! @[MIME.encode_base32()], @[MIME.decode_base32hex()]
  */
 static void f_decode_base32( INT32 args )
 {
   decode_base32(args, "decode_base32", base32rtab);
 }
 
-/*! @decl string decode_base32hex(string encoded_data)
+/*! @decl string(8bit) decode_base32hex(string(7bit) encoded_data)
  *!
- *! Decode strings according to @rfc{4648@} base32hex encoding.
+ *! Decode strings according to @rfc{4648@} base32hex encoding. Both upper
+ *! and lower case letters are accepted.
+ *!
+ *! Characters that aren't part of the encoding, e.g. linebreaks, are ignored.
+ *! The decoding stops at the first padding character (@expr{"="@}), if any.
  *!
  *! @seealso
- *! @[MIME.decode_base32]
+ *! @[MIME.encode_base32hex()], @[MIME.decode_base32()]
  */
 static void f_decode_base32hex( INT32 args )
 {
@@ -760,30 +782,39 @@ static void encode_base32( INT32 args, const char *name, const char *tab,
   }
 }
 
-/*! @decl string encode_base64(string data, void|int no_linebreaks, @
- *!                            void|int no_pad)
+/*! @decl string(7bit) encode_base64(string(8bit) data, @
+ *!                                  void|int no_linebreaks, @
+ *!                                  void|int no_pad)
  *!
  *! This function encodes data using the @tt{base64@} transfer encoding.
  *!
- *! If a nonzero value is passed as @[no_linebreaks], the result string
- *! will not contain any linebreaks.
+ *! The result is divided into lines of at most 76 characters, separated by
+ *! CRLF, unless a nonzero value is passed as @[no_linebreaks].
+ *!
+ *! If a nonzero value is passed as @[no_pad], the result is not padded
+ *! with @expr{"="@}.
  *!
  *! @seealso
- *! @[MIME.decode_base64()], @[MIME.encode()]
+ *! @[MIME.decode_base64()], @[MIME.encode_base64url()], @[MIME.encode()]
  */
 static void f_encode_base64( INT32 args )
 {
   encode_base64(args, "encode_base64", base64tab, 1);
 }
 
-/*! @decl string encode_base64url(string data, void|int no_linebreaks, @
- *!                               void|int no_pad)
+/*! @decl string(7bit) encode_base64url(string(8bit) data, @
+ *!                                     void|int no_linebreaks, @
+ *!                                     void|int no_pad)
  *!
- *! Encode strings according to @rfc{4648@} base64url encoding. No
- *! padding is performed and no_linebreaks defaults to true.
+ *! Encode strings according to @rfc{4648@} base64url encoding.
+ *!
+ *! The arguments are the same as for @[encode_base64()], but the result
+ *! has neither linebreaks nor padding if they are left out. Pass
+ *! @expr{0@} (zero) as @[no_linebreaks] to get linebreaks, and as
+ *! @[no_pad] to get padding.
  *!
  *! @seealso
- *! @[MIME.encode_base64]
+ *! @[MIME.decode_base64url()], @[MIME.encode_base64()]
  */
 static void f_encode_base64url( INT32 args )
 {
@@ -795,39 +826,51 @@ static void f_encode_base64url( INT32 args )
   encode_base64(args, "encode_base64url", base64urltab, 0);
 }
 
-/*! @decl string encode_base32(string data, void|int no_linebreaks, @
- *!                            void|int no_pad)
+/*! @decl string(7bit) encode_base32(string(8bit) data, @
+ *!                                  void|int no_linebreaks, @
+ *!                                  void|int no_pad)
  *!
  *! Encode strings according to @rfc{4648@} base32 encoding.
  *!
- *! If a nonzero value is passed as @[no_linebreaks], the result string
- *! will not contain any linebreaks.
+ *! The result is divided into lines of at most 64 characters, separated by
+ *! CRLF, unless a nonzero value is passed as @[no_linebreaks].
+ *!
+ *! If a nonzero value is passed as @[no_pad], the result is not padded
+ *! with @expr{"="@}.
+ *!
+ *! @note
+ *!   This is not a MIME transfer encoding, and it is not supported
+ *!   by @[MIME.encode()].
  *!
  *! @seealso
- *! @[MIME.decode_base32()], @[MIME.encode()]
+ *! @[MIME.decode_base32()], @[MIME.encode_base32hex()]
  */
 static void f_encode_base32( INT32 args )
 {
   encode_base32(args, "encode_base32", base32tab, 1);
 }
 
-/*! @decl string encode_base32hex(string data, void|int no_linebreaks, @
- *!                               void|int no_pad)
+/*! @decl string(7bit) encode_base32hex(string(8bit) data, @
+ *!                                     void|int no_linebreaks, @
+ *!                                     void|int no_pad)
  *!
  *! Encode strings according to @rfc{4648@} base32hex encoding.
  *!
- *! If a nonzero value is passed as @[no_linebreaks], the result string
- *! will not contain any linebreaks.
+ *! The result is divided into lines of at most 64 characters, separated by
+ *! CRLF, unless a nonzero value is passed as @[no_linebreaks].
+ *!
+ *! If a nonzero value is passed as @[no_pad], the result is not padded
+ *! with @expr{"="@}.
  *!
  *! @seealso
- *! @[MIME.encode_base32hex]
+ *! @[MIME.decode_base32hex()], @[MIME.encode_base32()]
  */
 static void f_encode_base32hex( INT32 args )
 {
   encode_base32(args, "encode_base32hex", base32hextab, 1);
 }
 
-/*! @decl string encode_crypt64(string(8bit) data)
+/*! @decl string(7bit) encode_crypt64(string(8bit) data)
  *!
  *! This function encodes data using the @tt{crypt64@} encoding.
  *!
@@ -883,10 +926,13 @@ static void f_encode_crypt64( INT32 args )
   push_string(end_shared_string(res));
 }
 
-/*! @decl string decode_qp(string encoded_data)
+/*! @decl string(8bit) decode_qp(string(8bit) encoded_data)
  *!
  *! This function decodes data encoded using the @tt{quoted-printable@}
  *! (a.k.a. quoted-unreadable) transfer encoding.
+ *!
+ *! A @expr{"="@} that is followed by neither a linebreak nor two
+ *! hexadecimal digits is removed.
  *!
  *! @seealso
  *! @[MIME.encode_qp()], @[MIME.decode()]
@@ -942,13 +988,16 @@ static void f_decode_qp( INT32 args )
   }
 }
 
-/*! @decl string encode_qp(string data, void|int no_linebreaks)
+/*! @decl string(7bit) encode_qp(string(8bit) data, @
+ *!                              void|int no_linebreaks)
  *!
  *! This function encodes data using the @tt{quoted-printable@}
  *! (a.k.a. quoted-unreadable) transfer encoding.
  *!
- *! If a nonzero value is passed as @[no_linebreaks], the result
- *! string will not contain any linebreaks.
+ *! All characters except the printable ASCII characters are encoded,
+ *! including space and linebreaks. The result is divided into lines of at
+ *! most 76 characters with soft linebreaks (@expr{"="@} followed by CRLF),
+ *! unless a nonzero value is passed as @[no_linebreaks].
  *!
  *! @note
  *! Please do not use this function.  QP is evil, and there's no
@@ -1009,10 +1058,17 @@ static void f_encode_qp( INT32 args )
 
 /* MIME.decode_uue() */
 
-/*! @decl string decode_uue(string encoded_data)
+/*! @decl string(8bit)|zero decode_uue(string(8bit) encoded_data)
  *!
  *! This function decodes data encoded using the @tt{x-uue@} transfer encoding.
  *! It can also be used to decode generic UUEncoded files.
+ *!
+ *! Everything before the @tt{begin@} line is skipped. If the data is
+ *! truncated, the lines that are complete are decoded.
+ *!
+ *! @returns
+ *!   Returns the decoded data, or @expr{0@} (zero) if there is no
+ *!   @tt{begin@} line.
  *!
  *! @seealso
  *! @[MIME.encode_uue()], @[MIME.decode()]
@@ -1151,13 +1207,14 @@ static void do_uue_encode(ptrdiff_t groups, unsigned char **srcp, char **destp,
 
 /* MIME.encode_uue() */
 
-/*! @decl string(7bit) encode_uue(string(8bit) encoded_data, @
+/*! @decl string(7bit) encode_uue(string(8bit) data, @
  *!                               void|string(7bit) filename)
  *!
  *! This function encodes data using the @tt{x-uue@} transfer encoding.
  *!
  *! The optional argument @[filename] specifies an advisory filename to include
- *! in the encoded data, for extraction purposes.
+ *! in the encoded data, for extraction purposes. The default is
+ *! @expr{"attachment"@}.
  *!
  *! This function can also be used to produce generic UUEncoded files.
  *!
@@ -1469,7 +1526,8 @@ static void low_tokenize( INT32 args, int mode )
   push_array( arr );
 }
 
-/*! @decl array(string|int) tokenize(string header, int|void flags)
+/*! @decl array(string(8bit)|int) tokenize(string(8bit) header, @
+ *!                                        int|void flags)
  *!
  *! A structured header field, as specified by @rfc{822@}, is constructed from
  *! a sequence of lexical elements.
@@ -1481,7 +1539,8 @@ static void low_tokenize( INT32 args, int mode )
  *!   An optional set of flags. Currently only one flag is defined:
  *!   @int
  *!     @value TOKENIZE_KEEP_ESCAPES
- *!       Keep backslash-escapes in quoted-strings.
+ *!       Keep backslash-escapes in quoted-strings. See
+ *!       @[TOKENIZE_KEEP_ESCAPES].
  *!   @endint
  *!
  *! The lexical elements parsed are:
@@ -1505,9 +1564,18 @@ static void low_tokenize( INT32 args, int mode )
  *! @expr{int@}s).
  *!
  *! Quoted-strings, domain-literals and atoms will be decoded and returned
- *! as strings.
+ *! as strings. An encoded word (@rfc{2047@}) is returned as a string without
+ *! being decoded.
  *!
  *! Comments are not returned in the array at all.
+ *!
+ *! If @[header] contains a NUL character, only the part before it is
+ *! tokenized. @[MIME.parse_headers()] uses NUL to separate the values of
+ *! headers that occur multiple times.
+ *!
+ *! @throws
+ *!   An error is thrown if there is a control character other than tab and
+ *!   NUL outside of quoted-strings, domain-literals and comments.
  *!
  *! @note
  *! As domain-literals are returned as strings, there is no way to tell the
@@ -1521,15 +1589,15 @@ static void low_tokenize( INT32 args, int mode )
  *!
  *! @seealso
  *!   @[MIME.quote()], @[tokenize_labled()],
- *!   @[MIME.decode_words_tokenized_remapped()].
+ *!   @[MIME.decode_words_tokenized_remapped()]
  */
 static void f_tokenize( INT32 args )
 {
   low_tokenize(args, 0);
 }
 
-/*! @decl array(array(string|int)) tokenize_labled(string header, @
- *!						   int|void flags)
+/*! @decl array(array(string(8bit)|int)) tokenize_labled(string(8bit) header, @
+ *!                                                      int|void flags)
  *!
  *! Similar to @[tokenize()], but labels the contents, by making
  *! arrays with two elements; the first a label, and the second
@@ -1543,25 +1611,27 @@ static void f_tokenize( INT32 args )
  *!   An optional set of flags. Currently only one flag is defined:
  *!   @int
  *!     @value TOKENIZE_KEEP_ESCAPES
- *!       Keep backslash-escapes in quoted-strings.
+ *!       Keep backslash-escapes in quoted-strings. See
+ *!       @[TOKENIZE_KEEP_ESCAPES].
  *!   @endint
  *!
  *! The following labels exist:
  *! @string
  *!   @value "encoded-word"
- *!     Word encoded according to =?...
+ *!     Word encoded according to @rfc{2047@}, i.e. @expr{"=?...?="@}. It
+ *!     is not decoded.
  *!   @value "special"
- *!     Special character.
+ *!     Special character, as an @expr{int@}.
  *!   @value "word"
- *!     Word.
+ *!     Atom or quoted-string.
  *!   @value "domain-literal"
- *!     Domain literal.
+ *!     Domain literal, including the brackets.
  *!   @value "comment"
- *!     Comment.
+ *!     Comment, without the outer parentheses.
  *! @endstring
  *!
  *! @seealso
- *!   @[MIME.quote()], @[tokenize()],
+ *!   @[MIME.quote_labled()], @[tokenize()],
  *!   @[MIME.decode_words_tokenized_labled_remapped()]
  */
 static void f_tokenize_labled( INT32 args )
@@ -1617,21 +1687,24 @@ static int check_encword( unsigned char *str, ptrdiff_t len )
 
 /* MIME.quote() */
 
-/*! @decl string quote(array(string|int) lexical_elements);
+/*! @decl string(8bit) quote(array(string(8bit)|int) lexical_elements)
  *!
  *! This function is the inverse of the @[MIME.tokenize] function.
  *!
  *! A header field value is constructed from a sequence of lexical elements.
  *! Characters (@expr{int@}s) are taken to be special-characters, whereas
  *! strings are encoded as atoms or quoted-strings, depending on whether
- *! they contain any special characters.
+ *! they contain any special characters, whitespace, control characters or
+ *! characters outside of ASCII. Encoded words (@rfc{2047@}) are added as
+ *! they are. A space is added between two adjacent strings.
  *!
  *! @note
  *!   There is no way to construct a domain-literal using this function.
  *!   Neither can it be used to produce comments.
  *!
  *! @seealso
- *!   @[MIME.tokenize()]
+ *!   @[MIME.tokenize()], @[MIME.quote_labled()],
+ *!   @[MIME.encode_words_quoted_remapped()]
  */
 static void f_quote( INT32 args )
 {
@@ -1713,12 +1786,19 @@ static void f_quote( INT32 args )
   push_string( finish_string_builder( &buf ) );
 }
 
-/*! @decl string quote_labled(array(array(string|int)) tokens)
+/*! @decl string(8bit) quote_labled(array(array(string(8bit)|int)) tokens)
  *!
- *! This function performs the reverse operation of @[tokenize_labled()].
+ *! This function performs the reverse operation of @[tokenize_labled()],
+ *! where the labels are described. Unlike @[quote()], it can be used to
+ *! produce comments and domain-literals.
+ *!
+ *! @throws
+ *!   An error is thrown if there is an unknown label, or if a
+ *!   domain-literal isn't surrounded by brackets.
  *!
  *! @seealso
- *!   @[MIME.quote()], @[MIME.tokenize_labled()]
+ *!   @[MIME.quote()], @[MIME.tokenize_labled()],
+ *!   @[MIME.encode_words_quoted_labled_remapped()]
  */
 static void f_quote_labled( INT32 args )
 {

@@ -12,6 +12,11 @@
 //! consist of two entities, the headers and the body.  In addition, the
 //! following properties are given to these two entities:
 //!
+//! @note
+//!   @rfc{1521@} and @rfc{1522@} have been replaced by @rfc{2045@},
+//!   @rfc{2046@}, @rfc{2047@} and @rfc{2049@}, and @rfc{822@} by
+//!   @rfc{5322@}.
+//!
 //! @dl
 //!  @item Headers
 //!  @ul
@@ -19,8 +24,9 @@
 //!     A MIME-Version header must be present to signal MIME compatibility
 //!   @item
 //!     A Content-Type header should be present to describe the nature of
-//!     the data in the message body.  Seven major types are defined, and an
-//!     extensive number of subtypes are available.  The header can also
+//!     the data in the message body.  @rfc{1521@} defines seven major types,
+//!     a few more have been added since, and an extensive number of
+//!     subtypes are available.  The header can also
 //!     contain attributes specific to the type and subtype.
 //!   @item
 //!     A Content-Transfer-Encoding may be present to notify that the data
@@ -163,17 +169,24 @@ protected class StringRange
 
 private string|zero boundary_prefix;
 
-//! Set a message boundary prefix. The @[MIME.generate_boundary()] will use this
+//! Set a message boundary prefix. @[MIME.generate_boundary()] will use this
 //! prefix when creating a boundary string.
 //!
 //! @throws
-//!  An error is thrown if @[boundary_prefix] doesn't adhere to @rfc{1521@}.
+//!  An error is thrown if @[boundary_prefix] is too long or contains a
+//!  character that isn't allowed.
 //!
 //! @seealso
 //!  @[MIME.generate_boundary()], @[MIME.get_boundary_prefix()]
 //!
 //! @param boundary_prefix
-//!  This must adhere to @rfc{1521@} and can not be longer than 56 characters.
+//!  The prefix can not be longer than 56 characters, and may only contain
+//!  the characters that @rfc{1521@} allows in a boundary, except space:
+//!  letters, digits and @expr{'()+_,-./:=?@}.
+//!
+//! @note
+//!  A prefix containing @expr{"=_"@} is recommended, as that sequence never
+//!  appears in @tt{base64@} or @tt{quoted-printable@} encoded data.
 void set_boundary_prefix(string(8bit) boundary_prefix)
 {
   // 5 upto 14 chars is randomly added to the boundary so the prefix must not
@@ -193,10 +206,11 @@ void set_boundary_prefix(string(8bit) boundary_prefix)
   this::boundary_prefix = boundary_prefix;
 }
 
-//! Returns the @tt{boundary_prefix@} set via @[set_boundary_prefix()].
+//! Returns the boundary prefix set via @[set_boundary_prefix()], or
+//! @expr{0@} (zero) if none has been set.
 //!
 //! @seealso
-//!  @[MIME.set_boundary_prefix()], @[MIME.Message.setboundary()]
+//!  @[MIME.set_boundary_prefix()], @[MIME.generate_boundary()]
 string(8bit) get_boundary_prefix()
 {
   return boundary_prefix;
@@ -207,14 +221,16 @@ string(8bit) get_boundary_prefix()
 //! using @[MIME.set_boundary_prefix()], the generated string will be prefixed
 //! with the boundary prefix.
 //!
-//! The generated string is guaranteed not to appear
-//! in @tt{base64@}, @tt{quoted-printable@}, or @tt{x-uue@} encoded data.
-//! It is also unlikely to appear in normal text.  This function is used by
-//! the cast method of the @tt{Message@} class if no boundary string is
-//! specified.
+//! Without a boundary prefix the generated string is guaranteed not to
+//! appear in @tt{base64@}, @tt{quoted-printable@}, or @tt{x-uue@} encoded
+//! data. It is also unlikely to appear in normal text.  With a boundary
+//! prefix, this depends on the prefix.
+//!
+//! This function is used when a @[Message] with several parts is cast to a
+//! string, if no boundary string is specified.
 //!
 //! @seealso
-//! @[MIME.set_boundary_prefix()]
+//! @[MIME.set_boundary_prefix()], @[MIME.Message.setboundary()]
 //!
 string generate_boundary( )
 {
@@ -238,10 +254,20 @@ string generate_boundary( )
 //!   @value "x-uuencode"
 //! @endstring
 //!
-//! The encoding string is not case sensitive.
+//! The encoding string is not case sensitive. If it is left out or
+//! @expr{0@} (zero), @expr{"binary"@} is used. The data is returned as is for
+//! @expr{"7bit"@}, @expr{"8bit"@} and @expr{"binary"@}.
+//!
+//! @returns
+//!   Returns the decoded data. For @expr{"x-uue"@} and @expr{"x-uuencode"@}
+//!   @expr{0@} (zero) is returned if there is no @tt{begin@} line in the data.
+//!
+//! @throws
+//!   An error is thrown if the encoding is unknown.
 //!
 //! @seealso
-//! @[MIME.encode()]
+//! @[MIME.encode()], @[MIME.decode_base64()], @[MIME.decode_qp()],
+//! @[MIME.decode_uue()]
 //!
 string|StringRange decode( string|StringRange data, void|string encoding )
 {
@@ -275,15 +301,24 @@ string|StringRange decode( string|StringRange data, void|string encoding )
 //!   @value "x-uuencode"
 //! @endstring
 //!
-//! The encoding string is not case sensitive.  For the @tt{x-uue@} encoding,
-//! an optional @[filename] string may be supplied.
+//! The encoding string is not case sensitive. If it is left out or
+//! @expr{0@} (zero), @expr{"binary"@} is used. The data is returned as is for
+//! @expr{"7bit"@}, @expr{"8bit"@} and @expr{"binary"@}, without any check that
+//! it is suitable for that encoding.
+//!
+//! For the @tt{x-uue@} encoding, an optional @[filename] string may be
+//! supplied. It is ignored for the other encodings.
 //!
 //! If a nonzero value is passed as @[no_linebreaks], the result string
 //! will not contain any linebreaks (@tt{base64@} and @tt{quoted-printable@}
 //! only).
 //!
+//! @throws
+//!   An error is thrown if the encoding is unknown.
+//!
 //! @seealso
-//! @[MIME.decode()]
+//! @[MIME.decode()], @[MIME.encode_base64()], @[MIME.encode_qp()],
+//! @[MIME.encode_uue()]
 //!
 string encode( string data, void|string encoding, void|string filename,
 	       void|int no_linebreaks )
@@ -308,8 +343,12 @@ string encode( string data, void|string encoding, void|string filename,
 //! Extracts the textual content and character set from an @i{encoded word@}
 //! as specified by @rfc{1522@}/@rfc{2047@}.  The result is an array where the
 //! first element is the raw text, and the second element the name of the
-//! character set. If the input string is not an encoded word, the result is
-//! still an array, but the char set element will be set to 0.
+//! character set in lower case. If the input string is not an encoded word,
+//! the result is still an array, but the char set element will be set to 0.
+//!
+//! @throws
+//!   An error is thrown if the encoding of the encoded word is neither
+//!   @expr{"b"@} nor @expr{"q"@}.
 //!
 //! @note
 //! Note that this function can only be applied to individual encoded words.
@@ -347,7 +386,16 @@ array(string) decode_word( string word )
 //! (or either @expr{"b"@} or @expr{"q"@} for short).
 //!
 //! If either the second element of the array (the char set name), or
-//! the encoding argument is 0, the raw text is returned as is.
+//! the encoding argument is 0, the raw text is returned as is. The same
+//! goes for a @[word] that is a string instead of an array.
+//!
+//! @throws
+//!   An error is thrown if the encoding is unknown.
+//!
+//! @note
+//!   The text is not converted to the given character set, and the result
+//!   is not split if it is longer than the 75 characters that @rfc{2047@}
+//!   allows.
 //!
 //! @seealso
 //! @[MIME.decode_word()]
@@ -400,7 +448,12 @@ protected array(string) reremap(string word, string|function(string:string) sele
 //! @[MIME.decode_word()] on them.  The result is an array where each element
 //! is a result from @[decode_word()].
 //!
+//! Whitespace between two encoded words is removed, and adjacent encoded
+//! words with the same character set are joined into one element. All other
+//! whitespace is kept in the elements for the text that isn't encoded.
+//!
 //! @seealso
+//! @[MIME.encode_words_text]
 //! @[MIME.decode_words_tokenized]
 //! @[MIME.decode_words_text_remapped]
 //!
@@ -443,7 +496,11 @@ array(array(string)) decode_words_text( string txt )
 //! text format, without @rfc{1522@} escapes, and with all characters in UNICODE
 //! encoding.
 //!
+//! @throws
+//!   An error is thrown if a character set is unknown.
+//!
 //! @seealso
+//! @[MIME.encode_words_text_remapped]
 //! @[MIME.decode_words_tokenized_remapped]
 //!
 string decode_words_text_remapped( string txt )
@@ -455,9 +512,14 @@ string decode_words_text_remapped( string txt )
 //! converts encoded words using @[MIME.decode_word()].  The result is
 //! an array where each element is either an @expr{int@} representing
 //! a special character, or an @expr{array@} as returned by
-//! @[decode_word()] representing an atom or a quoted string.
+//! @[decode_word()] representing an atom, a quoted string or a domain
+//! literal.
+//!
+//! @param flags
+//!   Flags for @[MIME.tokenize()].
 //!
 //! @seealso
+//! @[MIME.encode_words_quoted]
 //! @[MIME.decode_words_tokenized_labled]
 //! @[MIME.decode_words_tokenized_remapped]
 //! @[MIME.decode_words_text]
@@ -475,7 +537,11 @@ array(array(string)|int) decode_words_tokenized( string phrase, int|void flags )
 //! The result is thus identical to that of @[MIME.tokenize()], but
 //! without @rfc{1522@} escapes, and with all characters in UNICODE encoding.
 //!
+//! @param flags
+//!   Flags for @[MIME.tokenize()].
+//!
 //! @seealso
+//! @[MIME.encode_words_quoted_remapped]
 //! @[MIME.decode_words_tokenized_labled_remapped]
 //! @[MIME.decode_words_text_remapped]
 //!
@@ -508,7 +574,11 @@ array(string|int) decode_words_tokenized_remapped( string phrase,
 //!     @[MIME.decode_words_text()].
 //! @endstring
 //!
+//! @param flags
+//!   Flags for @[MIME.tokenize_labled()].
+//!
 //! @seealso
+//! @[MIME.encode_words_quoted_labled]
 //! @[MIME.decode_words_tokenized_labled_remapped]
 //!
 array(array(string|int|array(array(string))))
@@ -533,6 +603,14 @@ decode_words_tokenized_labled( string phrase, int|void flags )
 //! also remapped from their specified character encoding into UNICODE.
 //! The result is identical to that of @[MIME.tokenize_labled()], but
 //! without @rfc{1522@} escapes, and with all characters in UNICODE encoding.
+//! Encoded words get the label @expr{"word"@}.
+//!
+//! @param flags
+//!   Flags for @[MIME.tokenize_labled()].
+//!
+//! @seealso
+//! @[MIME.encode_words_quoted_labled_remapped]
+//! @[MIME.decode_words_tokenized_remapped]
 //!
 array(array(string|int))
 decode_words_tokenized_labled_remapped(string phrase, int|void flags)
@@ -552,6 +630,12 @@ decode_words_tokenized_labled_remapped(string phrase, int|void flags)
 
 //! Decodes the given string as a key-value parameter cascade
 //! according to e.g. @rfc{7239:4@}.
+//!
+//! @returns
+//!   Returns an array with one mapping for each comma-separated element that
+//!   isn't empty. Each mapping contains the semicolon-separated parameters of
+//!   the element, in their original order. The value is @expr{0@} (zero) for
+//!   a parameter without a @expr{"="@}.
 //!
 //! @note
 //! This function will decode all conforming inputs, but it will also
@@ -597,11 +681,17 @@ array(ADT.OrderedMapping(<string, string>)) decode_headerfield_params (string s)
 //! an array of strings or pairs of strings which will each be encoded
 //! by @[encode_word()], after which they are all pasted together.
 //!
+//! A space is added between an encoded word and the text next to it if there
+//! is no whitespace there. Nothing is added between two strings that aren't
+//! encoded.
+//!
 //! @param encoding
 //!   Either @expr{"base64"@} or @expr{"quoted-printable"@}
-//!  (or either @expr{"b"@} or @expr{"q"@} for short).
+//!   (or either @expr{"b"@} or @expr{"q"@} for short), or @expr{0@} (zero)
+//!   to not encode anything.
 //!
 //! @seealso
+//! @[MIME.decode_words_text]
 //! @[MIME.encode_words_text_remapped]
 //!
 string encode_words_text(array(string|array(string)) phrase, string encoding)
@@ -628,20 +718,28 @@ string encode_words_text(array(string|array(string)) phrase, string encoding)
 //! This is the reverse of @[MIME.decode_words_text_remapped()].  A
 //! single UNICODE string is provided, which is separated into
 //! fragments and transcoded to selected character sets by this
-//! function as needed.
+//! function as needed. Words that only contain ASCII characters are left
+//! as they are.
 //!
 //! @param encoding
 //!   Either @expr{"base64"@} or @expr{"quoted-printable"@}
-//!  (or either @expr{"b"@} or @expr{"q"@} for short).
+//!   (or either @expr{"b"@} or @expr{"q"@} for short), or @expr{0@} (zero)
+//!   to not encode anything.
 //! @param charset
 //!   Either the name of a character set to use, or a function returning
-//!   a character set to use given a text fragment as input.
+//!   a character set to use given a text fragment as input. The function
+//!   may return @expr{0@} (zero) to leave the fragment as it is.
 //! @param replacement
-//!   The @[replacement] argument to use when calling @[Charset.encoder]
+//!   The @[replacement] argument to use when calling @[Charset.encoder].
 //! @param repcb
-//!   The @[repcb] argument to use when calling @[Charset.encoder]
+//!   The @[repcb] argument to use when calling @[Charset.encoder].
+//!
+//! @throws
+//!   An error is thrown if a character can't be encoded in the selected
+//!   character set, and neither @[replacement] nor @[repcb] handles it.
 //!
 //! @seealso
+//! @[MIME.decode_words_text_remapped]
 //! @[MIME.encode_words_quoted_remapped]
 //!
 string encode_words_text_remapped(string text, string encoding,
@@ -673,14 +771,15 @@ string encode_words_text_remapped(string text, string encoding,
   return encode_words_text(out, encoding);
 }
 
-//! The inverse of @[decode_words_tokenized()], this functions accepts
+//! The inverse of @[decode_words_tokenized()], this function accepts
 //! an array like the argument to @[quote()], but instead of simple strings
 //! for atoms and quoted-strings, it will also accept pairs of strings to
 //! be passed to @[encode_word()].
 //!
 //! @param encoding
 //!   Either @expr{"base64"@} or @expr{"quoted-printable"@}
-//!  (or either @expr{"b"@} or @expr{"q"@} for short).
+//!   (or either @expr{"b"@} or @expr{"q"@} for short), or @expr{0@} (zero)
+//!   to not encode anything.
 //!
 //! @seealso
 //!   @[MIME.encode_words_quoted_remapped()]
@@ -694,10 +793,11 @@ string encode_words_quoted(array(array(string)|int) phrase, string encoding)
 				 }));
 }
 
-//! The inverse of @[decode_words_tokenized_remapped()], this functions
+//! The inverse of @[decode_words_tokenized_remapped()], this function
 //! accepts an array equivalent to the argument of @[quote()], but also
 //! performs on demand word encoding in the same way as
-//! @[encode_words_text_remapped()].
+//! @[encode_words_text_remapped()], where the @[encoding], @[charset],
+//! @[replacement] and @[repcb] arguments are described.
 //!
 //! @seealso
 //!   @[MIME.encode_words_text_remapped()]
@@ -716,16 +816,17 @@ string encode_words_quoted_remapped(array(string|int) phrase, string encoding,
 }
 
 //! The inverse of @[decode_words_tokenized_labled()], this functions accepts
-//! an array like the argument to @[quote_labled()], but "word" labled
+//! an array like the argument to @[quote_labled()], but "word" labeled
 //! elements can optionally contain an additional string element specifying
 //! a character set, in which case an encoded-word will be used.  Also, the
-//! format for "comment" labled elements is entirely different; instead of
+//! format for "comment" labeled elements is entirely different; instead of
 //! a single string, an array of strings or pairs like the first argument to
 //! @[encode_words_text()] is expected.
 //!
 //! @param encoding
 //!   Either @expr{"base64"@} or @expr{"quoted-printable"@}
-//!  (or either @expr{"b"@} or @expr{"q"@} for short).
+//!   (or either @expr{"b"@} or @expr{"q"@} for short), or @expr{0@} (zero)
+//!   to not encode anything.
 //!
 //! @seealso
 //!   @[MIME.encode_words_quoted()]
@@ -757,7 +858,12 @@ string encode_words_quoted_labled(array(array(string|int|array(string|array(stri
 //! The inverse of @[decode_words_tokenized_labled_remapped()], this function
 //! accepts an array equivalent to the argument of @[quote_labled()], but also
 //! performs on demand word encoding in the same way as
-//! @[encode_words_text_remapped()].
+//! @[encode_words_text_remapped()], where the @[encoding], @[charset],
+//! @[replacement] and @[repcb] arguments are described.
+//!
+//! @seealso
+//!   @[MIME.encode_words_quoted_labled()]
+//!   @[MIME.encode_words_quoted_remapped()]
 //!
 string encode_words_quoted_labled_remapped(array(array(string|int)) phrase,
 					   string encoding,
@@ -794,6 +900,11 @@ string encode_words_quoted_labled_remapped(array(array(string|int)) phrase,
 
 //! Encodes the given key-value parameters as a string
 //! according to e.g. @rfc{7239:4@}.
+//!
+//! @param params
+//!   One mapping for each comma-separated element of the result. A parameter
+//!   with the value @expr{0@} (zero) is written without a @expr{"="@}. Use
+//!   @[ADT.OrderedMapping] if the order of the parameters is important.
 //!
 //! @seealso
 //! @[decode_headerfield_params]
@@ -834,6 +945,10 @@ string encode_headerfield_params(array(mapping(string:string)|
 //!     @expr{"mixed"@}
 //! @endstring
 //!
+//! @returns
+//!   Returns @expr{0@} (zero) for all other types. The @[type] must be in
+//!   lower case.
+//!
 string|zero guess_subtype( string type )
 {
   switch (type) {
@@ -862,8 +977,14 @@ string|zero guess_subtype( string type )
 //! of a message, in which case an empty body will be returned.
 //!
 //! The result is returned in the form of an array containing two elements.
-//! The first element is a mapping containing the headers found.  The second
-//! element is a string containing the body.
+//! The first element is a mapping containing the headers found, with the
+//! header names in lower case.  The second element is a string containing
+//! the body.
+//!
+//! Headers that continue on several lines are joined into one line. Lines
+//! before the first empty line that aren't valid headers are ignored. If
+//! there is neither an empty line nor any valid header, the entire message
+//! is taken to be the body.
 //!
 //! Headers that occur multiple times will have their contents NUL separated,
 //! unless @[use_multiple] has been specified, in which case the contents will
@@ -932,7 +1053,9 @@ class Message {
   //! This mapping contains all the headers of the message.
   //!
   //! The key is the header name (in lower case) and the value is
-  //! the header value.
+  //! the header value. If a header occurs several times in a parsed message,
+  //! the values are separated by NUL characters. If an array of values was
+  //! given to @[create()], it is kept as an array.
   //!
   //! Although the mapping contains all headers, some particular headers get
   //! special treatment by the module and should @b{not@} be accessed through
@@ -962,6 +1085,8 @@ class Message {
   //! containing one Message object for each part of the message.
   //! If the message is not a multipart, this field is @expr{0@} (zero).
   //!
+  //! Any text before the first part is available in @[data].
+  //!
   //! @seealso
   //! @[type], @[boundary]
   //!
@@ -979,19 +1104,23 @@ class Message {
 
   //! One of the possible parameters of the @tt{Content-Type@} header is the
   //! charset attribute. It determines the character encoding used in bodies of
-  //! type @tt{text@}.
+  //! type @tt{text@}. The value from a parsed header is converted to lower
+  //! case.
   //!
-  //! If there is no @tt{Content-Type@} header, the value of this field
-  //! is @expr{"us-ascii"@}.
+  //! If there is no @tt{Content-Type@} header, or if it has no charset
+  //! attribute, the value of this field is @expr{"us-ascii"@}.
+  //!
+  //! @note
+  //! The body is not converted from this character set by the module.
   //!
   //! @seealso
-  //! @[type]
+  //! @[type], @[setcharset()]
   //!
   string charset;
 
   //! The @tt{Content-Type@} header contains a type, a subtype, and optionally
   //! some parameters. This field contains the type attribute extracted
-  //! from the header.
+  //! from the header, in lower case.
   //!
   //! If there is no @tt{Content-Type@} header, the value of this field
   //! is @expr{"text"@}.
@@ -1003,7 +1132,8 @@ class Message {
 
   //! The @tt{Content-Type@} header contains a type, a subtype, and optionally
   //! some parameters. This field contains the subtype attribute extracted
-  //! from the header.
+  //! from the header, in lower case. If the header only contains a type,
+  //! the result of @[guess_subtype()] is used.
   //!
   //! If there is no @tt{Content-Type@} header, the value of this field
   //! is @expr{"plain"@}.
@@ -1013,7 +1143,7 @@ class Message {
   //!
   string subtype;
 
-  //! The contents of the @tt{Content-Transfer-Encoding@} header.
+  //! The contents of the @tt{Content-Transfer-Encoding@} header, in lower case.
   //!
   //! If no @tt{Content-Transfer-Encoding@} header is given, this field
   //! is @expr{0@} (zero).
@@ -1028,7 +1158,7 @@ class Message {
   string transfer_encoding;
 
   //! A mapping containing all the additional parameters to the
-  //! @tt{Content-Type@} header.
+  //! @tt{Content-Type@} header. The parameter names are in lower case.
   //!
   //! Some of these parameters have fields of their own, which should
   //! be accessed instead of this mapping wherever applicable.
@@ -1040,18 +1170,22 @@ class Message {
 
   //! The first part of the @tt{Content-Disposition@} header, hinting on how
   //! this part of a multipart message should be presented in an interactive
-  //! application.
+  //! application. The value is in lower case, e.g. @expr{"inline"@} or
+  //! @expr{"attachment"@}.
   //!
-  //! If there is no @tt{Content-Disposition@} header, this field
-  //! is @expr{0@}.
+  //! If the message was created without a @tt{Content-Disposition@} header,
+  //! this field is @expr{0@} (zero).
+  //!
+  //! @seealso
+  //! @[disp_params], @[setdisp_param()]
   //!
   string disposition;
 
   //! A mapping containing all the additional parameters to the
-  //! @tt{Content-Disposition@} header.
+  //! @tt{Content-Disposition@} header. The parameter names are in lower case.
   //!
   //! @seealso
-  //! @[setdisp_param()], @[get_filename()]
+  //! @[disposition], @[setdisp_param()], @[get_filename()]
   //!
   mapping (string:string) disp_params;
 
@@ -1063,6 +1197,10 @@ class Message {
   //! @tt{Content-Disposition@} header, and failing that the @tt{name@}
   //! attribute of the @tt{Content-Type@} header. If neither attribute is set,
   //! the method returns 0.
+  //!
+  //! Encoded words in the filename are decoded with
+  //! @[decode_words_text_remapped()]. Parameters encoded according to
+  //! @rfc{2231@} (e.g. @tt{filename*@}) are not supported.
   //!
   //! @note
   //! An interactive application should always query the user for the actual
@@ -1086,7 +1224,7 @@ class Message {
   //! part will have number 1, the next number 2 etc.
   //!
   //! The third element of the array is either the total number of fragments
-  //! that the original message has been split into, or 0 of this information
+  //! that the original message has been split into, or 0 if this information
   //! is not available.
   //!
   //! If this method is called in a message that is not a part of a fragmented
@@ -1142,7 +1280,12 @@ class Message {
   //! This method returns the raw data of the message body entity.
   //!
   //! The @[type] and @[subtype] attributes indicate how this data should
-  //! be interpreted.
+  //! be interpreted. For a multipart message, this is only the text before
+  //! the first part. The parts are found in @[body_parts].
+  //!
+  //! @throws
+  //! An error is thrown if the data needs to be decoded, and the transfer
+  //! encoding is unknown.
   //!
   //! @seealso
   //! @[setdata()], @[setencoding()], @[data]
@@ -1160,7 +1303,8 @@ class Message {
   }
 
   //! This method returns the data of the message body entity, encoded
-  //! using the current transfer encoding.
+  //! using the current transfer encoding. The parts of a multipart message
+  //! are not included.
   //!
   //! You should never have to call this function.
   //!
@@ -1183,6 +1327,9 @@ class Message {
   //!
   //! See @[MIME.encode()] for a list of valid encodings.
   //!
+  //! @note
+  //! An unknown encoding is not detected until the data is encoded.
+  //!
   //! @seealso
   //! @[getencoded()], @[MIME.encode()]
   //!
@@ -1199,6 +1346,9 @@ class Message {
   //!
   //! Common parameters include @tt{charset@} for text messages, and
   //! @tt{boundary@} for multipart messages.
+  //!
+  //! The parameter name is converted to lower case. The @[charset] and
+  //! @[boundary] fields are updated when those parameters are set.
   //!
   //! @note
   //! It is not allowed to modify the @tt{Content-Type@} header directly,
@@ -1236,7 +1386,11 @@ class Message {
   //! Set or modify the named parameter of the @tt{Content-Disposition@}
   //! header.
   //!
-  //! A common parameters is e.g. @tt{filename@}.
+  //! A common parameter is e.g. @tt{filename@}.
+  //!
+  //! The parameter name is converted to lower case. If the message has no
+  //! @[disposition], the header is created with the disposition
+  //! @tt{attachment@}. The @[disposition] field is not changed.
   //!
   //! @note
   //! It is not allowed to modify the @tt{Content-Disposition@} header
@@ -1267,7 +1421,7 @@ class Message {
 
   //! Sets the @tt{charset@} parameter of the @tt{Content-Type@} header.
   //!
-  //! This is equivalent of calling @expr{setparam("charset", @[charset])@}.
+  //! This is equivalent to calling @expr{setparam("charset", @[charset])@}.
   //!
   //! @seealso
   //! @[setparam()]
@@ -1279,7 +1433,7 @@ class Message {
 
   //! Sets the @tt{boundary@} parameter of the @tt{Content-Type@} header.
   //!
-  //! This is equivalent of calling @expr{setparam("boundary", @[boundary])@}.
+  //! This is equivalent to calling @expr{setparam("boundary", @[boundary])@}.
   //!
   //! @seealso
   //! @[setparam()]
@@ -1295,7 +1449,11 @@ class Message {
   //! The body will be encoded using the current transfer encoding, and
   //! subparts of a multipart will be collected recursively. If the message
   //! is a multipart and no boundary string has been set, one will be
-  //! generated using @[generate_boundary()].
+  //! generated using @[generate_boundary()]. In that case a message that has
+  //! @[body_parts] but another type is changed to @tt{multipart/mixed@}.
+  //!
+  //! The @tt{Content-Length@} header is set to the size of the encoded body,
+  //! also in @[headers].
   //!
   //! @seealso
   //! @[create()]
@@ -1436,7 +1594,8 @@ class Message {
   //! @ul
   //!   @item
   //!     With zero arguments, you will get a dummy message with neither
-  //!     headers nor body. Not very useful.
+  //!     headers nor body. It needs to be given a body, e.g. with
+  //!     @[setdata()], before it can be used.
   //!   @item
   //!     With one argument, the argument is taken to be a byte stream
   //!     containing a message in encoded form. The constructor will analyze
@@ -1444,7 +1603,8 @@ class Message {
   //!   @item
   //!     With two or three arguments, the first argument is taken to be the
   //!     raw body data, and the second argument a desired set of headers.
-  //!     The keys of this mapping are not case-sensitive.  If the given
+  //!     The keys of this mapping are not case-sensitive, and the values can
+  //!     be arrays for headers that occur several times.  If the given
   //!     headers indicate that the message should be of type multipart,
   //!     an array of Message objects constituting the subparts should be
   //!     given as a third argument.
@@ -1454,13 +1614,20 @@ class Message {
   //!     that will do its best to guess what broken input data really meant. It
   //!     won't always guess right, but for applications like mail archives and
   //!     similar where you can't get away with throwing an error at the user,
-  //!     this comes in handy. Only use the @[guess] mode only for situations
+  //!     this comes in handy. Only use the @[guess] mode for situations
   //!     where you @i{need@} to process broken MIME messages silently; the
   //!     abuse of overly lax tools is what poisons standards.
   //! @endul
   //!
+  //! @throws
+  //!   Unless @[guess] is set, an error is thrown if a @tt{Content-Type@},
+  //!   @tt{Content-Disposition@} or @tt{Content-Transfer-Encoding@} header is
+  //!   invalid, or if a multipart body is not properly divided by the
+  //!   boundary string. Some errors, e.g. control characters in these headers,
+  //!   may be thrown also when @[guess] is set.
+  //!
   //! @seealso
-  //! @[cast()]
+  //! @[cast()], @[parse_headers()]
   protected void create(void | string|StringRange message,
 			void | mapping(string:string|array(string)) hdrs,
 			void | array(object) parts,
@@ -1655,7 +1822,10 @@ class Message {
 //! must exist at least once.
 //!
 //! Should the function succeed in reconstructing the original message, a
-//! new @[MIME.Message] object will be returned.
+//! new @[MIME.Message] object will be returned. Its headers are taken from
+//! the first part, except for @tt{Subject@}, @tt{Message-ID@},
+//! @tt{Encrypted@}, @tt{MIME-Version@} and the @tt{Content-@} headers,
+//! which are taken from the reassembled message.
 //!
 //! If the function fails to reconstruct an original message, an integer
 //! indicating the reason for the failure will be returned:
@@ -1668,8 +1838,8 @@ class Message {
 //!     If more fragments are needed to reconstruct the entire message, the
 //!     number of additional messages needed is returned.
 //!   @value -1
-//!     If more fragments are needed, but the function can't determine
-//!     exactly how many.
+//!     If the function can't determine how many fragments there should be,
+//!     or if there are fragments with a higher number than that.
 //! @endint
 //!
 //! @note
