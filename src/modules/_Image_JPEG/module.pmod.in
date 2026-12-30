@@ -49,13 +49,26 @@ protected Image.Image exif_flip_jpeg(Image.Image img, mapping exif)
     return img;
 }
 
-//! Decodes the image as @[_decode] would and then proceeds to decode
-//! any EXIF information in the image. If it contain any Orientation
-//! information the image will be flipped/rotated according to it. The
-//! EXIF data will be returned as a mapping under the key
-//! @expr{"exif"@}. If an error is encountered during the processing
-//! of EXIF information, the backtrace will be returned under the key
-//! @expr{"error"@}.
+//! Decodes a JPEG image like @[_decode()], and rotates and flips it
+//! according to the orientation in its EXIF data.
+//!
+//! @param options
+//!   The same options as for @[decode()].
+//!
+//! @returns
+//!   The same mapping as from @[_decode()], and also:
+//!   @mapping
+//!     @member mapping "exif"
+//!       The EXIF data, from @[Standards.EXIF.get_properties()]. If it
+//!       couldn't be read, the error is stored in it as
+//!       @expr{"error"@}.
+//!   @endmapping
+//!   If width and height change places, so do the densities, and
+//!   @expr{"xsize"@} and @expr{"ysize"@} are the size of the resulting
+//!   image.
+//!
+//! @seealso
+//!   @[_decode()], @[Image.exif_decode()], @[Image.Dims.exif_get()]
 mapping exif_decode(string data, mapping options = ([]))
 {
     mapping m = ::_decode(data, options);
@@ -80,6 +93,8 @@ mapping exif_decode(string data, mapping options = ([]))
           int tmp = m->x_density;
           m->x_density = m->y_density;
           m->y_density = tmp;
+          if (m->xdpi)
+            [m->xdpi, m->ydpi] = ({ m->ydpi, m->xdpi });
         }
       };
     if(err)

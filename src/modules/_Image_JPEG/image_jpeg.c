@@ -107,12 +107,15 @@ static struct pike_string *param_marker;
 static struct pike_string *param_comment;
 static struct pike_string *param_transform;
 
+/* The value in the middle of the luminance table for each quality. */
 static const int reverse_quality[101]=
 {
    3400,3400,1700,1133,850,680,566,486,425,377,340,309,283,261,243,
    226,212,200,188,179,170,162,154,148,141,136,131,126,121,117,113,109,
    106,103,100,97,94,92,89,87,85,82,81,79,77,75,73,72,71,69,68,67,65,64,
-   63,61,60,58,57,56,54,53,52,50,49,48,46,45
+   63,61,60,58,57,56,54,53,52,50,49,48,46,45,
+   44,42,41,39,38,37,35,34,33,31,30,29,27,26,24,23,22,20,19,18,
+   16,15,14,12,11,10,8,7,5,4,3,1,1
 };
 
 #ifdef HAVE_JPEGLIB_H
@@ -122,27 +125,25 @@ static const int reverse_quality[101]=
 
 /*! @module JPEG
  *!
- *! @note
- *!	This module uses @tt{libjpeg@}, a software from
- *!	Independent JPEG Group.
- */
-
-/*! @endmodule
- */
-
-/*! @endmodule
- */
-
-/*! @module ____Image_JPEG
+ *! Encodes and decodes JPEG images, with @tt{libjpeg@} from the
+ *! Independent JPEG Group or a compatible library.
  *!
- *!   Low-level interface to @tt{libjpeg@}.
+ *! JPEG is a lossy format made for photographs. The images have no
+ *! transparency.
  *!
- *! @note
- *!   You typically do not want to access this module directly,
- *!   but instead via @[Image.JPEG].
+ *! @[encode()] and @[decode()] convert between @[Image.Image] objects
+ *! and JPEG data. @[_decode()] and @[decode_header()] also give
+ *! information about the image, and @[exif_decode()] rotates it
+ *! according to its EXIF data. @[encode()] can also change JPEG data,
+ *! e.g. rotate the image, without decoding it.
+ *!
+ *! @example
+ *!   Image.Image img = Image.JPEG.decode(Stdio.read_file("in.jpg"));
+ *!   Stdio.write_file("out.jpg",
+ *!                    Image.JPEG.encode(img, ([ "quality": 90 ])));
  *!
  *! @seealso
- *!   @[Image.JPEG]
+ *!   @[Image], @[Image.Image], @[Image.Dims]
  */
 
 static void my_output_message(struct jpeg_common_struct *UNUSED(cinfo))
@@ -174,7 +175,7 @@ struct my_decompress_struct
       INT32 id;
       INT32 len;
       unsigned char data[1];
-   } *first_marker;
+   } *first_marker, *last_marker;
 };
 
 /* jpeg_getc is from jpeg-6b/djpeg.c */
@@ -228,8 +229,13 @@ static boolean my_jpeg_marker_parser(j_decompress_ptr cinfo)
    mm=xalloc(sizeof(struct my_marker)+length);
    mm->id=cinfo->unread_marker;
    mm->len=length;
-   mm->next=mds->first_marker;
-   mds->first_marker=mm;
+   mm->next=NULL;
+   /* last_marker is only valid when there is a first_marker. */
+   if (mds->first_marker)
+      mds->last_marker->next=mm;
+   else
+      mds->first_marker=mm;
+   mds->last_marker=mm;
 
    d = (char *)mm->data;
    while (length--) *(d++)=(char)jpeg_getc(cinfo);
@@ -605,10 +611,12 @@ static int marker_exists_in_args(INT32 args, int which)
        md=v->u.mapping->data;
        NEW_MAPPING_LOOP(md)
        {
-	 if (TYPEOF(k->ind) == T_INT && TYPEOF(k->val) == T_STRING
-	     && k->ind.u.integer==which && !k->val.u.string->size_shift) {
-	   return 1;
-	 }
+         if (TYPEOF(k->ind) == T_INT && k->ind.u.integer==which
+             && (TYPEOF(k->val) == T_ARRAY
+                 || (TYPEOF(k->val) == T_STRING
+                     && !k->val.u.string->size_shift))) {
+           return 1;
+         }
        }
      }
    }
@@ -621,7 +629,10 @@ static void my_copy_jpeg_markers(INT32 args,
 {
     while (mds->first_marker) {
 	struct my_marker *mm=mds->first_marker;
-	if (args < 2 || !marker_exists_in_args(args, mm->id)) {
+        /* libjpeg may have written an Adobe marker of its own. */
+        int skip = cinfo->write_Adobe_marker && mm->id == JPEG_APP0+14 &&
+          mm->len >= 5 && !memcmp(mm->data, "Adobe", 5);
+        if (!skip && (args < 2 || !marker_exists_in_args(args, mm->id))) {
 	  jpeg_write_marker(cinfo, mm->id,
 			    mm->data,
 			    mm->len);
@@ -738,87 +749,116 @@ static void set_coding_options(struct svalue *map,
       jpeg_simple_progression(cinfo);
 }
 
-/*! @decl string encode(object image)
- *! @decl string encode(string|object image, mapping options)
- *! Encodes an @[image] object with JPEG compression. The image
- *! may also be a string containing a raw JPEG image. In the
- *! The @[options] argument may be a mapping containing zero or more
- *! encoding options:
+/*! @decl string(8bit) encode(Image.Image image, mapping|void options)
+ *! @decl string(8bit) encode(string(8bit) jpeg, mapping|void options)
  *!
+ *! Encodes an image as JPEG, or makes changes to JPEG data.
  *!
+ *! @param image
+ *!   The image to encode.
  *!
+ *! @param jpeg
+ *!   JPEG data to change. The image isn't decoded and encoded again, so
+ *!   no quality is lost. Comments and markers are kept, unless
+ *!   @[options] replaces them. This throws an error if Pike was built
+ *!   without support for it, in which case @[FLIP_H] and the other
+ *!   transform constants are missing as well.
+ *!
+ *! @param options
+ *!   Options that aren't known, and most values of the wrong type, are
+ *!   ignored. These options can be used both with an image and with
+ *!   JPEG data:
  *! @mapping
- *!   @member int(0..100) "quality"
- *!     Set quality of result. Default is 75.
  *!   @member int(0..1) "optimize"
- *!     Optimize Huffman table. Default is on (1) for
- *!     images smaller than 50kpixels.
+ *!     Optimize the Huffman tables, which gives a smaller file but takes
+ *!     more time. Defaults to @expr{1@} for images with less than 50000
+ *!     pixels, otherwise @expr{0@}. For JPEG data it's always
+ *!     @expr{0@} by default.
  *!   @member int(0..1) "progressive"
- *!     Make a progressive JPEG. Default is off (0).
+ *!     Make a progressive JPEG, which can be shown in increasing quality
+ *!     while it's loaded. Defaults to @expr{0@}, also for JPEG data that
+ *!     is progressive.
  *!   @member int(0..1) "grayscale"
- *!     Make a grayscale JPEG instead of color (YCbCr).
- *!   @member int(1..100) "smooth"
- *!     Smooth input. Value is strength.
- *!   @member int "method"
- *!     DCT method to use. Any of
- *!     @[IFAST], @[ISLOW], @[FLOAT], @[DEFAULT] or @[FASTEST].
- *!     @[DEFAULT] and @[FASTEST] is from the jpeg library,
- *!     probably @[ISLOW] and @[IFAST] respectively.
- *!   @member int(0..2) "density_unit"
- *!     The unit used for x_density and y_density.
- *!     @int
- *!       @value 0
- *!         No unit
- *!       @value 1
- *!         dpi
- *!       @value 2
- *!         dpcm
- *!     @endint
+ *!     Make a grayscale image. Defaults to @expr{0@}.
+ *!   @member int "density"
+ *!     The density of the image, both horizontally and vertically. The
+ *!     unit is pixels per inch, unless @expr{"density_unit"@} is given.
  *!   @member int "x_density"
  *!   @member int "y_density"
- *!     Density of image.
- *!   @member string "comment"
- *!     Comment to be written in the JPEG file. Must not be a wide string.
- *!   @member int(0..1) "baseline"
- *!     Force baseline output. Useful for quality<25.
- *!     Default is off for quality<25.
- *!   @member mapping(int:array(array(int))) "quant_tables"
- *!     Tune quantisation tables manually.
- *!   @member mapping(int:string(8bit)|array(string(8bit))) "marker"
- *!     Application and comment markers;
- *!     the integer should be one of @[Marker.COM], @[Marker.APP0],
- *!     @[Marker.APP1], ..., @[Marker.APP15]. The string is up to the application;
- *!     most notable are Adobe and Photoshop markers.
- *!   @member int "transform"
- *!     Lossless image transformation. Has only effect when supplying a
- *!     JPEG file as indata.
+ *!     The horizontal and vertical density. Both must be given, otherwise
+ *!     they are ignored. The unit is pixels per inch, unless
+ *!     @expr{"density_unit"@} is given.
+ *!   @member int(0..2) "density_unit"
+ *!     The unit of the densities:
  *!     @int
- *!       @value FLIP_H
- *!         Flip image horizontally
- *!       @value FLIP_V
- *!         Flip image vertically
- *!       @value ROT_90
- *!         Rotate image 90 degrees clockwise
- *!       @value ROT_180
- *!         Rotate image 180 degrees clockwise
- *!       @value ROT_270
- *!         Rotate image 270 degrees clockwise
- *!       @value TRANSPOSE
- *!         Transpose image
- *!       @value TRANSVERSE
- *!         Transverse image
- *!       @endint
+ *!       @value 0
+ *!         No unit. The densities only give the aspect ratio of the
+ *!         pixels.
+ *!       @value 1
+ *!         Pixels per inch.
+ *!       @value 2
+ *!         Pixels per centimeter.
+ *!     @endint
+ *!   @member string(8bit) "comment"
+ *!     A comment to store in the file, at most 65533 bytes long. It
+ *!     replaces all comments in @[jpeg].
+ *!   @member mapping(int:string(8bit)|array(string(8bit))) "marker"
+ *!     Application markers and comments to store in the file, where the
+ *!     index is one of the constants in @[Marker], e.g.
+ *!     @[Marker.APP1]. An array gives several markers of the same
+ *!     type. Each string can be at most 65533 bytes long. The markers
+ *!     replace all of the same type in @[jpeg], so an empty array
+ *!     removes them.
+ *! @endmapping
+ *!
+ *!   These options are only used when encoding an image:
+ *! @mapping
+ *!   @member int(0..100) "quality"
+ *!     The quality of the result. A higher value gives a better image and
+ *!     a larger file. Defaults to @expr{75@}.
+ *!   @member int(0..1) "baseline"
+ *!     Limit the values in the quantization tables to 255, as baseline
+ *!     JPEG requires. Defaults to @expr{0@} if @expr{"quality"@} is less
+ *!     than 25, otherwise @expr{1@}.
+ *!   @member mapping(int(0..3):array(array(int))) "quant_tables"
+ *!     Quantization tables to use instead of those given by
+ *!     @expr{"quality"@}, in the same format as from
+ *!     @[quant_tables()]. Table 0 is used for the brightness and table 1
+ *!     for the colors.
+ *!   @member int(1..100) "smoothing"
+ *!     Smooth the image before it's encoded. A higher value smooths it
+ *!     more. The default is no smoothing.
+ *!   @member int "method"
+ *!     The DCT method to use, one of @[ISLOW], @[IFAST], @[FLOAT],
+ *!     @[DEFAULT] and @[FASTEST]. Other values are ignored. Defaults to
+ *!     @[DEFAULT].
+ *! @endmapping
+ *!
+ *!   This option is only used with JPEG data:
+ *! @mapping
+ *!   @member int "transform"
+ *!     Flip or rotate the image. One of @[NONE], @[FLIP_H], @[FLIP_V],
+ *!     @[ROT_90], @[ROT_180], @[ROT_270], @[TRANSPOSE] and
+ *!     @[TRANSVERSE].
  *! @endmapping
  *!
  *! @note
- *!   JPEG data in @[image] is transcoded without decoding it, so only
- *!   the options "optimize", "progressive", "grayscale",
- *!   "density_unit", "x_density", "y_density", "comment", "marker"
- *!   and "transform" apply to it. The others are ignored.
+ *!   The transforms move whole blocks of pixels. If the width or height
+ *!   isn't a multiple of the block size, usually 8 or 16 pixels, the
+ *!   last few columns or rows can't be moved correctly and will look
+ *!   wrong.
  *!
  *! @note
- *!   Please read some about JPEG files. A quality
- *!   setting of 100 does not mean the result is lossless.
+ *!   The result isn't identical to the original image even if the quality
+ *!   is 100.
+ *!
+ *! @example
+ *!   // Rotate a photo without losing quality.
+ *!   string jpeg = Stdio.read_file("photo.jpg");
+ *!   jpeg = Image.JPEG.encode(jpeg, ([ "transform": Image.JPEG.ROT_90 ]));
+ *!
+ *! @seealso
+ *!   @[decode()], @[quant_tables()]
  */
 
 static void image_jpeg_encode(INT32 args)
@@ -945,7 +985,7 @@ static void image_jpeg_encode(INT32 args)
    /* check configuration (JPEG data got the options it can use above) */
    if (img && args>1)
    {
-      INT32 p,q=95;
+      INT32 p,q=75;
 
       p=-1;
       if (parameter_int(sp+1-args,param_quality,&q)) {
@@ -1036,77 +1076,131 @@ static void image_jpeg_encode(INT32 args)
    CALL_AND_UNSET_ONERROR(uwp);
 }
 
-/*! @decl object decode(string data)
- *! @decl object decode(string data, mapping options)
- *! @decl mapping _decode(string data)
- *! @decl mapping _decode(string data, mapping options)
- *! @decl mapping decode_header(string data)
- *! Decodes a JPEG image. The simple @[decode] function
- *! simply gives the image object, the other functions gives
- *! a mapping of information (see below).
+/*! @decl Image.Image decode(string(8bit) data, mapping|void options)
  *!
- *! The @[options] argument may be a mapping
- *! containing zero or more decoding options:
+ *! Decodes a JPEG image.
  *!
+ *! @param options
+ *!   Options that aren't known are ignored.
  *! @mapping
- *!   @member int(0..1) "block_smoothing"
- *!     Do interblock smoothing. Default is on (1).
- *!   @member int(0..1) "fancy_upsampling"
- *!     Do fancy upsampling of chroma components.
- *!     Default is on (1).
- *!   @member int "method"
- *!     DCT method to use. Any of
- *!     @[IFAST], @[ISLOW], @[FLOAT], @[DEFAULT] or @[FASTEST].
- *!     @[DEFAULT] and @[FASTEST] is from the jpeg library,
- *!     probably @[ISLOW] and @[IFAST] respective.
  *!   @member int(1..) "scale_num"
  *!   @member int(1..) "scale_denom"
- *!     Rescale the image when read from JPEG data.
- *!     My (Mirar) version (6a) of jpeglib can only handle
- *!     1/1, 1/2, 1/4 and 1/8.
+ *!     Scale the image by @expr{scale_num/scale_denom@} while decoding,
+ *!     which is faster than scaling it afterwards. Both must be given,
+ *!     otherwise they are ignored. 1/1, 1/2, 1/4 and 1/8 always work.
+ *!     Other values depend on the version of libjpeg, which uses the
+ *!     closest scale it supports.
+ *!   @member int(0..1) "fancy_upsampling"
+ *!     Interpolate the colors if they are stored with a lower resolution
+ *!     than the brightness. Defaults to @expr{1@}.
+ *!   @member int(0..1) "block_smoothing"
+ *!     Smooth the edges between blocks in progressive images that are
+ *!     incomplete. Defaults to @expr{1@}.
+ *!   @member int "method"
+ *!     The DCT method to use, one of @[ISLOW], @[IFAST], @[FLOAT],
+ *!     @[DEFAULT] and @[FASTEST]. Other values are ignored. Defaults to
+ *!     @[DEFAULT].
+ *!   @member mapping(int(0..3):array(array(int))) "quant_tables"
+ *!     Quantization tables to use instead of those in the file, in the
+ *!     same format as from @[quant_tables()].
  *! @endmapping
  *!
- *! @[_decode] and @[decode_header] gives
- *! a mapping as result, with this content:
+ *! @throws
+ *!   Throws an error if @[data] isn't a JPEG image, or if it's too
+ *!   damaged to decode.
  *!
- *! @mapping
- *!   @member string "comment"
- *!     Comment marker of JPEG file, if present.
- *!   @member int "xsize"
- *!   @member int "ysize"
- *!     Size of image
- *!   @member float "xdpi"
- *!   @member float "ydpi"
- *!     Image dpi, if known.
- *!   @member string "type"
- *!     File type information as MIME type. Always "image/jpeg".
- *!   @member int "num_compontents"
- *!     Number of channels in JPEG image.
- *!   @member string "color_space"
- *!     Color space of JPEG image. Any of "GRAYSCALE", "RGB", "YUV",
- *!     "CMYK", "YCCK" or "UNKNOWN".
- *!   @member int(0..2) "density_unit"
- *!     The unit used for x_density and y_density.
- *!     @int
- *!       @value 0
- *!         No unit
- *!       @value 1
- *!         dpi
- *!       @value 2
- *!         dpcm
- *!     @endint
- *!   @member int "x_density"
- *!   @member int "y_density"
- *!     Density of image.
- *!   @member int(0..1) "adobe_marker"
- *!     If the file has an Adobe marker.
- *!   @member mapping(int:array(array(int))) "quant_tables"
- *!     JPEG quant tables.
- *!   @member int(0..100) "quality"
- *!     JPEG quality guess.
- *!   @member mapping(int(0..255):string(8bit)|array(string(8bit))) "marker"
- *!     Mapping from application and comment markers to their values.
- *! @endmapping
+ *! @note
+ *!   There is no error if the end of the image is missing. The missing
+ *!   part is usually gray.
+ *!
+ *! @seealso
+ *!   @[_decode()], @[exif_decode()], @[encode()]
+ */
+
+/*! @decl mapping(string:mixed) _decode(string(8bit) data, @
+ *!                                     mapping|void options)
+ *!
+ *! Decodes a JPEG image, and gives information about it.
+ *!
+ *! @param options
+ *!   The same options as for @[decode()].
+ *!
+ *! @returns
+ *!   The same information as @[decode_header()], and also:
+ *!   @mapping
+ *!     @member Image.Image "image"
+ *!       The image.
+ *!     @member mapping(int(0..3):array(array(int))) "quant_tables"
+ *!       The quantization tables, in the same format as from
+ *!       @[quant_tables()].
+ *!     @member int(0..100) "quality"
+ *!       The quality the image was probably encoded with. It's a guess
+ *!       from the quantization tables, and only correct for programs that
+ *!       use the same tables as libjpeg.
+ *!   @endmapping
+ *!
+ *! @throws
+ *!   Throws an error in the same cases as @[decode()].
+ *!
+ *! @seealso
+ *!   @[decode()], @[decode_header()], @[exif_decode()]
+ */
+
+/*! @decl mapping(string:mixed) decode_header(string(8bit) data)
+ *!
+ *! Gives information about a JPEG image without decoding the image
+ *! itself.
+ *!
+ *! @returns
+ *!   @mapping
+ *!     @member string "type"
+ *!       The MIME type, always @expr{"image/jpeg"@}.
+ *!     @member int "xsize"
+ *!     @member int "ysize"
+ *!       The size of the image in the file. The options
+ *!       @expr{"scale_num"@} and @expr{"scale_denom"@} of @[_decode()]
+ *!       don't change these.
+ *!     @member float "xdpi"
+ *!     @member float "ydpi"
+ *!       The density in pixels per inch. Only present if the density has
+ *!       a unit.
+ *!     @member int "x_density"
+ *!     @member int "y_density"
+ *!       The density, in the unit given by @expr{"density_unit"@}.
+ *!     @member int(0..2) "density_unit"
+ *!       The unit of the densities:
+ *!       @int
+ *!         @value 0
+ *!           No unit. The densities only give the aspect ratio of the
+ *!           pixels.
+ *!         @value 1
+ *!           Pixels per inch.
+ *!         @value 2
+ *!           Pixels per centimeter.
+ *!       @endint
+ *!     @member int "num_components"
+ *!       The number of color channels.
+ *!     @member string "color_space"
+ *!       How the colors are stored in the file. One of
+ *!       @expr{"GRAYSCALE"@}, @expr{"RGB"@}, @expr{"YUV"@},
+ *!       @expr{"CMYK"@}, @expr{"YCCK"@}, @expr{"UNKNOWN"@} and
+ *!       @expr{"?"@}. The decoded image is always RGB.
+ *!     @member int(0..1) "adobe_marker"
+ *!       @expr{1@} if the file has an Adobe marker.
+ *!     @member string(8bit) "comment"
+ *!       The first comment. Only present if there is one.
+ *!     @member mapping(int(0..255):string(8bit)|array(string(8bit))) "marker"
+ *!       The application markers and comments. The index can be compared
+ *!       with the constants in @[Marker]. The value is an array if there
+ *!       are several of the same type, in the same order as in the file.
+ *!       @[Marker.APP0] isn't included.
+ *!   @endmapping
+ *!
+ *! @throws
+ *!   Throws an error if @[data] isn't a JPEG image.
+ *!
+ *! @seealso
+ *!   @[_decode()], @[Image.Dims.get_JPEG()]
  */
 
 enum { IMG_DECODE_MUCH,IMG_DECODE_IMAGE,IMG_DECODE_HEADER };
@@ -1420,6 +1514,9 @@ static void img_jpeg_decode(INT32 args,int mode)
 	       else if (w>q) a=++c;
 	       else b=c;
 	    } while (b>a);
+            /* The value is 1 for both 99 and 100. */
+            if (q==1 && mds.cinfo.quant_tbl_ptrs[0]->quantval[DCTSIZE2-1]==1)
+               c=100;
 	    push_static_text("quality");
 	    push_int(c);
 	    n++;
@@ -1467,9 +1564,22 @@ void image_jpeg__decode(INT32 args)
    img_jpeg_decode(args,IMG_DECODE_MUCH);
 }
 
-/*! @decl mapping(int:array(array(int))) quant_tables(int|void a)
- *! @fixme
- *!   Document this function
+/*! @decl mapping(int(0..3):array(array(int))) quant_tables(int(0..100)|void quality)
+ *!
+ *! Gives the quantization tables that @[encode()] uses for a quality.
+ *!
+ *! @returns
+ *!   The tables, each as an array of 8 rows with 8 values. Table 0 is
+ *!   used for the brightness and table 1 for the colors. Higher values
+ *!   mean that more detail is lost. The mapping is empty if @[quality]
+ *!   isn't given.
+ *!
+ *! @note
+ *!   The values aren't limited to 255 for low qualities, as with the
+ *!   option @expr{"baseline": 0@} of @[encode()].
+ *!
+ *! @seealso
+ *!   @[encode()], @[_decode()]
  */
 void image_jpeg_quant_tables(INT32 args)
 {
@@ -1537,102 +1647,122 @@ void image_jpeg_quant_tables(INT32 args)
 #endif /* HAVE_JPEGLIB_H */
 
 /*! @decl constant IFAST
+ *! DCT method: integers, faster but less accurate than @[ISLOW].
  */
 
 /*! @decl constant FLOAT
+ *! DCT method: floating point. The result can differ slightly between
+ *! machines.
  */
 
 /*! @decl constant DEFAULT
+ *! DCT method: the default of libjpeg, normally the same as @[ISLOW].
  */
 
 /*! @decl constant ISLOW
+ *! DCT method: integers, slower but more accurate than @[IFAST].
  */
 
 /*! @decl constant FASTEST
+ *! DCT method: the one libjpeg considers fastest, normally the same as
+ *! @[IFAST].
+ */
+
+/*! @decl constant NONE
+ *! Transform for @[encode()]: leave the image as it is.
  */
 
 /*! @decl constant FLIP_H
+ *! Transform for @[encode()]: mirror the image left to right.
  */
 
 /*! @decl constant FLIP_V
+ *! Transform for @[encode()]: mirror the image top to bottom.
  */
 
 /*! @decl constant ROT_90
+ *! Transform for @[encode()]: rotate the image 90 degrees clockwise.
  */
 
 /*! @decl constant ROT_180
+ *! Transform for @[encode()]: rotate the image 180 degrees.
  */
 
 /*! @decl constant ROT_270
+ *! Transform for @[encode()]: rotate the image 270 degrees clockwise.
  */
 
 /*! @decl constant TRANSPOSE
+ *! Transform for @[encode()]: mirror the image in the diagonal from the
+ *! upper left corner, so that rows become columns.
  */
 
 /*! @decl constant TRANSVERSE
+ *! Transform for @[encode()]: mirror the image in the diagonal from the
+ *! upper right corner.
  */
 
 /*! @class Marker
+ *!
+ *! The marker types, for the option @expr{"marker"@} of @[encode()] and
+ *! the result of @[_decode()].
  */
 
 /*! @decl constant EOI
+ *! End of image. Not useful with @[encode()].
  */
 
 /*! @decl constant RST0
+ *! The first restart marker. Not useful with @[encode()].
  */
 
 /*! @decl constant COM
+ *! Comment.
  */
 
 /*! @decl constant APP0
+ *! Application marker used for JFIF. @[encode()] writes a JFIF marker
+ *! by itself when it's needed.
  */
 
 /*! @decl constant APP1
+ *! Application marker used for EXIF and XMP data.
  */
 
 /*! @decl constant APP2
+ *! Application marker used for ICC color profiles.
  */
 
 /*! @decl constant APP3
- */
-
-/*! @decl constant APP4
- */
-
-/*! @decl constant APP5
- */
-
-/*! @decl constant APP6
- */
-
-/*! @decl constant APP7
- */
-
-/*! @decl constant APP8
- */
-
-/*! @decl constant APP9
- */
-
-/*! @decl constant APP10
- */
-
-/*! @decl constant APP11
- */
-
-/*! @decl constant APP12
+ *! @decl constant APP4
+ *! @decl constant APP5
+ *! @decl constant APP6
+ *! @decl constant APP7
+ *! @decl constant APP8
+ *! @decl constant APP9
+ *! @decl constant APP10
+ *! @decl constant APP11
+ *! @decl constant APP12
+ *! Application markers without a common use.
  */
 
 /*! @decl constant APP13
+ *! Application marker used by Photoshop.
  */
 
 /*! @decl constant APP14
+ *! Application marker used by Adobe, which tells how the colors are
+ *! stored.
  */
 
 /*! @decl constant APP15
+ *! Application marker without a common use.
  */
 
 /*! @endclass
+ */
+
+/*! @endmodule
  */
 
 /*! @endmodule
@@ -1685,12 +1815,13 @@ PIKE_MODULE_INIT
 #define tOptions tMap(tStr,tOr3(					\
     tInt,								\
     tStr,								\
-    tMap(tInt,tOr(tStr,tArr(tOr(tInt,tArr(tInt)))))))
+    tMap(tInt,tOr(tStr,tArr(tOr3(tInt,tStr,tArr(tInt)))))))
 
     ADD_FUNCTION("decode",image_jpeg_decode,tFunc(tStr tOr(tVoid,tOptions),tObj),0);
     ADD_FUNCTION("_decode",image_jpeg__decode,tFunc(tStr tOr(tVoid,tOptions),tMap(tStr,tMixed)),0);
     ADD_FUNCTION("decode_header",image_jpeg_decode_header,
-		 tFunc(tStr tOr(tVoid,tOptions),tMap(tStr,tOr4(tStr,tInt,tFlt,tMap(tInt,tStr)))),0);
+                 tFunc(tStr tOr(tVoid,tOptions),tMap(tStr,tOr4(tStr,tInt,tFlt,
+                      tMap(tInt,tOr(tStr,tArr(tStr)))))),0);
     ADD_FUNCTION("encode",image_jpeg_encode,tFunc(tOr(tObj,tStr) tOr(tVoid,tOptions),tStr),0);
 
    add_integer_constant("IFAST", JDCT_IFAST, 0);

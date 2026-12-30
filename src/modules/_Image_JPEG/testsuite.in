@@ -130,6 +130,68 @@ dnl swap width and height failed with "Bogus virtual array access".
   ]], 0)
 cond_end
 
+dnl The quality is found for all values. Without the fix 69 and up gave 68.
+test_any([[
+  Image.Image i = Image.Image(16, 16)->test();
+  for (int q = 1; q <= 100; q++) {
+    int g = Image.JPEG._decode(Image.JPEG.encode(i, ([ "quality": q ])))->quality;
+    if (g != q) return sprintf("quality %d gave %d", q, g);
+  }
+  return 0;
+]], 0)
+
+dnl The baseline option doesn't change the quality. It used to give 95.
+test_any([[
+  Image.Image i = Image.Image(64, 48)->test();
+  return Image.JPEG.encode(i, ([ "baseline": 1 ])) == Image.JPEG.encode(i);
+]], 1)
+
+dnl Several markers of a type are kept in order. They used to be reversed.
+test_any_equal([[
+  mapping m = Image.JPEG._decode(Image.JPEG.encode(Image.Image(8, 8), ([
+    "marker": ([ Image.JPEG.Marker.COM: ({ "one", "two", "three" }),
+                 Image.JPEG.Marker.APP1: "a" ]) ])));
+  return ({ m->comment, m->marker });
+]], [[ ({ "one", ([ 254: ({ "one", "two", "three" }), 225: "a" ]) }) ]])
+
+cond([[ !catch(Image.JPEG.encode(Image.JPEG.encode(Image.Image(8, 8)))) ]], [[
+  test_any_equal([[
+    string d = Image.JPEG.encode(Image.Image(8, 8), ([
+      "marker": ([ Image.JPEG.Marker.COM: ({ "one", "two", "three" }),
+                   Image.JPEG.Marker.APP1: ({ "a", "b" }),
+                   Image.JPEG.Marker.APP2: "c" ]) ]));
+    array res = ({});
+    foreach (({ ([]), ([ Image.JPEG.Marker.APP1: ({ "x", "y" }) ]),
+                ([ Image.JPEG.Marker.COM: "new",
+                   Image.JPEG.Marker.APP2: ({}) ]) }), mapping m)
+      res += ({ Image.JPEG._decode(Image.JPEG.encode(d, ([ "marker": m ])))->marker });
+    return res;
+  ]], [[ ({
+    ([ 254: ({ "one", "two", "three" }), 225: ({ "a", "b" }), 226: "c" ]),
+    ([ 254: ({ "one", "two", "three" }), 225: ({ "x", "y" }), 226: "c" ]),
+    ([ 254: "new", 225: ({ "a", "b" }) ]),
+  }) ]])
+
+  dnl An RGB image, made by removing the JFIF marker and adding an Adobe
+  dnl marker. Encoding it again used to add another Adobe marker.
+  test_any_equal([[
+    string d = Image.JPEG.encode(Image.Image(8, 8), ([
+      "marker": ([ Image.JPEG.Marker.APP14: "Adobe\0d\0\0\0\0\0" ]) ]));
+    d = Image.JPEG.encode(d[..1] + d[20..]);
+    mapping m = Image.JPEG.decode_header(d);
+    return ({ m->color_space, String.count(d, "Adobe") });
+  ]], [[ ({ "RGB", 1 }) ]])
+]])
+
+dnl When the image is rotated, all densities change places.
+test_any_equal([[
+  string exif = "Exif\0\0MM\0*\0\0\0\10\0\1\1\22\0\3\0\0\0\1\0\6\0\0\0\0\0\0";
+  mapping m = Image.JPEG.exif_decode(Image.JPEG.encode(Image.Image(16, 8), ([
+    "x_density": 300, "y_density": 100,
+    "marker": ([ Image.JPEG.Marker.APP1: exif ]) ])));
+  return ({ m->xsize, m->ysize, m->x_density, m->y_density, m->xdpi, m->ydpi });
+]], [[ ({ 8, 16, 100, 300, 100.0, 300.0 }) ]])
+
 dnl Calls that fail, through libjpeg or an option of the wrong type.
 dnl They used to leave memory behind, which test_pike --leaks, dmalloc
 dnl and valgrind detect.
