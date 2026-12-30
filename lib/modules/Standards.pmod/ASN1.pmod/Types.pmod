@@ -104,6 +104,7 @@ class Object
 
   protected string(0..255) to_base_128(int n)
   {
+    if (n < 0) error("Negative number.\n");
     string(0..255) ret = sprintf("%c", n&0x7f);
     n >>= 7;
     while( n )
@@ -702,7 +703,8 @@ class Identifier
   this_program init(int ... args) {
     if ( (sizeof(args) < 2)
 	 || (args[0] > 2)
-	 || (args[1] >= ( (args[0] < 2) ? 40 : 176) ))
+         || (args[1] >= ( (args[0] < 2) ? 40 : 176) )
+         || (min(@args) < 0))
       error( "Invalid object identifier.\n" );
     id = args;
     return this;
