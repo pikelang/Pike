@@ -545,6 +545,9 @@ o Crypto.RSA decryption with Nettle needs the private key primes.
   primes that don't match the modulus.
   Keys parsed with Standards.PKCS.RSA always have them.
 
+o Git.Export refuses newlines and NUL in refs, marks, author and
+  committer strings and the other fields that it writes unquoted.
+
 o Gz.crc32 and Nettle.crc32c now only return positive results.
 
 o Fuse
