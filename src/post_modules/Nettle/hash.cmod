@@ -238,6 +238,8 @@ PIKECLASS Hash
     PIKE_STAT_T st;
     struct pike_string *out;
     const struct nettle_hash *meta = THIS->meta;
+    INT_TYPE bytes_left = -1;
+    int read_errno = 0;
 
     if (!meta)
       Pike_error("HashInfo not properly initialized.\n");
@@ -270,23 +272,34 @@ PIKECLASS Hash
 
     read_buffer=xalloc(8192);
 
+    /* A negative bytes_left means the rest of the file. */
+    if (bytes && bytes->u.integer > -1)
+      bytes_left = bytes->u.integer;
+
     THREADS_ALLOW();
-    if(bytes && bytes->u.integer>-1) {
-      int bytes_left = bytes->u.integer;
-      int read_bytes = MINIMUM(8192, bytes_left);
-      while(read_bytes>0 && (len=fd_read(fd, read_buffer, read_bytes))>0) {
-        meta->update(ctx, len, read_buffer);
-	bytes_left -= read_bytes;
-	read_bytes = MINIMUM(8192, bytes_left);
+    while (bytes_left) {
+      ptrdiff_t read_len;
+      size_t read_bytes = 8192;
+      if ((bytes_left > 0) && (bytes_left < 8192))
+        read_bytes = bytes_left;
+      read_len = fd_read(fd, read_buffer, read_bytes);
+      if (read_len < 0) {
+        if (errno == EINTR) continue;
+        read_errno = errno;
+        break;
       }
+      if (!read_len) break;
+      meta->update(ctx, read_len, read_buffer);
+      if (bytes_left > 0) bytes_left -= read_len;
     }
-    else
-      while((len=fd_read(fd, read_buffer, 8192))>0)
-        meta->update(ctx, len, read_buffer);
 
     free(read_buffer);
 
     THREADS_DISALLOW();
+
+    if (read_errno)
+      Pike_error("Failed to read file: %s\n", strerror(read_errno));
+
   ret_meta:
     out = begin_shared_string(meta->digest_size);
     meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(meta->digest_size)
