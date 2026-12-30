@@ -3524,6 +3524,47 @@ test_any_equal([[
 ]], ({ ({ 0, 32, 0, 0 }), ({ 0, 16384, 0, 0 }), ({ 0, 0, 0, 0 }),
        ({ 0, 0, 0, 0 }), ({ 0, 32, 7, 0 }) }))
 
+dnl A handshake message may not span a ChangeCipherSpec (RFC 5246
+dnl 7.1): here the client sends the header of its Finished message in
+dnl the record of its ClientKeyExchange, before the ChangeCipherSpec,
+dnl and the rest after it. The server refuses it with
+dnl unexpected_message.
+test_any_equal([[
+  import SSL.Constants;
+  class SplitClient {
+    inherit SSL.ClientConnection;
+    int split;
+    void send_packet(SSL.Packet packet, int|void priority)
+    {
+      if (split && (packet->content_type == PACKET_handshake) &&
+          sizeof(packet->fragment)) {
+        if (packet->fragment[0] == HANDSHAKE_client_key_exchange) {
+          packet->fragment += "\x14\0\0\x0c";
+        } else if ((packet->fragment[0] == HANDSHAKE_finished) &&
+                   (sizeof(packet->fragment) == 16)) {
+          packet->fragment = packet->fragment[4..];
+          split = 0;
+        }
+      }
+      ::send_packet(packet, priority);
+    }
+  };
+  int suite = TLS_ecdhe_rsa_with_aes_128_gcm_sha256;
+  array res = ({});
+  foreach(({ 0, 1 }), int split) {
+    object sctx = tls_server_ctx(suite);
+    object cctx = tls_ctx();
+    [object c, object s, int answered] =
+      tls_handshake(cctx, sctx, 0, lambda(object ctx, string name) {
+          object c = SplitClient(ctx, name);
+          c->split = split;
+          return c;
+        });
+    res += ({ (s->state & CONNECTION_handshaking) ? sctx->alert : "done" });
+  }
+  return res;
+]], ({ "done", SSL.Constants.ALERT_unexpected_message }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

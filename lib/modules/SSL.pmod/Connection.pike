@@ -1009,6 +1009,11 @@ int(-1..0) handle_change_cipher(int c)
   COND_FATAL(!expect_change_cipher || (c != 1),
              ALERT_unexpected_message, "Unexpected change cipher!\n");
 
+  // A ChangeCipherSpec may only come between handshake messages
+  // (RFC 5246 7.1).
+  COND_FATAL(sizeof(handshake_buffer), ALERT_unexpected_message,
+             "Change cipher inside a handshake message.\n");
+
   if (sizeof(pending_read_state)) {
     SSL3_DEBUG_MSG("%O: Changing read state.\n", this);
     current_read_state = pending_read_state[0];
