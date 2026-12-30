@@ -1,0 +1,163 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+// Protocols.HTTP.Server.Proxy: The request that the server gets. All
+// requests are made at the same time, through a proxy without a port of
+// its own, to a server on the loopback interface.
+
+constant TIMEOUT = 10;
+
+int good, bad, running;
+Stdio.Port upstream;
+string addr;
+
+// The request line, headers and body that the server got, by path.
+mapping(string:array) received = ([]);
+
+void check(string name, mixed got, mixed expected)
+{
+  if (equal(got, expected))
+    good++;
+  else {
+    bad++;
+    werror("\n%s: Got %O, expected %O.\n", name, got, expected);
+  }
+}
+
+class Proxy
+{
+  inherit Protocols.HTTP.Server.Proxy;
+
+  // Don't open a port.
+  protected void create() { }
+
+  // Allow all hosts and addresses, where they are checked.
+  int(0..1) is_allowed_url(Standards.URI url) { return 1; }
+  int(0..1) is_allowed_ip(string ip) { return 1; }
+}
+
+Proxy proxy = Proxy();
+
+class Upstream(Stdio.File fd)
+{
+  string data = "";
+
+  protected void create() { fd->set_nonblocking(got_data, 0, 0); }
+
+  void got_data(mixed id, string s)
+  {
+    data += s;
+    array v = _Roxen.HeaderParser()->feed(data);
+    if (!v || sizeof(v[0]) < (int)v[2]["content-length"])
+      return;
+    received[(v[1]/" ")[1]] = ({ v[1], v[2], v[0] });
+    fd->set_blocking();
+    fd->write("HTTP/1.0 200 OK\r\n\r\nok");
+    fd->close();
+  }
+}
+
+void upstream_accept()
+{
+  while (Stdio.File fd = upstream->accept())
+    Upstream(fd);
+}
+
+// Sends a request through the proxy, and calls cb with the status code
+// of the response and what the server got, without the Via header.
+class Case(string name, string request, function(int, array:void) cb)
+{
+  string got = "";
+  Stdio.File|zero client = Stdio.File();
+
+  protected void create()
+  {
+    running++;
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(lambda(mixed id, string s) { got += s; },
+                            0, done);
+    call_out(done, TIMEOUT);
+    Protocols.HTTP.Server.Request()->attach_fd(server, 0, proxy->Proxify);
+    client->write(request);
+  }
+
+  void done()
+  {
+    if (!client)
+      return;
+    remove_call_out(done);
+    client->close();
+    client = 0;
+    int status;
+    sscanf(got, "HTTP/%*s %d", status);
+    string path = (request/" ")[1][sizeof("http://" + addr)..];
+    array|zero r = received[path];
+    if (r) {
+      check(name + ", via", has_value(r[1]->via || "", "HTTP Proxy"), 1);
+      r[1] = r[1] - ({ "via" });
+    }
+    cb(status, r);
+    if (!--running) {
+      Tools.Testsuite.report_result(good, bad);
+      exit(0);
+    }
+  }
+}
+
+string GET(string path, string|void headers)
+{
+  return "GET http://" + addr + path + " HTTP/1.0\r\n" + (headers || "") +
+    "\r\n";
+}
+
+int main()
+{
+  upstream = Stdio.Port();
+  if (!upstream->bind(0, upstream_accept, "127.0.0.1"))
+    error("Failed to bind a port.\n");
+  addr = "127.0.0.1:" + (upstream->query_address()/" ")[1];
+
+  // Headers for the proxy itself are not forwarded, and Host is the
+  // host of the URL.
+  Case("Hop-by-hop", GET("/hop", "Host: internal\r\nX-Foo: bar\r\n"
+                         "Connection: close\r\nKeep-Alive: 5\r\n"
+                         "Proxy-Authorization: secret\r\n"
+                         "Proxy-Connection: x\r\nTE: trailers\r\n"
+                         "Upgrade: x\r\nX-A: 1\r\nX-A: 2\r\n")) {
+    check("Hop-by-hop", __ARGS__, ({ 200, ({ "GET /hop HTTP/1.0",
+      ([ "host": addr, "x-foo": "bar", "x-a": ({ "1", "2" }) ]), "" }) }));
+  };
+
+  // The headers that Connection names are not forwarded either.
+  Case("Options", GET("/options", "Connection: close, X-Hop\r\n"
+                      "X-Hop: 1\r\nX-Keep: 2\r\n"
+                      "Connection: x-other\r\nX-Other: 3\r\n")) {
+    check("Options", __ARGS__, ({ 200, ({ "GET /options HTTP/1.0",
+      ([ "host": addr, "x-keep": "2" ]), "" }) }));
+  };
+
+  // A Content-Length that Connection names is still forwarded, since
+  // the body needs it.
+  Case("Length option", "POST http://" + addr + "/cl HTTP/1.0\r\n"
+       "Connection: Content-Length\r\nContent-Length: 3\r\n\r\nfoo") {
+    check("Length option", __ARGS__, ({ 200, ({ "POST /cl HTTP/1.0",
+      ([ "host": addr, "content-length": "3" ]), "foo" }) }));
+  };
+
+  Case("Body", "POST http://" + addr + "/body HTTP/1.0\r\n"
+       "Content-Length: 11\r\n\r\nfoo\r\n\r\nbar!") {
+    check("Body", __ARGS__, ({ 200, ({ "POST /body HTTP/1.0",
+      ([ "host": addr, "content-length": "11" ]), "foo\r\n\r\nbar!" }) }));
+  };
+
+  Case("Chunked body", "POST http://" + addr + "/chunked HTTP/1.1\r\n"
+       "Transfer-Encoding: chunked\r\n\r\n3\r\nfoo\r\n3\r\nbar\r\n0\r\n\r\n") {
+    check("Chunked body", __ARGS__, ({ 200, ({ "POST /chunked HTTP/1.0",
+      ([ "host": addr, "content-length": "6" ]), "foobar" }) }));
+  };
+
+  Case("Recursion", GET("/recursion", proxy->ourvia + "\r\n")) {
+    check("Recursion", __ARGS__, ({ 500, 0 }));
+  };
+
+  return -1;
+}

@@ -367,10 +367,19 @@ class Proxify
       //     not what the client sent.
       string host=has_value(url->host,":")?"["+url->host+"]":url->host;
       if (url->port!=80) host+=":"+url->port;
+      // The headers that Connection names are also for this connection
+      // only (RFC 9110 7.6.1), so they aren't forwarded either. The
+      // exception is Content-Length, which the body still needs.
+      multiset(string) drop=drop_headers+(<>);
+      foreach (Array.arrayify(headers->connection||({})), string list)
+         foreach (list/",", string name)
+            drop[lower_case(String.trim(name))]=1;
+      drop["content-length"]=0;
+
       String.Buffer out=String.Buffer();
       out->add("Host: ",host,"\r\n");
       foreach (headers; string name; string|array(string) values)
-         if (!drop_headers[name])
+         if (!drop[name])
             foreach (Array.arrayify(values), string value)
                out->add(name,": ",replace(value,({"\r","\n"})," "),"\r\n");
       out->add(ourvia,"\r\n");
