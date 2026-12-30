@@ -118,6 +118,9 @@ o Protocols.SMTP
   - The server removes the dot-stuffing from received messages:
     cb_data got a line .line as ..line.
 
+  - The server answers commands with control characters, such as a
+    bare LF, with 501.
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic
