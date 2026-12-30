@@ -47,34 +47,47 @@ extern struct program *image_program;
  *! @decl mapping decode_header(string data)
  *! @decl mapping _decode(string data)
  *!
- *! decodes a PVR image
+ *! Decodes a PVR image.
  *!
- *! The @[decode_header] and @[_decode]
- *! has these elements:
+ *! The formats with palettes, YUV422, ARGB8888 and bumpmaps aren't
+ *! supported. If the file contains several sizes of the image (mipmaps),
+ *! the largest one is returned.
  *!
- *! @pre{
- *!    "image":object            - image object    \- not decode_header
- *!    "alpha":object            - decoded alpha   /
- *!
- *!    "type":"image/x-pvr"      - image type
- *!    "xsize":int               - horizontal size in pixels
- *!    "ysize":int               - vertical size in pixels
- *!    "attr":int                - texture attributes
- *!    "global_index":int        - global index (if present)
- *! @}
+ *! @returns
+ *!   @[decode_header] and @[_decode] return a mapping with these elements.
+ *!   @mapping
+ *!     @member Image.Image "image"
+ *!       The image. Not from @[decode_header].
+ *!     @member Image.Image "alpha"
+ *!       The alpha channel, if the format has one. Not from
+ *!       @[decode_header].
+ *!     @member string "type"
+ *!       The MIME type, @expr{"image/x-pvr"@}.
+ *!     @member int "xsize"
+ *!     @member int "ysize"
+ *!       Size in pixels.
+ *!     @member int "attr"
+ *!       Texture attributes.
+ *!     @member int "global_index"
+ *!       Global index, if present.
+ *!   @endmapping
  */
 
 /*! @decl string encode(object image)
  *! @decl string encode(object image,mapping options)
  *!
- *! encode a PVR image
+ *! Encodes a PVR image.
  *!
- *! options is a mapping with optional values:
- *! @pre{
- *!    "alpha":object            - alpha channel
- *!    "global_index":int        - global index
- *!    "vq":int(0..1)            - Vector Quantification compression
- *! @}
+ *! @param options
+ *!   @mapping
+ *!     @member Image.Image "alpha"
+ *!       Alpha channel. It must have the same size as the image.
+ *!     @member int "global_index"
+ *!       Global index.
+ *!     @member int(0..1) "vq"
+ *!       Use vector quantization compression. The image must be square,
+ *!       with a side that is a power of two from 8 to 1024.
+ *!   @endmapping
  */
 
 #define MODE_ARGB1555 0x00
@@ -275,9 +288,9 @@ static void generate_C0(struct gla_state *st)
   }
 #else
   if(st->N<=st->M) {
-    memcpy(st->C, st->T, st->K*st->M*sizeof(V_t));
+    memcpy(st->C, st->T, st->K*st->N*sizeof(V_t));
     if(st->N<st->M)
-      memset(st->C+st->K*st->M, 0, st->K*(st->M-st->N)*sizeof(V_t));
+      memset(st->C+st->K*st->N, 0, st->K*(st->M-st->N)*sizeof(V_t));
   } else {
     int i, k = st->K, m = st->M;
     INT32 p=0, step=st->N/m;
@@ -617,6 +630,11 @@ void image_pvr_f_encode(INT32 args)
 
   if (alpha && (alpha->xsize != img->xsize || alpha->ysize != img->ysize))
     Pike_error("Image.PVR.encode: alpha and image size differ\n");
+
+  if (img->xsize < 1 || img->ysize < 1 ||
+      img->xsize > 65535 || img->ysize > 65535 ||
+      img->xsize > (MAX_INT32-1024) / 2 / img->ysize)
+    Pike_error("Image.PVR.encode: illegal image size\n");
 
   if(compress)
     sz=8+256*4*2+(img->xsize>>1)*(img->ysize>>1);
@@ -1044,10 +1062,13 @@ void img_pvr_decode(INT32 args,int header_only)
    pop_n_elems(args-1);
 
    if(len >= 12 && !strncmp((char *)s, "GBIX", 4)) {
-     INT32 l = s[4]|(s[5]<<8)|(s[6]<<16)|(s[7]<<24);
+     INT32 l = s[4]|(s[5]<<8)|(s[6]<<16)|((unsigned INT32)s[7]<<24);
+     /* Some programs leave the length as 0. */
+     if(!l && len >= 20 && !strncmp((char *)s+16, "PVRT", 4))
+       l = 8;
      if(l>=4 && l<=len-8) {
        push_static_text("global_index");
-       push_int((INT32)(s[8]|(s[9]<<8)|(s[10]<<16)|(s[11]<<24)));
+       push_int((INT32)(s[8]|(s[9]<<8)|(s[10]<<16)|((unsigned INT32)s[11]<<24)));
        n++;
        len -= l+8;
        s += l+8;
@@ -1057,19 +1078,19 @@ void img_pvr_decode(INT32 args,int header_only)
    if(len < 16 || strncmp((char *)s, "PVRT", 4))
      Pike_error("not a PVR texture\n");
    else {
-     INT32 l = s[4]|(s[5]<<8)|(s[6]<<16)|(s[7]<<24);
-     if(l+8>len)
-       Pike_error("file is truncated\n");
-     else if(l<8)
-       Pike_error("invalid PVRT chunk length\n");
-     len = l+8;
+     /* Some programs leave the chunk length as 0, or include the chunk
+      * header in it, so use what there is if it's wrong. It's checked
+      * below that there's enough data for the image. */
+     size_t l = s[4]|(s[5]<<8)|(s[6]<<16)|((unsigned INT32)s[7]<<24);
+     if(l>=8 && l<=(size_t)len-8)
+       len = l+8;
    }
 
    ref_push_string(literal_type_string);
    push_static_text("image/x-pvr");
    n++;
 
-   attr = s[8]|(s[9]<<8)|(s[10]<<16)|(s[11]<<24);
+   attr = s[8]|(s[9]<<8)|(s[10]<<16)|((unsigned INT32)s[11]<<24);
    w = s[12]|(s[13]<<8);
    h = s[14]|(s[15]<<8);
 
@@ -1095,7 +1116,7 @@ void img_pvr_decode(INT32 args,int header_only)
      int twiddle=0, hasalpha=0, bpp=0, compress=0;
      struct object *o;
      struct image *img;
-     INT32 mipmap=0;
+     size_t mipmap=0, square;
      void *codebook = NULL;
 
      switch(attr&0xff00) {
@@ -1117,8 +1138,10 @@ void img_pvr_decode(INT32 args,int header_only)
 	  Pike_error("invalid size for twiddle rectangle texture\n");
 	break;
       case MODE_COMPRESSED_MIPMAP:
-	mipmap = 1;
-	/* FALLTHRU */
+        mipmap = 1;
+        if(w != h)
+          Pike_error("invalid size for vq texture\n");
+        /* FALLTHRU */
       case MODE_COMPRESSED:
 	compress = 1;
 	twiddle = 1;
@@ -1163,14 +1186,23 @@ void img_pvr_decode(INT32 args,int header_only)
        compress = 2;
      }
 
-     if(mipmap) /* Just skip everything except the largest version */
+     /* Just skip everything except the largest version. There's an unused
+      * pixel before the smallest one, except in compressed textures, which
+      * use a whole byte for it. */
+     if(mipmap) {
        for(x=w; x>>=1;)
-	 mipmap += x*x;
+         mipmap += x*x;
+       mipmap = compress? (mipmap>>2)+1 : mipmap*bpp;
+     }
 
-     if(len < (INT32)((bpp*(h*w+mipmap))>>compress))
+     if((size_t)len < mipmap + (((size_t)bpp*h*w)>>compress))
        Pike_error("short PVRT chunk\n");
 
-     s += (bpp*mipmap)>>compress;
+     s += mipmap;
+
+     /* The data size of each square in a twiddled texture. */
+     square = h<w? h:w;
+     square = (bpp*square*square)>>compress;
 
      push_static_text("image");
      push_int(w);
@@ -1186,10 +1218,10 @@ void img_pvr_decode(INT32 args,int header_only)
      if(twiddle)
        if(h<w)
 	 for(x=0; x<w; x+=h)
-	   pvr_decode_twiddled(attr, s+bpp*h*x, img->img+x, w-h, h, codebook);
+           pvr_decode_twiddled(attr, s+x/h*square, img->img+x, w-h, h, codebook);
        else
 	 for(x=0; x<h; x+=w)
-	   pvr_decode_twiddled(attr, s+bpp*w*x, img->img+w*x, 0, w, codebook);
+           pvr_decode_twiddled(attr, s+x/w*square, img->img+w*x, 0, w, codebook);
      else
        pvr_decode_rect(attr, s, img->img, 0, h, w);
 
@@ -1206,11 +1238,11 @@ void img_pvr_decode(INT32 args,int header_only)
        if(twiddle)
 	 if(h<w)
 	   for(x=0; x<w; x+=h)
-	     pvr_decode_alpha_twiddled(attr, s+bpp*h*x, img->img+x, w-h, h,
+             pvr_decode_alpha_twiddled(attr, s+x/h*square, img->img+x, w-h, h,
 				       codebook);
 	 else
 	   for(x=0; x<h; x+=w)
-	     pvr_decode_alpha_twiddled(attr, s+bpp*w*x, img->img+w*x, 0, w,
+             pvr_decode_alpha_twiddled(attr, s+x/w*square, img->img+w*x, 0, w,
 				       codebook);
        else
 	 pvr_decode_alpha_rect(attr, s, img->img, 0, h, w);

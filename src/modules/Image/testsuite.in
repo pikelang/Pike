@@ -2209,7 +2209,95 @@ test_eval_error( Image.PNM.decode("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 3\nTUPLTYPE GRAY
 test_eval_error( Image.PNM.decode("P5 1 1 65536\nab") )
 test_eval_error( Image.PNM.decode("P5 4294967297 1 255\nab") )
 test_eval_error( Image.PNM.decode("P5 0 1 255\nab") )
-dnl test_encoding(PVR,,)
+
+dnl test_pvr(attributes, width, height, data, element, result)
+define(test_pvr,[[
+  test_any_equal([[
+    string data = $4;
+    mapping m = Image.PVR._decode(sprintf("PVRT%-4c%-4c%-2c%-2c%s",
+                                          sizeof(data)+8, $1, $2, $3, data));
+    return $5;
+  ]], [[ $6 ]])
+]])
+dnl test_pvr_error(attributes, width, height, data)
+define(test_pvr_error,[[
+  test_eval_error([[
+    string data = $4;
+    return Image.PVR._decode(sprintf("PVRT%-4c%-4c%-2c%-2c%s",
+                                     sizeof(data)+8, $1, $2, $3, data));
+  ]])
+]])
+test_pvr(0x900, 3, 1, "\0\x7c\xe0\x83\x1f\0",
+         [[ ({ (array)(string)m->image, (array)(string)m->alpha }) ]],
+         [[ ({ ({ 255, 0, 0, 0, 255, 0, 0, 0, 255 }),
+               ({ 0, 0, 0, 255, 255, 255, 0, 0, 0 }) }) ]])
+test_pvr(0x901, 2, 1, "\0\xf8\xe0\x07",
+         [[ ({ (array)(string)m->image, m->alpha }) ]],
+         [[ ({ ({ 255, 0, 0, 0, 255, 0 }), 0 }) ]])
+test_pvr(0x902, 1, 1, "\x21\x43",
+         [[ ({ (array)(string)m->image, (array)(string)m->alpha }) ]],
+         [[ ({ ({ 0x33, 0x22, 0x11 }), ({ 0x44, 0x44, 0x44 }) }) ]])
+dnl Twiddled textures. The second pixel is below the first one.
+test_pvr(0x101, 8, 8, "\0\0\0\xf8" + "\0"*124,
+         [[ map(({ ({0,0}), ({0,1}), ({1,0}) }), lambda(array(int) p) {
+              return m->image->getpixel(@p)[0]; }) ]], [[ ({ 0, 255, 0 }) ]])
+dnl The largest size comes last if there are several.
+test_pvr(0x201, 8, 8, "\0"*2*(1+1+4+16) + "\0\xf8" + "\0"*126,
+         [[ ({ m->image->getpixel(0, 0), `+(@(array)(string)m->image) }) ]],
+         [[ ({ ({ 255, 0, 0 }), 255 }) ]])
+define(PVR_CODEBOOK, "\0"*8 + "\0\xf8"*4 + "\0"*2032)
+test_pvr(0x301, 8, 8, PVR_CODEBOOK + "\0\1" + "\0"*14,
+         [[ ({ m->image->getpixel(0, 2)[0], `+(@(array)(string)m->image) }) ]],
+         [[ ({ 255, 4*255 }) ]])
+test_pvr(0x401, 8, 8, PVR_CODEBOOK + "\0"*6 + "\1" + "\0"*15,
+         [[ ({ m->image->getpixel(0, 0)[0], `+(@(array)(string)m->image) }) ]],
+         [[ ({ 255, 4*255 }) ]])
+dnl Rectangular compressed textures.
+test_pvr(0x300, 16, 8, PVR_CODEBOOK + "\0"*16 + "\1" + "\0"*15,
+         [[ ({ m->image->getpixel(8, 0)[0], m->alpha->getpixel(8, 1)[0],
+               m->image->getpixel(10, 0)[0] }) ]], [[ ({ 247, 255, 0 }) ]])
+test_pvr(0x301, 8, 16, PVR_CODEBOOK + "\0"*16 + "\1" + "\0"*15,
+         [[ ({ m->image->getpixel(0, 8)[0], `+(@(array)(string)m->image) }) ]],
+         [[ ({ 255, 4*255 }) ]])
+dnl Too little data.
+test_pvr_error(0x901, 2, 2, "\0"*7)
+test_pvr_error(0x201, 8, 8, "\0"*171)
+test_pvr_error(0x301, 8, 8, "\0"*2063)
+test_pvr_error(0x401, 8, 8, "\0"*2069)
+test_pvr_error(0x401, 16, 8, "\0"*3000)
+test_pvr_error(0x901, 0x8000, 0xffff, "\0"*100)
+test_pvr_error(0x901, 0, 1, "\0"*100)
+dnl Wrong chunk lengths, but enough data.
+test_eq([[ (string)Image.PVR.decode("PVRT\0\0\0\0\1\x9\0\0\1\0\1\0\0\xf8") ]],
+        "\xff\0\0")
+test_eq([[ (string)Image.PVR.decode("PVRT\22\0\0\0\1\x9\0\0\1\0\1\0\0\xf8") ]],
+        "\xff\0\0")
+test_any_equal([[
+  mapping m = Image.PVR._decode("GBIX" + "\0"*12 +
+                                "PVRT\0\0\0\0\1\x9\0\0\1\0\1\0\0\xf8");
+  return ({ (string)m->image, m->global_index });
+]], [[ ({ "\xff\0\0", 0 }) ]])
+
+dnl test_pvr_encode(width, height, attributes, options, global index)
+define(test_pvr_encode,[[
+  test_any_equal([[
+    Image.Image i = Image.Image($1, $2, 255, 0, 0)->box(2, 2, 3, 5, 0, 255, 0);
+    Image.Image alpha = Image.Image($1, $2, 255, 255, 255)
+      ->box(4, 2, 5, 5, 0, 0, 0);
+    mapping m = Image.PVR._decode(Image.PVR.encode(i, $4));
+    return ({ m->image == i, !m->alpha || m->alpha == alpha, m->attr,
+              m->global_index });
+  ]], [[ ({ 1, 1, $3, $5 }) ]])
+]])
+test_pvr_encode(10, 7, 0x901, [[ ([]) ]], 0)
+test_pvr_encode(16, 16, 0x101, [[ ([ "global_index":4711 ]) ]], 4711)
+test_eq( Image.PVR._decode(Image.PVR.encode(Image.Image(9, 9),
+         ([ "alpha":Image.Image(9, 9, 100, 100, 100) ])))->attr, 0x902 )
+dnl Compression of images with less than 256 blocks used to crash.
+test_pvr_encode(8, 8, 0x301, [[ ([ "vq":1 ]) ]], 0)
+test_pvr_encode(16, 16, 0x301, [[ ([ "vq":1 ]) ]], 0)
+test_eval_error( Image.PVR.encode(Image.Image(8, 9), ([ "vq":1 ])) )
+test_eval_error( Image.PVR.encode(Image.Image(65536, 1)) )
 test_encoding(RAS,,)
 
 dnl RAS files with different layouts. The arguments are width, height, depth,
