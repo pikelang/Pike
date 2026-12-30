@@ -326,7 +326,14 @@ class status
     array(string) res = server->status(session, mailbox, list);
 
     if (res) {
-      send("*", "STATUS", mailbox, imap_list(res));
+      // The name came from the client: send it back as an atom only
+      // if it is one, else as a quoted string or a literal.
+      string|object name = mailbox;
+      if (!sizeof(mailbox) ||
+          sizeof(array_sscanf(mailbox,
+                              "%*[^](){ %*\"\\\0-\037\177-\377]%s")[0]))
+        name = imap_string(mailbox);
+      send("*", "STATUS", name, imap_list(res));
 
       // Stupid Outlook 5 looks at the second part...
       send(tag, "OK", "STATUS done");

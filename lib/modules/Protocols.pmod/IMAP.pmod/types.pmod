@@ -8,8 +8,13 @@ string imap_format(mixed x)
 {
   if (!x)
     return "NIL";
-  else if (stringp(x))
+  else if (stringp(x)) {
+    // CR or LF would end the response line early: send such a string
+    // as a literal.
+    if (has_value(x, "\r") || has_value(x, "\n"))
+      return imap_string(x)->format();
     return x;
+  }
   else return x->format();
 }
 
