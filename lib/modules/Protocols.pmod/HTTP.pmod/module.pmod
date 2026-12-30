@@ -193,6 +193,8 @@ constant response_codes =
                          void|mapping(string:string|array(string)|int) request_headers,
                          void|Protocols.HTTP.Query con, void|string data)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   if (!proxy || (proxy == "")) {
     return do_method(method, url, query_variables, request_headers, con, data);
   }
@@ -207,6 +209,9 @@ constant response_codes =
   {
     proxy_headers["Proxy-Authorization"] = "Basic "
       + MIME.encode_base64((user || "") + ":" + (password || ""), 1);
+    // Keep it out of backtraces.
+    if (password)
+      password = "CENSORED";
   }
   if (has_value(proxy->host, ":")) {
     proxy_headers["host"] = "[" + proxy->host + "]:" + proxy->port;
@@ -218,7 +223,12 @@ constant response_codes =
     if( query_variables )
       url->set_query_variables( url->get_query_variables() +
 				query_variables );
-    string web_url = (string)url;
+    // Without the user name and password, which would show in
+    // backtraces, and are not to be sent in the request line, and
+    // without the fragment.
+    Standards.URI target = Standards.URI(url);
+    target->user = target->password = target->fragment = 0;
+    string web_url = (string)target;
 
     // Note: url object is wrecked here
     url->scheme = proxy->scheme;
@@ -570,6 +580,8 @@ void do_async_proxied_method(string|Standards.URI proxy,
 			     void|mapping(string:string|array(string)|int) request_headers,
 			     Protocols.HTTP.Query con, void|string data)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   if (!proxy || (proxy == "")) {
     do_async_method(method, url, query_variables, request_headers, con, data);
     return;
@@ -589,6 +601,9 @@ void do_async_proxied_method(string|Standards.URI proxy,
   {
     proxy_headers["Proxy-Authorization"] = "Basic "
       + MIME.encode_base64((user || "") + ":" + (password || ""), 1);
+    // Keep it out of backtraces.
+    if (password)
+      password = "CENSORED";
   }
   if (has_value(proxy->host, ":")) {
     proxy_headers["host"] = "[" + proxy->host + "]:" + proxy->port;
@@ -600,7 +615,12 @@ void do_async_proxied_method(string|Standards.URI proxy,
     if( query_variables )
       url->set_query_variables( url->get_query_variables() +
 				query_variables );
-    string web_url = (string)url;
+    // Without the user name and password, which would show in
+    // backtraces, and are not to be sent in the request line, and
+    // without the fragment.
+    Standards.URI target = Standards.URI(url);
+    target->user = target->password = target->fragment = 0;
+    string web_url = (string)target;
 
     // Note: url object is wrecked here
     url->scheme = proxy->scheme;
@@ -686,6 +706,8 @@ Concurrent.Future(<.Query>) do_async_method_future(
     void|mapping(string:string|array(string)|int) request_headers,
     void|.Query con, void|string data)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   return async_query_future(con || .Query(), lambda(.Query query) {
     do_async_method(method, url, query_variables, request_headers, query, data);
   });
@@ -700,8 +722,14 @@ Concurrent.Future(<.Query>) do_async_proxied_method_future(
     void|mapping(string:string|array(string)|int) request_headers,
     void|.Query con, void|string data)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
+  // Keep the password out of backtraces.
+  string|zero pw = password;
+  if (password)
+    password = "CENSORED";
   return async_query_future(con || .Query(), lambda(.Query query) {
-    do_async_proxied_method(proxy, user, password, method, url, query_variables,
+    do_async_proxied_method(proxy, user, pw, method, url, query_variables,
                            request_headers, query, data);
   });
 }
@@ -718,6 +746,9 @@ Concurrent.Future(<.Query>) do_async_proxied_method_future(
 	       void|mapping(string:string|array(string)|int) request_headers,
 	       void|Protocols.HTTP.Query con)
 {
+  // A Standards.URI doesn't show the password in backtraces.
+  if (stringp(url))
+    url = Standards.URI(url);
   return do_method("GET", url, query_variables, request_headers, con);
 }
 
@@ -734,6 +765,8 @@ Concurrent.Future(<.Query>) do_async_proxied_method_future(
 	       void|mapping(string:string|array(string)|int) request_headers,
 	       void|Protocols.HTTP.Query con)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   return do_method("PUT", url, query_variables, request_headers, con, file);
 }
 
@@ -749,6 +782,8 @@ Concurrent.Future(<.Query>) do_async_proxied_method_future(
 		  void|mapping(string:string|array(string)|int) request_headers,
 		  void|Protocols.HTTP.Query con)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   return do_method("DELETE", url, query_variables, request_headers, con);
 }
 
@@ -762,6 +797,8 @@ array(string)|zero
                void|mapping(string:string|array(string)|int) request_headers,
                void|Protocols.HTTP.Query con)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   .Query c;
   multiset seen = (<>);
   do {
@@ -785,6 +822,8 @@ string get_url_data(string|Standards.URI url,
 		    void|mapping(string:string|array(string)|int) request_headers,
 		    void|Protocols.HTTP.Query con)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   array(string) z = get_url_nice(url, query_variables, request_headers, con);
   return z && z[1];
 }
@@ -799,6 +838,8 @@ string get_url_data(string|Standards.URI url,
 		void|mapping(string:string|array(string)|int) request_headers,
 		void|Protocols.HTTP.Query con)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   return do_method("POST", url, 0, stringp(query_variables) ? request_headers
 		   : (request_headers||([]))|
 		   (["content-type":
@@ -815,6 +856,8 @@ array(string) post_url_nice(string|Standards.URI url,
 			    void|mapping(string:string|array(string)|int) request_headers,
 			    void|Protocols.HTTP.Query con)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   .Query c = post_url(url, query_variables, request_headers, con);
   return c && ({ c->headers["content-type"], c->data() });
 }
@@ -826,6 +869,8 @@ string post_url_data(string|Standards.URI url,
 		     void|mapping(string:string|array(string)|int) request_headers,
 		     void|Protocols.HTTP.Query con)
 {
+  if (stringp(url))
+    url = Standards.URI(url);
   .Query z = post_url(url, query_variables, request_headers, con);
   return z && z->data();
 }

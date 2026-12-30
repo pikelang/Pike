@@ -637,11 +637,12 @@ protected string _sprintf(int how, mapping|void args)
   string getstring = (path||"") + (query ? "?" + query : "");
   if(args && args->flag_left)
       return getstring;
+  // %O is used in backtraces, which shouldn't show the password.
   string look =
       (scheme?(scheme + ":"):"") +
       (authority ?
        "//" +
-       (user ? user + (password ? ":" + password : "") + "@" : "") +
+       (user ? user + (password ? ":" + (how == 'O' ? "CENSORED" : password) : "") + "@" : "") +
        (_host?(has_value(_host, ":")?("["+_host+"]"):_host):"") +
        (port != Protocols.Ports.tcp[scheme] ? ":" + port : "") : ("")) +
       getstring +

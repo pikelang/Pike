@@ -818,6 +818,41 @@ test_any_equal([[
 ]], ({ 1, 1, "ok", 1, 1, "ok" }))
 ]])
 
+dnl Passwords are kept out of backtraces, and out of the request line
+dnl sent to a proxy.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  Stdio.Port closed = Stdio.Port(0, 0, "127.0.0.1");
+  string url = "http://" + replace(closed->query_address(), " ", ":");
+  destruct(closed);
+  array res = ({});
+  foreach (({ lambda() {
+                Protocols.HTTP.do_proxied_method(url, "puser", "ProxyPw",
+                                                 "GET", url + "/x");
+              },
+              lambda() {
+                Protocols.HTTP.get_url("http://u:UrlPw@" + url[7..] + "/x");
+              } }), function f) {
+    mixed err = catch { f(); };
+    string bt = err ? describe_backtrace(err) : "no error";
+    res += ({ has_value(bt, "Connection refused") && !has_value(bt, "Pw") });
+  }
+  object proxy = HCT(lambda(Stdio.File f, object s) {
+      s->read_request(f);
+      f->write("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    });
+  object q = Protocols.HTTP.do_proxied_method(proxy->url("/"), "puser",
+                                              "ProxyPw", "GET",
+                                              "http://u:UrlPw@x.test/a#f");
+  proxy->stop();
+  string req = proxy->requests[0];
+  return res + ({ q->data(), (req / "\r\n")[0],
+                  has_value(lower_case(req), "proxy-authorization: basic " +
+                            lower_case(MIME.encode_base64("puser:ProxyPw",
+                                                          1))) });
+]], ({ 1, 1, "ok", "GET http://x.test/a HTTP/1.0", 1 }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER
