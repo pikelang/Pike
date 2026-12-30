@@ -300,6 +300,11 @@ o Protocols.HTTP.Server
   parsed as MIME parameters, which split some names and values into
   other cookies.
 
+  Request bodies are parsed as forms only when the media type is
+  application/x-www-form-urlencoded or multipart/form-data. Requests
+  with differing Content-Type headers are answered with 400 Bad
+  Request.
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't

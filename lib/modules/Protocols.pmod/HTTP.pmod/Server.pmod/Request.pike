@@ -253,6 +253,11 @@ protected int flatten_headers()
   if( arrayp(request_headers["transfer-encoding"]) )
     request_headers["transfer-encoding"] *= ", ";
 
+  // RFC 9110 8.3: The body has one media type.
+  ct = request_headers["content-type"];
+  if ( arrayp(ct) && sizeof(Array.uniq(ct)) > 1 )
+    bad = 1;
+
   foreach( singular_headers, string x )
     if( arrayp(request_headers[x]) )
       request_headers[x] = request_headers[x][-1];
@@ -595,7 +600,8 @@ protected int parse_variables()
 
   if (flatten_headers())
   {
-    // RFC 9110 §8.6: multiple Content-Length headers
+    // RFC 9110 §8.6: multiple Content-Length headers, and differing
+    // Content-Type headers.
     http_error(400);
     return 0;
   }
@@ -673,8 +679,12 @@ protected void update_mime_var(string name, string new)
 //! Parse any POST data into @[variables].
 protected void parse_post()
 {
-  if ( request_headers["content-type"] &&
-       has_prefix(request_headers["content-type"], "multipart/form-data") )
+  // The media type, without parameters (RFC 9110 8.3.1).
+  string type = request_headers["content-type"];
+  if ( type )
+    type = lower_case(String.trim((type/";")[0]));
+
+  if ( type == "multipart/form-data" )
   {
     MIME.Message messg = MIME.Message(body_raw, request_headers, 0, 1);
     if(!messg->body_parts) return;
@@ -692,10 +702,7 @@ protected void parse_post()
 	variables[name] = part->getdata();
     }
   }
-  else if( request_headers["content-type"] &&
-	   ( has_value(request_headers["content-type"], "url-encoded") ||
-             has_value(request_headers["content-type"], "urlencoded") ))
-
+  else if ( type == "application/x-www-form-urlencoded" )
   {
     .http_decode_urlencoded_query(body_raw,variables);
   }
