@@ -150,6 +150,24 @@ test_any([[
 
 ]],1)
 
+dnl read() with a length that doesn't fit in an int, or a negative one.
+test_any_equal([[
+  Bz2.File f = Bz2.File();
+  f->write_open("test_read_len.bz2");
+  f->write("hello world\n");
+  f->close();
+  array res = ({});
+  foreach (({ 5, 1 << 32, (1 << 32) + 5, (1 << 31) + 3, 0, -1 }), int len) {
+    f = Bz2.File("test_read_len.bz2", "r");
+    mixed err = catch { res += ({ sizeof(f->read(len)) }); };
+    if (err)
+      res += ({ "error" });
+    f->close();
+  }
+  rm("test_read_len.bz2");
+  return res;
+]], ({ 5, 12, 12, 12, 0, "error" }))
+
 cond_end // Bz2.File
 
 dnl File names with a NUL are not cut at the NUL.
