@@ -2258,7 +2258,8 @@ static void set_fd_event_cb (struct my_file *f, struct svalue *cb, int event, in
   }
   else {
 #ifdef __NT__
-    if (!(fd_query_properties(f->box.fd, fd_CAN_NONBLOCK) & fd_CAN_NONBLOCK)) {
+    if (f->box.fd >= 0 &&
+        !(fd_query_properties(f->box.fd, fd_CAN_NONBLOCK) & fd_CAN_NONBLOCK)) {
       Pike_error("Setting backend callback on a non-socket!\n");
     }
 #endif /* __NT__ */
