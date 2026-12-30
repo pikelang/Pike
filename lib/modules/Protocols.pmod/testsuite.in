@@ -1337,4 +1337,57 @@ test_any_equal([[
   return res + ({ b->read(), d->read() });
 ]], ({ 1, 1, 1, 0, 1, "group misc.test\r\n", "" }))
 
+dnl Answers are matched to the request by message ID: a late answer
+dnl to an earlier request, an answer with another message ID and an
+dnl unsolicited notification are skipped, and a Notice of
+dnl Disconnection ends the operation with its error. The server
+dnl answers each request it reads with the next string in answers.
+dnl The answer to request 2 gives the length of its message ID in the
+dnl long form, which BER allows.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  string tlv(int tag, string data) {
+    return sprintf("%c%c%s", tag, sizeof(data), data);
+  };
+  string msg(int id, int optag, int rc, void|string diag, void|string name,
+             void|int(0..1) long_id) {
+    return tlv(0x30, (long_id ? sprintf("\2\204%4c%c", 1, id) :
+                      tlv(2, sprintf("%c", id))) +
+               tlv(optag, tlv(10, sprintf("%c", rc)) + tlv(4, "") +
+                   tlv(4, diag || "") + (name ? tlv(0x8a, name) : "")));
+  };
+  array(string) answers = ({
+    // Request 1 is answered twice.
+    msg(1, 0x61, 0) + msg(1, 0x61, 0),
+    msg(2, 0x61, 49, 0, 0, 1),
+    msg(0, 0x78, 0) + msg(99, 0x61, 0) + msg(3, 0x61, 49),
+    msg(0, 0x78, 52, "going away", "1.3.6.1.4.1.1466.20036") +
+    msg(4, 0x61, 0),
+  });
+  Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+  Thread.Thread t = Thread.Thread(lambda() {
+      Stdio.File f = port->accept();
+      foreach (answers, string a) {
+        string req = f->read(2);
+        if (!req || sizeof(req) < 2) break;
+        f->read(req[1]);
+        f->write(a);
+      }
+      f->read();
+      f->close();
+    });
+  object c = Protocols.LDAP.client(
+    sprintf("ldap://127.0.0.1:%s/", (port->query_address() / " ")[1]));
+  array res = ({ c->bind("cn=a", "p") });
+  res += ({ c->bind("cn=b", "WRONG"), c->error_number() });
+  res += ({ c->bind("cn=c", "WRONG"), c->error_number() });
+  mixed err = catch { res += ({ c->bind("cn=d", "p") }); };
+  res += ({ !!err, c->error_number(), c->error_string() });
+  catch { c->ldapfd->close(); };
+  t->wait();
+  port->close();
+  return res;
+]], ({ 1, 0, 49, 0, 49, 1, 52, "going away" }))
+]])
+
 END_MARKER
