@@ -346,6 +346,38 @@ void do_tests()
   test_cookies("pref=\"; session=s", ([ "pref": "\"", "session": "s" ]));
   test_cookies("pref=(; session=s", ([ "pref": "(", "session": "s" ]));
 
+  // Bodies are parsed as forms only for their media types, and
+  // differing Content-Type headers are refused.
+  void test_form(string headers, string body, mapping|string expected)
+  {
+    Test() {
+      object|string r = send("POST / HTTP/1.1\r\nHost: h\r\n" + headers +
+                              "Content-Length: " + sizeof(body) +
+                              "\r\n\r\n" + body);
+      test_eq(({ headers, objectp(r) ? r->variables : r }),
+              ({ headers, expected }));
+    };
+  };
+  string form = "a=b";
+  string multipart = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n"
+    "\r\nb\r\n--b--\r\n";
+  test_form("Content-Type: application/x-www-form-urlencoded\r\n", form,
+            ([ "a": "b" ]));
+  test_form("Content-Type: Application/X-WWW-Form-Urlencoded ; "
+            "charset=utf-8\r\n", form, ([ "a": "b" ]));
+  test_form("Content-Type: application/not-urlencoded\r\n", form, ([]));
+  test_form("Content-Type: text/x-url-encoded-notes\r\n", form, ([]));
+  test_form("Content-Type: multipart/form-data; boundary=b\r\n", multipart,
+            ([ "a": "b" ]));
+  test_form("Content-Type: multipart/form-data+json; boundary=b\r\n",
+            multipart, ([]));
+  test_form("Content-Type: application/x-www-form-urlencoded\r\n"
+            "Content-Type: application/x-www-form-urlencoded\r\n", form,
+            ([ "a": "b" ]));
+  test_form("Content-Type: text/plain\r\n"
+            "Content-Type: application/x-www-form-urlencoded\r\n", form,
+            "HTTP/1.1 400 Bad Request\r\n\r\n");
+
   //
   // --- End tests
   //

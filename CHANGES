@@ -2398,6 +2398,11 @@ o Protocols.HTTP.Server
   parsed as MIME parameters, which split some names and values into
   other cookies.
 
+  Request bodies are parsed as forms only when the media type is
+  application/x-www-form-urlencoded or multipart/form-data. Requests
+  with differing Content-Type headers are answered with 400 Bad
+  Request.
+
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
 
