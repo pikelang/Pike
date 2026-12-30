@@ -1240,3 +1240,9 @@ void exit_image_ilbm(void)
   for(n=0; n<4; n++)
     free_svalue(&string_[n]);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */
