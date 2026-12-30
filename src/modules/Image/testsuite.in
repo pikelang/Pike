@@ -164,6 +164,14 @@ test_true( objectp(values(Image.Color)[0]) )
 test_eq( sizeof(indices(Image.Color)), sizeof(values(Image.Color)) )
 test_eq( Image.Color(0xffffff), Image.Color.white )
 test_eq( (int)Image.Color(0xabcdef), 0xabcdef )
+dnl Modifiers, also many of them.
+test_equal( Image.Color("lightdarkred")->rgb(), Image.Color.darkred->light()->rgb() )
+test_equal( Image.Color("lightlightblue")->rgb(),
+            Image.Color.lightblue->light()->rgb() )
+test_equal( Image.Color("neonlight#123456")->rgb(),
+            Image.Color("#123456")->light()->neon()->rgb() )
+test_equal( Image.Color("light"*20000+"red")->rgb(), ({ 255, 255, 255 }) )
+test_eq( Image.Color("light"*20000), UNDEFINED )
 
 define(test_img,[[
 test_do([[
