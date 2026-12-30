@@ -844,6 +844,12 @@ test_any_equal([[
                return !!Crypto.PGP.decode(s)->public_key->key;
              });
 ]], ({ 1, 0, 0 }))
+test_equal([[
+  map(({ 0x00, 0x01, 0x10, 0x13, 0x18, 0x1f, 0x20, 0x40 }), lambda(int type) {
+    return Crypto.PGP.verify_signature("hello",
+      PGP_RSA_SIG(PGP_RSA, 1, "hello", type), PGP_RSA_PUB(PGP_RSA));
+  });
+]], ({ 1, 1, 0, 0, 0, 0, 0, 0 }))
 test_do( add_constant("PGP_RSA") )
 test_do( add_constant("PGP_RSA_SIG") )
 test_do( add_constant("PGP_RSA_PUB") )

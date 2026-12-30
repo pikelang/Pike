@@ -129,6 +129,10 @@ o Crypto.PGP
   16384 bits, or larger than 3072 bits with an exponent larger than 64
   bits.
 
+  Crypto.PGP.verify_signature() now returns 0 for signatures other
+  than those of a binary or text document, such as key certifications
+  and revocations.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in

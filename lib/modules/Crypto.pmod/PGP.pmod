@@ -291,10 +291,18 @@ protected int(0..1) verify(Crypto.HashState hash, mapping sig, mapping key) {
 
 //! Verify @[text] against signature @[sig] with the public key
 //! @[pubkey].
+//!
+//! Only signatures of a binary or text document (signature types
+//! @expr{0x00@} and @expr{0x01@}) are accepted.
 int verify_signature(string text, string sig, string pubkey)
 {
   mapping signt = decode(sig)->signature;
   object hash;
+
+  // Other signature types, such as key certifications and
+  // revocations, are not statements about a text.
+  if ((signt->classification != 0x00) && (signt->classification != 0x01))
+    return 0;
 
   switch( signt->digest_algorithm )
   {
