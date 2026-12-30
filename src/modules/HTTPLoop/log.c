@@ -88,7 +88,6 @@ void f_aap_log_as_array(INT32 args)
 {
   struct log_entry *le;
   struct log *l = LTHIS->log;
-  int n = 0;
   pop_n_elems(args);
 
   THREADS_ALLOW();
@@ -98,18 +97,17 @@ void f_aap_log_as_array(INT32 args)
   mt_unlock( &l->log_lock );
   THREADS_DISALLOW();
 
+  BEGIN_AGGREGATE_ARRAY(16) {
   while(le)
   {
     struct log_entry *l;
-    n++;
     push_log_entry(le);
+    DO_AGGREGATE_ARRAY(120);
     l = le->next;
     free_log_entry(le);
     le = l;
   }
-  {
-    f_aggregate(n);
-  }
+  } END_AGGREGATE_ARRAY;
 }
 
 void f_aap_log_exists(INT32 UNUSED(args))

@@ -1,0 +1,43 @@
+START_MARKER
+
+cond_begin([[ master()->resolv("HTTPAccept.Loop") && all_constants()->thread_create ]])
+
+dnl log_as_array() with more entries than fit on the evaluator stack
+test_any([[
+  object HTTPAccept = master()->resolv("HTTPAccept");
+  Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+  int portno = (int)(port->query_address() / " ")[1];
+  object loop =
+    HTTPAccept->Loop(port, HTTPAccept->RequestProgram,
+                     lambda(object r) {
+                       r->reply("HTTP/1.1 200 OK\r\n"
+                                "Content-Length: 0\r\n\r\n");
+                     }, 0, 1024*1024, 1, 30);
+  int n = 150000, clients = 8;
+  // Each client does one request at a time on a keep-alive connection.
+  int client(int count) {
+    Stdio.File c = Stdio.File();
+    if (!c->connect("127.0.0.1", portno)) return 0;
+    int got;
+    for (; got < count; got++) {
+      c->write("GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+      string s = c->read(4096, 1);
+      if (!s || (s == "")) break;
+    }
+    c->close();
+    return got;
+  };
+  array(Thread.Thread) t = allocate(clients);
+  for (int i = 0; i < clients; i++)
+    t[i] = Thread.Thread(client, n / clients);
+  int done;
+  Thread.Thread(lambda() { t->wait(); done = 1; });
+  while (!done) Pike.DefaultBackend(0.1);
+  array a = loop->log_as_array();
+  port->close();
+  return `+(@t->wait()) == n && sizeof(a) == n && a[-1]->url == "/";
+]], 1)
+
+cond_end
+
+END_MARKER
