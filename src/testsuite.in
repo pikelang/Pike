@@ -17367,6 +17367,7 @@ test_unicode("\777077foo\77077\777077bl\u00e4\777077",
 
 test_eval_error(return string_to_unicode("\7077077"))
 test_eval_error(return string_to_unicode("\xffff\x10000"))
+test_eval_error(return string_to_unicode((string)({ 'a', -1 })))
 test_eval_error(return unicode_to_string(" "))
 
 dnl The type attribute "utf8" must follow the contents, also for strings
