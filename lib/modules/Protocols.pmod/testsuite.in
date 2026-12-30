@@ -831,6 +831,32 @@ test_any_equal([[
 ]], ({ "HTTP/1.1 101 SwitchingProtocols", "HTTP/1.1 101 SwitchingProtocols",
        "HTTP/1.1 200 OK" }))
 
+dnl An upgrade request with a body is an ordinary request, whose body
+dnl is not read as the next request when the upgrade is declined.
+test_any_equal([[
+  object w = WST();
+  w->on_request = lambda(object req) {
+    req->response_and_finish(([ "error": 403, "data": "no",
+                                "type": "text/plain" ]));
+  };
+  string next = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n";
+  array res = ({});
+  foreach (({ "Content-Length: " + sizeof(next) + "\r\n",
+              "Transfer-Encoding: chunked\r\n" }), string extra) {
+    w->events = ({});
+    Stdio.File f = w->connect();
+    string body = has_prefix(extra, "Content") ? next :
+      sprintf("%x\r\n%s\r\n0\r\n\r\n", sizeof(next), next);
+    w->write(f, w->handshake + extra + "\r\n" + body);
+    string r = w->read(f, 1);
+    f->close();
+    res += ({ w->events });
+  }
+  w->close();
+  return res;
+]], ({ ({ "http /ws GET /next HTTP/1.1\r\nHost: x\r\n\r\n" }),
+       ({ "http /ws GET /next HTTP/1.1\r\nHost: x\r\n\r\n" }) }))
+
 test_do(add_constant("WST"))
 
 test_any_equal([[
