@@ -3102,6 +3102,10 @@ static INT32 decode_portable_bytecode(struct decode_data *data, INT32 string_no)
      * if used on STR0. Thus, the need to have two macros here.
      */
 #define EMIT_BYTECODE2(STR)				\
+      if (STR(bytecode)[e] == F_RESTORE_STACK_FROM_LOCAL) {     \
+        /* Only used at the start of generators. */             \
+        generator_local = STR(bytecode)[e+1] - 1;               \
+      }                                                         \
       if (STR(bytecode)[e] == F_FILENAME) {		\
 	INT32 strno = STR(bytecode)[e+1];		\
 	if (SIGNED_CHAR(strno < 0) ||			\
@@ -3127,10 +3131,6 @@ static INT32 decode_portable_bytecode(struct decode_data *data, INT32 string_no)
     for (e = 0; e < bytecode->len; e += 3) {	\
       X(STR)					\
       {						\
-        if (STR(bytecode)[e] == F_RESTORE_STACK_FROM_LOCAL) {   \
-          /* Only used at the start of generators. */           \
-          generator_local = STR(bytecode)[e+1] - 1;             \
-        }                                                       \
 	insert_opcode2(STR(bytecode)[e],	\
 		       STR(bytecode)[e+1],	\
 		       STR(bytecode)[e+2],	\
