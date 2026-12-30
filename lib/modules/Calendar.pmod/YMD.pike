@@ -3254,15 +3254,23 @@ cDay dwim_day(string day,void|TimeRange context)
    if (day=="today") return t;
    if (day=="tomorrow") return t+1;
    if (day=="yesterday") return t-1;
-   if (sscanf(day,"last %s",day))
+   if (has_prefix(day, "last ") || has_prefix(day, "next "))
    {
-      cDay d=dwim_day(day);
-      return (d->week()-1)->place(d);
-   }
-   if (sscanf(day,"next %s",day))
-   {
-      cDay d=dwim_day(day);
-      return (d->week()+1)->place(d);
+      // Count the leading "last" and "next" words here, so that the
+      // rest of the string isn't parsed once for each of them. The
+      // one closest to the rest is left to the recursive call, since
+      // the formats above may take it for a weekday.
+      int weeks, pos;
+      for (; (< "last ", "next " >)[day[pos + 5..pos + 9]]; pos += 5)
+         weeks += (day[pos..pos + 4] == "last ") ? -1 : 1;
+      cDay d;
+      if (pos)
+         d=dwim_day(day[pos..]);
+      else {
+         d=dwim_day(day[5..]);
+         weeks = has_prefix(day, "last ") ? -1 : 1;
+      }
+      return (d->week()+weeks)->place(d);
    }
 
    error("Failed to dwim day from %O\n",day);
