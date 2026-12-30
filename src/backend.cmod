@@ -935,9 +935,9 @@ PIKECLASS Backend
       adjust_up(me, me->num_pending_calls-1);
       backend_verify_call_outs(me);
 
-#ifdef _REENTRANT
+      /* A call_out from before_callback must wake the backend even
+       * when Pike was built without threads. */
       backend_wake_up_backend(me);
-#endif
 
       UNPROTECT_CALL_OUTS();
     }
