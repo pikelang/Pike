@@ -276,23 +276,63 @@ static inline void maybe_push_text(const char *txt)
     }
 }
 
+/* A value returned by open(), creat() or opendir(). fi->fh points to
+ * this struct, or is zero if the callback returned 0.
+ */
+struct open_handle
+{
+    struct svalue sval;
+    struct fuse *fuse;          /* The filesystem it belongs to. */
+    struct open_handle *prev, *next;
+};
+
+/* All open handles. Protected by the interpreter lock. */
+static struct open_handle *first_open_handle;
+
 static inline void push_open_handle(struct fuse_file_info *fi)
 {
     if (!fi || !fi->fh) {
         push_int(0);
     } else {
-        push_svalue((void *)(size_t)fi->fh);
+        push_svalue(&((struct open_handle *)(size_t)fi->fh)->sval);
     }
+}
+
+static void really_free_open_handle(struct open_handle *h)
+{
+    if (h->prev) h->prev->next = h->next;
+    else first_open_handle = h->next;
+    if (h->next) h->next->prev = h->prev;
+    /* NB: May run Pike code, so the list must be updated first. */
+    free_svalue(&h->sval);
+    free(h);
 }
 
 /* Free the value returned by open(), creat() or opendir(). */
 static void free_open_handle(struct fuse_file_info *fi)
 {
     if (fi && fi->fh) {
-        struct svalue *sval = (void *)(size_t)fi->fh;
+        struct open_handle *h = (void *)(size_t)fi->fh;
         fi->fh = 0;
-        free_svalue(sval);
-        free(sval);
+        really_free_open_handle(h);
+    }
+}
+
+/* Free the handles that are left when @[fuse] has stopped. libfuse
+ * doesn't call release() and releasedir() for the files that are
+ * still open then.
+ */
+static void free_open_handles(struct fuse *fuse)
+{
+    struct open_handle *h = first_open_handle;
+    while (h) {
+        if (h->fuse == fuse) {
+            really_free_open_handle(h);
+            /* NB: The list may have changed. */
+            h = first_open_handle;
+        } else {
+            h = h->next;
+        }
     }
 }
 
@@ -318,6 +358,19 @@ static struct fuse *current_fuse;
 #define get_current_fuse() current_fuse
 #define set_current_fuse(F) (current_fuse = (F))
 #endif
+
+/* Store the value on the top of the stack in @[fi]. */
+static void set_open_handle(struct fuse_file_info *fi)
+{
+    struct open_handle *h = xalloc(sizeof(struct open_handle));
+    assign_svalue_no_free(&h->sval, Pike_sp-1);
+    h->fuse = get_current_fuse();
+    h->prev = NULL;
+    h->next = first_open_handle;
+    if (h->next) h->next->prev = h;
+    first_open_handle = h;
+    fi->fh = (uint64_t)(size_t)h;
+}
 
 /* Returns 1 if @[o] has an implementation of the callback @[name],
  * and 0 if it is missing or only an (optional) prototype.
@@ -424,8 +477,6 @@ static struct program *getdir_program;
 static int low_pf_opendir(struct object *op_obj,
                           const char *path, struct fuse_file_info *fi)
 {
-    struct svalue *sval = NULL;
-
     if (!has_callback(op_obj, "opendir")) {
         /* NB: Must not fail with ENOSYS here, since the kernel then
          *     sends READDIR without a directory handle, which crashes
@@ -439,18 +490,14 @@ static int low_pf_opendir(struct object *op_obj,
     apply( op_obj, "opendir", 1 );
 
     if (TYPEOF(Pike_sp[-1]) == PIKE_T_INT) {
+        fi->fh = 0;
         if (Pike_sp[-1].u.integer) {
             /* Failure. */
-            fi->fh = 0;
-
             return errno_result();
         }
     } else {
-        sval = xalloc(sizeof(struct svalue));
-        assign_svalue_no_free(sval, Pike_sp-1);
+        set_open_handle(fi);
     }
-
-    fi->fh = (uint64_t)(size_t)sval;
 
     return 0;
 }
@@ -1035,24 +1082,19 @@ static int pf_utimens(const char *path, const struct timespec tv[2]
 static int low_pf_open(struct object *op_obj,
                        const char *path, struct fuse_file_info *fi)
 {
-    struct svalue *sval = NULL;
     push_text( path );
     push_int( fi->flags );
     apply( op_obj, "open", 2 );
 
     if (TYPEOF(Pike_sp[-1]) == PIKE_T_INT) {
+        fi->fh = 0;
         if (Pike_sp[-1].u.integer) {
             /* Failure. */
-            fi->fh = 0;
-
             return errno_result();
         }
     } else {
-        sval = xalloc(sizeof(struct svalue));
-        assign_svalue_no_free(sval, Pike_sp-1);
+        set_open_handle(fi);
     }
-
-    fi->fh = (uint64_t)(size_t)sval;
 
     return 0;
 }
@@ -1467,25 +1509,20 @@ static int low_pf_creat( struct object *op_obj,
                          const char *path, mode_t mode,
                          struct fuse_file_info *fi)
 {
-    struct svalue *sval = NULL;
     push_text( path );
     push_int( mode );
     push_int( fi->flags );
     apply( op_obj, "creat", 3 );
 
     if (TYPEOF(Pike_sp[-1]) == PIKE_T_INT) {
+        fi->fh = 0;
         if (Pike_sp[-1].u.integer) {
             /* Failure. */
-            fi->fh = 0;
-
             return errno_result();
         }
     } else {
-        sval = xalloc(sizeof(struct svalue));
-        assign_svalue_no_free(sval, Pike_sp-1);
+        set_open_handle(fi);
     }
-
-    fi->fh = (uint64_t)(size_t)sval;
 
     return 0;
 }
@@ -1964,6 +2001,7 @@ static void f_fuse_run( INT32 nargs )
 
   out3:
     fuse_unmount(mountpoint, ch);
+    free_open_handles(fuse);
     fuse_destroy(fuse);
     goto out1;
   out2:
@@ -2108,6 +2146,7 @@ static void f_fuse_run( INT32 nargs )
 
   out3:
     fuse_unmount(fuse);
+    free_open_handles(fuse);
   out2:
     fuse_destroy(fuse);
   out1:

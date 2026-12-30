@@ -936,6 +936,12 @@ class Operations
 //!   Unmounting fails while files on the filesystem are open, or it
 //!   is the current directory of a process, unless it is done lazily.
 //!
+//!   Files and directories that are still open when this function
+//!   returns (e.g. after @[stop()]) stop working. The corresponding
+//!   calls of @tt{release()@} and @tt{releasedir()@} are not made, but
+//!   the values returned by @tt{open()@}, @tt{creat()@} and
+//!   @tt{opendir()@} are released.
+//!
 //!   If the process exits while the filesystem is mounted (e.g. with
 //!   @[exit()]), the mount point is left in place, and gives the
 //!   error @tt{ENOTCONN@} ("Transport endpoint is not connected")

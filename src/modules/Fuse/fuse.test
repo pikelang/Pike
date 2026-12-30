@@ -544,6 +544,31 @@ mixed mount(object fs, function(string:mixed) action,
   return res;
 }
 
+// Command that starts this Pike.
+array(string) pike_command = ({
+  combine_path(getcwd(), master()->_pike_file_name),
+  "-m" + master()->_master_file_name,
+});
+
+// Runs the Pike code @[code] in another process, with @[mnt] in the
+// variable mnt, and returns the value that it returns.
+//
+// NB: Some system calls must be made this way to work under valgrind
+//     (3.26), even with --sim-hints=fuse-compatible: lseek(2), bind(2)
+//     and open(2) when it creates a file. The threads that serve the
+//     filesystem don't get to run while another thread in the process
+//     waits for one of those.
+mixed other_process(string mnt, string code)
+{
+  code = "string mnt = argv[-1];"
+    "mixed res = lambda() {" + code + "}();"
+    "write(\"%s\", encode_value(res));"
+    "return 0";
+  mapping r = Process.run(pike_command + ({ "-e", code, mnt }));
+  if (r->exitcode) error("Subprocess failed: %s", r->stderr);
+  return decode_value(r->stdout);
+}
+
 // Calls @[f] with stderr redirected, and returns its result. The
 // output is dropped if it contains @[expected], and otherwise passed
 // on. NB: File descriptor 2 is redirected, since libfuse writes to it
@@ -597,17 +622,14 @@ void test_run_codes()
 
   test("run() return codes", lambda() {
       if (Fuse.FUSE_MAJOR_VERSION < 3) throw(SKIP);
-      array(string) pike = ({
-        combine_path(getcwd(), master()->_pike_file_name),
-        "-m" + master()->_master_file_name,
-      });
       return expect(map(({ ({}), ({ "-h" }), ({ "-V" }), ({ "-o" }),
                            ({ "--bogus", "/" }) }),
                         lambda(array(string) a) {
                           string code =
                             sprintf("exit(Fuse.run(Fuse.Operations(), %O));",
                                     ({ "pike_fuse_test" }) + a);
-                          return Process.run(pike + ({ "-e", code }))->exitcode;
+                          return Process.run(pike_command + ({ "-e", code }))
+                            ->exitcode;
                         }),
                     ({ 2, 0, 0, 1, 3 }));
     });
@@ -726,7 +748,11 @@ void test_minimal()
   test("O_CREAT calls creat(path, mode, flags)", lambda() {
       MinimalFS fs = MinimalFS();
       array(int) res = mount(fs, lambda(string mnt) {
-          return write_hello(mnt + "/g", "wc");
+          return other_process(mnt, #"
+            Stdio.File f = Stdio.File(mnt + \"/g\", \"wc\");
+            array(int) res = ({ f->write(\"hello\"), f->errno() });
+            f->close();
+            return res;");
         });
       array(array) c = fs->calls_to("creat");
       return expect(({ res, map(c, lambda(array c) {
@@ -1033,6 +1059,55 @@ void test_stop()
       });
   }
 
+  // libfuse doesn't call release() and releasedir() for these.
+  test("values from open(), creat() and opendir() are freed by stop()",
+       lambda() {
+      class Handle { };
+      class OpenFS {
+        inherit StopFS;
+        multiset(object) handles = set_weak_flag((<>), Pike.WEAK);
+        array(string) opened = ({});
+        protected Handle new_handle(string name)
+        {
+          Handle h = Handle();
+          handles[h] = 1;
+          opened |= ({ name });
+          return h;
+        }
+        mixed open(string path, int flags) { return new_handle("open"); }
+        mixed creat(string path, int mode, int flags)
+        {
+          ::creat(path, mode, flags);
+          return new_handle("creat");
+        }
+        mixed opendir(string path) { return new_handle("opendir"); }
+      };
+      OpenFS fs = OpenFS();
+      Process.Process p;
+      int unmounted = mount(fs, lambda(string mnt) {
+          // Another process, since Pike has no way to keep a
+          // directory open. See also other_process().
+          Stdio.File out = Stdio.File();
+          Stdio.File in = Stdio.File();
+          p = Process.Process(({ "sh", "-c", #"
+            exec 3<\"$1/f\" 4>\"$1/g\" 5<\"$1\"
+            echo open
+            read x", "sh", mnt }),
+                              ([ "stdout": out->pipe(),
+                                 "stdin": in->pipe() ]));
+          string started = out->read(5);
+          file_stat(mnt + "/stop");
+          int res = started == "open\n" && wait_unmounted(mnt, 10);
+          in->close();
+          p->wait();
+          return res;
+        });
+      gc();
+      return expect(({ unmounted, last_run_res, sort(fs->opened),
+                       sizeof(fs->handles) }),
+                    ({ 1, 0, ({ "creat", "open", "opendir" }), 0 }));
+    });
+
   test("stop() from a thread started by a callback throws", lambda() {
       StopFS fs = StopFS();
       int mounted = mount(fs, lambda(string mnt) {
@@ -1142,12 +1217,13 @@ void test_full()
       // the end gets the size from the filesystem. On Linux, the
       // handle is not passed for fstat(2).
       int ok = mount(fs, lambda(string mnt) {
-          Stdio.File f = Stdio.File(mnt + "/f", "rw");
-          f->write("hello");
           // The size is from getattr(), which is 0 here.
-          int ok = !f->seek(0, Stdio.SEEK_END);
-          f->close();
-          return ok;
+          return other_process(mnt, #"
+            Stdio.File f = Stdio.File(mnt + \"/f\", \"rw\");
+            f->write(\"hello\");
+            int ok = !f->seek(0, Stdio.SEEK_END);
+            f->close();
+            return ok;");
         });
       array(array) o = fs->calls_to("open");
       return expect(({ ok, Array.uniq(fs->calls_to("getattr")) }),
@@ -1361,9 +1437,11 @@ void test_full()
       if (!Stdio.Port()->bind_unix) throw(SKIP);
       FullFS fs = FullFS();
       array res = mount(fs, lambda(string mnt) {
-          Stdio.Port p = Stdio.Port();
-          int ok = p->bind_unix(mnt + "/sock");
-          p->close();
+          int ok = other_process(mnt, #"
+            Stdio.Port p = Stdio.Port();
+            int ok = p->bind_unix(mnt + \"/sock\");
+            p->close();
+            return ok;");
           Stdio.Stat st = file_stat(mnt + "/sock");
           return ({ ok, st && st->type });
         });
