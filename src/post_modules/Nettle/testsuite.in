@@ -1558,6 +1558,21 @@ fa b3 24 e4 fa d6 75 94 55 85 80 8b 48 31 d7 bc
 
 ]])
 
+cond_resolv(Crypto.ChaCha20.POLY1305, [[
+  dnl The key must be set before the iv, and the iv before use.
+  test_any_equal([[
+    object state = Crypto.ChaCha20.POLY1305();
+    array res = ({ !!catch(state->set_iv("n"*12)) });
+    state->set_encrypt_key("k"*32);
+    res += ({ !!catch(state->update("x")), !!catch(state->crypt("x")),
+              !!catch(state->digest()) });
+    state->set_iv("n"*12);
+    state->set_encrypt_key("l"*32);
+    res += ({ !!catch(state->digest()) });
+    return res;
+  ]], ({ 1, 1, 1, 1, 1 }))
+]])
+
 test_generic_aead(Crypto.Camellia.CCM)
 test_generic_aead(Crypto.Camellia.CCM8)
 test_generic_aead(Crypto.Camellia.EAX)

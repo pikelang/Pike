@@ -216,6 +216,10 @@ o Nettle
   GCM State update(), crypt() and digest() now throw an error when
   no iv has been set.
 
+  ChaCha20.POLY1305 State set_iv() now throws an error when no key
+  has been set, and update(), crypt() and digest() when no iv has
+  been set after the key.
+
   Hash, MAC and AEAD State objects now throw an error when they are
   used while another thread updates them.
 
