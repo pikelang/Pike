@@ -205,6 +205,14 @@ dnl FAQ tests
 test_eq( Calendar.dwim_day("1/2/3"), Calendar.Day(2003,1,2) )
 test_eq( Calendar.dwim_day("1 aug 2001"), Calendar.Day(2001,8,1) )
 test_false( Calendar.dwim_day("1 aug 2001")==Calendar.Day(2001,8,2) )
+test_eq( Calendar.dwim_day("last next last monday"),
+  (Calendar.dwim_day("monday")->week() - 1)->place(Calendar.dwim_day("monday")) )
+test_any([[
+  int t0 = gethrtime();
+  Calendar.Day d = Calendar.dwim_day("last " * 5000 + "monday");
+  return (gethrtime() - t0) < 1000000 &&
+    d == (Calendar.dwim_day("monday")->week() - 5000)->place(d);
+]], 1)
 dnl Missing two dwim_time tests
 test_eq( Calendar.set_timezone("UTC")->parse("%Y-%M-%D %h:%m","2040-11-08 2:46"),
   Calendar.set_timezone("UTC")->Minute(2040,11,8,2,46) )
