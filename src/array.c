@@ -1799,8 +1799,11 @@ PMOD_EXPORT struct array *add_arrays(struct svalue *argp, INT32 args)
   struct array *v;
   struct array *v2 = NULL;
 
-  for(size=e=0;e<args;e++)
+  for(size=e=0;e<args;e++) {
+    if (argp[e].u.array->size > MAX_INT32 - size)
+      Pike_error("Too large array.\n");
     size+=argp[e].u.array->size;
+  }
 
 #if 1
   {
