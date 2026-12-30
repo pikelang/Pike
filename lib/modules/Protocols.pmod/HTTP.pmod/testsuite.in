@@ -392,6 +392,15 @@ test_equal(DS("realm", "key")->result(
                                                    "nonce": "n",
                                                    "qop": "auth" ]))),
            ({ "failure", "Wrong nonce used." }))
+dnl Responses without qop (RFC 2069) are refused.
+test_equal(DS("realm")->result(
+             DS("realm")->response("pw", ([ "realm": "realm",
+                                            "nonce": "n" ]))),
+           ({ "failure", "Unsupported qop" }))
+test_equal(DS("realm")->result(
+             DS("realm")->response("x", ([ "realm": "realm",
+                                           "nonce": "n" ]))),
+           ({ "failure", "Unsupported qop" }))
 test_do(add_constant("DS"))
 
 
