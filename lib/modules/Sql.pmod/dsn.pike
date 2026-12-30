@@ -31,8 +31,11 @@ protected string check_value(string what, string val)
 }
 
 void create(string|void host, string|void db, string|void user,
-	    string|void password, mapping(string:int|string)|void options)
+            string|void _password, mapping(string:int|string)|void options)
 {
+  string password = _password;
+  _password = "CENSORED";
+
   string connectstring="";
   if(user)
     connectstring+="uid="+check_value("user name", user)+";";
@@ -62,7 +65,17 @@ void create(string|void host, string|void db, string|void user,
                                          (string)options[ind])+";";
     }
   }
-  ::create_dsn(connectstring);
+  mixed err = catch { ::create_dsn(connectstring); };
+  if (err) {
+    // The connection string has the password in it. Don't leave it in
+    // the backtrace.
+    if (objectp(err) && arrayp(err->error_backtrace)) {
+      err->error_backtrace = backtrace();
+    } else if (arrayp(err) && (sizeof(err) > 1)) {
+      err[1] = backtrace();
+    }
+    throw(err);
+  }
 }
 
 int|object big_query(object|string q, mapping(string|int:mixed)|void bindings)

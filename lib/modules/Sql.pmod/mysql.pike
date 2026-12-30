@@ -988,6 +988,19 @@ int(0..1) is_keyword( string name )
   ])[ lower_case(name) ];
 }
 
+// Replaces the backtrace of an error from the C level create(), whose
+// frame has the password in it, with that of the caller.
+private mixed censor_backtrace(mixed err)
+{
+  array bt = backtrace()[..<1];
+  if (objectp(err) && arrayp(err->error_backtrace)) {
+    err->error_backtrace = bt;
+  } else if (arrayp(err) && (sizeof(err) > 1)) {
+    err[1] = bt;
+  }
+  return err;
+}
+
 protected void create(string|void host, string|void database,
 		      string|void user, string|void _password,
 		      mapping(string:string|int)|void options)
@@ -1005,7 +1018,10 @@ protected void create(string|void host, string|void database,
     if (charset == "unicode")
       options->mysql_charset_name = "utf8";
 
-    ::create(host||"", database||"", user||"", password||"", options);
+    mixed err = catch {
+        ::create(host||"", database||"", user||"", password||"", options);
+      };
+    if (err) throw(censor_backtrace(err));
 
     update_unicode_encode_mode_from_charset (lower_case (charset));
 
@@ -1027,7 +1043,10 @@ protected void create(string|void host, string|void database,
 #endif
 
   } else {
-    ::create(host||"", database||"", user||"", password||"");
+    mixed err = catch {
+        ::create(host||"", database||"", user||"", password||"");
+      };
+    if (err) throw(censor_backtrace(err));
 
     update_unicode_encode_mode_from_charset ("latin1");
   }

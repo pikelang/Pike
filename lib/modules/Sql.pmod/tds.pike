@@ -1451,6 +1451,8 @@ protected {
       this::username = username;
       this::password = auth;
       this::domain = domain;
+      // Keep the password out of backtraces.
+      auth = "CENSORED";
 
       TDS_WERROR("Connecting to %s:%d with TDS version %d.%d\n",
 		 server, port, major_version, minor_version);
@@ -1481,8 +1483,10 @@ protected {
   }
 
   void Connect(string server, int port, string database,
-	       string uid, string password)
+               string uid, string _password)
   {
+    string password = _password;
+    _password = "CENSORED";
     con = Connection(server, port, database, uid, password);
   }
 
@@ -1750,6 +1754,9 @@ protected void create(string|void server, string|void database,
 		      string|void user, string|void password,
 		      mapping|void options)
 {
+  // Keep the password out of backtraces.
+  string pw = password;
+  password = "CENSORED";
   if (con) {
     Disconnect(1);
   }
@@ -1764,5 +1771,5 @@ protected void create(string|void server, string|void database,
     server = "127.0.0.1";
   }
   Connect(server, port, database || "default",
-	  user || "", password || "");
+          user || "", pw || "");
 }
