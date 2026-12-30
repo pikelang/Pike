@@ -4246,11 +4246,24 @@ PIKECLASS BlockCipher16
 
       PIKEFUN string(8bit) crypt(string(8bit) data)
       {
+        int q;
+
 	if (!data->len) {
 	  return;
 	}
 
 	NO_WIDE_STRING(data);
+
+        /* The message length must fit in the q = 15 - nonce length
+         * bytes of the length field and the counter (RFC 3610 2.1).
+         * NB: The default nonce has 13 bytes.
+         */
+        q = 15 - (THIS->nonce ? (int)THIS->nonce->len : 13);
+        if ((q < 8) &&
+            ((UINT64)THIS->pbuf.s->len + (UINT64)data->len >
+             (((UINT64)1) << (8 * q)) - 1)) {
+          Pike_error("Message too long for the nonce size.\n");
+        }
 
 	if (!THIS->pbuf.s->len) {
           blockcipher16_ccm_init_mac_mask();

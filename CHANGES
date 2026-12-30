@@ -344,6 +344,11 @@ o Bz2
   Deflate and Inflate now throw an error for input of 4 GiB or more,
   and File()->write() for 2 GiB or more.
 
+o Crypto & Nettle
+
+  - CCM and CCM8 State crypt() now throws an error when the message
+    gets longer than its nonce length allows.
+
 
 Incompatible changes
 --------------------
