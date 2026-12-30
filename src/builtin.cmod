@@ -5705,7 +5705,8 @@ PMOD_EXPORT void set_pointer_in_pointer_object(struct object *o,
 PMOD_EXPORT
 PIKEFUN int levenshtein_distance(string a, string b)
 {
-  int i, j, n, *lev_i, *lev_p;
+  ptrdiff_t i, j, n;
+  int *lev_i, *lev_p, res;
 
   /* Simple cases: strings are equal or one of them is empty: */
   if (a == b) RETURN 0;
@@ -5715,11 +5716,10 @@ PIKEFUN int levenshtein_distance(string a, string b)
   /* Return -1 if any of the strings is wider than 8 bits: */
   if (a->size_shift || b->size_shift) RETURN -1;
 
-  /* Allocate two rows on the stack: */
+  /* Allocate two rows. Nothing below can throw an error. */
   n = b->len+1;
-  lev_i = alloca(n*sizeof(int));
-  lev_p = alloca(n*sizeof(int));
-  if (!lev_i || !lev_p) RETURN -1;
+  lev_i = xalloc(2*n*sizeof(int));
+  lev_p = lev_i + n;
 
   /* Initialise the first row */
   for (j = 0; j < n; j++) lev_i[j] = j;
@@ -5738,7 +5738,9 @@ PIKEFUN int levenshtein_distance(string a, string b)
       lev_i[j+1] = min_val;
     }
   }
-  RETURN lev_i[b->len];
+  res = lev_i[b->len];
+  free(lev_i);
+  RETURN res;
 }
 
 /*! @endmodule
