@@ -4656,6 +4656,57 @@ array test_dh_parameter_checks()
             accepted(p, p - 1), accepted(p, p) });
 }
 
+// Session tickets: the client keeps a ticket only if it is at most
+// 16384 bytes, so that it fits in the next ClientHello, and for at
+// most seven days. Returns, for each ticket size and lifetime, whether
+// the client is still handshaking, the size of the ticket it kept, the
+// days it keeps it for, and whether a new ClientConnection() with the
+// session threw an error.
+array test_ticket_limits(ProtocolVersion version)
+{
+  class TicketCtx {
+    inherit TlsCtx;
+    int size, lifetime;
+    array encode_ticket(object session)
+    {
+      string t = random_string(size);
+      session->ticket = t;
+      session->ticket_expiry_time = time(1) + 3600;
+      session_cache[t] = session;
+      return ({ t, lifetime });
+    }
+    array encode_ticket_1_3(object session, string(8bit) psk)
+    {
+      array res = ::encode_ticket_1_3(session, psk);
+      if (!res) return res;
+      string t = random_string(size);
+      session->ticket = t;
+      return ({ t, lifetime, res[2] });
+    }
+  };
+  if (!tls12_key) tls12_server_ctx(TLS_rsa_with_aes_128_cbc_sha);
+  array res = ({});
+  foreach(({ ({ 32, 3600 }), ({ 16384, 3600 }), ({ 16385, 3600 }),
+             ({ 65535, 3600 }), ({ 32, 0xffffffff }) }),
+          [int size, int lifetime]) {
+    TicketCtx sctx = TicketCtx();
+    sctx->max_version = version;
+    sctx->size = size;
+    sctx->lifetime = lifetime;
+    sctx->add_cert(tls12_key, ({ tls12_cert }));
+    TlsCtx cctx = TlsCtx();
+    cctx->max_version = version;
+    [object c, object s, int answered] = tls_handshake(cctx, sctx);
+    object session = c->session;
+    int days = session->ticket &&
+      (session->ticket_expiry_time - time(1) + 60) / 86400;
+    mixed err = catch { SSL.ClientConnection(cctx, "localhost", session); };
+    res += ({ ({ c->state & CONNECTION_handshaking,
+                 sizeof(session->ticket || ""), days, !!err }) });
+  }
+  return res;
+}
+
 int main()
 {
   test_aead_limits();
@@ -5018,6 +5069,13 @@ int main()
                 ({ 0, 0 }) }) * 3);
   test_equal("DH parameter checks", test_dh_parameter_checks,
              ({ 1, 1, 0, 0, 0, 0, 0, 0 }));
+
+  foreach(({ PROTOCOL_TLS_1_2, PROTOCOL_TLS_1_3 }), int version)
+    test_equal(sprintf("Session ticket limits (version %x)", version),
+               lambda() { return test_ticket_limits(version); },
+               ({ ({ 0, 32, 0, 0 }), ({ 0, 16384, 0, 0 }),
+                  ({ 0, 0, 0, 0 }), ({ 0, 0, 0, 0 }),
+                  ({ 0, 32, 7, 0 }) }));
 
   report_result(successes, failures, skipped);
   return 0;
