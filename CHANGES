@@ -2015,6 +2015,9 @@ o Postgres
   "postgres://", which libpq would take as connection strings that
   can set the host and other connection parameters.
 
+  Sql.postgres()->quote() now throws an error for strings that contain
+  NUL, which it used to cut short at the NUL.
+
 o Process.locate_binary() and Process.search_path()
 
   Only executable regular files are found, and ".", ".." and names
