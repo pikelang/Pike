@@ -1632,6 +1632,19 @@ define(test_encoding,[[
 ]])
 
 test_encoding(AVS,,)
+test_any_equal([[
+  mapping m = Image.AVS._decode("\0\0\0\2\0\0\0\1abcdefgh");
+  return ({ (string)m->image, (string)m->alpha });
+]], ({ "bcdfgh", "aaaeee" }))
+test_eq([[ Image.AVS.encode(Image.Image(2, 1, 1, 2, 3),
+                            Image.Image(2, 1, 4, 4, 4)) ]],
+        "\0\0\0\2\0\0\0\1\4\1\2\3\4\1\2\3")
+dnl Only the first image is decoded.
+test_eq([[ (string)Image.AVS.decode("\0\0\0\1\0\0\0\1abcd" +
+                                    "\0\0\0\1\0\0\0\1efgh") ]], "bcd")
+test_eval_error( Image.AVS.decode("\0\0\0\2\0\0\0\1abcdefg") )
+test_eval_error( Image.AVS.decode("\0\0\0\0\0\0\0\1abcd") )
+test_eval_error( Image.AVS.decode("\0\1\0\0\0\1\0\0abcd") )
 test_encoding(BMP,,)
 test_encoding(BMP,[[
   img=Image.Colortable(img,256)*img;

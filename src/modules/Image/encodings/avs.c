@@ -40,7 +40,8 @@ extern struct program *image_program;
  *!
  *! The file starts with width and height as 32-bit integers, followed
  *! by 4 x width x height bytes of image data. The format is big
- *! endian.
+ *! endian. Several images can follow each other in a file, but only
+ *! the first one is decoded.
  */
 
 /*! @decl object decode(string data)
@@ -79,7 +80,8 @@ void image_avs_f__decode(INT32 args)
       INT32_MUL_OVERFLOW(w*h, 4) || ((w * h) & -0x40000000))
     Pike_error("This is not an AVS file (w=%d; h=%d)\n", w, h);
 
-  if((size_t)w*h*4 != (size_t)(s->len-8))
+  /* There may be more images after the first one. */
+  if((size_t)w*h*4 > (size_t)(s->len-8))
     Pike_error("This is not an AVS file (w=%d; h=%d; s=%ld)\n",
           w, h, (long)s->len);
 
@@ -93,7 +95,7 @@ void image_avs_f__decode(INT32 args)
   img_i = ((struct image *)io->storage)->img;
   img_a = ((struct image *)ao->storage)->img;
 
-  len = (s->len - 8) / 4;
+  len = (unsigned int)w*h;
 
   for(c=0; c< len; c++)
   {
@@ -141,7 +143,7 @@ void image_avs_f_encode(INT32 args )
       Pike_error("Bad size for alpha channel to Image.AVS.encode.\n");
   }
 
-  s = begin_shared_string( i->xsize*i->ysize*4+8 );
+  s = begin_shared_string( (size_t)i->xsize*i->ysize*4+8 );
   memset(s->str, 0, s->len );
 
   q = (unsigned int *)s->str;
