@@ -169,9 +169,12 @@ test_do([[
                      (t ? "|" + (arrayp(t) ? t * "," : t) : ""),
                      "type": "text/plain" ]);
       foreach (({ "authorization", "cookie", "content-type", "connection",
-                  "if-none-match", "host" }), string h)
-        if (r->request_headers[h] && r->request_headers[h] != "x")
-          m->data += "|" + h + "=" + r->request_headers[h];
+                  "if-none-match", "host" }), string h) {
+        string|array(string) v = r->request_headers[h];
+        if (arrayp(v)) v *= ",";
+        if (v && v != "x")
+          m->data += "|" + h + "=" + v;
+      }
       r->response_and_finish(m);
     };
 
@@ -256,6 +259,13 @@ test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-T: 1\r\n\r\n", GET("/b") }),
              "200:/a:foo|1|200:/b: served POST /a:foo|GET /b:")
 test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r", "\nX-T: 1\r", "\nX-U: 2\r\n",
                 "\r", "\n", GET("/b") }),
+             "200:/a:foo|1|200:/b: served POST /a:foo|GET /b:")
+// Trailers don't set the host, authentication, cookies, connection
+// options or other fields about the request or its body.
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nHost: evil\r\n"
+                "Authorization: Basic eDp5\r\nCookie: s=1\r\n"
+                "Content-Type: text/html\r\nConnection: close\r\n"
+                "If-None-Match: *\r\nX-T: 1\r\n\r\n", GET("/b") }),
              "200:/a:foo|1|200:/b: served POST /a:foo|GET /b:")
 // A trailer line ended by LF alone doesn't end the trailers, so the
 // next request's headers are not taken as trailers.
