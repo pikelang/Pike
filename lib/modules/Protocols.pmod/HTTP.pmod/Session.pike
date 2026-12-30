@@ -456,6 +456,7 @@ class Cookie
       string k, d;
       if (sscanf(parts[0], "%s=%s", k, d) != 2) return;
       [key, data] = ({ k, d });
+      int max_age, has_max_age;
 
       foreach (parts[1..], string attr)
       {
@@ -467,6 +468,18 @@ class Cookie
             case "secure":
                secure = 1;
                break;
+
+            case "max-age": {
+               // Digits, maybe after a "-"; other values are ignored
+               // (RFC 6265 5.2.2).
+               string digits = has_prefix(value, "-") ? value[1..] : value;
+               if (sizeof(digits) &&
+                   sizeof(array_sscanf(digits, "%[0-9]")[0]) == sizeof(digits)) {
+                  max_age = (int)value;
+                  has_max_age = 1;
+               }
+               break;
+            }
 
 	    case "expires": {
                object tmp =
@@ -486,6 +499,11 @@ class Cookie
 	       break;
 	 }
       }
+
+      // Max-Age takes precedence over Expires; zero or less expires
+      // the cookie at once.
+      if (has_max_age)
+         expires = max_age > 0 ? time() + max_age : 0;
    }
 
    string encode()
