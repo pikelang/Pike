@@ -97,6 +97,13 @@ o Filesystem.Tar
   An entry "./" no longer changes the mode, time and owner of the
   destination directory itself.
 
+o Parser.XML.DOM
+
+  DOMParser()->get_external_entity() now returns 0, like the one in
+  Parser.XML.Validating, so the external DTD subset and external
+  entities are only read by a subclass that provides them. It used
+  to open the system id as a file name relative to the document.
+
 o Protocols.HTTP
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the

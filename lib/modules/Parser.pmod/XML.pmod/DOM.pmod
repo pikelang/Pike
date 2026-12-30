@@ -1223,13 +1223,14 @@ class DOMParser
 			 input->get_public_id(), 0));
   }
 
+  //! Called to get the external DTD subset and external entities.
+  //!
+  //! The default implementation returns @expr{0@} (zero): nothing is
+  //! read. Override this function to provide them.
   string get_external_entity(string sysid, string|void pubid,
-			     int|void unparsed, InputSource input)
+                             int|void unparsed, InputSource input)
   {
-    InputSource is =
-      InputSource(combine_path(combine_path(input->get_system_id(), ".."),
-			       sysid));
-    return (unparsed? is->get_data() : autoconvert(is->get_data(), is));
+    return 0;
   }
 
   protected void _parse(string data, function cb, InputSource input)

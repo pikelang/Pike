@@ -714,4 +714,19 @@ test_any([[
 ]], "All data must be inside tags")
 
 // Validating
+
+dnl DOMParser doesn't read the external DTD subset by default.
+test_any([[
+  string dir = "xml-dom-external-dtd";
+  Stdio.mkdirhier(dir + "/sub");
+  Stdio.write_file(dir + "/d.dtd", "<!ELEMENT r ANY>");
+  Stdio.write_file(dir + "/sub/doc.xml",
+                   "<!DOCTYPE r SYSTEM \"a:/../../d.dtd\"><r/>");
+  mixed err = catch {
+    Parser.XML.DOM.DOMParser()->parse(dir + "/sub/doc.xml");
+  };
+  Stdio.recursive_rm(dir);
+  return objectp(err) && err->get_message && err->get_message();
+]], "External subset of DTD \"a:/../../d.dtd\" not found.")
+
 END_MARKER
