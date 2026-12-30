@@ -232,7 +232,7 @@ void present_constant_profiling(void)
 
 void init_builtin_constants(void)
 {
-  builtin_constants = allocate_mapping(340);
+  builtin_constants = allocate_mapping(357);
 }
 
 void exit_builtin_constants(void)
