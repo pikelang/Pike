@@ -230,6 +230,11 @@ o Protocols.HTTP
     characters. Spaces and control characters in the path and query
     of the URL are percent-encoded.
 
+o Protocols.HTTP.Server
+
+  Chunked request bodies with malformed chunk sizes are answered with
+  400 Bad Request.
+
 o Protocols.LDAP
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now

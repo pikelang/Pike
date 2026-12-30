@@ -142,4 +142,114 @@ cond([[ all_constants()->thread_create && Stdio["__HAVE_CONCURRENT_CLOSE__"] ]],
   ]], "Data underflow.")
 ]])
 
+// Chunked request bodies. chunked_case() sends the strings in data on
+// a new connection to a Request, with a pause between them, and
+// returns the responses as "status:body" and then the requests the
+// application was given as "method path:body", each list joined by
+// "|". The application answers with the path and body, then the
+// value of an X-T header, if any, and the fields that trailers must
+// not set, each after a "|". A body that can't be framed safely gets
+// an error response and the connection is closed, so nothing after it
+// is served as another request.
+test_do([[
+  string chunked_case(array(string) data)
+  {
+    class FakePort {
+      program request_program = Protocols.HTTP.Server.Request;
+    };
+    array(string) seen = ({});
+    string received = "";
+
+    void got_request(object r)
+    {
+      seen += ({ r->request_type + " " + r->not_query + ":" +
+                 (r->body_raw || "") });
+      string|array(string) t = r->request_headers["x-t"];
+      mapping m = ([ "data": r->not_query + ":" + (r->body_raw || "") +
+                     (t ? "|" + (arrayp(t) ? t * "," : t) : ""),
+                     "type": "text/plain" ]);
+      foreach (({ "authorization", "cookie", "content-type", "connection",
+                  "if-none-match", "host" }), string h)
+        if (r->request_headers[h] && r->request_headers[h] != "x")
+          m->data += "|" + h + "=" + r->request_headers[h];
+      r->response_and_finish(m);
+    };
+
+    void run_backend(float t)
+    {
+      System.Timer timer = System.Timer();
+      while (timer->peek() < t)
+        Pike.DefaultBackend(0.02);
+    };
+
+    Stdio.File client = Stdio.File();
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(lambda(mixed id, string s) { received += s; },
+                            0, 0);
+    Protocols.HTTP.Server.Request()->attach_fd(server, FakePort(),
+                                               got_request);
+    foreach (data; int i; string s) {
+      if (i) run_backend(0.2);
+      client->write(s);
+    }
+    run_backend(0.3);
+    client->set_blocking();
+    client->close();
+    run_backend(0.05);
+
+    array(string) responses = ({});
+    array v;
+    while ((v = _Roxen.HeaderParser()->feed(received))) {
+      int status = (int)((v[1] / " ") + ({ 0, 0 }))[1];
+      int len = (int)v[2]["content-length"];
+      if (sizeof(v[0]) < len) break;
+      responses += ({ status + ":" + v[0][..len-1] });
+      received = v[0][len..];
+    }
+    if (received != "") responses += ({ "trailing " + received });
+    return responses * "|" + " served " + seen * "|";
+  };
+  add_constant("chunked_case", chunked_case);
+]])
+
+define(test_chunked,[[
+  test_eq(chunked_case($1), [[$2]])
+]])
+
+test_do( add_constant("GET", lambda(string path) {
+  return "GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n";
+}) )
+test_do( add_constant("CHUNKED", lambda(string path) {
+  return "POST " + path + " HTTP/1.1\r\nHost: x\r\n"
+    "Transfer-Encoding: chunked\r\n\r\n";
+}) )
+
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\nA\r\n0123456789\r\n0\r\n\r\n" }),
+             "200:/a:foo0123456789 served POST /a:foo0123456789")
+test_chunked(({ CHUNKED("/a") + "3;x=y\r\nfoo\r\n3 ; x\r\nbar\r\n0;z\r\n\r\n" }),
+             "200:/a:foobar served POST /a:foobar")
+test_chunked(({ CHUNKED("/a") + "1", "0\r", "\n" + "x" * 16 + "\r\n0", "\r\n\r\n" }),
+             "200:/a:" + "x" * 16 + " served POST /a:" + "x" * 16)
+
+// Malformed chunk sizes, and chunk data longer than its size.
+test_chunked(({ CHUNKED("/a") + "zz\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "0x3\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + " 3\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "-3\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "+3\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3xyz\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3 x\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\n\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + ";x\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "\r\nfoo\r\n0\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfooXX\r\n0\r\n\r\n" }), "400: served ")
+// The chunk-size line is limited.
+test_chunked(({ CHUNKED("/a") + "3;x=" + "y" * 5000, "\r\nfoo\r\n0\r\n\r\n" }),
+             "400: served ")
+test_chunked(({ CHUNKED("/a") + "3;x=" + "y" * 5000 }), "400: served ")
+
+test_do( add_constant("CHUNKED") )
+test_do( add_constant("GET") )
+test_do( add_constant("chunked_case") )
+
 END_MARKER

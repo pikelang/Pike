@@ -1,5 +1,8 @@
 #pike __REAL_VERSION__
 
+// The longest chunk-size line, extensions included, in a chunked body.
+#define MAX_CHUNK_LINE	4096
+
 // There are three different read callbacks that can be active, which
 // have the following call graphs. read_cb is the default read
 // callback, installed by attach_fd.
@@ -157,6 +160,9 @@ void attach_fd(Stdio.NonblockingStream _fd, Port server,
    error_callback = _error_callback;
    if (already_data && strlen(already_data)) {
       read_cb(0,already_data);
+      // The request may have been refused and the connection closed.
+      if (!my_fd)
+        return;
    }
    my_fd->set_nonblocking(read_cb,0,close_cb);
    call_out(connection_timeout,connection_timeout_delay);
@@ -299,6 +305,22 @@ private string current_chunk = "";
 private Stdio.Buffer actual_data = Stdio.Buffer();
 private string trailers = "";
 
+private void bad_chunked_body()
+{
+  my_fd->write(protocol + " 400 Bad Request\r\n\r\n");
+  finish(0);
+}
+
+// The position of the first CR LF in content_buffer, or -1.
+private int search_crlf()
+{
+  if (content_buffer->truncate)
+    // Recent Pike 8.0.
+    return search( content_buffer, "\r\n" );
+  // Old Pike 8.0.
+  return search( buf, "\r\n" );
+}
+
 // Appends data to raw and buf. Parses the data with the clunky-
 // chunky-algorithm and, when all data has been received, updates
 // body_raw and request_headers and calls finalize.
@@ -312,20 +334,27 @@ private void read_cb_chunked( mixed dummy, string data )
     switch( chunked_state )
     {
       case READ_SIZE:
-	if (content_buffer->truncate) {
-	  // Recent Pike 8.0.
-	  if( search( content_buffer, "\r\n" ) < 0 )
-	    return;
-	  // SIZE[ extension]*\r\n
-	  array(int) a = content_buffer->sscanf( "%x%*[^\r\n]\r\n");
-	  chunk_size = sizeof(a) && a[0];
-	} else {
-	  // Old Pike 8.0.
-	  if ( !has_value( buf, "\r\n" ) )
-	    return;
-	  // SIZE[ extension]*\r\n
-	  sscanf( buf, "%x%*[^\r\n]\r\n%s", chunk_size, buf);
-	}
+      {
+        // RFC 9112 7.1: chunk-size [ chunk-ext ] CRLF
+        int e = search_crlf();
+        if( e < 0 )
+        {
+          if( sizeof( content_buffer ) > MAX_CHUNK_LINE )
+            bad_chunked_body();
+          return;
+        }
+        string line = content_buffer->read( e + 2 )[..<2];
+        string size, ext;
+        sscanf( line, "%[0-9a-fA-F]%s", size, ext );
+        if( e > MAX_CHUNK_LINE || size == "" || has_value( ext, "\r" ) ||
+            has_value( ext, "\n" ) ||
+            ( ext != "" && !has_prefix( String.trim_whites( ext ), ";" ) ) )
+        {
+          bad_chunked_body();
+          return;
+        }
+        sscanf( size, "%x", chunk_size );
+      }
 
 	if( chunk_size == 0 )
 	  chunked_state = READ_TRAILER;
@@ -344,7 +373,11 @@ private void read_cb_chunked( mixed dummy, string data )
       case READ_POSTNL:
 	if( sizeof( content_buffer ) < 2 )
 	  return;
-	content_buffer->sscanf("\r\n");
+        if( content_buffer->read( 2 ) != "\r\n" )
+        {
+          bad_chunked_body();
+          return;
+        }
 	chunked_state = READ_SIZE;
 	break;
 
