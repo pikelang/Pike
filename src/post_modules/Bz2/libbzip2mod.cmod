@@ -1010,7 +1010,8 @@ PIKECLASS File
   PIKEFUN string read(int|void bytes){
     void *buf = NULL;
     struct string_builder retstr;
-    int to_be_read = INFL_BUF_SIZE;
+    INT_TYPE to_be_read = INFL_BUF_SIZE;
+    int buf_size = INFL_BUF_SIZE;
     int was_read;
 
     if( THIS->bzerror == BZ_STREAM_END )
@@ -1020,15 +1021,22 @@ PIKECLASS File
       return;
     }
 
-    if (bytes)
+    if (bytes) {
       to_be_read = bytes->u.integer;
+      if (to_be_read < 0)
+        SIMPLE_ARG_ERROR("read", 1, "Expected a non-negative length.");
+      /* Read in pieces no larger than the default. */
+      if (to_be_read < buf_size)
+        buf_size = MAXIMUM(to_be_read, 1);
+    }
 
     init_string_builder(&retstr, 0);
-    buf = xalloc(to_be_read);
+    buf = xalloc(buf_size);
 
     while( to_be_read>0 && THIS->bzerror == BZ_OK )
     {
-      was_read = bzRead( &THIS->bzerror, THIS->file, buf, to_be_read );
+      was_read = bzRead( &THIS->bzerror, THIS->file, buf,
+                         (int)MINIMUM(to_be_read, buf_size) );
       string_builder_binary_strcat0( &retstr, buf, was_read );
       if( args != 0 )
         to_be_read -= was_read;
