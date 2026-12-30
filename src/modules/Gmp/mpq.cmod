@@ -73,7 +73,8 @@ PIKECLASS mpq
       int offset = 0;
       int neg = 0;
       int dotfound = 0;
-      int digitfound = 0;
+      ptrdiff_t start, ndigits = 0, nfraction = 0;
+      char *buf;
 
       if(digits->len > 1)
       {
@@ -116,7 +117,9 @@ PIKECLASS mpq
 
       if(!base) base=10;
 
-      mpq_set_ui(tmp, 0, 1);
+      /* Check the digits first, then convert them all at once, as
+       * adding one digit at a time takes quadratic time. */
+      start = offset;
       while(offset < digits->len)
       {
         int x=255;
@@ -139,24 +142,23 @@ PIKECLASS mpq
         if(x >= base)
           Pike_error("Invalid digits, cannot convert to mpq.\n");
 
-        mpz_mul_ui(mpq_numref(tmp),
-                   mpq_numref(tmp),
-                   base);
+        ndigits++;
         if(dotfound)
-        {
-          mpz_mul_ui(mpq_denref(tmp),
-                     mpq_denref(tmp),
-                     base);
-        }
-        mpz_add_ui(mpq_numref(tmp),
-                   mpq_numref(tmp),
-                   x);
-        digitfound = 1;
+          nfraction++;
         offset++;
       }
 
-      if(!digitfound)
+      if(!ndigits)
         Pike_error("Invalid digits, cannot convert to mpq.\n");
+
+      buf = xalloc(ndigits + 1);
+      for (ndigits = 0; start < digits->len; start++)
+        if (str[start] != '.')
+          buf[ndigits++] = str[start];
+      buf[ndigits] = 0;
+      mpz_set_str(mpq_numref(tmp), buf, base);
+      free(buf);
+      mpz_ui_pow_ui(mpq_denref(tmp), base, nfraction);
 
       if(dotfound)
         mpq_canonicalize(tmp);
