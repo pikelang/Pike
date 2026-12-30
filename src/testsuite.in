@@ -12203,6 +12203,32 @@ test_equal([[sort(sprintf("%c",enumerate(1024)[*]))]],
   [[sprintf("%c",enumerate(1024)[*])]])
 test_equal(sort(({})),({}))
 test_equal(sort(({1.0,2.0,4.0,3.0})),({1.0,2.0,3.0,4.0}))
+test_any([[
+  // A comparison lfun that drops the array's references to the
+  // objects being compared.
+  class C {
+    array arr;
+    class X (int v) {
+      protected int `<(mixed o) {
+        for (int i = 0; i < sizeof(arr); i++) arr[i] = i;
+        return 0;
+      }
+      protected int `>(mixed o) { return 0; }
+    }
+    int run() {
+      arr = map(enumerate(20), X);
+      sort(arr);
+      arr = map(enumerate(20), X);
+      array r = arr - ({ X(-1) });
+      arr = map(enumerate(20), X);
+      r += arr & map(enumerate(20), X);
+      arr = map(enumerate(20), X);
+      r += arr | map(enumerate(20), X);
+      return sizeof(r) > 0;
+    }
+  };
+  return C()->run();
+]], 1)
 test_any_equal([[
   // sort() on one arg should be stable.
   class C (int id) {int `< (mixed x) {return 0;}};
