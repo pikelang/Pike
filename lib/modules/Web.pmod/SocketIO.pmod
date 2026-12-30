@@ -506,7 +506,8 @@ class Client {
       int slot;
       if (!qsslots[slot = options->prio])
         qsslots[slot] = partqueue(slot);
-      qsslots[slot].write(({gethrtime(), options, text, @bins}));
+      qsslots[slot].write(({gethrtime(), options, text,
+                            @(bins || emptyarray)}));
       flushsendq();
     }
   }
@@ -642,7 +643,7 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
           acc = data->read_int8();
           slot = acc & 3;
           Stdio.Buffer buf = brslots[slot][-1];
-          len = slot >> 5 | data->read_int8() << 3;
+          len = acc >> 5 | data->read_int8() << 3;
           if (acc & 0x10)
             len |= data->read_int8() << 11;
           buf->add(data->read_buffer(len));
@@ -718,7 +719,7 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
             slot = acc & 3;
             if (!(buf = trslots[slot]))
               trslots[slot] = buf = String.Buffer();
-            len = slot >> 5 | data[offset++] << 2;
+            len = acc >> 5 | data[offset++] << 2;
             if (acc & 0x10)
               len |= data[offset++] << 9;
             buf->add(([string]data)[offset..offset += len]);

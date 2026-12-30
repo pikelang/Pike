@@ -1069,6 +1069,28 @@ test_any_equal([[
   return ({ sizeof(b1 / "1:3") - 1, sizeof(b2 / "1:3") - 1 });
 ]], ({ 1, 1 }))
 
+dnl Socket.IO text containers of every fragment length.
+test_any_equal([[
+  object t = EIOT();
+  t->sio_opts = ([ "SIO": 5 ]);
+  t->universe->register("", "ev", lambda(object c, function ack, string ns,
+                                         string ev, mixed ... args) {
+                                    t->events += args;
+                                  });
+  string sid = t->handshake("/socket.io/");
+  string q = "EIO=3&transport=polling&sid=" + Protocols.HTTP.uri_encode(sid);
+  t->post("/socket.io/", q, "2:40");
+  foreach (({ 1, 12, 123, 1234 }), int n) {
+    string frag = sprintf("2[\"ev\",%d]", n);
+    int len = sizeof(frag) - 1;
+    string p = sprintf("47%c%c%s", (len & 3) << 5 | 4, len >> 2, frag);
+    t->post("/socket.io/", q, sizeof(p) + ":" + p);
+  }
+  t->run(lambda() { return sizeof(t->events) >= 4; });
+  t->close();
+  return sort(t->events);
+]], ({ 1, 12, 123, 1234 }))
+
 test_do(add_constant("EIOT"))
 
 END_MARKER
