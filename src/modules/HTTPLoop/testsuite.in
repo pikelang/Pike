@@ -65,4 +65,53 @@ cond_resolv(HTTPAccept.Loop, [[
   ]], ({ "/second", "/a6", "/x y" }))
 ]])
 
+cond_resolv(HTTPAccept.Loop, [[
+  // Malformed request heads are refused before anything reads them,
+  // and are neither handled nor logged.
+  test_any_equal([[
+    Stdio.Port po = Stdio.Port();
+    if (!po->bind(0, 0, "127.0.0.1")) return "bind failed";
+    int port = (int)(po->query_address() / " ")[1];
+    array(string) seen = ({});
+    class R { inherit HTTPAccept.RequestProgram; };
+    object loop = HTTPAccept.Loop(po, R, lambda(object r, mixed arg) {
+        seen += ({ r->not_query });
+        r->reply("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n");
+      }, 0, 0, 1, 10);
+    array(string) res = ({});
+    foreach (({ "GET /a\n10.0.0.1 - - [x] \"GET /b HTTP/1.0\" 200 0 HTTP/1.0\r\n\r\n",
+                "GET /a\x1b[2J HTTP/1.0\r\n\r\n",
+                "GET /a HTTP/1.0\n\r\n\r\n",
+                "GET /a HTTP/1.0\r\nX-A: 1\nHost: v\r\nHost: w\r\n\r\n",
+                "GET /a HTTP/1.0\r\nHost: v\r\nHost: w\r\n\r\n",
+                "GET /a HTTP/1.0\r\nX-A: 1\rHost: v\r\n\r\n",
+                "GET /a HTTP/1.0\r\nX-A: 1\0\r\n\r\n",
+                "GET /a HTTP/1.0\r\nNo colon\r\n\r\n",
+                "GET /a HTTP/1.0\r\nHost : v\r\n\r\n",
+                "GET /a HTTP/1.0\r\n: v\r\n\r\n",
+                "GET /a HTTP/1.0\r\nX-A: 1\r\n folded\r\n\r\n",
+                "GET /fine HTTP/1.1\r\nHost: h\r\nX-A: a\tb\r\n\r\n" });
+             int n; string req) {
+      Stdio.File f = Stdio.File();
+      if (!f->connect("127.0.0.1", port)) return "connect failed";
+      f->write(req);
+      if (has_prefix(req, "GET /fine"))
+        for (int i = 0; i < 100 && !sizeof(seen); i++)
+          Pike.DefaultBackend(0.05);
+      f->set_nonblocking();
+      string got = "";
+      for (int i = 0; i < 100 && !has_value(got, "\r\n"); i++) {
+        Pike.DefaultBackend(0.02);
+        got += f->read(1000, 1) || "";
+      }
+      f->close();
+      res += ({ (got / " " + ({ "", "" }))[1] });
+    }
+    array log = loop->log_as_array();
+    destruct(loop);
+    po->close();
+    return ({ res, seen, sizeof(log) });
+  ]], ({ ({ "400" }) * 11 + ({ "200" }), ({ "/fine" }), 1 }))
+]])
+
 END_MARKER

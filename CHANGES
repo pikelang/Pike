@@ -203,6 +203,13 @@ o Git.Export
   Git.Export now refuses newlines and NUL in refs, marks, author and
   committer strings and the other fields that it writes unquoted.
 
+o HTTPAccept
+
+  HTTPAccept.Loop now answers 400 Bad Request, and closes the
+  connection, when the request line has control characters in it, a
+  line doesn't end with CR LF, a header line has no name and colon or
+  is folded, or there is more than one Host header.
+
 o Protocols.HTTP
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the
