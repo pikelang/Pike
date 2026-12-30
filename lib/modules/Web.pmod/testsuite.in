@@ -806,7 +806,9 @@ dnl extensions are supported (RFC 7515 4.1.11). Without "crit" the same
 dnl token from the same key is accepted. Returns what went wrong.
 test_any_equal([[
   object rsa = Crypto.RSA()->generate_key(1024);
+#if constant(Crypto.ECC.SECP_256R1.ECDSA)
   object ec = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+#endif
   object hmac = Crypto.SHA256.HMAC("0123456789abcdef0123456789abcdef");
   // alg: ({ key, function to sign with headers })
   mapping(string:array) keys = ([
@@ -814,9 +816,11 @@ test_any_equal([[
                         return hmac->jose_sign(m, h); } }),
     "RS256": ({ rsa, lambda(string m, mapping h) {
                        return rsa->jose_sign(m, h); } }),
-    "ES256": ({ ec, lambda(string m, mapping h) {
-                      return ec->jose_sign(m, Crypto.SHA256, h); } }),
   ]);
+#if constant(Crypto.ECC.SECP_256R1.ECDSA)
+  keys->ES256 = ({ ec, lambda(string m, mapping h) {
+                         return ec->jose_sign(m, Crypto.SHA256, h); } });
+#endif
   keys->PS256 = ({ rsa->PSS, lambda(string m, mapping h) {
                                 return rsa->PSS->jose_sign(m, h); } });
 #if constant(Crypto.ECC.Curve25519)
