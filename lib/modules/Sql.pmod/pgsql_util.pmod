@@ -2078,6 +2078,13 @@ class proxy {
       String.secure(pass);
       pass = "CENSORED";
     }
+    // The StartupMessage is a list of NUL terminated strings.
+    foreach (({user, database}) + (array)((options || ([])) - censoroptions),
+             string|array param)
+      if (has_value(arrayp(param) ? param[0] + (string)param[1]
+                                  : param || "", 0))
+        error("NUL characters not allowed in the user name, database name"
+              " or options\n");
     this::user = user;
     this::database = database;
     this::options = options;

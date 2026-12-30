@@ -783,4 +783,19 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
   ]], 0)
 ]])
 
+dnl Sql.pgsql should refuse a NUL in the user name, database name or
+dnl options, which would add parameters to the startup message. No
+dnl server is contacted.
+test_any([[
+  int refused;
+  foreach (({ ({ "t\0options\0-c a=b", "u", ([]) }),
+              ({ "t", "u\0options\0-c a=b", ([]) }),
+              ({ "t", "u", ([ "application_name": "x\0options\0-c a=b" ]) }),
+           }), [string db, string user, mapping opts]) {
+    mixed err = catch { Sql.pgsql("127.0.0.1:1", db, user, "", opts); };
+    if (err && has_value(describe_error(err), "NUL")) refused++;
+  }
+  return refused;
+]], 3)
+
 END_MARKER
