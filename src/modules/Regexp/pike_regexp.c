@@ -271,6 +271,8 @@ regexp *pike_regcomp(const char *exp)
       *dest++ =  c | SPECIAL;
       break;
     case '\\':
+      if (!*exp)
+        FAIL("trailing backslash");
       switch ( c = *exp++ ) {
       case '(':
       case ')':
