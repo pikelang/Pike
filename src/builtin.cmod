@@ -6327,6 +6327,7 @@ PIKECLASS List
       push_static_text("ADT.List(/* empty */)");
     } else if (c == 'O') {
       struct pike_list_node *node = THIS->head;
+      int n = 1;
       if (THIS->num_elems == 1) {
 	push_static_text("ADT.List(/* 1 element */\n");
       } else {
@@ -6342,10 +6343,14 @@ PIKECLASS List
 	}
 	push_svalue(&node->val);
 	f_sprintf(2);
+        if (++n > 32) {
+          f_add(n);
+          n = 1;
+        }
 	node = node->next;
       }
       push_static_text(")");
-      f_add(THIS->num_elems + 2);
+      f_add(n + 1);
     } else {
       if (THIS->num_elems == 1) {
 	push_static_text("ADT.List(/* 1 element */)");
