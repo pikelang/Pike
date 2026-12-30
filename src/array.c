@@ -157,6 +157,11 @@ static void array_free_no_free(struct array *v)
   GC_FREE(v);
 }
 
+/* Arrays put aside by really_free_array() when the C stack runs low,
+ * linked through next. */
+static struct array *deferred_arrays = NULL;
+static int freeing_arrays = 0;
+
 /**
  * Free an array. Call this when the array has zero references.
  * @param v The array to free.
@@ -178,11 +183,36 @@ PMOD_EXPORT void really_free_array(struct array *v)
   if(d_flag > 1)  array_check_type_field(v);
 #endif
 
+  if (freeing_arrays) {
+    /* Freeing the items of an array frees the arrays in them
+     * recursively. When the C stack runs low, unlink this one and
+     * let a call further up free it.
+     */
+    low_check_c_stack(Pike_interpreter.c_stack_margin + 8192, {
+        DOUBLEUNLINK (first_array, v);
+        v->next = deferred_arrays;
+        deferred_arrays = v;
+        return;
+      });
+  }
+
+  freeing_arrays++;
   add_ref(v);
   EXIT_PIKE_MEMOBJ(v);
   free_svalues(ITEM(v), v->size, v->type_field);
   sub_ref(v);
   array_free_no_free(v);
+
+  while ((v = deferred_arrays)) {
+    deferred_arrays = v->next;
+    add_ref(v);
+    EXIT_PIKE_MEMOBJ(v);
+    free_svalues(ITEM(v), v->size, v->type_field);
+    sub_ref(v);
+    free(v);
+    GC_FREE(v);
+  }
+  freeing_arrays--;
 }
 
 /**
