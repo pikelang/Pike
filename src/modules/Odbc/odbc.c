@@ -148,6 +148,11 @@ void odbc_error(const char *fun, const char *msg,
   ODBC_ALLOW();
   _code = SQLErrorW(odbc_henv, hdbc, hstmt, errcode, &native_error,
 		    errmsg, (SQL_MAX_MESSAGE_LENGTH-1), &errmsg_len);
+  /* The length is that of the whole message, which may be longer
+   * than the part that fit in the buffer. */
+  if ((errmsg_len < 0) || (errmsg_len > SQL_MAX_MESSAGE_LENGTH - 2)) {
+    errmsg_len = (errmsg_len < 0) ? 0 : SQL_MAX_MESSAGE_LENGTH - 2;
+  }
   errmsg[errmsg_len] = '\0';
   ODBC_DISALLOW();
 
@@ -716,6 +721,10 @@ static void f_list_dbs(INT32 args)
   ODBC_DISALLOW();
 
   while ((ret == SQL_SUCCESS) || (ret == SQL_SUCCESS_WITH_INFO)) {
+    /* A truncated name has its full length in buf_len. */
+    if ((buf_len < 0) || (buf_len > SQL_MAX_DSN_LENGTH - 1)) {
+      buf_len = (buf_len < 0) ? 0 : SQL_MAX_DSN_LENGTH - 1;
+    }
     push_sqlwchar(buf, buf_len);
     cnt++;
 

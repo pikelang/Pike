@@ -1,0 +1,30 @@
+START_MARKER
+
+dnl An error message longer than the buffer should be cut to fit. Uses
+dnl the SQLite ODBC driver, which needs no server.
+cond_resolv(Odbc.odbc, [[
+  test_do([[
+    catch {
+      object db = class {
+          inherit Odbc.odbc;
+          void create(string dsn) { create_dsn(dsn); }
+        }("DRIVER=SQLite3;Database=:memory:");
+      add_constant("odbc_sqlite", 1);
+    };
+  ]])
+]])
+cond([[all_constants()->odbc_sqlite]], [[
+  test_any([[
+    object db = class {
+        inherit Odbc.odbc;
+        void create(string dsn) { create_dsn(dsn); }
+      }("DRIVER=SQLite3;Database=:memory:");
+    catch { db->big_query("SELECT * FROM t" + "A" * 3000); };
+    string err = db->error();
+    return stringp(err) && sizeof(err) > 400 && sizeof(err) < 511 &&
+      !has_value(err, "\0");
+  ]], 1)
+]])
+test_do(add_constant("odbc_sqlite"))
+
+END_MARKER
