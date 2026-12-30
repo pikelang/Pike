@@ -1291,7 +1291,9 @@ static void eat_enc_string(struct pike_string *str, struct iso2022enc_stor *s,
 	    /* Pike_error("Not implemented.\n"); */
 	  }
 
-	  if(index!=0 && (ttab = transltab[mode][index-0x10])!=NULL) {
+          /* The reverse maps below cover 0x100..0xffff only. */
+          if(index!=0 && c < 0x10000 &&
+             (ttab = transltab[mode][index-0x10])!=NULL) {
 	    switch(mode) {
 	    case MODE_94:
 	      rmap = xcalloc(0x10000-0x100, sizeof(p_wchar1));
