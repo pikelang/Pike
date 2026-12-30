@@ -9,22 +9,25 @@
 
 /*! @module GIF
  *!
- *! This submodule keep the GIF encode/decode capabilities
- *! of the @[Image] module.
+ *! Encodes and decodes GIF images.
  *!
- *! GIF is a common image storage format,
- *! usable for a limited color palette - a GIF image can
- *! only contain as most 256 colors - and animations.
+ *! GIF images have at most 256 colors. The format supports transparency,
+ *! but not partly transparent pixels, and animations.
  *!
- *! Simple encoding:
- *! @[encode], @[encode_trans]
- *!
- *! Advanced stuff:
- *! @[render_block], @[header_block],
- *! @[end_block], @[netscape_loop_block]
- *!
- *! Very advanced stuff:
- *! @[_render_block], @[_gce_block]
+ *! There are three levels of functions:
+ *! @ul
+ *!   @item
+ *!     @[encode()], @[encode_trans()], @[encode_fs()], @[decode()],
+ *!     @[decode_layers()], @[decode_layer()] and @[decode_map()] handle
+ *!     complete files.
+ *!   @item
+ *!     @[header_block()], @[netscape_loop_block()], @[render_block()] and
+ *!     @[end_block()] create the parts of a file, e.g. to make an
+ *!     animation.
+ *!   @item
+ *!     The functions that begin with an underscore, @[lzw_encode()] and
+ *!     @[lzw_decode()] give access to the details of the format.
+ *! @endul
  *!
  *! @seealso
  *!   @[Image], @[Image.Image], @[Image.Colortable]
@@ -52,6 +55,7 @@
 #include "operators.h"
 #include "bignum.h"
 #include "module_support.h"
+#include "buffer.h"
 
 #include "gif_lzw.h"
 
@@ -127,58 +131,62 @@ static void chrono(char *x)
 #define CHRONO(X)
 #endif
 
-/*! @decl string header_block(int xsize,int ysize,int numcolors);
- *! @decl string header_block(int xsize,int ysize,object colortable);
- *! @decl string header_block(int xsize,int ysize,object colortable,int background_color_index,int gif87a,int aspectx,int aspecty);
- *! @decl string header_block(int xsize,int ysize,object colortable,int background_color_index,int gif87a,int aspectx,int aspecty,int r,int g,int b);
+/*! @decl string header_block(int xsize, int ysize, int numcolors)
+ *! @decl string header_block(int xsize, int ysize, @
+ *!                           Image.Colortable colortable)
+ *! @decl string header_block(int xsize, int ysize, @
+ *!                           Image.Colortable colortable, @
+ *!                           int background_color_index, int gif87a, @
+ *!                           int aspectx, int aspecty)
+ *! @decl string header_block(int xsize, int ysize, @
+ *!                           Image.Colortable colortable, @
+ *!                           int background_color_index, int gif87a, @
+ *!                           int aspectx, int aspecty, @
+ *!                           int r, int g, int b)
  *!
- *! This function gives back a GIF header block.
- *!
- *! Giving a colortable to this function includes a
- *! global palette in the header block.
+ *! Creates the header that begins a GIF file.
  *!
  *! @param xsize
  *! @param ysize
- *!   Size of drawing area. Usually same size as in
- *!   the first (or only) render block(s).
+ *!   Size of the drawing area, usually the same as the size of the first
+ *!   image.
+ *!
+ *! @param numcolors
+ *!   The number of colors, at most 256. No global palette is written, so
+ *!   all images need a local one.
+ *!
+ *! @param colortable
+ *!   The colors to write as the global palette, at most 256.
  *!
  *! @param background_color_index
- *!   This color in the palette is the background color.
- *!   Background is visible if the following render block(s)
- *!   doesn't fill the drawing area or are transparent.
- *!   Most decoders doesn't use this value, though.
+ *!   Index in the palette of the background color, which is visible where
+ *!   the images don't cover the drawing area or are transparent. Most
+ *!   decoders ignore this value.
  *!
  *! @param gif87a
- *!   If set, write 'GIF87a' instead of 'GIF89a' (default 0 == 89a).
+ *!   Write @expr{"GIF87a"@} instead of @expr{"GIF89a"@} if set.
  *!
  *! @param aspectx
  *! @param aspecty
- *!   Aspect ratio of pixels,
- *!   ranging from 4:1 to 1:4 in increments
- *!   of 1/16th. Ignored by most decoders.
- *!   If any of @tt{aspectx@} or @tt{aspecty@} is zero,
- *!   aspectratio information is skipped.
+ *!   Aspect ratio of the pixels, from 4:1 to 1:4 in steps of 1/64. No
+ *!   aspect ratio is written if either is zero. Most decoders ignore it.
  *!
  *! @param r
  *! @param g
  *! @param b
- *!   Add this color as the transparent color.
- *!   This is the color used as transparency color in
- *!   case of alpha-channel given as image object.
- *!   This increases (!) the number of colors by one.
+ *!   Adds this color to the end of the palette, for transparent pixels.
+ *!   This is needed if @[render_block()] is used with an alpha channel
+ *!   and the global palette. The colortable can then have at most 255
+ *!   colors.
  *!
  *! @returns
- *!   the created header block as a string
+ *!   The header.
  *!
- *! @note
- *!   This is in the advanced sector of the GIF support;
- *!   please read some about how GIFs are packed.
- *!
- *!   This GIF encoder doesn't support different size
- *!   of colors in global palette and color resolution.
+ *! @throws
+ *!   Throws an error if there are too many colors.
  *!
  *! @seealso
- *!   @[header_block], @[end_block]
+ *!   @[render_block()], @[netscape_loop_block()], @[end_block()]
  */
 
 void image_gif_header_block(INT32 args)
@@ -299,22 +307,15 @@ void image_gif_header_block(INT32 args)
    push_string(ps);
 }
 
-/*! @decl string end_block();
+/*! @decl string end_block()
  *!
- *! This function gives back a GIF end (trailer) block.
+ *! Creates the trailer that ends a GIF file.
  *!
  *! @returns
- *!   the end block as a string.
- *!
- *! @note
- *!   This is in the advanced sector of the GIF support;
- *!   please read some about how GIFs are packed.
- *!
- *!   The result of this function is always ";" or "\x3b",
- *!   but I recommend using this function anyway for code clearity.
+ *!   The trailer, which always is @expr{";"@}.
  *!
  *! @seealso
- *!   @[header_block], @[end_block]
+ *!   @[header_block()], @[render_block()]
  */
 
 void image_gif_end_block(INT32 args)
@@ -323,58 +324,46 @@ void image_gif_end_block(INT32 args)
    push_static_text("\x3b");
 }
 
-/*! @decl string _gce_block(int transparency,int transparency_index,int delay,int user_input,int disposal);
+/*! @decl string _gce_block(int transparency, int transparency_index, @
+ *!                         int delay, int user_input, int disposal)
  *!
- *! This function gives back a Graphic Control Extension block.
- *! A GCE block has the scope of the following render block.
+ *! Creates a Graphic Control Extension block, which applies to the image
+ *! that follows it. @[render_block()] adds this block when it's needed.
  *!
  *! @param transparency
+ *!   Set if the image has a transparent color.
+ *!
  *! @param transparency_index
- *!   The following image has transparency, marked with this index.
+ *!   Index in the palette of the transparent color.
  *!
  *! @param delay
- *!   View the following rendering for this many centiseconds (0..65535).
+ *!   Time to show the image, in 1/100 seconds (0..65535).
  *!
  *! @param user_input
- *!   Wait the delay or until user input. If delay is zero,
- *!   wait indefinitely for user input. May sound the bell
- *!   upon decoding.
+ *!   Set to wait for user input before the next image is shown. If
+ *!   @[delay] isn't zero, that is the longest time to wait. Most decoders
+ *!   ignore this.
  *!
  *! @param disposal
- *!   Disposal method number;
+ *!   What to do with the image before the next one is shown.
+ *!   @int
+ *!     @value 0
+ *!       Not specified.
+ *!     @value 1
+ *!       Leave the image in place.
+ *!     @value 2
+ *!       Clear the area of the image to the background color.
+ *!     @value 3
+ *!       Restore what was in the area before the image was drawn.
+ *!     @value 4..7
+ *!       Undefined.
+ *!   @endint
  *!
- *!   @dl
- *!
- *!   @item 0
- *!   No disposal specified. The decoder is
- *!   not required to take any action.
- *!
- *!   @item 1
- *!   Do not dispose. The graphic is to be left
- *!   in place.
- *!
- *!   @item 2
- *!   Restore to background color. The area used by the
- *!   graphic must be restored to the background color.
- *!
- *!   @item 3
- *!   Restore to previous. The decoder is required to
- *!   restore the area overwritten by the graphic with
- *!   what was there prior to rendering the graphic.
- *!
- *!   @item 4-7
- *!   To be defined.
- *!
- *!   @enddl
- *!
- *! @note
- *!   This is in the very advanced sector of the GIF support;
- *!   please read about how GIF files works.
- *!
- *!   Most decoders just ignore some or all of these parameters.
+ *! @returns
+ *!   The block.
  *!
  *! @seealso
- *!   @[_render_block], @[render_block]
+ *!   @[_render_block()], @[render_block()]
  */
 
 static void image_gif__gce_block(INT32 args)
@@ -406,42 +395,46 @@ static void image_gif__gce_block(INT32 args)
 }
 
 
-/*! @decl string _render_block(int x,int y,int xsize,int ysize,int bpp,string indices,zero|string colortable,int interlace);
+/*! @decl string _render_block(int x, int y, int xsize, int ysize, int bpp, @
+ *!                            string(8bit) indices, @
+ *!                            zero|string(8bit) colortable, int interlace)
  *!
- *! Advanced (!) method for writing renderblocks for placement
- *! in a GIF file. This method only applies LZW encoding on the
- *! indices and makes the correct headers.
+ *! Creates an image block from data that already is converted to color
+ *! indices.
  *!
  *! @param x
  *! @param y
- *!   Position of this image.
+ *!   Position of the image in the drawing area.
  *!
  *! @param xsize
  *! @param ysize
- *!   Size of the image. Length if the @tt{indices@} string
- *!   must be xsize*ysize.
+ *!   Size of the image.
  *!
  *! @param bpp
- *!   Bits per pixels in the indices. Valid range 1..8.
+ *!   Bits per pixel, 1..8. All indices must be less than
+ *!   @expr{1<<bpp@}.
  *!
  *! @param indices
- *!   The image indices as an 8bit indices.
+ *!   One index in the palette per character, row by row. The length must
+ *!   be @expr{xsize*ysize@}.
  *!
  *! @param colortable
- *!   Colortable with colors to write as palette.
- *!   If this argument is zero, no local colortable is written.
- *!   Colortable string len must be 1<<bpp.
+ *!   Local palette for this image, as three characters (red, green and
+ *!   blue) per color. The length must be @expr{3*(1<<bpp)@}. If zero, the
+ *!   global palette is used.
  *!
  *! @param interlace
- *!   Interlace index data and set interlace bit. The given string
- *!   should _not_ be pre-interlaced.
+ *!   Set to @expr{1@} to write the image interlaced. This function reorders
+ *!   the rows. Otherwise @expr{0@}.
  *!
- *! @note
- *!   This is in the very advanced sector of the GIF support;
- *!   please read about how GIF files works.
+ *! @returns
+ *!   The block.
+ *!
+ *! @throws
+ *!   Throws an error if @[indices] or @[colortable] has the wrong length.
  *!
  *! @seealso
- *!   @[encode], @[_encode], @[header_block], @[end_block]
+ *!   @[render_block()], @[_gce_block()], @[header_block()]
  */
 
 static void image_gif__render_block(INT32 args)
@@ -531,7 +524,7 @@ CHRONO("gif _render_block begun");
    push_string(make_shared_binary_string(buf,1));
    numstrings++;
 
-   image_gif_lzw_init(&lzw,(bpp<2)?2:bpp);
+   image_gif_lzw_init(&lzw, (bpp<2)?2:bpp, 0, 0);
    if (lzw.broken) Pike_error("out of memory\n");
 
    THREADS_ALLOW();
@@ -607,145 +600,91 @@ CHRONO("gif _render_block push of packed data end");
 CHRONO("gif _render_block end");
 }
 
-/*! @decl string render_block(object img,object colortable,int x,int y,int localpalette);
- *! @decl string render_block(object img,object colortable,int x,int y,int localpalette,object alpha);
- *! @decl string render_block(object img,object colortable,int x,int y,int localpalette,object alpha,int r,int g,int b);
- *! @decl string render_block(object img,object colortable,int x,int y,int localpalette,int delay,int transp_index,int interlace,int user_input,int disposal);
- *! @decl string render_block(object img,object colortable,int x,int y,int localpalette,object alpha,int r,int g,int b,int delay,int interlace,int user_input,int disposal);
+/*! @decl string render_block(Image.Image img, Image.Colortable colortable, @
+ *!                           int|void x, int|void y, int|void localpalette)
+ *! @decl string render_block(Image.Image img, Image.Colortable colortable, @
+ *!                           int x, int y, int localpalette, @
+ *!                           Image.Image alpha)
+ *! @decl string render_block(Image.Image img, Image.Colortable colortable, @
+ *!                           int x, int y, int localpalette, @
+ *!                           Image.Image alpha, int r, int g, int b, @
+ *!                           int|void delay, int|void interlace, @
+ *!                           int|void user_input, int|void disposal)
+ *! @decl string render_block(Image.Image img, Image.Colortable colortable, @
+ *!                           int x, int y, int localpalette, @
+ *!                           int delay, int|void transp_index, @
+ *!                           int|void interlace, int|void user_input, @
+ *!                           int|void disposal)
  *!
- *! This function gives a image block for placement in a GIF file,
- *! with or without transparency.
- *! The some options actually gives two blocks,
- *! the first with graphic control extensions for such things
- *! as delay or transparency.
- *!
- *! Example:
- *! @pre{
- *! img1=@[Image.Image]([...]);
- *! img2=@[Image.Image]([...]);
- *! [...] // make your very-nice images
- *! nct=@[Image.Colortable]([...]); // make a nice colortable
- *! write(@[Image.GIF.header_block](xsize,ysize,nct)); // write a GIF header
- *! write(@[Image.GIF.render_block](img1,nct,0,0,0,10)); // write a render block
- *! write(@[Image.GIF.render_block](img2,nct,0,0,0,10)); // write a render block
- *! [...]
- *! write(@[Image.GIF.end_block]()); // write end block
- *! // voila! A GIF animation on stdout.
- *! @}
- *!
- *! @illustration{
- *!    object nct=Image.Colortable(lena(),32,({({0,0,0})}));
- *!    string s=Image.GIF.header_block(lena()->xsize(),lena()->ysize(),nct);
- *!    foreach ( ({lena()->xsize(),
- *!                (int)(lena()->xsize()*0.75),
- *!                (int)(lena()->xsize()*0.5),
- *!                (int)(lena()->xsize()*0.25),
- *!                (int)(1),
- *!                (int)(lena()->xsize()*0.25),
- *!                (int)(lena()->xsize()*0.5),
- *!                (int)(lena()->xsize()*0.75)}),int xsize)
- *!    {
- *!       object o=lena()->scale(xsize,lena()->ysize());
- *!       object p=lena()->clear(0,0,0);
- *!       p->paste(o,(lena()->xsize()-o->xsize())/2,0);
- *!       s+=Image.GIF.render_block(p,nct,0,0,0,25);
- *!    }
- *!    s+=Image.GIF.netscape_loop_block(200);
- *!    s+=Image.GIF.end_block();
- *!    return s;
- *!    @}The above animation is thus created:
- *! @pre{
- *! object nct=Image.Colortable(lena,32,({({0,0,0})}));
- *! string s=GIF.header_block(lena->xsize(),lena->ysize(),nct);
- *! foreach ( ({lena->xsize(),
- *!             (int)(lena->xsize()*0.75),
- *!             (int)(lena->xsize()*0.5),
- *!             (int)(lena->xsize()*0.25),
- *!             (int)(1),
- *!             (int)(lena->xsize()*0.25),
- *!             (int)(lena->xsize()*0.5),
- *!             (int)(lena->xsize()*0.75)}),int xsize)
- *! {
- *!    object o=lena->scale(xsize,lena->ysize());
- *!    object p=lena->clear(0,0,0);
- *!    p->paste(o,(lena->xsize()-o->xsize())/2,0);
- *!    s+=Image.GIF.render_block(p,nct,0,0,0,25);
- *! }
- *! s+=Image.GIF.netscape_loop_block(200);
- *! s+=Image.GIF.end_block();
- *! write(s);
- *! @}
+ *! Creates an image block for a GIF file. A Graphic Control Extension
+ *! block is added before it if the image has transparency, or if
+ *! @[delay], @[user_input] or @[disposal] is set.
  *!
  *! @param img
  *!   The image.
  *!
  *! @param colortable
- *!   Colortable with colors to use and to write as palette.
+ *!   The colors to use. Unless @[localpalette] is set, this must be the
+ *!   colortable that was given to @[header_block()].
  *!
  *! @param x
  *! @param y
- *!   Position of this image.
+ *!   Position of the image in the drawing area.
  *!
  *! @param localpalette
- *!   If set, writes a local palette.
+ *!   If set, @[colortable] is written as a local palette for this image.
  *!
  *! @param alpha
- *!   Alpha channel image; black is transparent.
+ *!   Alpha channel. Black pixels are transparent, and all others are
+ *!   opaque. A color is added after those in @[colortable] for the
+ *!   transparent pixels, so @[colortable] can have at most 255 colors.
+ *!   If @[localpalette] isn't set, the color has to be added to the global
+ *!   palette with the arguments @expr{r, g, b@} to @[header_block()].
  *!
  *! @param r
  *! @param g
  *! @param b
- *!   Color of transparent pixels. Not all decoders understands
- *!   transparency. This is ignored if localpalette isn't set.
+ *!   Color of the transparent pixels, for decoders that don't support
+ *!   transparency. The default is black. This is only used if
+ *!   @[localpalette] is set.
  *!
  *! @param delay
- *!   View this image for this many centiseconds. Default is zero.
+ *!   Time to show the image, in 1/100 seconds (0..65535).
  *!
  *! @param transp_index
- *!   Index of the transparent color in the colortable.
- *!   @tt{-1@} indicates no transparency.
+ *!   Index in @[colortable] of the transparent color, or @expr{-1@} if
+ *!   there is none, which is the default.
+ *!
+ *! @param interlace
+ *!   Set to write the image interlaced.
  *!
  *! @param user_input
- *!   If set: wait the delay or until user input. If delay is zero,
- *!   wait indefinitely for user input. May sound the bell
- *!   upon decoding. Default is non-set.
- *!
  *! @param disposal
- *!   Disposal method number;
+ *!   See @[_gce_block()].
  *!
- *!   @dl
+ *! @returns
+ *!   One or two blocks.
  *!
- *!   @item 0
- *!   No disposal specified. The decoder is
- *!   not required to take any action. (default)
+ *! @throws
+ *!   Throws an error if there are too many colors, or if @[alpha] has
+ *!   another size than @[img].
  *!
- *!   @item 1
- *!   Do not dispose. The graphic is to be left
- *!   in place.
- *!
- *!   @item 2
- *!   Restore to background color. The area used by the
- *!   graphic must be restored to the background color.
- *!
- *!   @item 3
- *!   Restore to previous. The decoder is required to
- *!   restore the area overwritten by the graphic with
- *!   what was there prior to rendering the graphic.
- *!
- *!   @item 4-7
- *!   To be defined.
- *!
- *!   @enddl
- *!
- *! @note
- *!   This is in the advanced sector of the GIF support;
- *!   please read some about how GIFs are packed.
- *!
- *!   The user_input and disposal method are unsupported
- *!   in most decoders.
+ *! @example
+ *!   // An animation of a square that moves to the right.
+ *!   Image.Colortable colors =
+ *!     Image.Colortable(({ Image.Color.white, Image.Color.red }));
+ *!   string gif = Image.GIF.header_block(100, 20, colors) +
+ *!     Image.GIF.netscape_loop_block(0);
+ *!   for (int x = 0; x <= 80; x += 10) {
+ *!     Image.Image frame = Image.Image(100, 20, 255, 255, 255);
+ *!     frame->box(x, 0, x+19, 19, 255, 0, 0);
+ *!     gif += Image.GIF.render_block(frame, colors, 0, 0, 0, 10);
+ *!   }
+ *!   gif += Image.GIF.end_block();
  *!
  *! @seealso
- *!   @[encode], @[header_block], @[end_block]
+ *!   @[encode()], @[header_block()], @[netscape_loop_block()],
+ *!   @[end_block()]
  */
 
 void image_gif_render_block(INT32 args)
@@ -818,8 +757,13 @@ CHRONO("gif render_block begin");
 	 else if (alpha->xsize != img->xsize ||
 		  alpha->ysize != img->ysize)
 	    Pike_error("Image.GIF.render_block(): given alpha channel differ in size from given image\n");
-	 alphaidx=numcolors;
-	 n=9;
+         /* note: same as transparent color index
+                  in image_gif_header_block */
+         alphaidx=numcolors;
+         alphaentry=1;
+         if (numcolors>255)
+            Pike_error("Image.GIF.render_block(): too many colors in colortable (255 is max, need one for transparency)\n");
+         n=9;
 
 	 if (args>=9)
 	 {
@@ -830,12 +774,6 @@ CHRONO("gif render_block begin");
 	    alphacolor.r=(unsigned char)(sp[6-args].u.integer);
 	    alphacolor.g=(unsigned char)(sp[7-args].u.integer);
 	    alphacolor.b=(unsigned char)(sp[8-args].u.integer);
-
-	    /* note: same as transparent color index
-	             in image_gif_header_block */
-	    alphaentry=1;
-	    if (numcolors>255)
-	       Pike_error("Image.GIF.render_block(): too many colors in colortable (255 is max, need one for transparency)\n");
 	 }
       }
       else if (TYPEOF(sp[5-args]) == T_INT)
@@ -954,7 +892,8 @@ CHRONO("render_block index end");
 CHRONO("gif render_block write local colortable begin");
       ps=begin_shared_string((1<<bpp)*3);
       image_colortable_write_rgb(nct,(unsigned char *)ps->str);
-      memset(ps->str+(numcolors+alphaentry)*3,0,((1<<bpp)-numcolors)*3);
+      memset(ps->str+(numcolors+alphaentry)*3,0,
+             ((1<<bpp)-numcolors-alphaentry)*3);
       if (alphaentry)
       {
 	 ps->str[3*alphaidx+0]=alphacolor.r;
@@ -986,74 +925,129 @@ CHRONO("gif render_block _render_block end");
 CHRONO("gif render_block end");
 }
 
-/*! @decl string encode(object img);
- *! @decl string encode(object img,int colors);
- *! @decl string encode(object img,object colortable);
- *! @decl string encode_trans(object img,object alpha);
- *! @decl string encode_trans(object img,int tr_r,int tr_g,int tr_b);
- *! @decl string encode_trans(object img,int colors,object alpha);
- *! @decl string encode_trans(object img,int colors,int tr_r,int tr_g,int tr_b);
- *! @decl string encode_trans(object img,int colors,object alpha,int tr_r,int tr_g,int tr_b);
- *! @decl string encode_trans(object img,object colortable,object alpha);
- *! @decl string encode_trans(object img,object colortable,int tr_r,int tr_g,int tr_b);
- *! @decl string encode_trans(object img,object colortable,object alpha,int a_r,int a_g,int a_b);
- *! @decl string encode_trans(object img,object colortable,int transp_index);
+/*! @decl string encode(Image.Image img)
+ *! @decl string encode(Image.Image img, int colors)
+ *! @decl string encode(Image.Image img, Image.Colortable colortable)
+ *! @decl string encode_fs(Image.Image img)
+ *! @decl string encode_fs(Image.Image img, int colors)
+ *! @decl string encode_fs(Image.Image img, Image.Colortable colortable)
  *!
- *! Create a complete GIF file.
- *!
- *! The latter (@[encode_trans]) functions
- *! add transparency capabilities.
- *!
- *! Example:
- *! @pre{
- *! img=@[Image.Image]([...]);
- *! [...] // make your very-nice image
- *! write(@[Image.GIF.encode](img)); // write it as GIF on stdout
- *! @}
+ *! Creates a complete GIF file. @[encode_fs()] uses Floyd-Steinberg
+ *! dithering.
  *!
  *! @param img
- *!   The image which to encode.
+ *!   The image to encode.
+ *!
+ *! @param colors
+ *!   The largest number of colors to use, 2..256. A colortable is created
+ *!   from the image. The default is 256.
+ *!
+ *! @param colortable
+ *!   The colors to use, at most 256. If a dithering method is set in it,
+ *!   that is used by @[encode()].
+ *!
+ *! @returns
+ *!   The GIF file.
+ *!
+ *! @example
+ *!   Stdio.write_file("image.gif", Image.GIF.encode(img));
+ *!
+ *! @note
+ *!   Both functions also take the arguments of @[encode_trans()].
+ *!
+ *! @seealso
+ *!   @[encode_trans()], @[decode()], @[render_block()]
+ */
+
+/*! @decl string encode_trans(Image.Image img, Image.Image alpha)
+ *! @decl string encode_trans(Image.Image img, int tr_r, int tr_g, int tr_b)
+ *! @decl string encode_trans(Image.Image img, int colors, @
+ *!                           Image.Image alpha)
+ *! @decl string encode_trans(Image.Image img, int colors, @
+ *!                           int tr_r, int tr_g, int tr_b)
+ *! @decl string encode_trans(Image.Image img, int colors, @
+ *!                           Image.Image alpha, int a_r, int a_g, int a_b)
+ *! @decl string encode_trans(Image.Image img, Image.Colortable colortable, @
+ *!                           Image.Image alpha)
+ *! @decl string encode_trans(Image.Image img, Image.Colortable colortable, @
+ *!                           int tr_r, int tr_g, int tr_b)
+ *! @decl string encode_trans(Image.Image img, Image.Colortable colortable, @
+ *!                           Image.Image alpha, int a_r, int a_g, int a_b)
+ *! @decl string encode_trans(Image.Image img, Image.Colortable colortable, @
+ *!                           int transp_index)
+ *!
+ *! Creates a complete GIF file with transparency.
+ *!
+ *! @param img
+ *!   The image to encode.
  *!
  *! @param colors
  *! @param colortable
- *!   These arguments decides what colors the image should
- *!   be encoded with. If a number is given, a colortable
- *!   with be created with (at most) that amount of colors.
- *!   Default is '256' (GIF maximum amount of colors).
+ *!   The number of colors or the colors to use, as for @[encode()]. With
+ *!   @[alpha], there can be at most 255 colors, since one more is needed
+ *!   for the transparent pixels.
  *!
  *! @param alpha
- *!   Alpha channel image (defining what is transparent); black
- *!   color indicates transparency. GIF has only transparent
- *!   or nontransparent (no real alpha channel).
- *!   You can always dither a transparency channel:
- *!   @tt{Image.Colortable(my_alpha, ({({0,0,0}),({255,255,255})}))
- *!   ->full()->floyd_steinberg()->map(my_alpha)@}
+ *!   Alpha channel. Black pixels are transparent, and all others are
+ *!   opaque. An alpha channel with shades of grey can be dithered first,
+ *!   see the example.
  *!
  *! @param tr_r
  *! @param tr_g
  *! @param tr_b
- *!   Use this (or the color closest to this) color as transparent
- *!   pixels.
+ *!   Make all pixels with this color transparent. If the color isn't
+ *!   in the colortable, the closest one is used.
  *!
  *! @param a_r
  *! @param a_g
  *! @param a_b
- *!   Encode transparent pixels (given by alpha channel image)
- *!   to have this color. This option is for making GIFs for
- *!   the decoders that doesn't support transparency.
+ *!   Color of the transparent pixels, for decoders that don't support
+ *!   transparency. The default is black.
  *!
  *! @param transp_index
- *!   Use this color no in the colortable as transparent color.
+ *!   Index in @[colortable] of the transparent color.
+ *!
+ *! @returns
+ *!   The GIF file.
+ *!
+ *! @throws
+ *!   Throws an error if there are too many colors, or if @[alpha] has
+ *!   another size than @[img].
+ *!
+ *! @example
+ *!   Image.Colortable bw =
+ *!     Image.Colortable(({ Image.Color.black, Image.Color.white }));
+ *!   bw->floyd_steinberg();
+ *!   string gif = Image.GIF.encode_trans(img, bw->map(alpha));
  *!
  *! @note
- *!   For advanced users:
- *!   @pre{Image.GIF.encode_trans(img,colortable,alpha);@}
- *!   is equivalent of using
- *!   @pre{Image.GIF.header_block(img->xsize(),img->ysize(),colortable)+
- *!   Image.GIF.render_block(img,colortable,0,0,0,alpha)+
- *!   Image.GIF.end_block();@}
- *!   and is actually implemented that way.
+ *!   @expr{encode_trans(img, colortable, alpha, r, g, b)@} gives the same
+ *!   result as
+ *!   @code
+ *!   Image.GIF.header_block(img->xsize(), img->ysize(), colortable,
+ *!                          sizeof(colortable), 0, 0, 0, r, g, b) +
+ *!   Image.GIF.render_block(img, colortable, 0, 0, 0, alpha, r, g, b) +
+ *!   Image.GIF.end_block()
+ *!   @endcode
+ *!
+ *! @seealso
+ *!   @[encode()], @[decode_layer()], @[render_block()]
  */
+
+/* The dithering of a colortable, to be restored when encode_fs() is done. */
+struct saved_dither
+{
+   struct object *o;
+   struct neo_colortable *nct;
+   struct neo_colortable dither; /* only dither_type and du are used */
+};
+
+static void restore_dither(struct saved_dither *d)
+{
+   d->nct->dither_type=d->dither.dither_type;
+   d->nct->du=d->dither.du;
+   free_object(d->o);
+}
 
 void _image_gif_encode(INT32 args,int fs)
 {
@@ -1073,6 +1067,9 @@ void _image_gif_encode(INT32 args,int fs)
 
    int n=0;
    int arg=2;
+
+   struct saved_dither saved;
+   ONERROR uwp;
 
    if (args<1)
       Pike_error("Image.GIF.encode(): Too few arguments\n");
@@ -1205,7 +1202,15 @@ void _image_gif_encode(INT32 args,int fs)
       }
    }
 
-   if (fs) image_colortable_internal_floyd_steinberg(nct);
+   if (fs)
+   {
+      add_ref(saved.o=nctobj);
+      saved.nct=nct;
+      saved.dither.dither_type=nct->dither_type;
+      saved.dither.du=nct->du;
+      SET_ONERROR(uwp, restore_dither, &saved);
+      image_colortable_internal_floyd_steinberg(nct);
+   }
 
    pop_n_elems(args);
 
@@ -1258,6 +1263,8 @@ void _image_gif_encode(INT32 args,int fs)
 	 image_gif_render_block(7);
       }
 
+   if (fs) CALL_AND_UNSET_ONERROR(uwp);
+
    /* build trailer */
 
    image_gif_end_block(0);
@@ -1277,15 +1284,20 @@ void image_gif_encode_fs(INT32 args)
    _image_gif_encode(args,1);
 }
 
-/*! @decl string netscape_loop_block();
- *! @decl string netscape_loop_block(int number_of_loops);
+/*! @decl string netscape_loop_block(int|void number_of_loops)
  *!
- *! Creates a application-specific extention block;
- *! this block makes netscape and compatible browsers
- *! loop the animation a certain amount of times.
+ *! Creates an application extension block that makes decoders repeat an
+ *! animation. It should be placed directly after the header.
  *!
  *! @param number_of_loops
- *!   Number of loops. Max and default is 65535.
+ *!   The number of times to repeat the animation, 0..65535. 0 means
+ *!   forever. The default is 65535.
+ *!
+ *! @returns
+ *!   The block.
+ *!
+ *! @seealso
+ *!   @[header_block()], @[render_block()]
  */
 
 void image_gif_netscape_loop_block(INT32 args)
@@ -1303,56 +1315,82 @@ void image_gif_netscape_loop_block(INT32 args)
    pop_n_elems(args);
 
    snprintf(buf, sizeof(buf), "%c%c%cNETSCAPE2.0%c%c%c%c%c",
-            33, 255, 11, 3, 1, (loops>>8)&255, loops&255, 0);
+            33, 255, 11, 3, 1, loops&255, (loops>>8)&255, 0);
 
    push_string(make_shared_binary_string(buf,19));
 }
 
 /** decoding *****************************************/
 
-/*! @decl array __decode();
+/*! @decl array __decode(string(8bit) data)
  *!
- *! Decodes a GIF image structure down to chunks and
- *! @pre{
- *! ({int xsize,int ysize,      // 0: size of image drawing area
- *!   int numcol,               // 2: suggested number of colors
- *!   void|string colortable,   // 3: opt. global colortable
- *!   ({ int aspx, int aspy,    // 4,0: aspect ratio or 0, 0 if not set
- *!      int background }),     //   1: index of background color
- *! @}
- *! followed by any number these blocks in any order:
- *! @pre{
- *!   ({ GIF.EXTENSION,         //   0: block identifier
- *!      int extension,         //   1: extension number
- *!      string data })         //   2: extension data
- *!
- *!   ({ GIF.RENDER,            //   0: block identifier
- *!      int x, int y,          //   1: position of render
- *!      int xsize, int ysize,  //   3: size of render
- *!      int interlace,         //   5: interlace flag
- *!      void|string colortbl,  //   6: opt. local colortable
- *!      int lzwsize,           //   7: lzw code size
- *!      string lzwdata })      //   8: packed lzw data
- *! @}
- *! and possibly ended with one of these:
- *! @pre{
- *!   ({ GIF.ERROR_PREMATURE_EOD })   // premature end-of-data
- *!
- *!   ({ GIF.ERROR_TOO_MUCH_DATA,     // data following end marker
- *!      string data })               // (rest of file)
- *!
- *!   ({ GIF.ERROR_UNKNOWN_DATA,      // unknown data
- *!      string data })               // (rest of file)
- *! @}
+ *! Splits a GIF file into its parts, without decoding the images.
  *!
  *! @returns
- *!   the above array
+ *!   @array
+ *!     @elem int 0..1
+ *!       Width and height of the drawing area.
+ *!     @elem int 2
+ *!       Suggested number of colors.
+ *!     @elem zero|string 3
+ *!       The global palette, as three characters (red, green and blue) per
+ *!       color, or zero if there is none.
+ *!     @elem array(int) 4
+ *!       @array
+ *!         @elem int 0..1
+ *!           Aspect ratio of the pixels (x and y), or zeroes if it isn't
+ *!           set.
+ *!         @elem int 2
+ *!           Index of the background color.
+ *!       @endarray
+ *!     @elem array 5..
+ *!       The blocks in the file. The first element of each block tells what
+ *!       kind it is. See below.
+ *!   @endarray
  *!
- *! @note
- *!   May throw errors if the GIF header is incomplete or illegal.
+ *!   An image:
+ *!   @array
+ *!     @elem int 0
+ *!       @[RENDER]
+ *!     @elem int 1..2
+ *!       Position (x and y) in the drawing area.
+ *!     @elem int 3..4
+ *!       Width and height.
+ *!     @elem int 5
+ *!       Set if the image is interlaced.
+ *!     @elem zero|string 6
+ *!       The local palette, or zero if there is none.
+ *!     @elem int 7
+ *!       The initial code size of the LZW data.
+ *!     @elem string 8
+ *!       The LZW data.
+ *!   @endarray
  *!
- *!   This is in the very advanced sector of the GIF support;
- *!   please read about how GIF files works.
+ *!   An extension:
+ *!   @array
+ *!     @elem int 0
+ *!       @[EXTENSION]
+ *!     @elem int 1
+ *!       The kind of extension, e.g. @expr{0xf9@} for a Graphic Control
+ *!       Extension.
+ *!     @elem string 2
+ *!       The data. The sub-blocks in the file are joined.
+ *!   @endarray
+ *!
+ *!   If something is wrong in the file, the last block is an error:
+ *!   @array
+ *!     @elem int 0
+ *!       @[ERROR_PREMATURE_EOD], @[ERROR_TOO_MUCH_DATA] or
+ *!       @[ERROR_UNKNOWN_DATA]
+ *!     @elem string 1
+ *!       The rest of the file. Not present for @[ERROR_PREMATURE_EOD].
+ *!   @endarray
+ *!
+ *! @throws
+ *!   Throws an error if the header is missing or incomplete.
+ *!
+ *! @seealso
+ *!   @[_decode()]
  */
 
 static void _decode_get_extension(unsigned char **s,
@@ -1635,81 +1673,81 @@ static void image_gif___decode(INT32 args)
    free_string(str);
 }
 
-/*! @decl array _decode(string gifdata);
- *! @decl array _decode(array __decoded);
+/*! @decl array _decode(string(8bit) data)
+ *! @decl array _decode(array __decoded)
  *!
- *! Decodes a GIF image structure down to chunks, and
- *! also decode the images in the render chunks.
+ *! Splits a GIF file into its parts and decodes the images.
  *!
- *! @pre{
- *! ({int xsize,int ysize,    // 0: size of image drawing area
- *!   void|object colortable, // 2: opt. global colortable
- *!   ({ int aspx, int aspy,  // 3 0: aspect ratio or 0, 0 if not set
- *!      int background }),   //   2: index of background color
- *! @}
- *! followed by any number these blocks in any order (gce chunks
- *! are decoded and incorporated in the render chunks):
- *! @pre{
- *!   ({ GIF.RENDER,          //   0: block identifier
- *!     int x, int y,         //   1: position of render
- *!     object image,         //   3: render image
- *!     void|object alpha,    //   4: 0 or render alpha channel
- *!     object colortable,    //   5: colortable (may be same as global)
- *!
- *!     int interlace,        //   6: interlace flag
- *!     int trans_index,      //   7: 0 or transparent color index
- *!     int delay,            //   8: 0 or delay in centiseconds
- *!     int user_input,       //   9: user input flag
- *!     int disposal})        //  10: disposal method number (0..7)
- *!
- *!   ({ GIF.EXTENSION,       //   0: block identifier
- *!      int extension,       //   1: extension number
- *!      string data })       //   2: extension data
- *!
- *! @}
- *! and possibly ended with one of these:
- *! @pre{
- *!   ({ GIF.ERROR_PREMATURE_EOD })   // premature end-of-data
- *!
- *!   ({ GIF.ERROR_TOO_MUCH_DATA,     // data following end marker
- *!      string data })               // (rest of file)
- *!
- *!   ({ GIF.ERROR_UNKNOWN_DATA,      // unknown data
- *!      string data })               // (rest of file)
- *! @}
- *!
- *! The @[decode] method uses this data in a way similar
- *! to this program:
- *!
- *! @pre{
- *! import Image;
- *!
- *! object my_decode_gif(string data)
- *! {
- *!    array a=GIF._decode(data);
- *!    object img=image(a[0],a[1]);
- *!    foreach (a[4..],array b)
- *!       if (b[0]==GIF.RENDER)
- *!          if (b[4]) img->paste_alpha(b[3],b[4],b[1],b[2]);
- *!          else img->paste(b[3],b[1],b[2]);
- *!    return img;
- *! }
- *! @}
- *!
- *! @param gifdata
- *!   GIF data (with header and all)
+ *! @param data
+ *!   A GIF file.
  *!
  *! @param __decoded
- *!   GIF data as from @[__decode]
+ *!   The result of @[__decode()].
  *!
  *! @returns
- *!   the above array
+ *!   @array
+ *!     @elem int 0..1
+ *!       Width and height of the drawing area.
+ *!     @elem zero|Image.Colortable 2
+ *!       The global palette, or zero if there is none.
+ *!     @elem array(int) 3
+ *!       @array
+ *!         @elem int 0..1
+ *!           Aspect ratio of the pixels (x and y), or zeroes if it isn't
+ *!           set.
+ *!         @elem int 2
+ *!           Index of the background color.
+ *!       @endarray
+ *!     @elem array 4..
+ *!       The blocks in the file. Extensions and errors are the same as from
+ *!       @[__decode()], except that Graphic Control Extensions are included
+ *!       in the image that follows them. Images are described below.
+ *!   @endarray
  *!
- *! @note
- *!   May throw errors if the GIF header is incomplete or illegal.
+ *!   An image:
+ *!   @array
+ *!     @elem int 0
+ *!       @[RENDER]
+ *!     @elem int 1..2
+ *!       Position (x and y) in the drawing area.
+ *!     @elem Image.Image 3
+ *!       The image.
+ *!     @elem zero|Image.Image 4
+ *!       The alpha channel, or zero if the image isn't transparent.
+ *!     @elem zero|Image.Colortable 5
+ *!       The palette used by the image. This is the same object as the
+ *!       global palette if there is no local one.
+ *!     @elem int 6
+ *!       Set if the image is interlaced.
+ *!     @elem int 7
+ *!       Index of the transparent color. Only valid if there is an alpha
+ *!       channel.
+ *!     @elem int 8
+ *!       Time to show the image, in 1/100 seconds.
+ *!     @elem int 9
+ *!       Set if the decoder should wait for user input.
+ *!     @elem int 10
+ *!       Disposal method. See @[_gce_block()].
+ *!   @endarray
  *!
- *!   This is in the very advanced sector of the GIF support;
- *!   please read about how GIF files works.
+ *! @throws
+ *!   Throws an error if the header is missing or incomplete.
+ *!
+ *! @example
+ *!   // Draw all images, as decode() does.
+ *!   array parts = Image.GIF._decode(data);
+ *!   Image.Image res = Image.Image(parts[0], parts[1]);
+ *!   foreach (parts[4..], array block)
+ *!     if (block[0] == Image.GIF.RENDER) {
+ *!       [int x, int y, Image.Image img, Image.Image alpha] = block[1..4];
+ *!       if (alpha)
+ *!         res->paste_mask(img, alpha, x, y);
+ *!       else
+ *!         res->paste(img, x, y);
+ *!     }
+ *!
+ *! @seealso
+ *!   @[decode()], @[decode_layers()], @[_encode()]
  */
 
 static void _gif_decode_lzw(unsigned char *s,
@@ -1829,8 +1867,9 @@ fprintf(stderr,"_gif_decode_lzw(%lx,%lu,%d,%lx,%lx,%lx,%lu,%d)\n",
 	 for (;;)
 	 {
 	    lc=myc->c;
-	    if (lc<nct->u.flat.numentries)
-	       *(--d)=nct->u.flat.entries[lc].color;
+            d--;
+            if (lc<nct->u.flat.numentries)
+               *d=nct->u.flat.entries[lc].color;
 	    if (alpha) {
 	       if (tidx==lc)
 		  *(--da)=black;
@@ -2125,23 +2164,29 @@ void image_gif__decode(INT32 args)
    pop_stack();
 }
 
-/*! @decl object decode(string data)
- *! @decl object decode(array _decoded)
- *! @decl object decode(array __decoded)
+/*! @decl Image.Image decode(string(8bit) data)
+ *! @decl Image.Image decode(array decoded)
  *!
- *! Decodes GIF data and creates an image object.
+ *! Decodes a GIF file to a single image, without transparency.
+ *!
+ *! All images in the file are drawn in order on a black background. The
+ *! disposal methods are ignored, so the result for an animation can differ
+ *! from what other programs show.
+ *!
+ *! @param data
+ *!   A GIF file.
+ *!
+ *! @param decoded
+ *!   The result of @[_decode()] or @[__decode()].
  *!
  *! @returns
- *!   the decoded image as an image object
+ *!   The image, with the size of the drawing area.
  *!
- *! @note
- *!   This function may throw errors upon illegal GIF data.
- *!   This function uses @[__decode], @[_decode],
- *!   @[Image.Image->paste] and
- *!   @[Image.Image->paste_alpha] internally.
+ *! @throws
+ *!   Throws an error if the data is invalid.
  *!
  *! @seealso
- *!   @[encode]
+ *!   @[decode_layers()], @[decode_map()], @[encode()]
  */
 
 void image_gif_decode(INT32 args)
@@ -2216,22 +2261,31 @@ void image_gif_decode(INT32 args)
    pop_stack();
 }
 
-/*! @decl array(object) decode_layers(string data)
- *! @decl array(object) decode_layers(array _decoded)
- *! @decl object decode_layer(string data)
- *! @decl object decode_layer(array _decoded)
+/*! @decl array(Image.Layer) decode_layers(string(8bit) data)
+ *! @decl array(Image.Layer) decode_layers(array decoded)
+ *! @decl Image.Layer decode_layer(string(8bit) data)
+ *! @decl Image.Layer decode_layer(array decoded)
  *!
- *! Decodes GIF data and creates an array of layers
- *! or the resulting layer.
+ *! Decodes a GIF file to layers. @[decode_layers()] returns one layer for
+ *! each image in the file, and @[decode_layer()] combines them into one.
+ *!
+ *! @param data
+ *!   A GIF file.
+ *!
+ *! @param decoded
+ *!   The result of @[_decode()] or @[__decode()].
+ *!
+ *! @throws
+ *!   Throws an error if the data is invalid.
  *!
  *! @note
- *!   The resulting layer may not have the same size
- *!   as the gif image, but the resulting bounding box
- *!   of all render chunks in the gif file.
- *!   The offset should be correct, though.
+ *!   The layers have the size of the images, with their position as
+ *!   offset. The layer from @[decode_layer()] covers all of the images,
+ *!   which can be less than the drawing area. Delays and disposal methods
+ *!   aren't included. Use @[_decode()] to get them.
  *!
  *! @seealso
- *!   @[encode], @[decode_map]
+ *!   @[decode()], @[decode_map()], @[_decode()]
  */
 
 void image_gif_decode_layers(INT32 args)
@@ -2317,27 +2371,37 @@ void image_gif_decode_layer(INT32 args)
    image_lay(1);
 }
 
-/*! @decl mapping decode_map(string|array layers)
+/*! @decl mapping(string:mixed) decode_map(string(8bit) data)
+ *! @decl mapping(string:mixed) decode_map(array decoded)
  *!
- *! Returns a mapping similar to other decoders
- *! @tt{_decode@} function.
+ *! Decodes a GIF file to a mapping. This corresponds to the function
+ *! @expr{_decode()@} in the modules for other image formats.
  *!
- *! @pre{
- *!     "image":the image
- *!     "alpha":the alpha channel
+ *! @param data
+ *!   A GIF file.
  *!
- *!     "xsize":int
- *!     "ysize":int
- *!         size of image
- *!     "type":"image/gif"
- *!         file type information as MIME type
- *! @}
+ *! @param decoded
+ *!   The result of @[_decode()] or @[__decode()].
  *!
- *! @note
- *!   The weird name of this function (not @tt{_decode@}
- *!   as the other decoders) is because gif was the first
- *!   decoder and was written before the API was finally
- *!   defined. Sorry about that. /Mirar
+ *! @returns
+ *!   @mapping
+ *!     @member Image.Image "image"
+ *!       The image.
+ *!     @member Image.Image "alpha"
+ *!       The alpha channel.
+ *!     @member int "xsize"
+ *!     @member int "ysize"
+ *!       Size of @expr{"image"@}. As for @[decode_layer()], this can be
+ *!       less than the size of the drawing area.
+ *!     @member string "type"
+ *!       The MIME type, @expr{"image/gif"@}.
+ *!   @endmapping
+ *!
+ *! @throws
+ *!   Throws an error if the data is invalid.
+ *!
+ *! @seealso
+ *!   @[decode()], @[decode_layer()]
  */
 
 void image_gif_decode_map(INT32 args)
@@ -2362,21 +2426,44 @@ void image_gif_decode_map(INT32 args)
 }
 
 /*! @decl string _encode(array data)
+ *! @decl string _encode_render(array block, int localpalette)
+ *! @decl string _encode_extension(array block)
  *!
- *! Encodes GIF data; reverses _decode.
+ *! Encodes the result of @[_decode()]. @[_encode()] creates a complete GIF
+ *! file, while @[_encode_render()] and @[_encode_extension()] encode a
+ *! single @[RENDER] or @[EXTENSION] block.
  *!
  *! @param data
- *!   data as returned from _encode
+ *!   An array as returned from @[_decode()]. Encoding stops at the first
+ *!   error block.
+ *!
+ *! @param block
+ *!   One of the blocks in the array.
+ *!
+ *! @param localpalette
+ *!   Set to write the palette of the image as a local palette. @[_encode()]
+ *!   does this for the images that don't use the global palette.
+ *!
+ *! @throws
+ *!   Throws an error if the array has the wrong contents.
  *!
  *! @note
- *!   Some given values in the array are ignored.
- *!   This function does not give the _exact_ data back!
+ *!   The result shows the same images, but it isn't always identical to the
+ *!   original file. The data can be compressed in another way, and pixels
+ *!   can get another index if there are several similar colors in the
+ *!   palette. Extensions are divided into sub-blocks of the largest
+ *!   possible size, except for the header of application and plain text
+ *!   extensions.
+ *!
+ *! @seealso
+ *!   @[_decode()], @[render_block()]
  */
 
 void image_gif__encode_render(INT32 args)
 {
    struct array *a;
    int localp;
+   int i;
 
    if (args<2 ||
        TYPEOF(sp[-args]) != T_ARRAY ||
@@ -2384,74 +2471,120 @@ void image_gif__encode_render(INT32 args)
       Pike_error("Image.GIF._encode_render: Illegal argument(s) (expected array, int)\n");
 
    localp=sp[1-args].u.integer;
-   add_ref(a=sp[-args].u.array);
+   a=sp[-args].u.array; /* The arguments are kept on the stack until done. */
 
    if (a->size<11)
       Pike_error("Image.GIF._encode_render: Illegal size of array\n");
 
-   pop_n_elems(args);
-
-   push_svalue(a->item+3); /* img */
-   push_svalue(a->item+5); /* colortable */
-   push_svalue(a->item+1); /* x */
-   push_svalue(a->item+2); /* y */
-
-   push_int(localp);
+   for (i=1; i<11; i++)
+      if ((i<3 || i>5) && TYPEOF(a->item[i]) != T_INT)
+         Pike_error("Image.GIF._encode_render: Illegal type in index %d (expected int)\n",i);
 
    if (TYPEOF(a->item[4]) == T_OBJECT)
    {
-      struct neo_colortable *nct;
+      /* The transparent color is already in the colortable, so
+       * render_block() can't be used, since it adds one. */
+      struct image *img=NULL,*alpha;
+      struct neo_colortable *nct=NULL;
+      struct pike_string *ps;
+      unsigned char palette[256*3];
+      ptrdiff_t numcolors,n;
+      INT_TYPE tidx=a->item[7].u.integer;
+      int bpp=1,other=0,best=-1;
+      rgb_group *m;
+      unsigned char *d;
 
-      nct=get_storage(a->item[4].u.object,image_colortable_program);
-      if (!nct)
+      if (TYPEOF(a->item[3]) != T_OBJECT ||
+          !(img=get_storage(a->item[3].u.object,image_program)) ||
+          !img->img)
+         Pike_error("Image.GIF._encode_render: Illegal image\n");
+      if (!(alpha=get_storage(a->item[4].u.object,image_program)) ||
+          !alpha->img)
+         Pike_error("Image.GIF._encode_render: Illegal alpha channel\n");
+      if (alpha->xsize!=img->xsize || alpha->ysize!=img->ysize)
+         Pike_error("Image.GIF._encode_render: Image and alpha channel differ in size\n");
+      if (TYPEOF(a->item[5]) != T_OBJECT ||
+          !(nct=get_storage(a->item[5].u.object,image_colortable_program)))
+         Pike_error("Image.GIF._encode_render: Illegal colortable\n");
+
+      numcolors=image_colortable_size(nct);
+      if (numcolors<1 || numcolors>256)
+         Pike_error("Image.GIF._encode_render: Illegal number of colors in colortable\n");
+      if (tidx<0 || tidx>=numcolors)
+         Pike_error("Image.GIF._encode_render: Illegal index to transparent color\n");
+
+      while ((1<<bpp)<numcolors) bpp++;
+      memset(palette,0,sizeof(palette));
+      image_colortable_write_rgb(nct,palette);
+
+      /* Find the closest color to use for opaque pixels that have
+       * the same color as the transparent ones. */
+      for (i=0; i<numcolors; i++)
       {
-	 free_array(a);
-	 Pike_error("Image.GIF._encode_render: Passed object is not colortable\n");
+         int dr=palette[i*3]-palette[tidx*3];
+         int dg=palette[i*3+1]-palette[tidx*3+1];
+         int db=palette[i*3+2]-palette[tidx*3+2];
+         int dist=dr*dr+dg*dg+db*db;
+         if (i!=tidx && (best<0 || dist<best)) best=dist,other=i;
       }
 
-      if (nct->type!=NCT_FLAT)
-      {
-	 free_array(a);
-	 Pike_error("Image.GIF._encode_render: Passed colortable is not flat (sorry9\n");
-      }
-      push_svalue(a->item+4);
-      if (TYPEOF(a->item[7]) == T_INT
-	  && a->item[7].u.integer>=0
-	  && a->item[7].u.integer<nct->u.flat.numentries)
-      {
-	 push_int(nct->u.flat.entries[a->item[7].u.integer].color.r);
-	 push_int(nct->u.flat.entries[a->item[7].u.integer].color.g);
-	 push_int(nct->u.flat.entries[a->item[7].u.integer].color.b);
-      }
+      push_int(1);
+      push_int(tidx);
+      push_svalue(a->item+8); /* delay */
+      push_svalue(a->item+9); /* user_input */
+      push_svalue(a->item+10); /* disposal */
+      image_gif__gce_block(5);
+
+      push_svalue(a->item+1); /* x */
+      push_svalue(a->item+2); /* y */
+      push_int(img->xsize);
+      push_int(img->ysize);
+      push_int(bpp);
+
+      n=(ptrdiff_t)img->xsize*img->ysize;
+      ps=begin_shared_string(n);
+      image_colortable_index_8bit_image(nct,img->img,(unsigned char *)ps->str,
+                                        n,img->xsize);
+      for (d=(unsigned char *)ps->str,m=alpha->img; n--; d++,m++)
+         if (!(m->r||m->g||m->b))
+            *d=(unsigned char)tidx;
+         else if (*d==tidx)
+            *d=(unsigned char)other;
+      push_string(end_shared_string(ps));
+
+      if (localp)
+         push_string(make_shared_binary_string((char *)palette,3<<bpp));
       else
-      {
-	 push_int(0);
-	 push_int(0);
-	 push_int(0);
-      }
-
+         push_int(0);
+      push_int(!!a->item[6].u.integer); /* interlace */
+      image_gif__render_block(8);
+      f_add(2);
+   }
+   else
+   {
+      push_svalue(a->item+3); /* img */
+      push_svalue(a->item+5); /* colortable */
+      push_svalue(a->item+1); /* x */
+      push_svalue(a->item+2); /* y */
+      push_int(localp);
+      push_svalue(a->item+8); /* delay */
+      push_int(-1); /* no transparency */
+      push_svalue(a->item+6); /* interlace */
+      push_svalue(a->item+9); /* user_input */
+      push_svalue(a->item+10); /* disposal */
+      image_gif_render_block(10);
    }
 
-   push_svalue(a->item+8); /* delay */
-
-   if (TYPEOF(a->item[4]) != T_OBJECT)
-      push_int(-1);
-
-   push_svalue(a->item+6); /* interlace */
-   push_svalue(a->item+9); /* user_input */
-   push_svalue(a->item+10); /* disposal */
-
-   image_gif_render_block( (TYPEOF(a->item[4]) == T_OBJECT) ? 13 : 10 );
-
-   free_array(a);
+   stack_pop_n_elems_keep_top(args);
 }
 
 void image_gif__encode_extension(INT32 args)
 {
    struct array *a;
-   char buf[4];
-   int n,i;
-   struct pike_string *s,*d;
+   struct pike_string *s;
+   struct byte_buffer buf;
+   ptrdiff_t pos=0,first=255;
+   int ext;
 
    if (args<1 ||
        TYPEOF(sp[-args]) != T_ARRAY)
@@ -2462,51 +2595,32 @@ void image_gif__encode_extension(INT32 args)
    if (a->size<3)
       Pike_error("Image.GIF._encode_extension: Illegal size of array\n");
    if (TYPEOF(a->item[1]) != T_INT ||
-       TYPEOF(a->item[2]) != T_STRING)
+       TYPEOF(a->item[2]) != T_STRING ||
+       a->item[2].u.string->size_shift)
       Pike_error("Image.GIF._encode_extension: Illegal type in indices 1 or 2\n");
 
-   add_ref(a);
-   pop_n_elems(args);
-
-   snprintf(buf, sizeof(buf), "%c%c", 0x21, (int)a->item[1].u.integer);
-   push_string(make_shared_binary_string(buf,2));
-
-   n=1;
+   ext=a->item[1].u.integer&255;
    s=a->item[2].u.string;
-   for (i=0;;)
-      if (s->len-i==0)
-      {
-	 push_string(make_shared_binary_string("\0",1));
-	 n++;
-      }
-      else if (s->len-i>=255)
-      {
-   	 d=begin_shared_string(256);
-	 *((unsigned char*)(d->str))=255;
-	 memcpy(d->str+1,s->str+i,255);
-	 push_string(end_shared_string(d));
-	 n++;
-	 if (n>32) /* shrink stack */
-	 {
-	    f_add(n);
-	    n=1;
-	 }
-	 i+=255;
-      }
-      else
-      {
-	 d=begin_shared_string(s->len-i+2);
-         d->str[0] = s->len - i;
-	 memcpy(d->str+1, s->str+i, d->len-i);
-	 d->str[d->len-i+1]=0;
-	 push_string(end_shared_string(d));
-	 n++;
-	 break;
-      }
 
-   f_add(n);
+   /* The headers of these extensions have to be in a block of their own. */
+   if (ext==0xff) first=11; /* application */
+   else if (ext==0x01) first=12; /* plain text */
 
-   free_array(a);
+   buffer_init(&buf);
+   buffer_add_char(&buf,0x21);
+   buffer_add_char(&buf,ext);
+   while (pos<s->len)
+   {
+      ptrdiff_t n=s->len-pos,max=pos? 255:first;
+      if (n>max) n=max;
+      buffer_add_char(&buf,(char)n);
+      buffer_memcpy(&buf,s->str+pos,n);
+      pos+=n;
+   }
+   buffer_add_char(&buf,0);
+
+   pop_n_elems(args);
+   push_string(buffer_finish_pike_string(&buf));
 }
 
 void image_gif__encode(INT32 args)
@@ -2565,8 +2679,13 @@ void image_gif__encode(INT32 args)
 
       if (b->item[0].u.integer==GIF_RENDER)
       {
+         if (b->size<11)
+         {
+            free_array(a);
+            Pike_error("Image.GIF._encode: Illegal array on array index %d\n",pos);
+         }
 	 push_svalue(a->item+pos);
-	 push_int(is_equal(b->item+6,a->item+2));
+         push_int(!is_equal(b->item+5,a->item+2)); /* local palette */
 	 image_gif__encode_render(2);
 	 n++;
       }
@@ -2589,6 +2708,30 @@ void image_gif__encode(INT32 args)
 
 /** lzw stuff ***************************************************/
 
+/*! @decl string(8bit) lzw_encode(string(8bit) data, @
+ *!                               int|void earlychange, @
+ *!                               int|void reversebits)
+ *! @decl string(8bit) lzw_decode(string(8bit) data, @
+ *!                               int|void earlychange, @
+ *!                               int|void reversebits)
+ *!
+ *! Compresses and uncompresses data with the LZW algorithm, using an
+ *! initial code size of 8 bits and codes of at most 12 bits.
+ *!
+ *! @param earlychange
+ *!   Set to increase the code size one code earlier. This is used in TIFF
+ *!   and normally in PDF, but not in GIF.
+ *!
+ *! @param reversebits
+ *!   Set to store the codes with the most significant bit first. This is
+ *!   used in TIFF and PDF, but not in GIF.
+ *!
+ *! @note
+ *!   Both flags must be the same when the data is uncompressed as when it
+ *!   was compressed. @[lzw_decode()] doesn't throw an error for invalid
+ *!   data, but returns what could be uncompressed.
+ */
+
 static void image_gif_lzw_encode(INT32 args)
 {
    struct gif_lzw lzw;
@@ -2596,14 +2739,10 @@ static void image_gif_lzw_encode(INT32 args)
    if (!args || TYPEOF(sp[-args]) != T_STRING)
       Pike_error("Image.GIF.lzw_encode(): illegal argument\n");
 
-   image_gif_lzw_init(&lzw,8);
+   image_gif_lzw_init(&lzw, 8,
+                      args>=2 && !UNSAFE_IS_ZERO(sp+1-args),
+                      args>=3 && !UNSAFE_IS_ZERO(sp+2-args));
    if (lzw.broken) Pike_error("out of memory\n");
-
-   if (args>=2 && !UNSAFE_IS_ZERO(sp+1-args))
-      lzw.earlychange=1;
-
-   if (args>=3 && !UNSAFE_IS_ZERO(sp+2-args))
-      lzw.reversebits=1;
 
    image_gif_lzw_add(&lzw,
 		     (unsigned char *)sp[-args].u.string->str,
@@ -2635,7 +2774,7 @@ static void image_gif_lzw_decode(INT32 args)
    int reversebits=0;
 
    if (!args || TYPEOF(sp[-args]) != T_STRING)
-      Pike_error("Image.GIF.lzw_encode(): illegal argument\n");
+      Pike_error("Image.GIF.lzw_decode(): illegal argument\n");
 
    s=(unsigned char*)sp[-args].u.string->str;
    len = (ptrdiff_t)sp[-args].u.string->len;
@@ -2695,7 +2834,7 @@ static void image_gif_lzw_decode(INT32 args)
       s+=1; len-=1;
    }
 
-   while (bit>0)
+   while (bit>=bits)
    {
       /* get next code */
 
@@ -2716,7 +2855,7 @@ static void image_gif_lzw_decode(INT32 args)
       fprintf(stderr,"code=%3d 0x%02x bits=%d bit=%2d *s=0x%02x len=%d\n",n,n,bits,bit,*s,len);
 #endif
 
-      if (n==m)
+      if (n==m && last!=clearcode)
       {
          c[n].prev = (unsigned short)last;
 	 c[n].c=last_last_seq->c;
@@ -2904,7 +3043,7 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("_encode", image_gif__encode,
 	       tFunc(tArray,tStr), 0);
   ADD_FUNCTION("_encode_render", image_gif__encode_render,
-	       tFunc(tArray,tStr), 0);
+               tFunc(tArray tInt,tStr), 0);
   ADD_FUNCTION("_encode_extension", image_gif__encode_extension,
 	       tFunc(tArray,tStr), 0);
 
@@ -2915,12 +3054,40 @@ PIKE_MODULE_INIT
 
   /** constants **/
 
+  /*! @decl constant RENDER
+   *! @decl constant EXTENSION
+   *!
+   *! Identifies images and extensions in the result of @[__decode()] and
+   *! @[_decode()].
+   */
   add_integer_constant("RENDER",GIF_RENDER,0);
   add_integer_constant("EXTENSION",GIF_EXTENSION,0);
 
+  /*! @decl constant LOOSE_GCE
+   *! @decl constant NETSCAPE_LOOP
+   *!
+   *! Not used.
+   */
   add_integer_constant("LOOSE_GCE",GIF_LOOSE_GCE,0);
   add_integer_constant("NETSCAPE_LOOP",GIF_NETSCAPE_LOOP,0);
 
+  /*! @decl constant ERROR_PREMATURE_EOD
+   *!
+   *! The file ends without a trailer. Used in the result of @[__decode()]
+   *! and @[_decode()].
+   */
+
+  /*! @decl constant ERROR_UNKNOWN_DATA
+   *!
+   *! There is something else than a block where one should begin. Used in
+   *! the result of @[__decode()] and @[_decode()].
+   */
+
+  /*! @decl constant ERROR_TOO_MUCH_DATA
+   *!
+   *! There is data after the trailer. Used in the result of @[__decode()]
+   *! and @[_decode()].
+   */
   add_integer_constant("ERROR_PREMATURE_EOD",GIF_ERROR_PREMATURE_EOD,0);
   add_integer_constant("ERROR_UNKNOWN_DATA",GIF_ERROR_UNKNOWN_DATA,0);
   add_integer_constant("ERROR_TOO_MUCH_DATA",GIF_ERROR_TOO_MUCH_DATA,0);

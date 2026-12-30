@@ -65,12 +65,14 @@ static inline void lzw_output(struct gif_lzw *lzw,lzwcode_t codeno)
    }
    else
    {
+      int bits=lzw->codebits;
 #ifdef GIF_DEBUG
       fprintf(stderr,"codeno=%x lastout=%lx outbit=%ld codebits=%ld\n",
-	      codeno,lzw->lastout,lzw->outbit,lzw->codebits);
+              codeno,lzw->lastout,lzw->outbit,lzw->codebits);
 #endif
-      lzw->lastout=(lzw->lastout<<lzw->codebits)|codeno;
-      lzw->outbit+=lzw->codebits;
+      if (bits>12) bits=12;
+      lzw->lastout=(lzw->lastout<<bits)|codeno;
+      lzw->outbit+=bits;
 #ifdef GIF_DEBUG
       fprintf(stderr,"-> codeno=%x lastout=%lx outbit=%ld codebits=%ld\n",
 	      codeno,lzw->lastout,lzw->outbit,lzw->codebits);
@@ -169,7 +171,8 @@ static inline void lzw_add(struct gif_lzw *lzw,int c)
 #endif
 }
 
-void image_gif_lzw_init(struct gif_lzw *lzw,int bits)
+void image_gif_lzw_init(struct gif_lzw *lzw, int bits,
+                        int earlychange, int reversebits)
 {
    unsigned long i;
 
@@ -200,8 +203,8 @@ void image_gif_lzw_init(struct gif_lzw *lzw,int bits)
    lzw->current=LZWCNULL;
    lzw->outbit=0;
    lzw->lastout=0;
-   lzw->earlychange=0;
-   lzw->reversebits=0;
+   lzw->earlychange=earlychange;
+   lzw->reversebits=reversebits;
    lzw_output(lzw, (lzwcode_t)(1L<<bits));
 }
 

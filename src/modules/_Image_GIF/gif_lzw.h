@@ -44,7 +44,8 @@ struct gif_lzw
 
 /* returns number of strings written on stack */
 
-void image_gif_lzw_init(struct gif_lzw *lzw,int bits);
+void image_gif_lzw_init(struct gif_lzw *lzw, int bits,
+                        int earlychange, int reversebits);
 void image_gif_lzw_add(struct gif_lzw *lzw, unsigned char *data, size_t len);
 void image_gif_lzw_finish(struct gif_lzw *lzw);
 void image_gif_lzw_free(struct gif_lzw *lzw);

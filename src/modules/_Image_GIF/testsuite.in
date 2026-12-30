@@ -64,5 +64,123 @@ test_true( functionp(Image.GIF.encode_trans) )
 
 test_true( functionp(Image.GIF.encode_fs) )
 
+dnl The colortable must not be changed.
+test_any([[
+  Image.Image i = Image.Image(32, 32)->test(1);
+  Image.Colortable c = Image.Colortable(({ Image.Color.black, Image.Color.red,
+                                           Image.Color.white }));
+  string s = Image.GIF.encode(i, c);
+  Image.GIF.encode_fs(i, c);
+  if (catch(Image.GIF.encode_fs(i, c, 4711)) == 0) return -1;
+  return Image.GIF.encode(i, c) == s;
+]], 1)
+
+test_eq(Image.GIF.netscape_loop_block(200), "!\377\vNETSCAPE2.0\3\1\310\0\0")
+test_eq(Image.GIF.netscape_loop_block(0x1234), "!\377\vNETSCAPE2.0\3\1\x34\x12\0")
+test_eq(Image.GIF.netscape_loop_block(), "!\377\vNETSCAPE2.0\3\1\377\377\0")
+
+test_do([[
+  add_constant("colors", Image.Colortable(({ Image.Color.black, Image.Color.red,
+                                             Image.Color.green, Image.Color.blue })));
+  add_constant("alpha", Image.Image(16, 16, 255, 255, 255)
+                        ->box(0, 0, 7, 15, 0, 0, 0));
+  add_constant("img", Image.Image(16, 16, 255, 0, 0)
+                      ->box(4, 0, 11, 7, 0, 0, 0));
+]])
+dnl An alpha channel needs one more color, also without a color for it.
+test_any_equal([[
+  array a = Image.GIF._decode(Image.GIF.header_block(16, 16, colors) +
+    Image.GIF.render_block(img, colors, 0, 0, 0, alpha) +
+    Image.GIF.end_block());
+  return ({ a[4][4] == alpha, a[4][3]->copy(8, 0, 15, 15) ==
+            img->copy(8, 0, 15, 15), sizeof(a) });
+]], [[ ({ 1, 1, 5 }) ]])
+test_eq([[
+  Image.GIF.encode_trans(img, colors, alpha, 1, 2, 3) ]], [[
+  Image.GIF.header_block(img->xsize(), img->ysize(), colors,
+                         sizeof(colors), 0, 0, 0, 1, 2, 3) +
+  Image.GIF.render_block(img, colors, 0, 0, 0, alpha, 1, 2, 3) +
+  Image.GIF.end_block() ]])
+dnl Local palettes with an extra color.
+test_any_equal([[
+  array a = Image.GIF.__decode(Image.GIF.header_block(16, 16, 2) +
+    Image.GIF.render_block(img, colors, 0, 0, 1, alpha, 1, 2, 3) +
+    Image.GIF.end_block());
+  return ({ a[3], a[-1][6] });
+]], [[ ({ 0, "\0\0\0\377\0\0\0\377\0\0\0\377\1\2\3" + "\0"*9 }) ]])
+test_eval_error([[
+  Image.GIF.render_block(img, Image.Colortable(img->test(1), 256) +
+    Image.Colortable(6, 7, 6), 0, 0, 0, alpha) ]])
+
+dnl Extensions.
+test_eq(Image.GIF._encode_extension(({ Image.GIF.EXTENSION, 254, "" })),
+        "!\376\0")
+test_eq(Image.GIF._encode_extension(({ Image.GIF.EXTENSION, 254, "abc" })),
+        "!\376\3abc\0")
+test_eq(Image.GIF._encode_extension(({ Image.GIF.EXTENSION, 254, "a"*255 })),
+        "!\376\377" + "a"*255 + "\0")
+test_eq(Image.GIF._encode_extension(({ Image.GIF.EXTENSION, 254, "a"*510 })),
+        "!\376" + ("\377" + "a"*255)*2 + "\0")
+test_eq(Image.GIF._encode_extension(({ Image.GIF.EXTENSION, 254, "a"*300 })),
+        "!\376\377" + "a"*255 + "\55" + "a"*45 + "\0")
+test_eq(Image.GIF._encode_extension(({ Image.GIF.EXTENSION, 255,
+                                       "NETSCAPE2.0\1\3\0" })),
+        Image.GIF.netscape_loop_block(3))
+test_eval_error(Image.GIF._encode_extension(({ Image.GIF.EXTENSION, 254,
+                                               "\x1234" })))
+
+dnl Decode, encode and decode again.
+test_any_equal([[
+  Image.Colortable other = Image.Colortable(({ Image.Color.yellow,
+                                               Image.Color.white }));
+  Image.Image img2 = Image.Image(5, 6, 255, 255, 0)
+                     ->box(1, 1, 2, 5, 255, 255, 255);
+  array a = Image.GIF._decode(Image.GIF.header_block(16, 16, colors, 2) +
+    Image.GIF.netscape_loop_block(7) +
+    Image.GIF.render_block(img, colors, 0, 0, 0, 12, 0, 1, 1, 2) +
+    Image.GIF.render_block(img2, other, 3, 4, 1, 34) +
+    Image.GIF.render_block(img, colors, 0, 0, 1, alpha, 1, 2, 3, 5) +
+    Image.GIF.end_block());
+  array b = Image.GIF._decode(Image.GIF._encode(a));
+  array res = ({ sizeof(a), sizeof(b), equal(a[3..4], b[3..4]) });
+  foreach (({ 5, 6, 7 }), int i) {
+    res += ({ a[i][3] == b[i][3], a[i][4] == b[i][4],
+              equal(a[i][1..2] + a[i][6..], b[i][1..2] + b[i][6..]) });
+  }
+  return res + ({ a[6][3] == img2, a[7][4] == alpha });
+]], [[ ({ 8, 8, 1 }) + ({ 1 })*11 ]])
+dnl Opaque pixels with the same color as the transparent ones.
+test_any([[
+  array a = Image.GIF._decode(Image.GIF.encode_trans(img, colors, alpha));
+  return Image.GIF._decode(Image.GIF._encode(a))[4][4] == alpha;
+]], 1)
+test_eval_error(Image.GIF._encode(({ 1, 1, colors, ({ 0, 0, 0 }),
+                                     ({ Image.GIF.RENDER }) })))
+test_do([[
+  add_constant("colors");
+  add_constant("alpha");
+  add_constant("img");
+]])
+
+dnl LZW. The reversed data was made according to the TIFF specification.
+test_eq(Image.GIF.lzw_encode("abab", 1, 1), "\x80\x18\x4c\x50\x28\x08")
+define(test_lzw,[[
+  test_any([[
+    string data = $1;
+    return Image.GIF.lzw_decode(Image.GIF.lzw_encode(data, $2, $3), $2, $3)
+           == data;
+  ]], 1)
+]])
+define(test_lzw_all,[[
+  test_lzw([[$1]], 0, 0)
+  test_lzw([[$1]], 1, 0)
+  test_lzw([[$1]], 0, 1)
+  test_lzw([[$1]], 1, 1)
+]])
+test_lzw_all("")
+test_lzw_all("a")
+test_lzw_all("a"*100000)
+test_lzw_all([[ Random.Deterministic(17)->random_string(20000) ]])
+
 cond_end
 END_MARKER
