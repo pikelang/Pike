@@ -86,6 +86,28 @@ class ClientHelper
     return addr;
   }
 
+  // The DATA block for a message body: all line ends made CRLF first,
+  // then lines that start with "." dot-stuffed (RFC 5321 4.5.2), and
+  // the final ".". Stuffing before the line ends are fixed would miss
+  // a "." after a bare LF or CR, which ends the DATA early.
+  protected string data_block(string body)
+  {
+    body = replace(body, ({ "\r\n", "\r", "\n" }),
+                   ({ "\r\n", "\r\n", "\r\n" }));
+    if (has_prefix(body, "."))
+      body = "." + body;
+    body = replace(body, "\r\n.", "\r\n..");
+
+    // RFC 2821 4.1.1.4:
+    //   An extra <CRLF> MUST NOT be added, as that would cause an empty
+    //   line to be added to the message.
+    if (has_suffix(body, "\r\n"))
+      body += ".";
+    else
+      body += "\r\n.";
+    return body;
+  }
+
   //! Return an RFC2822 date-time string suitable for the @tt{Date:@} header.
   string rfc2822date_time(int ts)
   {
@@ -217,33 +239,7 @@ class Client
     }
     cmd("DATA");
 
-    // Perform quoting according to RFC 2821 4.5.2.
-    // and 2.3.7
-    if (sizeof(body) && body[0] == '.') {
-      body = "." + body;
-    }
-    body = replace(body, ({
-		     "\r\n.",
-		     "\r\n",
-		     "\r",
-		     "\n",
-		   }),
-		   ({
-		     "\r\n..",
-		     "\r\n",
-		     "\r\n",
-		     "\r\n",
-		   }));
-
-    // RFC 2821 4.1.1.4:
-    //   An extra <CRLF> MUST NOT be added, as that would cause an empty
-    //   line to be added to the message.
-    if (has_suffix(body, "\r\n"))
-      body += ".";
-    else
-      body += "\r\n.";
-
-    cmd(body);
+    cmd(data_block(body));
     cmd("QUIT");
   }
 
@@ -693,33 +689,7 @@ class AsyncClient
   }
 
   void send_message3(int succ, string body, function|void cb, mixed ... args) {
-    // Perform quoting according to RFC 2821 4.5.2.
-    // and 2.3.7
-    if (sizeof(body) && body[0] == '.') {
-      body = "." + body;
-    }
-    body = replace(body, ({
-		     "\r\n.",
-		     "\r\n",
-		     "\r",
-		     "\n",
-		   }),
-		   ({
-		     "\r\n..",
-		     "\r\n",
-		     "\r\n",
-		     "\r\n",
-		   }));
-
-    // RFC 2821 4.1.1.4:
-    //   An extra <CRLF> MUST NOT be added, as that would cause an empty
-    //   line to be added to the message.
-    if (has_suffix(body, "\r\n"))
-      body += ".";
-    else
-      body += "\r\n.";
-
-    cmd(body, 0, send_message_done, cb, @args);
+    cmd(data_block(body), 0, send_message_done, cb, @args);
   }
 
   void send_message_done(int|array succ, function|void cb, mixed ... args)
