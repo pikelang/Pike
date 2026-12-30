@@ -891,8 +891,12 @@ this_program sync_request(string server, int port, string query,
 {
   int kept_alive;
   array(string) ips;
+  // For a retry on a new connection.
+  mapping|string|zero orig_headers = http_headers;
+  string|zero orig_data = data;
 
-  this::real_host = http_headers->?Host || http_headers->?host || server;
+  this::real_host = mappingp(http_headers) &&
+    (http_headers->Host || http_headers->host) || server;
   // start open the connection
   if(con && con->is_open() &&
      this::host == server &&
@@ -995,7 +999,7 @@ this_program sync_request(string server, int port, string query,
 	// Retry with a new one.
 	// FIXME: Proxy handling?
 	close_connection();
-	return sync_request (server, port, query, http_headers, data);
+        return sync_request (server, port, query, orig_headers, orig_data);
       }
   } else
     connect(ips, port,1);

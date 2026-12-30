@@ -502,4 +502,96 @@ test_any_equal([[
        SSL.Constants.AUTHLEVEL_none }))
 ]])
 
+dnl Responses from scripted servers. HCT(handler) listens on 127.0.0.1
+dnl and handles each connection in a thread with handler(f, server);
+dnl server->read_request(f) reads the next request head.
+cond([[ all_constants()->thread_create ]], [[
+test_do([[
+  class HCT {
+    Stdio.Port port = Stdio.Port();
+    int portno, connections, stopping;
+    array(string) requests = ({});
+    function(Stdio.File, object:void) handler;
+    Thread.Thread accepter;
+    protected void create(function(Stdio.File, object:void) h) {
+      handler = h;
+      if (!port->bind(0, 0, "127.0.0.1")) error("Failed to bind.\n");
+      portno = (int)(port->query_address() / " ")[1];
+      accepter = Thread.Thread(accept_loop);
+    }
+    protected void accept_loop() {
+      while (Stdio.File f = port->accept()) {
+        if (stopping) {
+          f->close();
+          break;
+        }
+        connections++;
+        Thread.Thread(serve, f);
+      }
+    }
+    protected void serve(Stdio.File f) {
+      mixed err = catch { handler(f, this); };
+      if (err) werror("HCT handler: %s", describe_backtrace(err));
+      catch { f->close(); };
+    }
+    string url(string path) {
+      return sprintf("http://127.0.0.1:%d%s", portno, path);
+    }
+    // The next request head, or 0 at EOF or after two idle seconds.
+    string read_request(Stdio.File f) {
+      string got = "";
+      while (!has_value(got, "\r\n\r\n")) {
+        if (!f->peek(2.0)) break;
+        string s = f->read(4096, 1);
+        if (!s || !sizeof(s)) break;
+        got += s;
+      }
+      if (!sizeof(got)) return 0;
+      requests += ({ got });
+      return got;
+    }
+    void stop() {
+      stopping = 1;
+      Stdio.File wake = Stdio.File();
+      wake->connect("127.0.0.1", portno);
+      accepter->wait();
+      port->close();
+    }
+  };
+  add_constant("HCT", HCT);
+]])
+]])
+
+dnl A kept connection that the server closes when the next request
+dnl arrives: the request is sent again on a new connection.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      s->read_request(f);
+      if (s->connections == 1) {
+        f->write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n"
+                 "Content-Length: 5\r\n\r\nfirst");
+        s->read_request(f);
+      } else
+        f->write("HTTP/1.1 200 OK\r\nConnection: close\r\n"
+                 "Content-Length: 6\r\n\r\nsecond");
+    });
+  Protocols.HTTP.Query q = Protocols.HTTP.Query();
+  array res = ({});
+  foreach (({ "/1", "/2" }), string path) {
+    mixed err = catch {
+        q = Protocols.HTTP.do_method("GET", srv->url(path), 0,
+                                     ([ "X-Test": "a" ]), q);
+        res += ({ q->data() });
+      };
+    if (err) res += ({ "error" });
+  }
+  srv->stop();
+  return ({ res, srv->connections, sizeof(srv->requests),
+            has_value(lower_case(srv->requests[-1]), "\r\nx-test: a\r\n") });
+]], ({ ({ "first", "second" }), 2, 3, 1 }))
+]])
+
+test_do(add_constant("HCT"))
+
 END_MARKER
