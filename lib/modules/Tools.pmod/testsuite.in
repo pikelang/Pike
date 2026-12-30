@@ -399,4 +399,49 @@ cond([[ all_constants()->getuid ]], [[
   ]], ({ 0, 1, 1, "A", "B", 0600 }))
 ]])
 
+dnl Tools.Monger.MongerUser()->get_file() only uses plain file names
+dnl from the repository, and doesn't give URLs to git as options.
+test_any_equal([[
+  object mu = Tools.Monger.MongerUser();
+  array res = ({});
+  foreach(({ "../x.pmar", "a/x.pmar", "..", "" }), string fn) {
+    mixed err = catch {
+      mu->get_file(([ "download": "http://127.0.0.1:1/x.pmar",
+                      "filename": fn, "version": "1.0" ]),
+                   "monger_test_dl", Tools.Monger.MongerUser.SOURCE_PACKAGE);
+    };
+    res += ({ err && has_prefix(describe_error(err), "Invalid file name") });
+  }
+  mixed err = catch {
+    mu->get_file(([ "source_control_type": "git",
+                    "source_control_url": "x", "name": "../m" ]),
+                 0, Tools.Monger.MongerUser.SOURCE_CONTROL);
+  };
+  res += ({ err && has_prefix(describe_error(err), "Invalid module name") });
+  return res;
+]], ({ 1, 1, 1, 1, 1 }))
+cond([[ Process.search_path("sh") ]], [[
+  test_any_equal([[
+    string dir = combine_path(getcwd(), "monger_git_test_" + getpid());
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    Stdio.write_file(dir + "/git", "#!/bin/sh\n"
+                     "{ for a; do printf '%s\\n' \"$a\"; done; echo ---; } >> " +
+                     dir + "/args\n");
+    chmod(dir + "/git", 0755);
+    string old_path = getenv("PATH");
+    putenv("PATH", dir + ":" + old_path);
+    mixed err = catch {
+      Tools.Monger.MongerUser()->
+        get_file(([ "source_control_type": "git",
+                    "source_control_url": "--upload-pack=x", "name": "m" ]),
+                 dir, Tools.Monger.MongerUser.SOURCE_CONTROL);
+    };
+    putenv("PATH", old_path);
+    string args = Stdio.read_file(dir + "/args");
+    Stdio.recursive_rm(dir);
+    return args && replace(args, dir, "D") / "\n";
+  ]], ({ "clone", "--", "--upload-pack=x", "D/m-source", "---", "" }))
+]])
+
 END_MARKER

@@ -2560,6 +2560,12 @@ o Tools.Standalone.pmar_install
   mode 0600, instead of files with predictable names that were opened
   through existing links.
 
+o Tools.Monger
+
+  File and module names from the repository with a "/", "\" or NUL,
+  and "." and "..", are now errors, and source control URLs are no
+  longer taken as options by git, hg and svn.
+
 o Web
 
   Web.decode_jws() and Web.decode_jwt() now refuse a JWS whose header

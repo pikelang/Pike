@@ -410,6 +410,15 @@ mapping|zero get_module_action_data(string name, string|void version)
   return vi + info;
 }
 
+// Names from the repository server are used as file names in path.
+protected string check_file_name(string name, string what)
+{
+  if (!stringp(name) || (< "", ".", ".." >)[name] ||
+      has_value(name, "/") || has_value(name, "\\") || has_value(name, "\0"))
+    throw(Error.Generic(sprintf("Invalid %s %O.\n", what, name)));
+  return name;
+}
+
 string|zero get_file(mapping version_info, string|void path,
                      int|void from_source)
 {
@@ -424,7 +433,8 @@ string|zero get_file(mapping version_info, string|void path,
   {
     write("fetching source from source control (%s)...\n", version_info->source_control_type);
     string bin = lower_case(version_info->source_control_type);
-    string lpath = version_info->name + "-source";
+    string lpath = check_file_name(version_info->name, "module name") +
+      "-source";
     if(path) lpath = Stdio.append_path(path, lpath);
     if(file_stat(lpath))
     {
@@ -453,7 +463,8 @@ string|zero get_file(mapping version_info, string|void path,
         else
         {
           write("fetching source from source control (%s)...\n", version_info->source_control_type);
-          res = Process.run(({"svn", "checkout", version_info->source_control_url, lpath}));
+          res = Process.run(({"svn", "checkout", "--",
+                              version_info->source_control_url, lpath}));
         }
         if(res->exitcode)
         {
@@ -467,14 +478,16 @@ string|zero get_file(mapping version_info, string|void path,
         {
           write("updating from source control (%s)...\n", version_info->source_control_type);
           cd(lpath);
-          res = Process.run(({"hg", "pull", "-u", version_info->source_control_url}));
+          res = Process.run(({"hg", "pull", "-u", "--",
+                              version_info->source_control_url}));
           res = Process.run(({"hg", "purge"}));
           cd(oldcwd);
         }
         else
         {
           write("fetching source from source control (%s)...\n", version_info->source_control_type);
-          res = Process.run(({"hg", "clone", version_info->source_control_url, lpath}));
+          res = Process.run(({"hg", "clone", "--",
+                              version_info->source_control_url, lpath}));
         }
         if(res->exitcode)
         {
@@ -495,7 +508,8 @@ string|zero get_file(mapping version_info, string|void path,
         else
         {
           write("fetching source from source control (%s)...\n", version_info->source_control_type);
-          res = Process.run(({"git", "clone", version_info->source_control_url, lpath}));
+          res = Process.run(({"git", "clone", "--",
+                              version_info->source_control_url, lpath}));
         }
         if(res->exitcode)
         {
@@ -517,6 +531,7 @@ string|zero get_file(mapping version_info, string|void path,
   }
   else if(from_source == PURE_PIKE_PMAR && version_info->has_pmar)
   {
+    check_file_name(version_info->filename, "file name");
     write("beginning download of pure-pike PMAR for version %s...\n", version_info->version);
     if(arrayp(version_info->pmar_download))
       foreach(version_info->pmar_download;; string u)
@@ -540,6 +555,7 @@ string|zero get_file(mapping version_info, string|void path,
   }
   else if(version_info->download)
   {
+    check_file_name(version_info->filename, "file name");
     write("beginning download of version %s...\n", version_info->version);
     if(arrayp(version_info->download))
       foreach(version_info->download;; string u)
