@@ -8,6 +8,15 @@ test_any([[object o; o=Regexp(); destruct(o); return 1]],1)
 dnl Regexp->create
 test_any([[object o; o=Regexp("^.*$"); destruct(o); return 1]],1)
 
+// A pattern ending in a backslash.
+test_eval_error([[ return Regexp("a\\"); ]])
+test_any([[
+  int errors;
+  for (int i = 0; i < 400; i++)
+    if (catch(Regexp("a" * (i % 61) + "\\"))) errors++;
+  return errors;
+]], 400)
+
 dnl Regexp->match
 test_eq([[Regexp("^.*$")->match("")]],1)
 test_eq([[Regexp(".*")->match("foo")]],1)
