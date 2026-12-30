@@ -1463,4 +1463,11 @@ test_eval_error(Image.Image(10,10)->copy(-0x7fffffff,0,0x7fffffff,0))
 test_equal(Image.Image(10,10,1,2,3)->copy(-5,-5,14,14,4,5,6)->getpixel(19,19),
            ({ 4, 5, 6 }))
 
+dnl scale() to 2^32 pixels or more.
+test_eval_error(Image.Image(10,10)->scale(65537,65536))
+test_eval_error(Image.Image(10,10)->scale(65536,65536))
+test_eval_error(Image.Image(10,10)->scale(6553.7,6553.6))
+test_eq(Image.Image(10,10)->scale(20,30)->ysize(), 30)
+test_eq(Image.Image(10,10)->scale(2.5)->xsize(), 25)
+
 END_MARKER
