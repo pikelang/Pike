@@ -740,6 +740,58 @@ test_any_equal([[
   return res + ({ b->read(), d->read() });
 ]], ({ 1, 1, 1, 0, 1, "group misc.test\r\n", "" }))
 
+dnl An attribute called dn doesn't replace the DN of a search result
+dnl entry. The server answers binds with success, and searches with an
+dnl entry that has such an attribute.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  string tlv(int tag, string data) {
+    return sprintf("%c%c%s", tag, sizeof(data), data);
+  };
+  string msg(string id, int optag, string op) {
+    return tlv(0x30, tlv(2, id) + tlv(optag, op));
+  };
+  string done = tlv(10, "\0") + tlv(4, "") + tlv(4, "");
+  Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+  Thread.Thread t = Thread.Thread(lambda() {
+      Stdio.File f = port->accept();
+      while (string req = f->read(2)) {
+        if (sizeof(req) < 2) break;
+        int len = req[1];
+        if (len & 0x80)
+          sscanf(f->read(len & 0x7f), "%" + (len & 0x7f) + "c", len);
+        req = f->read(len);
+        int idlen = req[1];
+        string id = req[2..1 + idlen];
+        int optag = req[2 + sizeof(id)];
+        if (optag == 0x60) f->write(msg(id, 0x61, done));
+        else if (optag == 0x63) {
+          string attrs = "";
+          foreach (({ "uid", "dn", "DN" }), string a)
+            attrs += tlv(0x30, tlv(4, a) +
+                         tlv(0x31, tlv(4, a == "uid" ? "alice" : "uid=admin")));
+          f->write(msg(id, 0x64, tlv(4, "uid=alice") + tlv(0x30, attrs)) +
+                   msg(id, 0x65, done));
+        } else break;
+      }
+      f->close();
+    });
+  object c = Protocols.LDAP.client(
+    sprintf("ldap://127.0.0.1:%s/", (port->query_address() / " ")[1]));
+  array res = ({});
+  foreach (({ 0, Protocols.LDAP.SEARCH_LOWER_ATTRS,
+              Protocols.LDAP.SEARCH_MULTIVAL_ARRAYS_ONLY }), int flags) {
+    object r = c->search("(uid=alice)", 0, 0, 0, flags);
+    res += ({ r->get_dn(), r->fetch()->dn });
+  }
+  c->ldapfd->close();
+  t->wait();
+  port->close();
+  return res;
+]], ({ "uid=alice", ({ "uid=alice" }), "uid=alice", ({ "uid=alice" }),
+       "uid=alice", "uid=alice" }))
+]])
+
 dnl Answers are matched to the request by message ID: a late answer
 dnl to an earlier request, an answer with another message ID and an
 dnl unsolicited notification are skipped, and a Notice of
