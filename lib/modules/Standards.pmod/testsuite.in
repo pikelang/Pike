@@ -197,6 +197,24 @@ test_equal(Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(
   "\x10\1\0\2\0\0\0\3cd\0\0" "\0\0\0\0"))),
   ([ "Make": "Canon", "CanonMacroMode": "Macro",
      "Tag0x1000": "ab", "Tag0x1001": "cd" ]))
+// Many tags pointing at one maker note, which is parsed only once.
+test_any_equal([[
+  int n = 1000;
+  string tiff = "MM\0*\0\0\0\10" + sprintf("%2c", n + 1) +
+    sprintf("%2c%2c%4c%4c", 0x10f, 2, 6, 8 + 2 + 12*(n + 1) + 4) +
+    sprintf("%2c%2c%4c%4c", 0x927c, 7, 100, 8 + 2 + 12*(n + 1) + 4 + 6) * n +
+    "\0\0\0\0" + "Canon\0" + sprintf("%2c", n) +
+    sprintf("%{%2c\0\2\0\0\0\2x\0\0\0%}", enumerate(n, 1, 0x1000)) +
+    "\0\0\0\0";
+  int t = gethrtime();
+  mapping m = Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(tiff)));
+  return ({ sizeof(m), gethrtime() - t < 1000000 });
+]], ({ 1001, 1 }))
+// An Exif IFD that is IFD0 isn't parsed again.
+test_equal(Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(
+  "MM\0*\0\0\0\10\0\2\1\17\0\2\0\0\0\4Cnn\0"
+  "\x87\x69\0\4\0\0\0\1\0\0\0\10\0\0\0\0"))),
+  ([ "Make": "Cnn" ]))
 test_do([[ add_constant("exif_test_jpeg"); ]])
 
 

@@ -975,6 +975,10 @@ protected mapping parse_tag(TIFF file, mapping tags, mapping exif_info,
       tags[tag_name]=(string)file->read(1)[0];
     else if(tag_format == "TAGS")
     {
+      // Several tags may point at the same maker note. It is only
+      // parsed once.
+      if (file->maker_notes[file->tell()]) break;
+      file->maker_notes[file->tell()] = 1;
       int num_entries=file->read_short();
       for(int i=0; i<num_entries; i++) {
 	catch {
@@ -1102,6 +1106,9 @@ protected class TIFF
 {
   protected int start, order;
   protected Stdio.BlockFile file;
+
+  // The positions of the maker notes that have been parsed.
+  multiset(int) maker_notes = (<>);
 
   protected int read_number(int size)
   {
@@ -1252,8 +1259,9 @@ protected mapping|zero low_get_properties(Stdio.BlockFile file,
     seent[offset]=1;
   }
 
-  // There can be more info at the ExifOffset (aka Exif IFD).
-  if (offset = (int)m_delete(ret, "ExifOffset")) {
+  // There can be more info at the ExifOffset (aka Exif IFD), unless it
+  // is one of the IFDs already parsed.
+  if ((offset = (int)m_delete(ret, "ExifOffset")) && !seent[offset]) {
     tiff->seek(offset);
     parse_ifd(tiff, ret, exif_info, discard_unknown);
   }
