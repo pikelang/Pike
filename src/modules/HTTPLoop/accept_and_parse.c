@@ -682,6 +682,14 @@ static void low_accept_loop(struct loop *loop)
 #endif
          )
         break; /* The socket can't be used any more. */
+      /* Other errors, such as running out of file descriptors, are
+       * likely to last a while, so wait a bit before trying again. */
+      if(errno != EINTR
+#ifdef ECONNABORTED
+         && errno != ECONNABORTED
+#endif
+         )
+        sysleep(0.1);
       continue;
     }
 

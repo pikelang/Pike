@@ -789,6 +789,37 @@ void run_tests()
          return ({ status->hits, status->misses, status->stale,
                    status->entries, status->num_request });
        }, ({ 1, 2, 1, 1, 1 }));
+
+#if constant(System.setrlimit) && constant(System.getrusage)
+  // The accept threads wait when there are no file descriptors left,
+  // instead of trying again at once.
+  array(string) fds = get_dir("/proc/self/fd");
+  if (fds) {
+    Server limited = Server(Request, reply, 0, 0, 0);
+    Stdio.File waiting = Stdio.File();
+    waiting->open_socket();
+    array(int) old_limit = System.getrlimit("nofile");
+    System.setrlimit("nofile", max(@(array(int))fds) + 16, old_limit[1]);
+    array(Stdio.File) fillers = ({});
+    Stdio.File filler;
+    while ((filler = Stdio.File()) && filler->open("/dev/null", "r"))
+      fillers += ({ filler });
+    waiting->connect("127.0.0.1", limited->port);
+    sleep(0.2);
+    mapping(string:int) before = System.getrusage();
+    sleep(1);
+    mapping(string:int) after = System.getrusage();
+    fillers->close();
+    System.setrlimit("nofile", @old_limit);
+    float cpu = (after->utime + after->stime -
+                 before->utime - before->stime) / 1000.0;
+    test("out of descriptors", lambda() { return cpu < 0.5 || cpu; }, 1);
+    waiting->write(simple);
+    test("served after running out of descriptors",
+         lambda() { return waiting->read(sizeof(ok_reply)); }, ok_reply);
+    waiting->close();
+  }
+#endif
 }
 
 int main()
