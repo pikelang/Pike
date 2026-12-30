@@ -2398,6 +2398,8 @@ test_eq( sizeof(F->random_string(15)), 15)
 test_eq( sizeof(F->random_string(16)), 16)
 test_eq( sizeof(F->random_string(17)), 17)
 test_do( add_constant("F"); )
+dnl An unseeded Fortuna refuses to generate data.
+test_eval_error( Nettle.Fortuna()->random_string(16) )
 
 // crypt_md5
 

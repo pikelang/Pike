@@ -1804,6 +1804,9 @@ o Crypto & Nettle
 
   - AES128_CTR_DRBG now checks that it has been seeded before use.
 
+  - Nettle.Fortuna()->random_string() now throws an error until the
+    generator has been seeded with reseed().
+
   - With Nettle.RSA_Key, Crypto.RSA decryption uses CRT and RSA
     blinding. This makes it about 1.7 times faster.
 
