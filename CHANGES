@@ -2057,6 +2057,9 @@ o Protocols.Bittorrent
   in the metainfo that would lead out of the base directory, such as
   ".." or an absolute path.
 
+  Bencoding.decode() now throws an error for lists and dictionaries
+  nested more than 100 levels deep.
+
 o Protocols.HTTP.Query
 
   Fixed timeout calculation for asynchronous requests.

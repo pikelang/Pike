@@ -36,6 +36,15 @@ test_equal( d("d3:cow3:moo4:spam4:eggsex"), ([ "cow":"moo", "spam":"eggs" ]) )
 test_equal( d("d3:cow3:moo4:spam4:eggs"), ([ "cow":"moo", "spam":"eggs" ]) )
 test_equal( d("d4:spaml1:a1:bee"), ([ "spam" : ({ "a", "b" }) ]) )
 test_eval_error( d("x") )
+dnl Nesting is limited.
+test_any([[
+  array a = ({});
+  for (int i = 1; i < 100; i++) a = ({ a });
+  return equal(d("l" * 100 + "e" * 100), a);
+]], 1)
+test_eval_error( d("l" * 101 + "e" * 101) )
+test_eval_error( d("d1:a" * 101 + "e" * 101) )
+test_eval_error( d("l" * 100000 + "e" * 100000) )
 test_do( add_constant("d") )
 
 dnl Target names from the metainfo stay in the base directory.
