@@ -1097,7 +1097,8 @@ PIKECLASS Backend
      {
        size_t hval, fun_hval;
        struct Backend_CallOut_struct *c;
-       struct svalue *save_sp = Pike_sp;
+       struct array *candidates;
+       INT32 i;
        DECLARE_PROTECT_CALL_OUTS;
 
        if(!me->num_pending_calls) return NULL;
@@ -1125,6 +1126,7 @@ PIKECLASS Backend
 
        fun_hval=hash_svalue(fun);
        hval = fun_hval % me->hash_size;
+       BEGIN_AGGREGATE_ARRAY(16) {
        for(c=me->call_hash[hval].fun;c;c=c->next_fun)
        {
 	 if(c->fun_hval == fun_hval)
@@ -1137,24 +1139,27 @@ PIKECLASS Backend
 	    * scanning the hash table.
 	    */
 	   ref_push_array(c->args);
+           DO_AGGREGATE_ARRAY(120);
 	 }
        }
+       } END_AGGREGATE_ARRAY;
        UNPROTECT_CALL_OUTS();
 
        /* Note: is_eq() may call Pike code (which we want),
 	*       however, we can't let it modify the hash
 	*       table while we're scanning it.
 	*/
-       while (Pike_sp > save_sp) {
-	 struct array *res = Pike_sp[-1].u.array;
+       candidates = Pike_sp[-1].u.array;
+       for (i = candidates->size; i--;) {
+         struct array *res = ITEM(candidates)[i].u.array;
 	 /* FIXME: Use CYCLIC! */
 	 if (is_eq(fun, ITEM(res))) {
 	   add_ref(res);
-	   pop_n_elems(Pike_sp - save_sp);
+           pop_stack();
 	   return res;
 	 }
-	 pop_stack();
        }
+       pop_stack();
 
        return NULL;
      }

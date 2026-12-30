@@ -13695,6 +13695,16 @@ test_eq(find_call_out(call_out_info()[-1][2]), call_out_info()[-1][0])
 test_eq(find_call_out(a),-1)
 test_eq(zero_type(find_call_out(a)),1)
 test_true(zero_type(find_call_out(a)))
+test_any([[
+  // More call_outs to one function than fit on the evaluator stack
+  function f = lambda() {};
+  array ids = allocate(150000);
+  for (int i = 0; i < 150000; i++) ids[i] = call_out(f, 1000 + i);
+  int found = find_call_out(f);
+  int removed = remove_call_out(f);
+  foreach (ids, mixed id) remove_call_out(id);
+  return found >= 990 && removed >= 990 && find_call_out(f) == -1;
+]], 1)
 test_true(!sizeof(call_out_info()) || function_name(call_out_info()[-1][2])!="call_out_cb")
 test_do(remove_call_out(call_out_info()[-1][2]))
 test_do(add_constant("call_out_cb"))
