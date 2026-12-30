@@ -1289,6 +1289,12 @@ test_eq( Image.Font()->write("h","o"),
 
 dnl #### Colortable
 
+dnl map() of a string of indices, in a flat table, a cube and an empty table.
+test_eq( (string)Image.Colortable(({ ({ 1, 2, 3 }), ({ 4, 5, 6 }) }))->map("\1\0\2", 3, 1),
+         "\4\5\6\1\2\3\0\0\0" )
+test_eq( (string)Image.Colortable(6, 7, 6)->map("\0\1\2\377", 4, 1),
+         "\0\0\0" "3\0\0" "f\0\0" "\0\0\0" )
+test_eq( (string)Image.Colortable()->map("\0\1", 2, 1), "\0" * 6 )
 
 define(test_blackwhite,[[
   test_equal_any($1,[[ (< Image.Color.white, Image.Color.black >) ]])
