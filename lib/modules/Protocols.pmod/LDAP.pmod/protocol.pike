@@ -51,6 +51,9 @@ import Protocols.LDAP;
 
 protected int last_io_time; // Timestamp when I/O on the fd was made last.
 
+// The message ID of the operation that do_op() sent last.
+protected int current_msgid;
+
   int seterr(int errno, void|string errstr) {
   // Sets ldap_err* variables and returns errno
 
@@ -171,6 +174,57 @@ int get_last_io_time() {return last_io_time;}
       con_ok(this, @extra_args);
   }
 
+  // Checks whether the LDAPMessage in pdu answers the operation that
+  // do_op() sent last. Returns 1 if it does, and 0 if it should be
+  // skipped: a late answer to an earlier operation, or an unsolicited
+  // notification other than a Notice of Disconnection. After a Notice
+  // of Disconnection the error is set from it, the connection is closed
+  // and -1 is returned.
+  protected int check_msgid(string pdu) {
+    int msgid = -1, pos = 2;
+    if (sizeof(pdu) > 2 && (pdu[1] & 0x80))
+      pos += pdu[1] & 0x7f;
+    if (sizeof(pdu) > pos + 2 && pdu[pos] == 2) {
+      int len = pdu[pos + 1];
+      pos += 2;
+      if (len & 0x80) {
+        // BER allows the long form for any length.
+        int n = len & 0x7f;
+        len = -1;
+        if (n >= 1 && n <= 4 && sizeof(pdu) >= pos + n)
+          sscanf(pdu[pos..pos + n - 1], "%" + n + "c", len);
+        pos += n;
+      }
+      if (len >= 1 && len <= 4 && sizeof(pdu) >= pos + len)
+        sscanf(pdu[pos..pos + len - 1], "%" + len + "c", msgid);
+    }
+    if (msgid < 0) {
+      seterr (LDAP_PROTOCOL_ERROR);
+      THROW(({"LDAP: Protocol mismatch.\n",backtrace()}));
+    }
+    if (msgid == current_msgid)
+      return 1;
+    if (msgid) {
+      DWRITE("protocol.check_msgid: skipping answer to message %d.\n", msgid);
+      return 0;
+    }
+    object msg = .ldap_privates.ldap_der_decode(pdu);
+    object op = sizeof(msg->elements) > 1 && msg->elements[1];
+    if (op && op->get_tag() == 24 && op->constructed &&
+        sizeof(op->elements) > 3 &&
+        op->elements[-1]->get_tag() == 10 &&
+        op->elements[-1]->get_der_content() == "1.3.6.1.4.1.1466.20036") {
+      // Notice of Disconnection (RFC 4511 4.4.1).
+      string diag = op->elements[2]->value;
+      seterr ((int)op->elements[0]->value || LDAP_SERVER_DOWN,
+              sizeof(diag) ? diag : "Notice of Disconnection");
+      catch { ldapfd->close(); };
+      return -1;
+    }
+    DWRITE("protocol.check_msgid: skipping unsolicited notification.\n");
+    return 0;
+  }
+
   protected int is_whole_pdu() {
   // ----------------------
   // Check if LDAP PDU is complete in 'readbuf'
@@ -247,23 +301,42 @@ int get_last_io_time() {return last_io_time;}
     DWRITE("protocol.do_op: write OK [%d bytes].\n",rv);
     msgval = 0; msgid = 0;
     writebuf= "";
-    readbuf= ""; // !!! NEni to pozde ?
+    current_msgid = msgnum;
 
     last_io_time = time();
 
-    //`()();
-
-    read_answer();
-    // now is all in 'readbuf'
-
-    return readbuf;
+    while (1) {
+      readbuf = "";
+      read_answer();
+      switch (check_msgid(readbuf)) {
+        case 1:
+          return readbuf;
+        case -1:
+          return -ldap_errno;
+      }
+    }
 
   }
 
 /* ------------ legacy support -----------------*/
 
-  string|int readmsg(int msgid) {
-  // Reads LDAP PDU (with defined msgid) from server, checks msgid ...
+  string|int readmsg(int|void msgid) {
+  // Reads the next LDAP PDU that answers the operation do_op() sent
+  // last. msgid isn't used.
+    while (1) {
+      string|int pdu = low_readmsg();
+      if (intp(pdu))
+        return pdu;
+      switch (check_msgid(pdu)) {
+        case 1:
+          return pdu;
+        case -1:
+          return -ldap_errno;
+      }
+    }
+  }
+
+  protected string|int low_readmsg() {
 
     int msglen = 0, ix;
     string|int retv;
