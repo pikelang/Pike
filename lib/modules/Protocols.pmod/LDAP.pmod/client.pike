@@ -820,8 +820,14 @@ void reset_options()
     msgval = ASN1_APPLICATION_SEQUENCE(23, ({OctetString("1.3.6.1.4.1.1466.20037")}));
 
     do_op(msgval);
-    int result = ASN1_RESULTCODE(.ldap_privates.ldap_der_decode (readbuf));
-    if(result!=0) return 0;
+    object response = .ldap_privates.ldap_der_decode (readbuf);
+    int result = ASN1_RESULTCODE(response);
+    if(result!=0) {
+      // Refused by the server.
+      string diag = ASN1_RESULTSTRING(response);
+      seterr (result, sizeof (diag) ? diag : 0);
+      return 0;
+    }
     // otherwise, we can try to negotiate.
     object _f = ldapfd;
     SSL.File ssl_fd = SSL.File(_f, context || get_tls_context());
@@ -844,7 +850,9 @@ void reset_options()
   //!    @[create()], or one that verifies the server's certificate as
   //!    described there.
   //!
-  //!  Returns @expr{1@} on success, @expr{0@} otherwise.
+  //!  Returns @expr{1@} on success, @expr{0@} otherwise. If the
+  //!  server refuses StartTLS, @[error_number()] returns its result
+  //!  code. The connection then stays unencrypted.
   //!
   int start_tls (void|SSL.Context context) {
 #if constant(SSL.Cipher)
