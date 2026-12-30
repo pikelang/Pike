@@ -955,6 +955,8 @@ protected Regexp asn1_printable_invalid_chars = Regexp("([^-A-Za-z0-9 '()+,./:=?
 //! Checks if a Pike string can be encoded as a @[PrintableString].
 int(0..1) asn1_printable_valid (string s) {
   if (global.String.width(s)!=8) return 0;
+  // NB: The regexp only looks at the string up to the first NUL.
+  if (has_value(s, "\0")) return 0;
   return !asn1_printable_invalid_chars->match(s);
 }
 
@@ -997,7 +999,9 @@ protected Regexp asn1_IA5_invalid_chars = Regexp ("([\200-\377])");
 int(0..1) asn1_IA5_valid (string s)
 {
   if (global.String.width(s)!=8) return 0;
-  return !asn1_IA5_invalid_chars->match (s);
+  // NB: The regexp only looks at the string up to the first NUL, which
+  //     is an IA5 character.
+  return !asn1_IA5_invalid_chars->match (s - "\0");
 }
 
 //! IA5 String object

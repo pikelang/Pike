@@ -12015,6 +12015,16 @@ test_eq([[ array_sscanf(sprintf("%4c",16909060),"%+4c")[0] ]],16909060)
 test_eq([[ array_sscanf(sprintf("%-4c",16909060),"%+-4c")[0] ]],16909060)
 test_eq([[ array_sscanf(sprintf("%4c",-16909060),"%+4c")[0] ]],-16909060)
 test_eq([[ array_sscanf(sprintf("%-4c",-16909060),"%+-4c")[0] ]],-16909060)
+// Field widths larger than the input. The formats are not constant,
+// so that the compiler doesn't check them.
+test_equal([[ array_sscanf("abc", ({ "%c%" + Int.NATIVE_MAX + "c" })[0]) ]],
+           [[ ({ 'a' }) ]])
+test_equal([[ array_sscanf("abc", ({ "%c%*" + Int.NATIVE_MAX + "c%c" })[0]) ]],
+           [[ ({ 'a' }) ]])
+test_equal([[ array_sscanf("abc", ({ "%c%*" + Int.NATIVE_MAX + "H%c" })[0]) ]],
+           [[ ({ 'a' }) ]])
+test_equal([[ array_sscanf("abc", ({ "%c%" + Int.NATIVE_MAX + "[a-z]" })[0]) ]],
+           [[ ({ 'a' }) ]])
 
 test_equal([[array_sscanf("\1000\1001\2000","%[\1000-\1111]%s")]],
 	[[ ({ "\1000\1001", "\2000" }) ]])
@@ -16595,6 +16605,27 @@ test_do(add_constant("PROG"))
 // Tested in lib
 
 // - encode_value
+test_any([[
+  // __hash() dropping the last reference to the array being encoded.
+  class C {
+    array outer;
+    array keep = ({});
+    class H {
+      protected int __hash() {
+        outer[0] = 0;
+        for (int i = 0; i < 50; i++) keep += ({ allocate(7, "ZZZ") });
+        return 17;
+      }
+    }
+    int run() {
+      outer = ({ ({ H(), "a", "b", "c", "d", ({ 1, 2 }), "e" }) });
+      mixed err = catch { string s = encode_value(outer); };
+      return !err || !has_value(describe_error(err), "ZZZ");
+    }
+  };
+  return C()->run();
+]], 1)
+
 // - encode_value_canonic
 // - endgrent
 // - endpwent
@@ -16616,6 +16647,25 @@ test_any([[
 test_any([[
   class X (string s) {};
   return equal (({X ("foo")}), ({X ("foo")}));
+]], 1)
+test_any([[
+  // _equal() dropping the last reference to the array being compared.
+  class C {
+    array outer;
+    array keep = ({});
+    class X {
+      protected int _equal(mixed o) {
+        outer[0] = 0;
+        for (int i = 0; i < 50; i++) keep += ({ allocate(6, "ZZZ") });
+        return 1;
+      }
+    }
+    int run() {
+      outer = ({ ({ X(), "a", "b", "c", "d", "e" }) });
+      return equal(outer, ({ ({ X(), "a", "b", "c", "d", "e" }) }));
+    }
+  };
+  return C()->run();
 ]], 1)
 
 // - errno
@@ -18093,6 +18143,32 @@ test_equal([[sort(sprintf("%c",enumerate(1024)[*]))]],
   [[sprintf("%c",enumerate(1024)[*])]])
 test_equal(sort(({})),({}))
 test_equal(sort(({1.0,2.0,4.0,3.0})),({1.0,2.0,3.0,4.0}))
+test_any([[
+  // A comparison lfun that drops the array's references to the
+  // objects being compared.
+  class C {
+    array arr;
+    class X (int v) {
+      protected int `<(mixed o) {
+        for (int i = 0; i < sizeof(arr); i++) arr[i] = i;
+        return 0;
+      }
+      protected int `>(mixed o) { return 0; }
+    }
+    int run() {
+      arr = map(enumerate(20), X);
+      sort(arr);
+      arr = map(enumerate(20), X);
+      array r = arr - ({ X(-1) });
+      arr = map(enumerate(20), X);
+      r += arr & map(enumerate(20), X);
+      arr = map(enumerate(20), X);
+      r += arr | map(enumerate(20), X);
+      return sizeof(r) > 0;
+    }
+  };
+  return C()->run();
+]], 1)
 test_any_equal([[
   // sort() on one arg should be stable.
   class C (int id) {protected int `< (mixed x) {return 0;}};
@@ -18136,6 +18212,31 @@ dnl missing tests for objects, arrays, multisets and mappings
 
 // - sprintf
 // Tested in sprintf
+test_any([[
+  // _sprintf() dropping the last reference to the container being
+  // described by %O.
+  class C {
+    array outer;
+    array keep = ({});
+    class X {
+      protected string _sprintf(int c) {
+        outer[0] = 0;
+        for (int i = 0; i < 50; i++)
+          keep += ({ allocate(6, "ZZZ"), ([ "l": "ZZZ", "m": "ZZZ" ]) });
+        return "X";
+      }
+    }
+    string run() {
+      outer = ({ ({ X(), "a", "b", "c", "d", "e" }) });
+      string r = sprintf("%O", outer);
+      outer = ({ ([ X(): 1, "l": "v", "m": "w" ]) });
+      return r + sprintf("%O", outer);
+    }
+  };
+  string r = C()->run();
+  return !has_value(r, "ZZZ") && !has_value(r, "gone") &&
+    has_value(r, "\"e\"") && has_value(r, "\"w\"");
+]], 1)
 
 // - sqrt
 // Tested in _math
@@ -20289,6 +20390,12 @@ test_eq(sprintf("%d%c%s%t%o%d%u%x%X%e%f%g%E%G%O%d", 4711,
 
 test_eq(sprintf("%[*]s %s",2,"a","b"),"b a")
 test_eq(sprintf("%[1]s %s %[2]s %s","b","a","r"),"a b r a")
+test_eval_error([[
+  // The format is not a constant, so that the compiler doesn't check it.
+  array(string) f = ({ "%[-1]s" });
+  return sprintf(f[0], "a", "b");
+]])
+test_eval_error([[mixed i = -1; return sprintf("%[*]s", i, "a");]])
 
 test_do(catch(sprintf("%d-" *101, @allocate(101))))
 

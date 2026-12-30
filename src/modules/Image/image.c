@@ -611,7 +611,7 @@ IMAGE_THREADS_DISALLOW();
  *!   @[copy], @[clone], @[Image.Image]
  */
 
-static int image_size_check(INT_TYPE xsize,INT_TYPE ysize)
+int image_size_check(INT_TYPE xsize,INT_TYPE ysize)
 {
    INT_TYPE a,b,c,d;
 
@@ -1116,10 +1116,15 @@ void image_clone(INT32 args)
    if( x<0 ) x = 1;
    if( y<0 ) y = 1;
 
+   if (image_size_check(x,y))
+      Pike_error("clone: image too small or large (>2Gpixels)\n");
+
    o=clone_object(image_program,0);
    SET_ONERROR(err, my_free_object, o);
    img=(struct image*)(o->storage);
    *img=*THIS;
+   /* Not THIS's buffer, which an error below would free. */
+   img->img=NULL;
 
    getrgb(img,2,args,args,"clone");
 
@@ -1261,12 +1266,12 @@ void image_copy(INT32 args)
    getrgb(THIS,4,args,args,"copy");
 
    o=clone_object(image_program,0);
+   push_object(o);
    img=(struct image*)(o->storage);
 
    img_crop(img,THIS, x1,y1,x2,y2);
 
-   pop_n_elems(args);
-   push_object(o);
+   stack_pop_n_elems_keep_top(args);
 }
 
 /*! @decl object change_color(int tor,int tog,int tob)
@@ -5106,7 +5111,7 @@ void image__encode( INT32 UNUSED(args) )
 void image__decode( INT32 args )
 {
     struct array *a;
-    int w, h;
+    INT_TYPE w, h;
 
     /* Waiting releases the interpreter lock. Validate the caller's array
      * only afterwards, so another thread cannot change it between the
@@ -5123,7 +5128,8 @@ void image__decode( INT32 args )
     w = a->item[0].u.integer;
     h = a->item[1].u.integer;
 
-    if( w*h*(ptrdiff_t) sizeof(rgb_group) != a->item[2].u.string->len )
+    if( image_size_check(w, h) ||
+        w*h*(ptrdiff_t) sizeof(rgb_group) != a->item[2].u.string->len )
 	Pike_error("Illegal image data\n");
 
     if( THIS->img )

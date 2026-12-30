@@ -145,11 +145,14 @@ void img_scale(struct image *dest,
 
 CHRONO("scale begin");
 
-   if (dest->img) { free(dest->img); dest->img=NULL; }
-
    if (!THIS->img) return; /* no way */
    if (newx<1) newx=1;
    if (newy<1) newy=1;
+
+   if (image_size_check(newx, newy))
+      Pike_error("Image too large (>2Gpixels).\n");
+
+   if (dest->img) { free(dest->img); dest->img=NULL; }
 
    new=xalloc(newx*newy*sizeof(rgbd_group)+1);
 
@@ -335,18 +338,20 @@ void image_scale(INT32 args)
    float factor;
    struct object *o;
    struct image *newimg;
+   ONERROR err;
    extern void image_bitscale( INT32 args );
-
-   o=clone_object(image_program,0);
-   newimg=(struct image*)(o->storage);
 
    if (args==1 && TYPEOF(sp[-args]) == T_INT)
    {
-      free_object(o);
       image_bitscale( args );
       return;
    }
-   else if (args==1 && TYPEOF(sp[-args]) == T_FLOAT)
+
+   o=clone_object(image_program,0);
+   SET_ONERROR(err, do_free_object, o);
+   newimg=(struct image*)(o->storage);
+
+   if (args==1 && TYPEOF(sp[-args]) == T_FLOAT)
    {
       if (sp[-args].u.float_number == 0.5)
 	 img_scale2(newimg,THIS);
@@ -354,7 +359,7 @@ void image_scale(INT32 args)
       {
          if( floor( sp[-args].u.float_number ) == sp[-args].u.float_number)
          {
-	    free_object(o);
+            CALL_AND_UNSET_ONERROR(err);
             image_bitscale( args );
             return;
          }
@@ -394,11 +399,9 @@ void image_scale(INT32 args)
 		sp[-args].u.integer,
 		sp[1-args].u.integer);
    else
-   {
-      free_object(o);
       bad_arg_error("scale",args,0,"",sp-args,
                     "Bad arguments to scale.\n");
-   }
+   UNSET_ONERROR(err);
    pop_n_elems(args);
    push_object(o);
 }

@@ -154,7 +154,7 @@ static struct program *deflate_program;
  *!   the object is used again after a @[FINISH], unless @[create()] is
  *!   called again.
  */
-static void gz_deflate_create(INT32 args)
+static void low_gz_deflate_create(INT32 args)
 {
   int tmp, wbits = 15;
   int strategy = Z_DEFAULT_STRATEGY;
@@ -344,7 +344,31 @@ static void do_mt_unlock (PIKE_MUTEX_T *lock)
 {
   mt_unlock (lock);
 }
+
+/* Calls fun with this->lock held, for create(), which replaces the
+ * zlib state that another thread may be using in do_deflate() or
+ * do_inflate() without the interpreter lock. */
+static void call_locked(void (*fun)(INT32), INT32 args)
+{
+  struct zipper *this = THIS;
+  ONERROR uwp;
+  THREADS_ALLOW();
+  mt_lock(& this->lock);
+  THREADS_DISALLOW();
+  SET_ONERROR (uwp, do_mt_unlock, &this->lock);
+  fun(args);
+  CALL_AND_UNSET_ONERROR (uwp);
+}
 #endif
+
+static void gz_deflate_create(INT32 args)
+{
+#ifdef _REENTRANT
+  call_locked(low_gz_deflate_create, args);
+#else
+  low_gz_deflate_create(args);
+#endif
+}
 
 /* The memory of a buffer object (Stdio.Buffer, String.Buffer,
  * System.Memory) may be changed, moved or freed by another thread while
@@ -810,7 +834,7 @@ static void exit_gz_deflate(struct object *UNUSED(o))
  *!       effect on data without a header.
  *!   @endmapping
  */
-static void gz_inflate_create(INT32 args)
+static void low_gz_inflate_create(INT32 args)
 {
   int tmp, *tmp_p = &tmp;
   if(THIS->gz.state)
@@ -886,6 +910,15 @@ static void gz_inflate_create(INT32 args)
     else
       Pike_error("Failed to initialize Gz.inflate (%d).\n", tmp);
   }
+}
+
+static void gz_inflate_create(INT32 args)
+{
+#ifdef _REENTRANT
+  call_locked(low_gz_inflate_create, args);
+#else
+  low_gz_inflate_create(args);
+#endif
 }
 
 /* As do_deflate(). At the end of the stream, *rest gets what is left

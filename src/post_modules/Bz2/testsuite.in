@@ -2,6 +2,28 @@ START_MARKER
 cond_begin([[ master()->resolv("Bz2.Deflate") ]])
 
 test_true([[Bz2.Inflate();]])
+
+dnl A stream of more than 2 GiB. The output totals were kept in an int,
+dnl and the call after the total passed 2^31 crashed.
+cond([[ all_constants()->RUN_VERY_SLOW_TESTS && master()->resolv("Gz.uncompress") ]], [[
+  test_any([[
+    // 2300 MiB of zeros, from bzip2 -9.
+    string bz = Gz.uncompress(String.hex2string(
+      "78da738acab034748c540b8ee4e37c749f31becf81e10003038702834183af9b"
+      "d302d5955c0dd347e547e547e547e547e547e56927bfb690e904c37e3317903c"
+      "0b58c519ce55992bba986e4d14617df4ce63399790108bfcb503006dff04c8"));
+    Bz2.Inflate inf = Bz2.Inflate();
+    int total;
+    for (int i = 0; i < sizeof(bz); i += 8) {
+      string out = inf->inflate(bz[i..i+7]);
+      if (sizeof(out - "\0")) return -1;
+      total += sizeof(out);
+      __signal_watchdog();
+    }
+    return total;
+  ]], 2300 << 20)
+]])
+
 define(test_codec,[[
   test_eq([[Bz2.Deflate()->finish($1)]],[[$2]])
   test_eq([[Bz2.Inflate()->inflate($2)]],[[$1]])

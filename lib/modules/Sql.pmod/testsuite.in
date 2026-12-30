@@ -30,6 +30,94 @@ test_any([[
   return sql == sql->master_sql;
 ]], 1)
 
+dnl Values that would add attributes to the ODBC connection string
+dnl are refused before the driver manager sees them.
+cond_resolv(Odbc.odbc, [[
+  test_any([[
+    mixed err = catch {
+      Sql.dsn("NoSuchDSN", 0, "user", "secret;DRIVER=/nonexistent.so");
+    };
+    return has_prefix(describe_error(err), "Unsupported characters");
+  ]], 1)
+  test_any([[
+    mixed err = catch {
+      Sql.dsn("NoSuchDSN", 0, "user", "{secret};DRIVER=/nonexistent.so}");
+    };
+    return has_prefix(describe_error(err), "Unsupported characters");
+  ]], 1)
+  test_any([[
+    mixed err = catch {
+      Sql.dsn("NoSuchDSN", 0, "user", "secret", ([ "a;DRIVER": "x" ]));
+    };
+    return has_prefix(describe_error(err), "Unsupported option name");
+  ]], 1)
+  test_any([[
+    mixed err = catch {
+      Sql.dsn("NoSuchDSN", 0, "user", "{secret;with;semicolons}");
+    };
+    return err && !has_value(describe_error(err), "Unsupported");
+  ]], 1)
+]])
+
+dnl The password shouldn't be in the backtrace of a failed connect.
+test_do([[
+  Stdio.Port p = Stdio.Port(0, 0, "127.0.0.1");
+  int port = (int)(p->query_address() / " ")[1];
+  destruct(p);
+  add_constant("closed_sql_port", port);
+]])
+define(test_no_password_in_backtrace, [[
+  cond_resolv($1, [[
+    test_any([[
+      mixed err = catch {
+        Sql.Sql("$2://user:Pw-0123456789@127.0.0.1:" + closed_sql_port + "/db");
+      };
+      return err && !has_value(describe_backtrace(err), "Pw-0123456789");
+    ]], 1)
+  ]])
+]])
+test_no_password_in_backtrace(Sql.tds, tds)
+test_no_password_in_backtrace(Mysql.mysql, mysql)
+cond_resolv(Odbc.odbc, [[
+  test_any([[
+    mixed err = catch {
+      Sql.dsn("NoSuchDSN", "db", "user", "Pw-0123456789");
+    };
+    return err && !has_value(describe_backtrace(err), "Pw-0123456789");
+  ]], 1)
+]])
+test_do(add_constant("closed_sql_port"))
+
+dnl With SSL options, Mysql shouldn't send the login to a server that
+dnl doesn't offer SSL.
+cond([[master()->resolv("Mysql.mysql") && master()->resolv("Thread.Thread")]], [[
+  test_any([[
+    Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+    int portno = (int)(port->query_address() / " ")[1];
+    string got = "";
+    Thread.Thread t = Thread.Thread(lambda() {
+        Stdio.File c = port->accept();
+        // A greeting without CLIENT_SSL.
+        int caps = 0x1|0x4|0x8|0x200|0x2000|0x8000|0x20000|0x80000;
+        string greet = "\x0a" "8.0.99-fake\0" "\1\0\0\0" "abcdefgh" "\0"
+          + sprintf("%-2c", caps & 0xffff) + "\x21" "\2\0"
+          + sprintf("%-2c", caps >> 16) + "\x15" + "\0" * 10
+          + "ijklmnopqrst\0" + "mysql_native_password\0";
+        c->write(sprintf("%-3c%c", sizeof(greet), 0) + greet);
+        got = c->read(1000, 1) || "";
+        string deny = "\xff\x15\x04#28000Access denied";
+        catch { c->write(sprintf("%-3c%c", sizeof(deny), 2) + deny); };
+        c->close();
+      });
+    mixed err = catch {
+      Mysql.mysql("127.0.0.1:" + portno, "db", "alice", "secret",
+                  ([ "ssl_cipher": "ECDHE-RSA-AES256-GCM-SHA384" ]));
+    };
+    t->wait();
+    return err && !has_value(got, "alice");
+  ]], 1)
+]])
+
 test_do([[
   add_constant("tds_binding_test", class {
     inherit Sql.tds;

@@ -187,10 +187,13 @@ void img_crop(struct image *dest,
    rgb_group *new;
    INT32 xp,yp,xs,ys,tmp;
 
-   if (dest->img) { free(dest->img); dest->img=NULL; }
-
    if (x1>x2) tmp=x1, x1=x2, x2=tmp;
    if (y1>y2) tmp=y1, y1=y2, y2=tmp;
+
+   if (image_size_check((INT_TYPE)x2-x1+1, (INT_TYPE)y2-y1+1))
+      Pike_error("Image too large (>2Gpixels).\n");
+
+   if (dest->img) { free(dest->img); dest->img=NULL; }
 
    new=xalloc( (x2-x1+1)*(y2-y1+1)*sizeof(rgb_group)+RGB_VEC_PAD );
 
@@ -210,12 +213,12 @@ void img_crop(struct image *dest,
    dest->xsize=x2-x1+1;
    dest->ysize=y2-y1+1;
 
-   xp=MAXIMUM(0,-x1);
-   yp=MAXIMUM(0,-y1);
-   xs=MAXIMUM(0,x1);
-   ys=MAXIMUM(0,y1);
-
    if( ! (( x2 < 0) || (y2 < 0) || (x1>=img->xsize) || (y1>=img->ysize))) {
+
+     xp=MAXIMUM(0,-x1);
+     yp=MAXIMUM(0,-y1);
+     xs=MAXIMUM(0,x1);
+     ys=MAXIMUM(0,y1);
 
      if (x1<0) x1=0;
      if (y1<0) y1=0;
@@ -438,7 +441,8 @@ void image_paste_alpha(INT32 args)
 void image_paste_mask(INT32 args)
 {
    struct image *img = NULL, *mask = NULL;
-   INT32 x1,y1,x,y,x2,y2,smod,dmod,mmod;
+   INT_TYPE x1,y1;
+   INT32 x,y,x2,y2,smod,dmod,mmod;
    rgb_group *s,*d,*m;
    double q;
 
@@ -468,6 +472,17 @@ CHRONO("image_paste_mask init");
       y1=sp[3-args].u.integer;
    }
    else x1=y1=0;
+
+   /* Nothing to do when the images don't overlap. This also keeps the
+    * offsets below in range. */
+   if (x1 >= THIS->xsize || y1 >= THIS->ysize ||
+       x1 <= -MINIMUM(img->xsize,mask->xsize) ||
+       y1 <= -MINIMUM(img->ysize,mask->ysize))
+   {
+      pop_n_elems(args);
+      ref_push_object(THISOBJ);
+      return;
+   }
 
    x2=MINIMUM(THIS->xsize-x1,MINIMUM(img->xsize,mask->xsize));
    y2=MINIMUM(THIS->ysize-y1,MINIMUM(img->ysize,mask->ysize));
@@ -547,7 +562,8 @@ CHRONO("image_paste_mask end");
 void image_paste_alpha_color(INT32 args)
 {
    struct image *mask = NULL;
-   INT32 x1,y1,x,y,x2,y2;
+   INT_TYPE x1,y1;
+   INT32 x,y,x2,y2;
    rgb_group rgb,*d,*m;
    INT32 mmod,dmod;
    double q;
@@ -574,6 +590,16 @@ void image_paste_alpha_color(INT32 args)
       y1=sp[1+arg-args].u.integer;
    }
    else x1=y1=0;
+
+   /* Nothing to do when the images don't overlap. This also keeps the
+    * offsets below in range. */
+   if (x1 >= THIS->xsize || y1 >= THIS->ysize ||
+       x1 <= -mask->xsize || y1 <= -mask->ysize)
+   {
+      pop_n_elems(args);
+      ref_push_object(THISOBJ);
+      return;
+   }
 
    x2=MINIMUM(THIS->xsize-x1,mask->xsize);
    y2=MINIMUM(THIS->ysize-y1,mask->ysize);

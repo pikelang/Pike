@@ -326,7 +326,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Sql.pmod/dsn.pike mixed_indent
 /lib/modules/Sql.pmod/module.pmod mixed_indent
 /lib/modules/Sql.pmod/mysql.pike mixed_indent
-/lib/modules/Sql.pmod/mysqls.pike mixed_indent
 /lib/modules/Sql.pmod/null.pike mixed_indent
 /lib/modules/Sql.pmod/odbc.pike mixed_indent
 /lib/modules/Sql.pmod/pgsql.h mixed_indent

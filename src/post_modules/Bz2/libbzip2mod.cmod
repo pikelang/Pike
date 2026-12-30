@@ -43,6 +43,10 @@ DECLARATIONS
 #define DEFL_BUF_SIZE 500000
 #define INFL_BUF_SIZE 500000
 
+/* The output buffers grow by doubling up to this many times the
+   above, so that their sizes fit in an int (avail_out). */
+#define MAX_BUF_FACTOR 2048
+
 
 /* Why use double prefixes? */
 #ifdef HAVE_BZ2_BZCOMPRESSINIT
@@ -151,8 +155,8 @@ PIKECLASS Deflate
 {
   CVAR struct byte_buffer buffer;
   CVAR bz_stream strm;
-  CVAR int total_out_previous_flush;
-  CVAR int total_out_previous_buf;
+  CVAR INT64 total_out_previous_flush;
+  CVAR INT64 total_out_previous_buf;
   CVAR int compression_rate;
   CVAR int work_factor;
 
@@ -257,7 +261,7 @@ PIKECLASS Deflate
       if (s->avail_out > 0 || s->avail_in == 0){
 	break;
       }
-      i = 2 * i;
+      if (i < MAX_BUF_FACTOR) i = 2 * i;
     }
   }
 
@@ -265,7 +269,7 @@ PIKECLASS Deflate
 		  int mode){
     char *tmp = NULL;
     int retval;
-    int total_out_old = 0;
+    INT64 total_out_old = 0;
     int i = 1;
 
     bz_stream *s = &THIS->strm;
@@ -293,7 +297,7 @@ PIKECLASS Deflate
       /* If the output buffer is full, then allocate more space
 	 and go on compressing*/
       if (s->avail_out == 0){
-	i = 2 * i;
+        if (i < MAX_BUF_FACTOR) i = 2 * i;
 	tmp = xcalloc(i, DEFL_BUF_SIZE);
 	s->next_out = tmp;
 	s->avail_out = i * DEFL_BUF_SIZE;
@@ -530,8 +534,8 @@ PIKECLASS Inflate
 {
   CVAR struct byte_buffer buffer;
   CVAR bz_stream strm;
-  CVAR int total_out_previous_flush;
-  CVAR int total_out_previous_buf;
+  CVAR INT64 total_out_previous_flush;
+  CVAR INT64 total_out_previous_buf;
 
   /*! @decl void create()
    */
@@ -587,7 +591,7 @@ PIKECLASS Inflate
     struct pike_string *retstr;
     int i = 1;
     int retval=0;
-    int total_out_old = 0;
+    INT64 total_out_old = 0;
     char *tmp = NULL;
     char *tmp_internbuf = NULL;
     struct byte_buffer ret_buffer;
@@ -654,7 +658,7 @@ PIKECLASS Inflate
       /* If output buffer is full then allocate more output space and call
 	 bzDecompress again*/
       if (s->avail_out == 0){
-	i = i*2;
+        if (i < MAX_BUF_FACTOR) i = i*2;
 	tmp = calloc(i, INFL_BUF_SIZE);
 	if(tmp == NULL){
 	  buffer_free(&ret_buffer);

@@ -996,19 +996,35 @@ PMOD_EXPORT int low_is_equal(const struct svalue *a,
       return pike_types_le(a->u.type, b->u.type, 0, 0) &&
 	pike_types_le(b->u.type, a->u.type, 0, 0);
 
+    /* The comparisons below may call lfuns, which may drop the
+     * references to a and b that the caller holds (eg when a and b are
+     * elements of containers that are being compared), so hold
+     * references to them on the stack while comparing them.
+     */
+#define PINNED_EQUAL_P(FUN, MEMBER) do {                                \
+      int res_;                                                         \
+      push_svalue(a);                                                   \
+      push_svalue(b);                                                   \
+      res_ = FUN(Pike_sp[-2].u.MEMBER, Pike_sp[-1].u.MEMBER, proc);     \
+      pop_n_elems(2);                                                   \
+      return res_;                                                      \
+    } while(0)
+
     case T_OBJECT:
-      return object_equal_p(a->u.object, b->u.object, proc);
+      PINNED_EQUAL_P(object_equal_p, object);
 
     case T_ARRAY:
       check_array_for_destruct(a->u.array);
       check_array_for_destruct(b->u.array);
-      return array_equal_p(a->u.array, b->u.array, proc);
+      PINNED_EQUAL_P(array_equal_p, array);
 
     case T_MAPPING:
-      return mapping_equal_p(a->u.mapping, b->u.mapping, proc);
+      PINNED_EQUAL_P(mapping_equal_p, mapping);
 
     case T_MULTISET:
-      return multiset_equal_p(a->u.multiset, b->u.multiset, proc);
+      PINNED_EQUAL_P(multiset_equal_p, multiset);
+
+#undef PINNED_EQUAL_P
 
     default:
       Pike_fatal("Unknown type in is_equal.\n");
@@ -1369,8 +1385,35 @@ static void dsv_add_string_to_buf (struct byte_buffer *buf, struct pike_string *
 static int no_pike_calls = 0;	/* FIXME: Use TLS for this. */
 
 /* FIXME: Ought to be rewritten to use string_builder. */
+static void low_describe_svalue(struct byte_buffer *buf, const struct svalue *s,
+                                int indent, struct processing *p);
+
 PMOD_EXPORT void describe_svalue(struct byte_buffer *buf, const struct svalue *s, int indent,
                                  struct processing *p)
+{
+  struct svalue copy;
+  ONERROR uwp;
+
+  if (!s || !REFCOUNTED_TYPE(TYPEOF(*s)) || no_pike_calls ||
+      !Pike_interpreter.evaluator_stack ||
+      (Pike_in_gc > GC_PASS_PREPARE && Pike_in_gc < GC_PASS_FREE)) {
+    /* No Pike code will run. */
+    low_describe_svalue(buf, s, indent, p);
+    return;
+  }
+
+  /* _sprintf() and the master may drop the references to s that the
+   * caller holds, eg when s is an element of a container that is
+   * being described, so hold one of our own while describing it.
+   */
+  assign_svalue_no_free(&copy, s);
+  SET_ONERROR(uwp, do_free_svalue, &copy);
+  low_describe_svalue(buf, &copy, indent, p);
+  CALL_AND_UNSET_ONERROR(uwp);
+}
+
+static void low_describe_svalue(struct byte_buffer *buf, const struct svalue *s,
+                                int indent, struct processing *p)
 {
   /* This needs to be a bit lower than LOW_C_STACK_MARGIN so that the
    * the raw error can be printed in exit_on_error. */

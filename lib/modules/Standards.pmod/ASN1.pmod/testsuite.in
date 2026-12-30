@@ -1,6 +1,15 @@
 START_MARKER
 
 test_do( add_constant("Types", Standards.ASN1.Types); )
+
+// Characters after a NUL.
+test_true( Types.asn1_printable_valid("abc") )
+test_false( Types.asn1_printable_valid("abc\0") )
+test_false( Types.asn1_printable_valid("abc\0\377") )
+test_false( Types.asn1_printable_valid("abc\0<") )
+test_false( Types.asn1_IA5_valid("abc\0\377") )
+test_true( Types.asn1_IA5_valid("abc\0@") )
+
 test_do( add_constant("P", lambda(object o)
 {
   switch(o->type_name)
