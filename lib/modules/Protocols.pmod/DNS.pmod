@@ -1150,14 +1150,14 @@ class server_base
 
   //! Report a failure to decode a DNS request.
   //!
-  //! The default implementation writes a backtrace to stderr.  This
-  //! method exists so that derived servers can replace it with more
-  //! appropriate error handling for their environment.
+  //! The default implementation writes one line with the error to
+  //! stderr.  This method exists so that derived servers can replace
+  //! it with more appropriate error handling for their environment.
   protected void report_decode_error(mixed err, mapping m, Stdio.UDP|object udp)
   {
-    werror("DNS: Failed to read %s packet.\n%s\n",
-	   udp->tcp_connection ? "TCP" : "UDP",
-	   describe_backtrace(err));
+    werror("DNS: Failed to read %s packet from %s: %s\n",
+           udp->tcp_connection ? "TCP" : "UDP", (m && m->ip) || "unknown",
+           String.trim(describe_error(err)));
   }
 
   //! Respond to a query that cannot be decoded.

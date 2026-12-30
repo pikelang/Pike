@@ -438,6 +438,26 @@ test_any_equal([[
   return res;
 ]], ({ 0, 0, "\1\2\200\1" + "\0" * 8, 3 }))
 
+dnl A packet that doesn't decode is logged with one line.
+test_any([[
+  object s = Protocols.DNS.server("127.0.0.1", 0);
+  int port = (int)(s->ports[0]->query_address() / " ")[1];
+  Stdio.UDP c = Stdio.UDP()->bind(0, "127.0.0.1");
+  Stdio.File saved = Stdio.stderr->dup();
+  Stdio.File r = Stdio.File(), w = r->pipe();
+  w->dup2(Stdio.stderr);
+  mixed err = catch {
+      c->send("127.0.0.1", port, "\1\2");
+      for (int i = 0; i < 5; i++) Pike.DefaultBackend(0.05);
+    };
+  saved->dup2(Stdio.stderr);
+  w->close();
+  string out = r->read();
+  destruct(s);
+  if (err) throw(err);
+  return sizeof(out / "\n" - ({ "" }));
+]], 1)
+
 dnl Protocols.WebSocket
 
 dnl cf WebSocket.test
