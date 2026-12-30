@@ -604,18 +604,28 @@ static void f_http_decode_string(INT32 args)
    }
 
    pop_n_elems(args);
+   push_string(finish_string_builder(&newstr));
 
    if (got_surrogates) {
-     /* Convert the result string to a byte string. */
-     newstr.s->size_shift = 0;
-     newstr.known_shift = 0;
-     newstr.s->len <<= 1;
-
-     /* Then run unicode_to_string() in native byte-order. */
-     push_string(finish_string_builder(&newstr));
-     push_int(2);
-     f_unicode_to_string(2);
-   } else {
+     /* Combine the UTF-16 surrogate pairs. The string may also hold
+      * characters above 0xffff, so this is done character by
+      * character.
+      */
+     struct pike_string *str = Pike_sp[-1].u.string;
+     ptrdiff_t i;
+     init_string_builder_alloc(&newstr, str->len, str->size_shift);
+     for (i = 0; i < str->len; i++) {
+       p_wchar2 c = index_shared_string(str, i);
+       if ((c & ~0x3ff) == 0xd800 && i + 1 < str->len) {
+         p_wchar2 low = index_shared_string(str, i + 1);
+         if ((low & ~0x3ff) == 0xdc00) {
+           c = 0x10000 + ((c & 0x3ff) << 10) + (low & 0x3ff);
+           i++;
+         }
+       }
+       string_builder_putchar(&newstr, c);
+     }
+     pop_stack();
      push_string(finish_string_builder(&newstr));
    }
 }
