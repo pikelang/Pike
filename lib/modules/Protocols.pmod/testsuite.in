@@ -974,6 +974,25 @@ test_any_equal([[
 ]], ({ ({ "message 2 100000" }), ({ "close 1009" }), ({ "close 1009" }) }))
 ]])
 
+dnl permessage-deflate messages after one that ends with a final block.
+cond_resolv(Gz.deflate, [[
+test_any_equal([[
+  object w = WST();
+  w->accept_args = ({ 0, ({ Protocols.WebSocket.permessagedeflate() }) });
+  Stdio.File f = w->open("Sec-WebSocket-Extensions: permessage-deflate\r\n");
+  w->write(f, w->frame(1, Gz.deflate(-9)->deflate("hello", Gz.FINISH),
+                       0, 0, 0x40));
+  w->write(f, w->frame(1, Gz.deflate(-9)->deflate("world", Gz.SYNC_FLUSH)[..<4],
+                       0, 0, 0x40));
+  w->write(f, w->frame(1, "plain"));
+  w->run(lambda() { return sizeof(w->events) > 3; });
+  f->close();
+  w->close();
+  return w->events;
+]], ({ "ws /ws", "message 1 \"hello\"", "message 1 \"world\"",
+       "message 1 \"plain\"" }))
+]])
+
 test_do(add_constant("WST"))
 
 test_any_equal([[
