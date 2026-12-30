@@ -1772,7 +1772,6 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 	      DWRITE ("Reusing connection which has been idle for %d s.\n",
 		      now - last_use);
 	      conns = conns[..i-1] + conns[i+1..];
-	      lock = 0;
 	      break find_connection;
 	    }
 	    else if (!rebind_conn && conn->get_protocol_version() >= 3) {
