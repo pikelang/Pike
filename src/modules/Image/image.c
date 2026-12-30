@@ -1220,14 +1220,14 @@ void image_copy(INT32 args)
    getrgb(THIS,4,args,args,"Image.Image->copy()"); 
 
    o=clone_object(image_program,0);
+   push_object(o);
    img=(struct image*)(o->storage);
 
    img_crop(img,THIS,
-	    sp[-args].u.integer,sp[1-args].u.integer,
-	    sp[2-args].u.integer,sp[3-args].u.integer);
+            sp[-1-args].u.integer,sp[-args].u.integer,
+            sp[1-args].u.integer,sp[2-args].u.integer);
 
-   pop_n_elems(args);
-   push_object(o);
+   stack_pop_n_elems_keep_top(args);
 }
 
 /*
