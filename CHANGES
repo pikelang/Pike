@@ -605,6 +605,11 @@ o Protocols.NNTP refuses commands with CR, LF or NUL.
   client's methods, now throw an error for such a command instead of
   sending it.
 
+o Protocols.IRC refuses requests with CR, LF or NUL.
+
+  The requests in Protocols.IRC.Requests now throw an error when their
+  parameters contain CR, LF or NUL, instead of sending them.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the

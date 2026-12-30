@@ -15,15 +15,25 @@ class Request
    function callback;
    string cmd=0;
 
+   //! Encodes the parameters, and throws an error if they contain
+   //! CR, LF or NUL, which would end the request line early.
+   protected string encode_line(array args)
+   {
+      string s = encode(args);
+      if (has_value(s, "\r") || has_value(s, "\n") || has_value(s, "\0"))
+         error("IRC request parameters contain CR, LF or NUL: %O.\n", s);
+      return s;
+   }
+
    void async(object con,mixed ...args)
    {
-      con->transmit_noreply(cmd,encode(args));
+      con->transmit_noreply(cmd,encode_line(args));
       if (callback) call_out(callback,0,1);
    }
 
    int(1..1) sync(object con,mixed ...args)
    {
-      con->transmit_noreply(cmd,encode(args));
+      con->transmit_noreply(cmd,encode_line(args));
       return 1;
    }
 
