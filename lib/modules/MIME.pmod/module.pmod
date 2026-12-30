@@ -1782,11 +1782,42 @@ class Message {
       encoded_data = 0;
       decoded_data = 0;
       while ((found = search(data, separator, found)) != -1) {
-	if (found) {
-	  if (data[found-1] != '\n') {
-	    found += sizeof(separator);
+        if (found && data[found-1] != '\n') {
+          found += sizeof(separator);
+          continue;
+        }
+
+        // The rest of the delimiter line: "--" for the last one, then
+        // white space and the line end.
+        int end = found + sizeof(separator);
+        string|zero terminator = data[end..end+1];
+        if (terminator == "--") {
+          end += 2;
+        } else {
+          terminator = 0;
+        }
+        while ((end < sizeof(data)) &&
+               ((data[end] == ' ') || (data[end] == '\t'))) {
+          end++;
+        }
+        if ((end < sizeof(data)) && (data[end] == '\n')) {
+          end++;
+        } else if ((end < sizeof(data)) &&
+                   (data[end..end+1] == "\r\n")) {
+          end += 2;
+        } else if (!terminator) {
+          if (!guess) {
+            error("newline missing after multipart boundary\n");
+          }
+          if (end < sizeof(data)) {
+            // A line that only starts with the delimiter, such as
+            // "--boundaryX", is part of the body.
+            found = end;
 	    continue;
 	  }
+        }
+
+        if (found) {
 	  string part;
 
 	  // Strip the terminating LF or CRLF.
@@ -1804,28 +1835,7 @@ class Message {
 	  decoded_data = "";
 	}
 
-	// Skip past the separator and any white space after it.
-	found += sizeof(separator);
-	string|zero terminator = data[found..found+1];
-	if (terminator == "--") {
-	  found += 2;
-	} else {
-	  terminator = 0;
-	}
-	while ((found < sizeof(data)) &&
-	       ((data[found] == ' ') || (data[found] == '\t'))) {
-	  found++;
-	}
-	if ((found < sizeof(data)) && (data[found] == '\n')) {
-	  found++;
-	} else if ((found < sizeof(data)) &&
-		   (data[found..found+1] == "\r\n")) {
-	  found += 2;
-	} else if (!guess && !terminator) {
-	  error("newline missing after multipart boundary\n");
-	}
-
-	start = found;
+        start = found = end;
 	if (terminator) break;
       }
       string epilogue = data[start..];
