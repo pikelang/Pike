@@ -3347,12 +3347,17 @@ dnl Encoding with alpha, which used to be ignored.
 test_any([[
   Image.Image img = Image.Image(20, 10)->test(3);
   Image.Image alpha = Image.Image(20, 10, 255, 255, 255)->box(3, 2, 9, 7, 0, 0, 0);
-  mapping options = ([ "alpha":alpha ]);
-  mapping m = Image.XPM._decode(Image.XPM.encode(img, options));
-  return m->alpha == alpha && sizeof(options) == 1 &&
-    m->image->copy(10, 0, 19, 9) ==
-    Image.XPM.decode(Image.XPM.encode(img))->copy(10, 0, 19, 9);
+  mapping m = Image.XPM._decode(Image.XPM.encode(img,
+    ([ "alpha":alpha, "colortable":Image.Colortable(img) ])));
+  return m->alpha == alpha &&
+    m->image == img->box(3, 2, 9, 7, 0, 0, 0);
 ]], 1)
+dnl The options shouldn't be changed.
+test_any([[
+  mapping options = ([]);
+  Image.XPM.encode(Image.Image(2, 2), options);
+  return sizeof(options);
+]], 0)
 test_eval_error([[ Image.XPM.encode(Image.Image(2, 2), ([ "alpha":Image.Image(3, 2) ])) ]])
 test_encoding(TIFF,,)
 dnl Drawing on an image in several threads while another replaces its
