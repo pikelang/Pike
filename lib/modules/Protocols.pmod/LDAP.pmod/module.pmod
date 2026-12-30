@@ -1529,7 +1529,9 @@ object make_filter (string filter, void|int ldap_version)
 	    FilterError ("Invalid filter type in the expression starting at %O.\n",
 			 EXCERPT (subfilter));
 
-	  int dn_attrs = sscanf (filter, "dn"WS":"WS"%s", filter) == 3;
+          // The "dn" keyword is case insensitive.
+          int dn_attrs = lower_case (filter[..1]) == "dn" &&
+            sscanf (filter[2..], WS":"WS"%s", filter) == 3;
 	  string matching_rule;
 	  if (has_prefix (filter, "=")) {
 	    if (attr == "")
