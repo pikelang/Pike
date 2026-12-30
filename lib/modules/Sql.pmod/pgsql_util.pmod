@@ -2386,7 +2386,7 @@ class proxy {
                 break;
               case 3:
                 PD("ClearTextPassword\n");
-                authresponse(({pass, 0}));
+                authresponse(({string_to_utf8(pass || ""), 0}));
                 break;
               case 4:
                 PD("CryptPassword\n");
@@ -2400,7 +2400,8 @@ class proxy {
 #endif
 #define md5hex(x) String.string2hex(Crypto.MD5.hash(x))
                 authresponse(({"md5",
-                 md5hex(md5hex(pass + user) + cr->read(msglen)), 0}));
+                 md5hex(md5hex(string_to_utf8(pass || "") + user)
+                        + cr->read(msglen)), 0}));
 #ifdef PG_DEBUG
                 msglen = 0;
 #endif
@@ -2461,7 +2462,7 @@ class proxy {
                 PD("AuthenticationSASLContinue\n");
                 string response;
                 if (response
-                 = SASLcontext.client_2(cr->read(msglen), pass))
+                 = SASLcontext.client_2(cr->read(msglen), pass || ""))
                   authresponse(response);
                 else
                   errtype = PROTOCOLERROR;

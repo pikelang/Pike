@@ -92,6 +92,9 @@ o Sql
   - Sql.pgsql refuses NUL characters in the user name, database name
     and options.
 
+  - Sql.pgsql sends the user name and password as UTF-8 instead of
+    converting them with Standards.IDNA.to_ascii().
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic

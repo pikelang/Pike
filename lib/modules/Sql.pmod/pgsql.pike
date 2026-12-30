@@ -189,13 +189,12 @@ protected string _sprintf(int type) {
 protected void create(void|string host, void|string database,
                       void|string user, void|string pass,
                       void|mapping(string:mixed) options) {
-  string spass = pass && pass != "" ? Standards.IDNA.to_ascii(pass) : pass;
+  string spass = pass;
   if(pass) {
     String.secure(pass);
     pass = "CENSORED";
   }
-  connparmcache = ({ host, database,
-   user && user != "" ? Standards.IDNA.to_ascii(user, 1) : user,
+  connparmcache = ({ host, database, user && string_to_utf8(user),
    spass, options || ([])});
   proxy = .pgsql_util.proxy(@connparmcache);
 }
