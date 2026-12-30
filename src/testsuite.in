@@ -8241,6 +8241,16 @@ test_eq([[ array_sscanf(sprintf("%4c",16909060),"%+4c")[0] ]],16909060)
 test_eq([[ array_sscanf(sprintf("%-4c",16909060),"%+-4c")[0] ]],16909060)
 test_eq([[ array_sscanf(sprintf("%4c",-16909060),"%+4c")[0] ]],-16909060)
 test_eq([[ array_sscanf(sprintf("%-4c",-16909060),"%+-4c")[0] ]],-16909060)
+// Field widths larger than the input. The formats are not constant,
+// so that the compiler doesn't check them.
+test_equal([[ array_sscanf("abc", ({ "%c%" + Int.NATIVE_MAX + "c" })[0]) ]],
+           [[ ({ 'a' }) ]])
+test_equal([[ array_sscanf("abc", ({ "%c%*" + Int.NATIVE_MAX + "c%c" })[0]) ]],
+           [[ ({ 'a' }) ]])
+test_equal([[ array_sscanf("abc", ({ "%c%*" + Int.NATIVE_MAX + "H%c" })[0]) ]],
+           [[ ({ 'a' }) ]])
+test_equal([[ array_sscanf("abc", ({ "%c%" + Int.NATIVE_MAX + "[a-z]" })[0]) ]],
+           [[ ({ 'a' }) ]])
 
 test_equal([[array_sscanf("\1000\1001\2000","%[\1000-\1111]%s")]],
 	[[ ({ "\1000\1001", "\2000" }) ]])

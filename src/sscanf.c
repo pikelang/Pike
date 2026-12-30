@@ -801,7 +801,7 @@ INPUT_IS_WIDE(								 \
 	    eye++;							 \
             break;							 \
           }								 \
-	  if(eye+field_length > input_len)				 \
+          if(field_length > input_len - eye)                             \
 	  {								 \
 	    chars_matched[0]=eye;					 \
 	    return matches;						 \
@@ -819,7 +819,7 @@ INPUT_IS_WIDE(								 \
 	  sval.u.integer=0;						 \
 	  if (minus_flag)						 \
 	  {								 \
-	     int pos=0;						 \
+             ptrdiff_t pos=0;                                            \
 	     if (field_length >= 0) {					 \
 	       pos = (eye += field_length);				 \
 	     }								 \
@@ -886,7 +886,7 @@ INPUT_IS_WIDE(								 \
           if(field_length == 0)                                         \
             Pike_error("%%H size field is 0.\n");                       \
           chars_matched[0]=eye;                                         \
-          if(eye+field_length > input_len) {                            \
+          if(field_length > input_len - eye) {                          \
 	    return matches;						\
 	  }								\
 	  INPUT_IS_WIDE (						\
@@ -898,7 +898,7 @@ INPUT_IS_WIDE(								 \
 	    }								\
 	  );								\
           if (minus_flag) {                                             \
-	    int pos=0;							\
+            ptrdiff_t pos=0;                                            \
 	    pos = (eye += field_length);				\
             while(--field_length >= 0) {                                \
 	      len<<=8;							\
@@ -991,7 +991,7 @@ INPUT_IS_WIDE(								 \
 	  if(field_length != 4 && field_length != 8)			 \
 	    Pike_error("Invalid IEEE width %ld in sscanf format string.\n",	 \
 		  PTRDIFF_T_TO_LONG(field_length));			 \
-	  if(eye+field_length > input_len)				 \
+          if(field_length > input_len - eye)                             \
 	  {								 \
 	    chars_matched[0]=eye;					 \
 	    return matches;						 \
@@ -1208,14 +1208,14 @@ INPUT_IS_WIDE(								 \
 									 \
 	match_set:							 \
 	  {								 \
-	    int len = input_len;					 \
+            ptrdiff_t len = input_len;                                   \
 	    if (field_length != -1) {					 \
-	      len = eye + field_length;					 \
-	      if (len > input_len) {					 \
+              if (field_length > input_len - eye) {                      \
 	  	/* Mismatch -- too little data */			 \
 	        chars_matched[0]=eye;					 \
 	        return matches;						 \
 	      }								 \
+              len = eye + field_length;                                  \
 	    }								 \
 	    for(e=eye;eye<len;eye++)					 \
 	    {								 \
