@@ -371,4 +371,13 @@ test_any_equal([[
   return ({ calls, sizeof(MIME.Message(s)->body_parts) });
 ]], ({ 2, 2 }))
 
+dnl The begin line of uuencoded data starts a line. (Through map(),
+dnl so that the compiler doesn't evaluate the calls.)
+test_equal([[map(({ "this will begin soon\n#86)C\n`\nend\n",
+                    "begin 644 a\n#86)C\n`\nend\n",
+                    "x\nbegin 644 a\n#86)C\n`\nend\n",
+                    "so begin x\nbegin 644 a\n#86)C\n`\nend\n" }),
+                 MIME.decode_uue)]],
+           ({ 0, "abc", "abc", "abc" }))
+
 END_MARKER
