@@ -57,6 +57,15 @@ protected class NullArg
 }
 protected NullArg null_arg = NullArg();
 
+// Formats a number like sprintf() does, but with "+" for "-".
+protected class SignMarker(int|float val)
+{
+  protected string _sprintf(int fmt, mapping(string:mixed) params)
+  {
+    return replace(sprintf(sprintf("%%*%c", fmt), params, val), "-", "+");
+  }
+}
+
 //! Handle @[sprintf]-based quoted arguments
 //!
 //! @param query
@@ -88,6 +97,7 @@ array(string|mapping(string|int:mixed))
   // NB: Protect against successive calls of handle_extraargs() with
   //     the same bindings mapping having conflicting entries.
   int a = sizeof(bindings);
+  array(int) negative = ({});
   foreach(extraargs; int j; mixed s) {
     if (stringp(s) || multisetp(s)) {
       string bind_name;
@@ -100,6 +110,7 @@ array(string|mapping(string|int:mixed))
     }
     if (intp(s) || floatp(s)) {
       args[j] = s || zero;
+      if (intp(s) ? s < 0 : !(s > 0.0)) negative += ({ j });
       continue;
     }
     if (objectp (s) && s->is_val_null) {
@@ -109,7 +120,23 @@ array(string|mapping(string|int:mixed))
     error("Wrong type to query argument %d: %O\n", j + 1, s);
   }
 
-  return ({sprintf(query,@args), sizeof(bindings) && bindings});
+  string formatted = sprintf(query, @args);
+  if (sizeof(negative)) {
+    // A negative number right after a "-" in the query would give
+    // "--", which starts a comment. Format the query again with the
+    // minus signs of the numbers changed to "+" to find where they
+    // are, and put a space before those that follow a "-".
+    foreach(negative, int j) args[j] = SignMarker(args[j]);
+    string marked = sprintf(query, @args);
+    if (sizeof(marked) == sizeof(formatted)) {
+      for (int i = sizeof(formatted); --i > 0;) {
+        if ((formatted[i] != marked[i]) && (formatted[i-1] == '-')) {
+          formatted = formatted[..i-1] + " " + formatted[i..];
+        }
+      }
+    }
+  }
+  return ({formatted, sizeof(bindings) && bindings});
 }
 
 //! Build a raw SQL query, given the cooked query and the variable bindings
