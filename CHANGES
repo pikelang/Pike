@@ -207,6 +207,9 @@ o Nettle
   unpad() of empty data, with nothing buffered by crypt(), now
   returns 0 in every padding mode.
 
+  An ECDSA object with only a public key now has a zero private
+  key: raw_sign() throws an error, and jwk(1) returns 0.
+
 o SSL
 
   - Invalid padding in CBC records now always gives a bad_record_mac
