@@ -124,6 +124,9 @@ o Protocols.SMTP
   - The server answers MAIL FROM without "@" with 553 instead of an
     internal error.
 
+  - The server no longer throws errors from the backend when accept()
+    fails; it stops accepting for a second.
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic
