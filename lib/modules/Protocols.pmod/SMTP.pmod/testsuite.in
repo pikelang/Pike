@@ -326,6 +326,44 @@ test_any([[
     (m->headers["x-injected"] ? " and X-Injected" : "");
 ]], [["from a (127.0.0.1 [127.0.0.1])"]])
 
+dnl Commands and messages are read line by line: the end of the DATA
+dnl may come in several reads, commands pipelined after it are
+dnl answered, and the start of a command that hasn't ended yet is
+dnl kept. A command line over maxlinelength, or a message over maxsize,
+dnl is discarded as it arrives and refused, and the connection goes on.
+test_any([[
+  object s = SMTPD(0);
+  s->send("HELO a\r\nMAIL FROM:<a@example.net>\r\nRCPT TO:<b@example.com>\r\n"
+          "DATA\r\nSubject: s\r\n\r\nbody\r\n");
+  s->wait(4);
+  s->send(".");
+  s->run(0.1);
+  s->send("\r\n");
+  s->wait(1);
+  s->send("MAIL FROM:<a@example.net>\r\nRCPT TO:<b@example.com>\r\n"
+          "DATA\r\nx\r\n.\r\nNOOP\r\nNO");
+  s->wait(5);
+  s->send("OP\r\n");
+  s->wait(1);
+  return s->codes() * "," + " " + s->messages[*][3] * "|";
+]], [["220,250,250,250,354,250,250,250,354,250,250,250 Subject: s\r\n\r\nbody|x"]])
+test_any([[
+  object s = SMTPD(0, ([ "maxlinelength": 100, "maxsize": 1000 ]));
+  s->send("HELO " + "a" * 200 + "\r\nNOOP\r\n");
+  s->wait(2);
+  s->send("NOOP " + "a" * 100000);
+  s->wait(1);
+  int held = s->conn->buffered();
+  s->send("\r\nNOOP\r\n");
+  s->wait(1);
+  s->send("HELO a\r\nMAIL FROM:<a@example.net>\r\nRCPT TO:<b@example.com>\r\n"
+          "DATA\r\n" + ("x" * 99 + "\r\n") * 20 + "y" * 100000 + "\r\n.\r\n"
+          "NOOP\r\n");
+  s->wait(6);
+  return sprintf("%s %d %d", s->codes() * ",", held < 200,
+                 sizeof(s->messages));
+]], [["220,500,250,500,250,250,250,250,354,552,250 1 0"]])
+
 dnl Remove the helper constants.
 test_do([[
   add_constant("SMTPD");
