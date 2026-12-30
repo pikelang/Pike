@@ -221,6 +221,12 @@ o Sql
     sign, as in "100-%d", now gets a space before it, so that the two
     signs no longer start a comment.
 
+  - Sql.mysql()->quote() now doubles single quotes instead of
+    escaping them with a backslash when the server reports the
+    NO_BACKSLASH_ESCAPES SQL mode, and quotes with the client
+    library's mysql_real_escape_string() when the connection charset
+    is something else than latin1 or unicode, such as gbk or sjis.
+
 o Mysql
 
   The SSL options ssl_key, ssl_cert, ssl_ca, ssl_capath and

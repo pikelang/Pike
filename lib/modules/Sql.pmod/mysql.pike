@@ -403,8 +403,17 @@ void reset()
 //!
 //! @param s
 //!   String to quote.
+//!
+//! @note
+//!   The quoting follows the @expr{NO_BACKSLASH_ESCAPES@} SQL mode of
+//!   the connection, as reported by the server, and the connection
+//!   charset when it isn't @expr{latin1@} or @expr{unicode@}.
 string quote(string s)
 {
+  if (::_no_backslash_escapes())
+    return replace(s, "\'", "\'\'");
+  if (!send_charset && (String.width(s) == 8))
+    return ::_real_escape_string(s);
   return replace(s,
 		 ({ "\\", "\"", "\0", "\'", "\n", "\r" }),
 		 ({ "\\\\", "\\\"", "\\0", "\\\'", "\\n", "\\r" }));

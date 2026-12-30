@@ -2001,6 +2001,57 @@ static void f__can_send_as_latin1 (INT32 args)
   push_int (res);
 }
 
+static void f__no_backslash_escapes (INT32 args)
+/* Helper function for quote(): Returns 1 if the server has reported
+ * that the NO_BACKSLASH_ESCAPES SQL mode is in effect. */
+{
+  int res = 0;
+  /* SERVER_STATUS_NO_BACKSLASH_ESCAPES (512) is an enum value in
+   * newer mysql_com.h files, and a macro in others. */
+  if (PIKE_MYSQL->mysql)
+    res = !!(PIKE_MYSQL->mysql->server_status & 512);
+  pop_n_elems (args);
+  push_int (res);
+}
+
+static void f__real_escape_string (INT32 args)
+/* Helper function for quote(): Escapes the string with
+ * mysql_real_escape_string(), which knows the character set of the
+ * connection. */
+{
+  MYSQL *mysql = PIKE_MYSQL->mysql;
+  struct pike_string *str;
+  char *buf;
+  const char *from;
+  unsigned long len;
+  unsigned long res;
+
+  if (args != 1)
+    SIMPLE_WRONG_NUM_ARGS_ERROR ("_real_escape_string", 1);
+  if ((TYPEOF(Pike_sp[-1]) != T_STRING) || Pike_sp[-1].u.string->size_shift)
+    SIMPLE_ARG_TYPE_ERROR ("_real_escape_string", 1, "string(8bit)");
+  str = Pike_sp[-1].u.string;
+  from = str->str;
+  len = (unsigned long)str->len;
+  if (!mysql)
+    Pike_error ("Not connected.\n");
+  if ((size_t)str->len > (((size_t)-1) - 1)/2)
+    Pike_error ("String too long.\n");
+
+  buf = xalloc (str->len * 2 + 1);
+  MYSQL_ALLOW();
+  res = mysql_real_escape_string (mysql, buf, from, len);
+  MYSQL_DISALLOW();
+
+  if (res == (unsigned long)-1) {
+    free (buf);
+    Pike_error ("Failed to quote the string.\n");
+  }
+  pop_stack();
+  push_string (make_shared_binary_string (buf, res));
+  free (buf);
+}
+
 /*! @endclass
  */
 
@@ -2142,6 +2193,10 @@ PIKE_MODULE_INIT
   ADD_FUNCTION ("get_charset", f_get_charset, tFunc(tVoid,tStr), ID_PUBLIC);
   ADD_FUNCTION ("_can_send_as_latin1", f__can_send_as_latin1,
 		tFunc(tStr,tInt01), ID_PROTECTED);
+  ADD_FUNCTION ("_no_backslash_escapes", f__no_backslash_escapes,
+                tFunc(tVoid,tInt01), ID_PROTECTED);
+  ADD_FUNCTION ("_real_escape_string", f__real_escape_string,
+                tFunc(tStr8,tStr8), ID_PROTECTED);
 
   add_integer_constant( "CLIENT_COMPRESS", CLIENT_COMPRESS, 0);
   add_integer_constant( "CLIENT_FOUND_ROWS", CLIENT_FOUND_ROWS, 0);
