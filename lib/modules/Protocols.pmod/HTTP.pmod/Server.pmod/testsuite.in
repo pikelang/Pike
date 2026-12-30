@@ -78,6 +78,108 @@ test_eq( R->raw, req )
 test_do( add_constant("req") )
 clear_request_test()
 
+// Request and response framing. http_case() sends the strings in data
+// on a new connection to a Request, with a pause between them, and
+// returns the responses as "status:body" and then the requests the
+// application was given as "method path:body", each list joined by
+// "|". A request that can't be framed safely gets an error response
+// and the connection is closed, so nothing after it is served as
+// another request.
+test_do([[
+  string http_case(array(string) data, void|program request_program)
+  {
+    class FakePort {
+      program request_program;
+    };
+    object port = FakePort();
+    port->request_program = request_program || Protocols.HTTP.Server.Request;
+    array(string) seen = ({});
+    string received = "";
+
+    void got_request(object r)
+    {
+      seen += ({ r->request_type + " " + r->not_query + ":" +
+                 (r->body_raw || "") });
+      mapping m = ([ "data": r->not_query + ":" + (r->body_raw || ""),
+                     "type": "text/plain" ]);
+      r->response_and_finish(m);
+    };
+
+    void run_backend(float t)
+    {
+      System.Timer timer = System.Timer();
+      while (timer->peek() < t)
+        Pike.DefaultBackend(0.02);
+    };
+
+    Stdio.File client = Stdio.File();
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(lambda(mixed id, string s) { received += s; },
+                            0, 0);
+    port->request_program()->attach_fd(server, port, got_request);
+    foreach (data; int i; string s) {
+      if (i) run_backend(0.2);
+      client->write(s);
+    }
+    run_backend(0.3);
+    client->set_blocking();
+    client->close();
+    run_backend(0.05);
+
+    array(string) responses = ({});
+    array v;
+    while ((v = _Roxen.HeaderParser()->feed(received))) {
+      int status = (int)((v[1] / " ") + ({ 0, 0 }))[1];
+      int len = (int)v[2]["content-length"];
+      // Responses that have no body, whatever their headers say.
+      if (status == 204 || status == 304) len = 0;
+      if (sizeof(v[0]) < len) break;
+      responses += ({ status + ":" + v[0][..len-1] });
+      received = v[0][len..];
+    }
+    if (received != "") responses += ({ "trailing " + received });
+    return responses * "|" + " served " + seen * "|";
+  };
+  add_constant("http_case", http_case);
+]])
+
+define(test_framing,[[
+  test_eq(http_case($1), [[$2]])
+]])
+
+test_do( add_constant("GET", lambda(string path) {
+  return "GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n";
+}) )
+
+test_framing(({ "GET /a HTTP/1.1\r\nHost: x\r\nX: y\r\n\r\n" }),
+             "200:/a: served GET /a:")
+test_framing(({ "GET /a HTTP/1.1\nHost: x\nX: y\n\n" }),
+             "200:/a: served GET /a:")
+test_framing(({ "GET /a HTTP/1.1\r\nHost: x\nX: y\r\n\r\n" }),
+             "200:/a: served GET /a:")
+
+// Header lines that other parsers may frame differently: a bare CR,
+// folded lines, headers not ended by CR LF CR LF, a NUL.
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nX: a\rTransfer-Encoding: chunked\r\n"
+                "Content-Length: 12\r\n\r\n1\r\na\r\n0\r\n\r\n" }),
+             "400: served ")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\n Content-Length: " +
+                sizeof(GET("/next")) + "\r\n\r\n", GET("/next") }),
+             "400: served ")
+test_framing(({ "GET /a HTTP/1.1\r\nHost: x\r\nX: y\r\n\tz\r\n\r\n" }),
+             "400: served ")
+test_framing(({ "GET /a HTTP/1.1\r\nHost: x\r\nX: y\n\n", GET("/next") }),
+             "400: served ")
+test_framing(({ "GET /a HTTP/1.1\r\nHost: x\r\nX: y\r\n\n", GET("/next") }),
+             "400: served ")
+test_framing(({ "GET /a HTTP/1.1\r\nHost: x\r\nX: y\n\r\n", GET("/next") }),
+             "400: served ")
+test_framing(({ "GET /a HTTP/1.1\r\nHost: x\r\nX: a\0b\r\n\r\n" }),
+             "400: served ")
+
+test_do( add_constant("GET") )
+test_do( add_constant("http_case") )
+
 cond([[ all_constants()->thread_create && Stdio["__HAVE_CONCURRENT_CLOSE__"] ]], [[
   test_any([[
     class R {
