@@ -54,13 +54,18 @@ class ClientHelper
   //! Parses email addresses as the @[Protocols.SMTP] client classes do.
   //! Useful if emails should only be sent matching certain conditions etc..
   //!
+  //! A quoted local part stays quoted, as in
+  //! @expr{"\"a@@b\"@@example.com"@}.
+  //!
   //! @throws
-  //!   Throws an error for an address with two words separated only
-  //!   by a comment or space, such as
+  //!   Throws an error for an address with a NUL, or with two words
+  //!   separated only by a comment or space, such as
   //!   @expr{"user@@example.com(x)example.net"@}, since it is not
   //!   clear which address is meant.
   protected string parse_addr(string addr)
   {
+    if (has_value(addr, "\0"))
+      error("SMTP: Invalid character in address %O.\n", addr);
     array(array(string|int)) tokens = MIME.tokenize_labled(addr);
 
     int i;
@@ -75,7 +80,20 @@ class ClientHelper
     for (i = 1; i < sizeof(tokens); i++)
       if (tokens[i][0] == "word" && tokens[i - 1][0] == "word")
         error("SMTP: Ambiguous address %O.\n", addr);
+    foreach (tokens; i; array(string|int) t)
+      if (t[0] == "word" && needs_quotes(t[1]))
+        tokens[i] = ({ "word", "\"" + replace(t[1], ({ "\\", "\"" }),
+                                              ({ "\\\\", "\\\"" })) + "\"" });
     return replace(tokens[*][1], '@', "@")*"";
+  }
+
+  // True if s is not a dot-atom (RFC 5322 3.2.3), so that it must be a
+  // quoted string in an address.
+  private int(0..1) needs_quotes(string s)
+  {
+    return !sizeof(s) || has_prefix(s, ".") || has_suffix(s, ".") ||
+      has_value(s, "..") ||
+      array_sscanf(s, "%*[^]\0- \x7f\"(),:;<>@[\\]%n")[0] != sizeof(s);
   }
 
   // SMTP has no way to send CR, LF or other control characters in a

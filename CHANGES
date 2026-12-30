@@ -2163,6 +2163,9 @@ o Protocols.SMTP
   - ClientHelper()->parse_addr() throws an error for an address with
     two words separated only by a comment or space, which it joined.
 
+  - ClientHelper()->parse_addr() keeps quoted local parts quoted, and
+    throws an error for an address with a NUL.
+
 o Protocols.WebSocket
 
   When the TLS handshake of a wss:// connection fails, eg because the

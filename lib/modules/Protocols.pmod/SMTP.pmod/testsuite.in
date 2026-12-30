@@ -118,6 +118,15 @@ test_eq([[SMTP_PARSE("\"Joe, User\" <joe@example.com>")]], [["joe@example.com"]]
 test_eq([[SMTP_PARSE("joe @ example.com")]], [["joe@example.com"]])
 test_eq([[SMTP_PARSE("joe@[127.0.0.1]")]], [["joe@[127.0.0.1]"]])
 
+dnl parse_addr() keeps a quoted local part quoted ("a@good"@evil was
+dnl a@good@evil), and refuses a NUL (the address was cut there).
+test_eq([[SMTP_PARSE("\"a@good.example\"@evil.example")]],
+        [["\"a@good.example\"@evil.example"]])
+test_eq([[SMTP_PARSE("\"a b\\\"c\"@example.com")]],
+        [["\"a b\\\"c\"@example.com"]])
+test_eq([[SMTP_PARSE("\"joe\"@example.com")]], [["joe@example.com"]])
+test_eval_error([[SMTP_PARSE("a@evil.example\0@good.example")]])
+
 dnl Remove the helper constants.
 test_do([[
   add_constant("SMTP_CLIENT");
