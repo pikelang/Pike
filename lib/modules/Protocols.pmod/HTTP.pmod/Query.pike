@@ -773,6 +773,48 @@ void async_fetch_close()
 }
 
 /****** utilities **************************************************/
+
+protected int(0..1) is_control(int c)
+{
+  return c < 32 || c == 127;
+}
+
+// The request line, with the characters in the request target that
+// would end it, or the line, early percent-encoded. A method with such
+// characters is refused.
+protected string request_line(string query)
+{
+  array(string) parts = query / " ";
+  string method = parts[0], version = "";
+  if (sizeof(parts) > 2 && has_prefix(parts[-1], "HTTP/") &&
+      !sizeof(filter((array(int))parts[-1], is_control))) {
+    version = " " + parts[-1];
+    parts = parts[..<1];
+  }
+  if (method == "" || sizeof(filter((array(int))method, is_control)))
+    error("Invalid request method %O.\n", method);
+  if (sizeof(parts) == 1)
+    return query;
+  String.Buffer target = String.Buffer();
+  foreach ((array(int))(parts[1..] * " "), int c)
+    if (c == ' ' || is_control(c))
+      target->sprintf("%%%02X", c);
+    else
+      target->putchar(c);
+  return method + " " + (string)target + version;
+}
+
+// CR, LF or NUL would end a header, or the request head, early.
+protected void check_header(string name, string value)
+{
+  foreach (({ "\r", "\n", "\0" }), string c)
+    if (has_value(name, c) || has_value(value, c))
+      error("Invalid character in the request header %O.\n", name);
+  if (name == "" || has_value(name, ":") || has_value(name, " ") ||
+      has_value(name, "\t"))
+    error("Invalid request header name %O.\n", name);
+}
+
 string headers_encode(mapping(string:array(string)|string|int) h)
 {
     constant rfc_headers = ({ "accept-charset", "accept-encoding", "accept-language",
@@ -789,18 +831,24 @@ string headers_encode(mapping(string:array(string)|string|int) h)
    {
      if( replace_headers[name] )
        name = replace_headers[name];
-     if(stringp(value))
+     if(stringp(value)) {
+       check_header(name, value);
        buf->add( String.capitalize(name), ": ",
 		 value, "\r\n" );
+     }
      else if(!value)
        continue;
-     else if (intp(value))
+     else if (intp(value)) {
+       check_header(name, "");
        buf->add( String.capitalize(name), ": ",
 		 (string)value, "\r\n" );
+     }
      else if (arrayp(value)) {
-       foreach(value, string value)
+       foreach(value, string value) {
+         check_header(name, value);
 	 buf->add( String.capitalize(name), ": ",
 		   value, "\r\n" );
+       }
      } else {
        error("Protocols.HTTP.Query()->headers_encode(): Bad header: %O:%O.\n",
 	     name, value);
@@ -940,6 +988,7 @@ this_program set_callbacks(function(this_program,__unknown__...:mixed)|zero _ok,
 this_program thread_request(string server, int port, string query,
 			    void|mapping|string headers, void|string data)
 {
+   query = request_line(query);
    this::real_host = (mappingp(headers) && (headers->Host || headers->host)) ||
      server;
 
@@ -1011,6 +1060,7 @@ this_program sync_request(string server, int port, string query,
   mapping|string|zero orig_headers = http_headers;
   string|zero orig_data = data;
 
+  query = request_line(query);
   this::real_host = mappingp(http_headers) &&
     (http_headers->Host || http_headers->host) || server;
   // start open the connection
@@ -1130,6 +1180,7 @@ this_program sync_request(string server, int port, string query,
 this_program async_request(string server,int port,string query,
 			   void|mapping|string headers,void|string data)
 {
+   query = request_line(query);
    SET_MAXTIME_CALL_OUT();
    DBG("async_request %s:%d %q\n", server, port, query);
 

@@ -879,6 +879,53 @@ test_any_equal([[
 ]], ({ "http://intranet.example/p?t=1", 0, "http://intranet.example/q" }))
 ]])
 
+dnl Request headers and methods with CR, LF or NUL are refused, and
+dnl spaces and control characters in the target are percent-encoded.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      s->read_request(f);
+      f->write("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    });
+  array res = ({});
+  foreach (({
+    lambda() {
+      return Protocols.HTTP.get_url(srv->url("/"), 0,
+        ([ "X-Test": "a\r\nX-Injected: 1" ]));
+    },
+    lambda() {
+      return Protocols.HTTP.get_url(srv->url("/"), 0,
+        ([ "X-Test\r\nX-Injected": "1" ]));
+    },
+    lambda() {
+      return Protocols.HTTP.get_url(srv->url("/"), 0,
+        ([ "X-Test": ({ "a", "b\0" }) ]));
+    },
+    lambda() {
+      return Protocols.HTTP.do_method("GET\r\nX-Injected: 1\r\nFoo:",
+                                      srv->url("/"));
+    },
+    lambda() {
+      return Protocols.HTTP.Session()->do_method_url("GET", srv->url("/"),
+        0, 0, ([ "X-Test": "a\r\nX-Injected: 1" ]));
+    },
+    lambda() {
+      object q = Protocols.HTTP.Query();
+      Protocols.HTTP.do_async_method("GET", srv->url("/"), 0,
+        ([ "X-Test": "a\nX-Injected: 1" ]), q);
+      return q;
+    } }), function f) {
+    mixed err = catch { f(); };
+    res += ({ err && has_prefix(err[0], "Invalid ") });
+  }
+  object q = Protocols.HTTP.get_url(srv->url("/a b?x HTTP/1.1\tX-Injected: 1"));
+  srv->stop();
+  return res + ({ q->data(), sizeof(srv->requests),
+                  (srv->requests[0] / "\r\n")[0] });
+]], ({ 1, 1, 1, 1, 1, 1, "ok", 1,
+       "GET /a%20b?x%20HTTP/1.1%09X-Injected:%201 HTTP/1.0" }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER
