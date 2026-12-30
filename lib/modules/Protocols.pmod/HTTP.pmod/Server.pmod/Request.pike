@@ -509,14 +509,22 @@ private void read_cb_chunked( mixed dummy, string data )
             hv = String.trim_whites(hv);
 
             // RFC 7230 4.1.2: Ignore framing, routing, modifiers,
-            // authentication and response control headers.
+            // authentication, response control and payload processing
+            // headers. Also the connection options.
             if( (< "transfer-encoding", "content-length",
                    "host", "cache-control", "expect",
                    "max-forwards", "pragma", "range", "te",
+                   "if-match", "if-none-match", "if-modified-since",
+                   "if-unmodified-since", "if-range",
                    "age", "expires", "date", "location",
                    "retry-after", "vary", "warning",
-                   "authentication", "proxy-authenticate",
-                   "proxy-authorization", "www-authenticate" >)[ hk ] )
+                   "authorization", "proxy-authenticate",
+                   "proxy-authorization", "www-authenticate",
+                   "cookie", "cookie2", "set-cookie",
+                   "content-encoding", "content-type",
+                   "content-range", "trailer",
+                   "connection", "keep-alive", "proxy-connection",
+                   "upgrade" >)[ hk ] )
               continue;
 
 	    if( request_headers[hk] )
