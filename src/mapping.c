@@ -2617,6 +2617,12 @@ PMOD_EXPORT void f_aggregate_mapping(INT32 args)
   push_mapping(m);
 }
 
+static void release_mapping_data_valrefs(struct mapping_data *md)
+{
+  md->valrefs--;
+  free_mapping_data(md);
+}
+
 PMOD_EXPORT struct mapping *copy_mapping_recursively(struct mapping *m,
 						     struct mapping *p)
 {
@@ -2625,6 +2631,7 @@ PMOD_EXPORT struct mapping *copy_mapping_recursively(struct mapping *m,
   INT32 e;
   struct keypair *k;
   struct mapping_data  *md;
+  ONERROR err, err2;
 
 #ifdef PIKE_DEBUG
   if(m->data->refs <=0)
@@ -2658,9 +2665,13 @@ PMOD_EXPORT struct mapping *copy_mapping_recursively(struct mapping *m,
 
   check_stack(2);
 
+  /* Copying the values may fail (eg when the C stack runs out). */
+  SET_ONERROR(err, do_free_mapping, ret);
+
   md=m->data;
   md->valrefs++;
   add_ref(md);
+  SET_ONERROR(err2, release_mapping_data_valrefs, md);
   NEW_MAPPING_LOOP(md)
   {
     /* Place holders.
@@ -2677,8 +2688,8 @@ PMOD_EXPORT struct mapping *copy_mapping_recursively(struct mapping *m,
     low_mapping_insert(ret, Pike_sp-2, Pike_sp-1, 2);
     pop_n_elems(2);
   }
-  md->valrefs--;
-  free_mapping_data(md);
+  CALL_AND_UNSET_ONERROR(err2);
+  UNSET_ONERROR(err);
 
   return ret;
 }

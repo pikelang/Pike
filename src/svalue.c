@@ -2092,6 +2092,10 @@ PMOD_EXPORT void copy_svalues_recursively_no_free(struct svalue *to,
 {
   ONERROR err;
   int allocated_here = 0;
+
+  /* Arrays, mappings and multisets are copied recursively. */
+  check_c_stack(1024);
+
   while(num--)
   {
     struct svalue *tmp;

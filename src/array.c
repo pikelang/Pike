@@ -2695,6 +2695,7 @@ PMOD_EXPORT struct array *copy_array_recursively(struct array *a,
 {
   struct array *ret;
   struct svalue aa, bb;
+  ONERROR err;
 
 #ifdef PIKE_DEBUG
   if(d_flag > 1)  array_check_type_field(a);
@@ -2706,7 +2707,10 @@ PMOD_EXPORT struct array *copy_array_recursively(struct array *a,
     return ret;
   }
 
-  ret=allocate_array_no_init(a->size,0);
+  /* Initialized, so that it can be freed if copying the items fails
+   * (eg when the C stack runs out). */
+  ret=allocate_array(a->size);
+  SET_ONERROR(err, do_free_array, ret);
 
   if (m) {
     SET_SVAL(aa, T_ARRAY, 0, array, a);
@@ -2715,10 +2719,12 @@ PMOD_EXPORT struct array *copy_array_recursively(struct array *a,
   }
 
   ret->flags = a->flags & ~ARRAY_LVALUE;
+  ret->type_field = a->type_field | BIT_INT;
 
   copy_svalues_recursively_no_free(ITEM(ret),ITEM(a),a->size,m);
 
   ret->type_field=a->type_field;
+  UNSET_ONERROR(err);
   return ret;
 }
 
