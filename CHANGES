@@ -2311,6 +2311,11 @@ o Protocols.Bittorrent
   Bencoding.decode() now throws an error for lists and dictionaries
   nested more than 100 levels deep.
 
+o Protocols.HTTP.Authentication
+
+  DigestServer() refuses responses without the opaque value when it
+  was created with a key.
+
 o Protocols.HTTP.Query
 
   Fixed timeout calculation for asynchronous requests.

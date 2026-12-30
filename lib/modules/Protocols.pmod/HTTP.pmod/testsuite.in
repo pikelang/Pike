@@ -352,6 +352,49 @@ test_any_equal([[
        ]))
 
 
+dnl DigestServer, with the result of auth() once the backend has run.
+test_do([[
+  add_constant("DS", class {
+    inherit Protocols.HTTP.Authentication.DigestMD5Server;
+    Concurrent.Future get_password(string user) {
+      return Concurrent.resolve(user == "alice" ? "pw" : 0);
+    }
+
+    // The Authorization header for a challenge, which defaults to a
+    // new one.
+    string response(string password, mapping|void ch) {
+      ch = ch || A.split_header(challenge()[sizeof("Digest ")..]);
+      return A.DigestMD5Client(ch, "alice", password)->auth("GET", "/x");
+    }
+
+    array result(string hdr) {
+      array res = ({ "pending" });
+      auth(hdr, "GET", "/x")->then(
+        lambda(mixed v) { res = ({ "success", v }); },
+        lambda(mixed e) { res = ({ "failure", e }); });
+      for (int i = 0; i < 10 && res[0] == "pending"; i++)
+        Pike.DefaultBackend(0.01);
+      return res;
+    }
+  });
+]])
+test_equal(DS("realm", "key")->result(DS("realm", "key")->response("pw")),
+           ({ "success", "alice" }))
+test_equal(DS("realm", "key")->result(DS("realm", "key")->response("x")),
+           ({ "failure", "Wrong password" }))
+test_equal(DS("realm")->result(DS("realm")->response("pw")),
+           ({ "success", "alice" }))
+dnl With a key, the nonce must come with the opaque value made for it.
+test_equal(DS("realm", "key")->result(DS("realm", "other")->response("pw")),
+           ({ "failure", "Wrong nonce used." }))
+test_equal(DS("realm", "key")->result(
+             DS("realm", "key")->response("pw", ([ "realm": "realm",
+                                                   "nonce": "n",
+                                                   "qop": "auth" ]))),
+           ({ "failure", "Wrong nonce used." }))
+test_do(add_constant("DS"))
+
+
 test_do(add_constant("A"))
 
 test_any_equal([[
