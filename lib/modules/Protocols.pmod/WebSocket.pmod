@@ -817,17 +817,25 @@ class Connection {
         }
     }
 
-    //! Write callback in non-buffer mode
+    // The data of the latest ping that came while output was pending.
+    protected string(8bit)|zero pending_pong;
+
+    //! Write callback
     protected void websocket_write() {
-        if (buffer_mode) return;
-        if (sizeof(out)) {
+        if (!buffer_mode && sizeof(out)) {
             int n = out->output_to(stream);
             if (n < 0) {
                 int e = errno();
                 if (e) {
                     websocket_closed();
+                    return;
                 }
             }
+        }
+        if (!sizeof(out) && pending_pong && state == OPEN) {
+            string(8bit) data = pending_pong;
+            pending_pong = 0;
+            send(Frame(FRAME_PONG, data));
         }
     }
 
@@ -872,7 +880,18 @@ class Connection {
 
             switch (opcode) {
             case FRAME_PING:
-                send(Frame(FRAME_PONG, frame->data));
+                // Control frames have at most 125 bytes, in one frame.
+                if (sizeof(frame->data) > 125 || !frame->fin) {
+                    WS_WERR(1, "Received invalid ping.\n");
+                    fail();
+                    return;
+                }
+                // While earlier output is pending, keep only the latest
+                // ping to answer once it has been written.
+                if (sizeof(out))
+                    pending_pong = frame->data;
+                else
+                    send(Frame(FRAME_PONG, frame->data));
                 continue;
             case FRAME_CLOSE:
                 if (!is_valid_close(frame->reason)) {

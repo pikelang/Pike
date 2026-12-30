@@ -993,6 +993,26 @@ test_any_equal([[
        "message 1 \"plain\"" }))
 ]])
 
+dnl Pings from a client that reads nothing, and an oversized ping.
+test_any_equal([[
+  object w = WST();
+  array res = ({});
+  Stdio.File f = w->open();
+  string ping = w->frame(9, "p" * 125);
+  w->write(f, ping * 65536);
+  w->run(lambda() { return 0; }, 0.5);
+  res += ({ w->conn->bufferdAmount < 1000 });
+  string got = w->read(f, 2);
+  res += ({ has_suffix(got, "\x8a\x7d" + "p" * 125) });
+  f->close();
+  f = w->open();
+  w->write(f, w->frame(9, "p" * 126));
+  res += ({ w->read(f, 2) });
+  f->close();
+  w->close();
+  return res;
+]], ({ 1, 1, "\x88\x02\x03\xea" }))
+
 test_do(add_constant("WST"))
 
 test_any_equal([[
