@@ -610,6 +610,13 @@ o Protocols.IRC refuses requests with CR, LF or NUL.
   The requests in Protocols.IRC.Requests now throw an error when their
   parameters contain CR, LF or NUL, instead of sending them.
 
+o Protocols.LPD refuses queue and job names with LF, CR or NUL.
+
+  Protocols.LPD.client()->set_job_name(), start_queue(), send_job(),
+  delete_job() and status() now throw an error for such names.
+  send_job() no longer writes the control file to stderr, unless
+  LPD_DEBUG is defined.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the
