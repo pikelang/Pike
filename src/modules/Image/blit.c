@@ -186,10 +186,13 @@ void img_crop(struct image *dest,
    rgb_group *new;
    INT32 xp,yp,xs,ys,tmp;
 
-   if (dest->img) { free(dest->img); dest->img=NULL; }
-
    if (x1>x2) tmp=x1, x1=x2, x2=tmp;
    if (y1>y2) tmp=y1, y1=y2, y2=tmp;
+
+   if (image_size_check((INT_TYPE)x2-x1+1, (INT_TYPE)y2-y1+1))
+      Pike_error("Image too large (>2Gpixels).\n");
+
+   if (dest->img) { free(dest->img); dest->img=NULL; }
 
    new=xalloc( (x2-x1+1)*(y2-y1+1)*sizeof(rgb_group)+RGB_VEC_PAD );
 
@@ -209,12 +212,12 @@ void img_crop(struct image *dest,
    dest->xsize=x2-x1+1;
    dest->ysize=y2-y1+1;
 
-   xp=MAXIMUM(0,-x1);
-   yp=MAXIMUM(0,-y1);
-   xs=MAXIMUM(0,x1);
-   ys=MAXIMUM(0,y1);
-
    if( ! (( x2 < 0) || (y2 < 0) || (x1>=img->xsize) || (y1>=img->ysize))) {
+
+     xp=MAXIMUM(0,-x1);
+     yp=MAXIMUM(0,-y1);
+     xs=MAXIMUM(0,x1);
+     ys=MAXIMUM(0,y1);
 
      if (x1<0) x1=0;
      if (y1<0) y1=0;

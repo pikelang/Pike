@@ -585,7 +585,7 @@ IMAGE_THREADS_DISALLOW();
  *!   @[copy], @[clone], @[Image.Image]
  */
 
-static int image_size_check(INT_TYPE xsize,INT_TYPE ysize)
+int image_size_check(INT_TYPE xsize,INT_TYPE ysize)
 {
    INT_TYPE a,b,c,d;
 
@@ -1233,12 +1233,12 @@ void image_copy(INT32 args)
    getrgb(THIS,4,args,args,"copy");
 
    o=clone_object(image_program,0);
+   push_object(o);
    img=(struct image*)(o->storage);
 
    img_crop(img,THIS, x1,y1,x2,y2);
 
-   pop_n_elems(args);
-   push_object(o);
+   stack_pop_n_elems_keep_top(args);
 }
 
 /*! @decl object change_color(int tor,int tog,int tob)

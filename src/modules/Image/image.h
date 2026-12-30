@@ -293,6 +293,7 @@ void image_make_ascii(INT32 args);
 
 /* image.c */
 
+int image_size_check(INT_TYPE xsize,INT_TYPE ysize);
 void img_find_autocrop(struct image *this,
 		       INT32 *px1,INT32 *py1,INT32 *px2,INT32 *py2,
 		       int border,

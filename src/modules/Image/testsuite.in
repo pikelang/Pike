@@ -3738,4 +3738,11 @@ test_eq([[
                    "\0" * 600002)->xsize()
 ]], 1)
 
+dnl copy() with an area of more than 2^32 pixels.
+test_eval_error(Image.Image(10,10)->copy(0,0,65536,65535))
+test_eval_error(Image.Image(10,10)->copy(0,0,65535,65535))
+test_eval_error(Image.Image(10,10)->copy(-0x7fffffff,0,0x7fffffff,0))
+test_equal(Image.Image(10,10,1,2,3)->copy(-5,-5,14,14,4,5,6)->getpixel(19,19),
+           ({ 4, 5, 6 }))
+
 END_MARKER
