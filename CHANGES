@@ -192,6 +192,13 @@ o Mysql
   be used, and with ssl_ca or ssl_capath the server certificate is
   checked.
 
+o Postgres
+
+  Postgres.postgres() and select_db() now refuse database names with
+  "=" in them, and ones that start with "postgresql://" or
+  "postgres://", which libpq would take as connection strings that
+  can set the host and other connection parameters.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------

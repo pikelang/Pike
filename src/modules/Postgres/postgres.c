@@ -81,6 +81,20 @@ static void set_error (char * newerror)
 	return;
 }
 
+/* libpq takes a database name with "=" in it, or one that starts
+ * with a connection URI prefix, as a connection string of its own,
+ * which can set any other connection parameter. */
+static void check_dbname(const char *fun, INT32 args, int arg,
+                         const char *db)
+{
+  if (db && (strchr(db, '=') ||
+             !strncmp(db, "postgresql://", 13) ||
+             !strncmp(db, "postgres://", 11)))
+    SIMPLE_ARG_ERROR(fun, arg,
+                     "Database names with \"=\" or a URI prefix "
+                     "are not supported.");
+}
+
 static void pgres_create (struct object * UNUSED(o)) {
 	pgdebug ("pgres_create().\n");
 	THIS->dblink=NULL;
@@ -269,6 +283,8 @@ static void f_create (INT32 args)
 		     &port_no,
 		     &options);
 
+        check_dbname("create", args, 2, db);
+
 	if (port_no > 0) {
 	  if (port_no < 65536) {
 	    sprintf(port = port_buffer, "%d", port_no);
@@ -335,6 +351,7 @@ static void f_select_db (INT32 args)
 	PQ_FETCH();
 
 	get_all_args("select_db",args,"%s", &db);
+        check_dbname("select_db", args, 1, db);
 	
 	if (!THIS->dblink)
 	  Pike_error ("Driver error. How can you possibly not be linked to a "
