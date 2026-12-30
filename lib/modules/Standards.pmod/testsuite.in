@@ -1382,6 +1382,30 @@ test_any_equal([[
   return res;
 ]], ({ 1, -1 }) + ({ 0, "refused" }) * 4)
 
+dnl A CA with many name constraint subtrees, and a leaf with many
+dnl names, take time linear in their number.
+test_any_equal([[
+  int n = 40000;
+  array(array) many = ({ ({ 2, "a.example" }) }) * n;
+  array res = ({});
+  string ca = x509_test_cert(([ "commonName" : "CA" ]), 0, ({
+    x509_test_nc(many, ({}))
+  }), 1);
+  string leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({
+    x509_test_san(({ ({ 2, "a.example" }) })) }));
+  int code;
+  float t = gauge { code = x509_test_verify(({ leaf, ca })); };
+  res += ({ code, t < 2.0 });
+  ca = x509_test_cert(([ "commonName" : "CA" ]), 0, ({
+    x509_test_nc(({ ({ 2, "a.example" }) }), ({}))
+  }), 1);
+  leaf = x509_test_cert(([ "commonName" : "leaf" ]), ca, ({
+    x509_test_san(many) }));
+  t = gauge { code = x509_test_verify(({ leaf, ca })); };
+  res += ({ code, t < 2.0 });
+  return res;
+]], ({ -1, 1, -1, 1 }))
+
 test_do(add_constant("x509_test_cert"))
 test_do(add_constant("x509_test_verify"))
 test_do(add_constant("x509_test_nc"))
