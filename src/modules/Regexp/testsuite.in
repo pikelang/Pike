@@ -76,6 +76,9 @@ test_equal( Regexp("k|br")->replace("abrakadabra", "\u00b7"), "a\u00b7a\u00b7ada
 test_equal( Regexp("k|br")->replace("abrakadabra",
               lambda(string s) { return "["+upper_case(s)+"]"; }),
                                                       "a[BR]a[K]ada[BR]a")
+test_equal( Regexp("x*")->replace("abc", "-"), "-a-b-c")
+test_equal( Regexp("x*")->replace("axxb", "-"), "-a--b")
+test_true( stringp(Regexp("^")->replace("abc", "-")) )
 
 dnl test non-crash
 test_do(Regexp("^((.*)[ ]|)(.*)[ ]")->split("abcdef"))

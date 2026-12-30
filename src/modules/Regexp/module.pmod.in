@@ -83,7 +83,13 @@ class SimpleRegexp
       result += in[..i-1]+(functionp(transform)?
                            ([function]transform)(a[0]):
                            transform);
-      in = in[i+sizeof(a[0])..];
+      if (sizeof(a[0])) {
+        in = in[i+sizeof(a[0])..];
+      } else {
+        // An empty match: move on by one character.
+        result += in[i..i];
+        in = in[i+1..];
+      }
     }
   }
 
