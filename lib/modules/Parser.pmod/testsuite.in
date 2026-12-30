@@ -230,6 +230,17 @@ csv
 ]])
 
 test_equal([[
+  map(({ "a\\tb\\x41\\101\\d65\\u00e5\\U{1f600}\\.\\\\", "\\\\\"+x\\\"" }),
+      lambda(string m) {
+        return Parser.Tabular()->compile("[Tabular description begin]\n"
+                                         ":rec\n::field 0 \"" + m + "\"\n"
+                                         "[Tabular description end]\n")
+          [0][2]->match;
+      })
+]], ({ "a\tbAAA\345\x1f600.\\", "\\\"+x\"" }))
+
+
+test_equal([[
   Parser.Tabular(#"\
 0000 01PSTBNL21XXXX00001
 0000 01PSTBNL21XXXX00001
