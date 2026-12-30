@@ -226,6 +226,9 @@ o HTTPAccept
   headers differ, or Content-Length isn't all digits or is over
   2147483647. Requests with Transfer-Encoding get 501 Not Implemented.
 
+  On Windows, extract() refuses entries such as "..\..\x" that lead
+  out of the destination, instead of writing them there.
+
 o Protocols.HTTP
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the

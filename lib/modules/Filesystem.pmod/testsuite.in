@@ -236,4 +236,46 @@ test_do([[
   add_constant("EXTRACT");
 ]])
 
+
+dnl Filesystem.Tar extract() refuses an entry that leads out of the
+dnl destination with the platform's path rules. Shown with NT rules
+dnl ("..\x"), by compiling Filesystem.Tar with combine_path_nt.
+test_any_equal([[
+  object handler = class {
+      mapping get_default_module() {
+        return all_constants() + ([ "combine_path": combine_path_nt ]);
+      }
+      mixed resolv(string id, string|void fn, object|void ch) {
+        return master()->resolv(id, fn, ch);
+      }
+      void compile_error(string f, int l, string m) { werror("%s:%d: %s\n", f, l, m); }
+      void compile_warning(string f, int l, string m) {}
+    }();
+  function fld = lambda(string s, int n) { return (s + "\0" * n)[..n-1]; };
+  string t = "";
+  foreach(({ "ok.txt", "..\\..\\evil.txt" }), string name) {
+    string h = fld(name, 100) + fld("0000644", 8) + fld("0000000", 8) * 2 +
+      fld(sprintf("%011o", 2), 12) + fld("00000000000", 12) + " " * 8 + "0" +
+      fld("", 100) + "ustar  \0";
+    h = fld(h, 512);
+    h = h[..147] + sprintf("%06o\0 ", `+(@(array(int))h)) + h[156..];
+    t += h + fld("x\n", 512);
+  }
+  t += "\0" * 1024;
+  string dir = combine_path(getcwd(), "tar_nt_test_" + getpid());
+  Stdio.recursive_rm(dir);
+  mkdir(dir);
+  mkdir(dir + "/dest");
+  string path =
+    master()->programs_reverse_lookup(object_program(Filesystem.Tar));
+  program nt_tar = compile_string(Stdio.read_file(path), path, handler);
+  mixed err = catch {
+    nt_tar()("x.tar", UNDEFINED, Stdio.FakeFile(t))->tar->
+      extract("/", dir + "/dest");
+  };
+  array res = ({ !!err, sort(get_dir(dir + "/dest")) });
+  Stdio.recursive_rm(dir);
+  return res;
+]], ({ 1, ({ "ok.txt" }) }))
+
 END_MARKER
