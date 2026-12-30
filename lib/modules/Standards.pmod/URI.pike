@@ -169,23 +169,19 @@ string combine_uri_path(string base, string rel, int(0..1)|void is_abs_path)
   //    buffer string.  Removal of these path segments is performed
   //    iteratively, removing the leftmost matching pattern on each
   //    iteration, until no matching pattern remains.
-  int found_pattern;
-  do
+  //    Done in one pass: a ".." that isn't the last segment removes
+  //    the segment kept before it, if that is one to remove.
+  array(string) kept = allocate(sizeof(segments));
+  int n;
+  foreach(segments; int i; string seg)
   {
-    found_pattern=0;
-    if(sizeof(segments)<3)
-      continue;
-    for(int i=0; i<sizeof(segments)-2; i++)
-    {
-      if(segments[i]!=".." && segments[i]!="" && segments[i+1]=="..")
-      {
-	segments = segments[..i-1]+segments[i+2..];
-	found_pattern=1;
-	continue;
-      }
-    }
-
-  } while(found_pattern);
+    if(seg==".." && i<sizeof(segments)-1 && n &&
+       kept[n-1]!=".." && kept[n-1]!="")
+      n--;
+    else
+      kept[n++] = seg;
+  }
+  segments = kept[..n-1];
 
   // f) If the buffer string ends with "<segment>/..", where <segment>
   //    is a complete path segment not equal to "..", that

@@ -819,6 +819,14 @@ test_any_equal([[
   return ({ u->scheme, u->host, u->port, u->user, u->password, (string)u });
 ]], ({ "https", "other.example", 443, 0, 0, "https://other.example/x?q" }))
 
+dnl Dot segments are removed in linear time.
+test_any_equal([[
+  string rel = "a/" * 20000 + "../" * 20000 + "z";
+  int t = gethrtime();
+  string res = (string)Standards.URI(rel, "http://h.example/b/");
+  return ({ res, gethrtime() - t < 1000000 });
+]], ({ "http://h.example/b/z", 1 }))
+
 test_eval_error(Standards.URI(""))
 test_eval_error(Standards.URI("#foo"))
 test_eval_error(Standards.URI("/foo"))
