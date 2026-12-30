@@ -17,6 +17,7 @@ int _eol;
 private int prefetch=1024;	 // TODO: Document and make this available
 				 // through compile().
 private String.Buffer alread=String.Buffer(prefetch);
+private int checkpoints;	// The number of live _checkpoints.
 private mapping|array fms;
 private Regexp simple=Regexp("^[^[\\](){}<>^$|+*?\\\\]+$");
 private Regexp emptyline=Regexp("^[ \t\v\r\x1a]*$");
@@ -133,10 +134,15 @@ class _checkpoint
   protected void create()
   {
     oldalread=alread->get();
+    // Only a checkpoint can put input back, so what was read before
+    // the outermost one isn't needed.
+    if(!checkpoints++)
+      oldalread="";
   }
 
   final void release()
   {
+    checkpoints--;
     string s=alread->get();
     alread->add(oldalread);
     alread->add(s);
@@ -147,6 +153,7 @@ class _checkpoint
   {
     if(oldalread)
     {
+      checkpoints--;
       string back=alread->get();
       if(sizeof(back))
       {
