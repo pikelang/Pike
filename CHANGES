@@ -624,6 +624,11 @@ o Protocols.HTTP.Query refuses CR, LF and NUL in request headers.
   for a method with control characters. Spaces and control characters
   in the path and query of the URL are percent-encoded.
 
+o Protocols.IMAP.types.imap_set()->expand() gives each number once.
+
+  The numbers are now in increasing order, without the duplicates that
+  overlapping ranges gave.
+
 o Protocols.LDAP verifies ldaps:// and StartTLS servers.
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
