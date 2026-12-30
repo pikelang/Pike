@@ -425,7 +425,10 @@ class Curve {
       if (private_key) {
         Gmp.mpz priv = get_private_key();
         if (!priv) return 0;
-        jwk->d = MIME.encode_base64url(priv->digits(256));
+        // The full length of the curve order (RFC 7518 6.2.2.1).
+        jwk->d = MIME.encode_base64url(sprintf("%*c",
+                                               [int(0..)]((size() + 7) >> 3),
+                                               priv));
       }
       return jwk;
     }
