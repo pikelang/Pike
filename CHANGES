@@ -2042,6 +2042,10 @@ o Gmp
 
   Bases that don't fit in a C int now cause an error.
 
+  Gmp.mpz strings with a NUL character, or with a "0x" or "0b" prefix
+  and no digits, now cause an error. They used to give the value of the
+  part before the NUL, or zero.
+
 o Graphics.Graph
 
   Fix rendering of line-style legend plupps.
