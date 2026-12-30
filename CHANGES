@@ -2618,6 +2618,9 @@ o Sql
     string literals, quoted identifiers, dollar quoted strings and
     comments.
 
+  - Sql.pgsql throws an error for int2, int4 and oid parameters out of
+    range for the type, which were sent modulo 2^16 or 2^32.
+
 o SSL
 
   Improved session reuse and handling of session tickets, key exchange

@@ -596,4 +596,27 @@ cond_resolv(Mysql.SqlTable, [[
   ]], ({ "1", "0", "1.5", 1 }))
 ]])
 
+dnl Sql.pgsql should refuse int2, int4 and oid parameters that don't
+dnl fit the type, which were sent modulo 2^16 or 2^32, and keep the
+dnl connection usable. Needs PIKE_TEST_PGSQL_URL.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any([[
+    object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    array(string) res = ({});
+    foreach (({ ({ "int2", 32767 }), ({ "int2", 32768 }),
+                ({ "int2", -32769 }), ({ "int4", -2147483648 }),
+                ({ "int4", 2147483648 }), ({ "int4", 4294967297 }),
+                ({ "int4", "4294967297" }), ({ "oid", 4294967295 }),
+                ({ "oid", 4294967296 }), ({ "oid", -1 }) }),
+             [string type, mixed val]) {
+      mixed err = catch {
+        res += ({ db->query("SELECT :v::" + type + "::text AS t",
+                            ([ ":v": val ]))[0]->t });
+      };
+      if (err) res += ({ "error" });
+    }
+    return res * ",";
+  ]], [["32767,error,error,-2147483648,error,error,error,4294967295,error,4294967295"]])
+]])
+
 END_MARKER
