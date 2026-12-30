@@ -1603,6 +1603,11 @@ o Charset
     that follows a lead byte but isn't a valid trail byte. The lead
     byte becomes U+FFFD and the ASCII character is kept.
 
+  - The GB18030 decoder now refuses the unassigned four-byte codes
+    that follow the one for U+FFFF, and those that follow the one for
+    U+10FFFF. They used to decode to characters above U+FFFF and
+    U+10FFFF.
+
 o Compiler
 
   - Incomplete type syntax and imports at end of source now report

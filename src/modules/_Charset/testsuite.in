@@ -333,6 +333,18 @@ test_any([[
   return 0;
 ]], 0)
 
+dnl Four-byte codes outside the assigned ranges are refused.
+test_eq([[Charset.decoder("gb18030")->feed("\x84\x31\xa4\x39")->drain()]],
+        "\uffff")
+test_eq([[Charset.decoder("gb18030")->feed("\x90\x30\x81\x30")->drain()]],
+        "\U00010000")
+test_eq([[Charset.decoder("gb18030")->feed("\xe3\x32\x9a\x35")->drain()]],
+        "\U0010ffff")
+test_eval_error(return Charset.decoder("gb18030")->feed("\x84\x31\xa5\x30")->drain())
+test_eval_error(return Charset.decoder("gb18030")->feed("\x8f\x39\xfe\x39")->drain())
+test_eval_error(return Charset.decoder("gb18030")->feed("\xe3\x32\x9a\x36")->drain())
+test_eval_error(return Charset.decoder("gb18030")->feed("\xfe\x39\xfe\x39")->drain())
+
 // EUC-JP
 test_eq([[Charset.decoder("euc-jp")->feed("\xa1\xd8\x8f\xb0\xa2\x8f\xb0\xa3\xa1\xd9\x8e\xb6\x8e\xc5")->drain()]],"\x300e\x4e04\x4e05\x300f\xff76\xff85")
 test_eq([[Charset.encoder("euc-jp")->feed("\x300e\x4e04\x4e05\x300f\xff76\xff85")->drain()]],"\xa1\xd8\x8f\xb0\xa2\x8f\xb0\xa3\xa1\xd9\x8e\xb6\x8e\xc5")

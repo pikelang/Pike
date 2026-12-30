@@ -1049,6 +1049,12 @@ static ptrdiff_t feed_gb18030(const p_wchar0 *p, ptrdiff_t l,
   index *= 10;
   index += p[3] - 0x30;
 
+  /* Only 0..0x99fb (U+0080..U+FFFF) and 0x2e248..0x12e247
+   * (U+10000..U+10FFFF) are assigned. */
+  if (((index > 0x99fb) && (index < 0x2e248)) || (index > 0x12e247)) {
+    return 0;
+  }
+
   /* Convert to Unicode. */
   string_builder_putchar(&s->strbuild, gb18030_to_unicode(index));
 
