@@ -2572,6 +2572,18 @@ test_any_equal([[
 
 ]]) dnl Nettle.SECP192R1
 
+cond_resolv(Nettle.SECP256R1, [[
+dnl An ECDSA object with only a public key has a zero private key,
+dnl and can't sign or give a private JWK.
+test_any_equal([[
+  object k = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  object e = Crypto.ECC.SECP_256R1.ECDSA()->
+    set_public_key(k->get_x(), k->get_y());
+  return ({ (int)e->get_private_key(), !!catch(e->raw_sign("x"*32)),
+            e->jwk(1), !!e->jwk(), !!k->jwk(1)->d });
+]], ({ 0, 1, 0, 1, 1 }))
+]])
+
 cond_resolv( Nettle.AES, [[
 dnl unpad() of empty data, with no data buffered by crypt(), is invalid
 dnl padding in every mode. Data that is not whole blocks is an error,
