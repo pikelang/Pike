@@ -2101,6 +2101,8 @@ o Parser.HTML
   mode output queue. Cycles through these results, including references
   back to the parser, can now be collected.
 
+  Deeply nested containers with the same name no longer crash.
+
 o Parser.XML.Validating
 
   Content validation tracks each matching state once, avoiding

@@ -2926,7 +2926,8 @@ static newstate find_end_of_container(struct parser_html_storage *this,
 {
    struct piece *s1,*s2,*s3;
    ptrdiff_t c1,c2,c3;
-   newstate res;
+   /* The number of nested containers with the same name that are open. */
+   ptrdiff_t depth = 0;
 
    DEBUG_MARK_SPOT("find_end_of_container",feed,c);
 
@@ -3076,16 +3077,10 @@ static newstate find_end_of_container(struct parser_html_storage *this,
 	  }
 
 	  DEBUG_MARK_SPOT("find_end_of_cont : push",s2,c2+1);
-	  res=find_end_of_container(this,tagname,
-				    s2,++c2,e1,ce1,&feed,&c,finished);
-	  DEBUG_MARK_SPOT("find_end_of_cont : push end",feed,c);
-	  if (res)
-	  {
-	    DEBUG((stderr,"find_end_of_cont : "
-		   "(pushed) return %d %p:%"PRINTPTRDIFFT"d\n",
-		   res,s1,c1));
-	    return res;
-	  }
+          depth++;
+          feed = s2;
+          c = c2+1;
+          continue;
 	}
 
 	else {
@@ -3095,6 +3090,14 @@ static newstate find_end_of_container(struct parser_html_storage *this,
 	    c = c2;
 	    continue;
 	  }
+
+          if (depth) {
+            DEBUG_MARK_SPOT("find_end_of_cont : pop",s2,c2+1);
+            depth--;
+            feed = s2;
+            c = c2+1;
+            continue;
+          }
 
 	  DEBUG_MARK_SPOT("find_end_of_cont : got cont end   --> ",s1,c1);
 	  DEBUG_MARK_SPOT("find_end_of_cont : got endtag end --> ",s2,c2);
