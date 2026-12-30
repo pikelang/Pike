@@ -442,6 +442,18 @@ static inline size_t hash_ptr(void * ptr) {
   return (size_t)(PTR_TO_INT(ptr));
 }
 
+/* Mixes all bits of an integer or a float. The mixing at the end of
+ * hash_svalue() only moves bits up to about the 40th down to the low
+ * bits that select a bucket. This is the finaliser of MurmurHash3. */
+static inline size_t hash_uint64(UINT64 x) {
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdULL;
+  x ^= x >> 33;
+  x *= 0xc4ceb9fe1a85ec53ULL;
+  x ^= x >> 33;
+  return (size_t)x;
+}
+
 PMOD_EXPORT size_t hash_svalue(const struct svalue *s)
 {
   size_t q;
@@ -516,16 +528,16 @@ PMOD_EXPORT size_t hash_svalue(const struct svalue *s)
 	} ufloat;
 	ufloat.f = s->u.float_number;
 #if SIZEOF_FLOAT_TYPE == 16
-	q = (size_t)(ufloat.i[0] ^ ufloat.i[1]);
+        q = hash_uint64(ufloat.i[0] ^ hash_uint64(ufloat.i[1]));
 #else
-	q = (size_t)ufloat.i;
+        q = hash_uint64(ufloat.i);
 #endif
 	break;
     }
 #endif
     /* FALLTHRU */
   case T_INT:
-    q=(size_t)s->u.integer;
+    q = hash_uint64((UINT64)s->u.integer);
     break;
   case T_FUNCTION:
     if ((SUBTYPEOF(*s) != FUNCTION_BUILTIN) && s->u.object

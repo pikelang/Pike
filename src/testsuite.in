@@ -17069,6 +17069,32 @@ define(test_hash_value, [[
 ]])
 test_hash_value(77)
 test_hash_value(5.0)
+dnl All bits of integers and floats reach the low bits used for buckets.
+test_any([[
+  array(int) h = map(enumerate(1024),
+                     lambda(int i) { return hash_value(i << 48) & 1023; });
+  return sizeof(Array.uniq(h)) > 512;
+]], 1)
+test_any([[
+  array(int) h = map(enumerate(1024),
+                     lambda(int i) { return hash_value((float)i) & 1023; });
+  return sizeof(Array.uniq(h)) > 512;
+]], 1)
+test_any([[
+  array(int) h = map(enumerate(1024),
+                     lambda(int i) { return hash_value(i) & 1023; });
+  return sizeof(Array.uniq(h)) > 512;
+]], 1)
+test_any([[
+  mapping m = ([]);
+  for (int i = -1000; i < 1000; i++) {
+    m[i << 48] = i;
+    m[(float)i] = -i;
+  }
+  for (int i = -1000; i < 1000; i++)
+    if (m[i << 48] != i || m[(float)i] != -i) return i;
+  return sizeof(m);
+]], 4000)
 test_hash_value("hello")
 test_hash_value(({}))
 dnl (<>) is mutable.
