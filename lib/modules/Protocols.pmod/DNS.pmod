@@ -1162,11 +1162,15 @@ class server_base
 
   //! Respond to a query that cannot be decoded.
   //!
+  //! The default implementation answers with FORMERR, if the packet
+  //! has a whole header and the QR bit cleared (that is, it is a
+  //! query and not a response).
+  //!
   //! This method exists so that servers can override the default behaviour.
   protected void handle_decode_error(mapping err, mapping m,
 				     Stdio.UDP|object udp)
   {
-    if(m && m->data && sizeof(m->data)>=2)
+    if(m && m->data && (sizeof(m->data) >= 12) && !(m->data[2] & 0x80))
       send_reply((["rcode":1]),
                  mkmapping(({"id"}), array_sscanf(m->data, "%2c")), m, udp);
   }

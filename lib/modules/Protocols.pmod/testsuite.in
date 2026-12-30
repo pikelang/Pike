@@ -409,6 +409,35 @@ test_any_equal([[
   return res;
 ]], ({ ({ 1, 0, "small.example", 1 }), ({ 1, 1, "big.example", 0 }) }) * 2)
 
+dnl Packets that don't decode get FORMERR if they are queries with a
+dnl whole header, and no reply otherwise.
+test_any_equal([[
+  object s = class {
+      inherit Protocols.DNS.server;
+      int errors;
+      protected void report_decode_error(mixed err, mapping m, object udp) {
+        errors++;
+      }
+    }("127.0.0.1", 0);
+  int port = (int)(s->ports[0]->query_address() / " ")[1];
+  Stdio.UDP c = Stdio.UDP()->bind(0, "127.0.0.1");
+  // The rest of a header with one question, and a bad label.
+  string bad = "\0\0\1" + "\0" * 6 + "\100";
+  array res = ({});
+  foreach(({ "\1\2", "\1\2\200" + bad, "\1\2\0" + bad }), string pkt) {
+    c->send("127.0.0.1", port, pkt);
+    mapping got;
+    for (int i = 0; i < 5 && !got; i++) {
+      Pike.DefaultBackend(0.05);
+      got = c->wait(0) && c->read();
+    }
+    res += ({ got && got->data });
+  }
+  res += ({ s->errors });
+  destruct(s);
+  return res;
+]], ({ 0, 0, "\1\2\200\1" + "\0" * 8, 3 }))
+
 dnl Protocols.WebSocket
 
 dnl cf WebSocket.test
