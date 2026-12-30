@@ -135,7 +135,7 @@ static INT32 parse_number( const unsigned char *word, size_t len )
     len -= 2;
   }
   if( !len ) return -1;
-  while( len-- )
+  for( ; len; len-- )
   {
     int c = hexdecode[*(word++)];
     if( c >= base ) return -1;

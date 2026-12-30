@@ -592,7 +592,8 @@ void image_pvr_f_encode(INT32 args)
   struct mapping *optm = NULL;
   struct image *alpha = NULL, *img;
   INT32 gbix=0, sz, attr=0;
-  int has_gbix=0, twiddle=0, compress = 0;
+  int has_gbix=0, compress = 0;
+  int twiddle=0; /* The side of a twiddled texture, otherwise 0. */
   struct pike_string *res;
   unsigned char *dst;
   struct gla_state *gla_st = NULL;
@@ -656,10 +657,10 @@ void image_pvr_f_encode(INT32 args)
      break;
   }
 
-  if(img->xsize == img->ysize && img->xsize>=8 && img->ysize<=1024 &&
+  if(img->xsize == img->ysize && img->xsize>=8 && img->xsize<=1024 &&
      !(img->xsize&(img->xsize-1))) {
     attr |= MODE_TWIDDLE;
-    twiddle = 1;
+    twiddle = img->xsize;
   } else
     attr |= MODE_RECTANGLE;
 
@@ -713,18 +714,18 @@ void image_pvr_f_encode(INT32 args)
   if(alpha != NULL)
     if(twiddle)
       if(compress)
-	pvr_encode_alpha_vq(img->img, alpha->img, gla_st->T, img->xsize);
+        pvr_encode_alpha_vq(img->img, alpha->img, gla_st->T, twiddle);
       else
-	pvr_encode_alpha_twiddled(attr, img->img, alpha->img, dst, img->xsize);
+        pvr_encode_alpha_twiddled(attr, img->img, alpha->img, dst, twiddle);
     else
       pvr_encode_alpha_rect(attr, img->img, alpha->img, dst,
 			    img->ysize, img->xsize);
   else
     if(twiddle)
       if(compress)
-	pvr_encode_vq(img->img, gla_st->T, img->xsize);
+        pvr_encode_vq(img->img, gla_st->T, twiddle);
       else
-	pvr_encode_twiddled(attr, img->img, dst, img->xsize);
+        pvr_encode_twiddled(attr, img->img, dst, twiddle);
     else
       pvr_encode_rect(attr, img->img, dst, img->ysize, img->xsize);
 
