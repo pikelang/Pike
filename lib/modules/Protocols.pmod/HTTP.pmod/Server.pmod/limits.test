@@ -109,5 +109,24 @@ int main()
        ({ "GET / HTTP/1.1\r\n", "X: " + "y" * 10000, "y" * 10000 }),
        ({ "HTTP/1.1 431 Request Header Fields Too Large:" }), ({}));
 
+  // Malformed %-escapes in the query and in a urlencoded body.
+  Case("Query", ({ "GET /?a=%41&b=%2a HTTP/1.1\r\nHost: x\r\n\r\n" }),
+       ({ "HTTP/1.1 200 OK:/:|a=A,b=*," }), ({ "GET /:" }));
+  foreach (({ "%", "%4", "%zz", "%u12" }), string bad)
+    Case("Query " + bad,
+         ({ "GET /?a=" + bad + " HTTP/1.1\r\nHost: x\r\n\r\n" }),
+         ({ "HTTP/1.1 400 Bad Request:" }), ({}));
+  string POST(string body)
+  {
+    return "POST / HTTP/1.1\r\nHost: x\r\n"
+      "Content-Type: application/x-www-form-urlencoded\r\n"
+      "Content-Length: " + sizeof(body) + "\r\n\r\n" + body;
+  };
+  Case("Body", ({ POST("a=%41&b=%2a") }),
+       ({ "HTTP/1.1 200 OK:/:a=%41&b=%2a|a=A,b=*," }), ({ "POST /:a=%41&b=%2a" }));
+  foreach (({ "%", "%4", "%zz", "%u12" }), string bad)
+    Case("Body " + bad, ({ POST("a=" + bad) }),
+         ({ "HTTP/1.1 400 Bad Request:" }), ({}));
+
   return -1;
 }

@@ -266,6 +266,12 @@ o Protocols.HTTP.Server
   Transfer-Encoding that doesn't end with chunked, and other transfer
   codings before chunked are answered with 501 Not Implemented.
 
+o Protocols.HTTP.Server
+
+  A malformed %-escape in the query or in a urlencoded body is
+  answered with 400 Bad Request, unless an error callback was given
+  to attach_fd().
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't
