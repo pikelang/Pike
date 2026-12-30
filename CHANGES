@@ -447,6 +447,11 @@ o Stdio.File
   seek() with a unit and an addition now throws an error when the
   offset overflows, instead of seeking to another offset.
 
+o Tools.Standalone.httpserver
+
+  On Windows, requests with "\", drive letters or "\\server" in the
+  path are no longer served from outside the served directory.
+
 
 Incompatible changes
 --------------------

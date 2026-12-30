@@ -457,4 +457,42 @@ cond([[ all_constants()->getuid && Process.search_path("sh") ]], [[
   test_do(add_constant("MONGER_GIT_FIXTURE"))
 ]])
 
+dnl pike -x httpserver doesn't look at files outside its directory,
+dnl also with NT path rules ("\", drive letters and "\\server"),
+dnl shown here by compiling it with combine_path_nt.
+test_any_equal([[
+  object handler = class {
+      array(string) statted = ({});
+      Stdio.Stat log_stat(string p, mixed ... rest)
+      {
+        statted += ({ p });
+        return 0;
+      }
+      mapping get_default_module() {
+        return all_constants() +
+          ([ "combine_path": combine_path_nt, "file_stat": log_stat ]);
+      }
+      mixed resolv(string id, string|void fn, object|void ch) {
+        return master()->resolv(id, fn, ch);
+      }
+      void compile_error(string f, int l, string m) { werror("%s:%d: %s\n", f, l, m); }
+      void compile_warning(string f, int l, string m) {}
+    }();
+  string path = master()->programs_reverse_lookup(Tools.Standalone.httpserver);
+  object srv = compile_string(Stdio.read_file(path), path, handler)();
+  srv->cwd = "C:\\srv\\www";
+  srv->opt = ([ "log": 0 ]);
+  foreach(({ "/index.html", "/../x.txt", "/..%5c..%5csecret.txt",
+             "/C:/Windows/win.ini", "/C:%5cWindows%5cwin.ini",
+             "/%5c%5cserver%5cshare%5cx" }), string q) {
+    object req = class(string not_query) {
+        object my_fd = class { string query_address() { return "127.0.0.1 1"; } }();
+        string request_raw = "", raw = "";
+        void response_and_finish(mapping m) {}
+      }(q);
+    srv->handle_request(req);
+  }
+  return handler->statted;
+]], ({ "C:/srv/www/index.html", "C:/srv/www/x.txt" }))
+
 END_MARKER
