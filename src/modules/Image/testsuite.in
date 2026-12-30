@@ -652,6 +652,18 @@ test_blackwhite([[
    ({Image.Color.white,Image.Color.black}))
 ]])
 test_blackwhite([[
+ return (multiset)values((mapping)Image.Colortable(
+   ({Image.Color.white,Image.Color.black})))
+]])
+test_any([[
+  // More colors than fit on the evaluator stack
+  object ct = Image.Colortable(54, 54, 54);
+  array a = (array)ct;
+  mapping m = (mapping)ct;
+  return sizeof(a) == 54*54*54 && sizeof(m) == 54*54*54 &&
+    equal(sort(values(m)->hex()), sort(a->hex()));
+]], 1)
+test_blackwhite([[
   object img=Image.Image(100,100)->test(43);
   object c=Image.Colortable(({Image.Color.white,Image.Color.black}));
   img=c*img;

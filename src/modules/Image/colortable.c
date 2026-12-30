@@ -2552,7 +2552,6 @@ void image_colortable_cast_to_array(struct neo_colortable *nct)
 {
    struct nct_flat flat;
    int i;
-   int n=0;
    
    if (nct->type==NCT_NONE)
    {
@@ -2567,15 +2566,16 @@ void image_colortable_cast_to_array(struct neo_colortable *nct)
 
    /* sort in number order? */
 
+   BEGIN_AGGREGATE_ARRAY(flat.numentries) {
    for (i=0; i<flat.numentries; i++)
       if (flat.entries[i].no!=-1)
       {
 	 _image_make_rgb_color(flat.entries[i].color.r,
 			       flat.entries[i].color.g,
 			       flat.entries[i].color.b);
-	 n++;
+         DO_AGGREGATE_ARRAY(120);
       }
-   f_aggregate(n);
+   } END_AGGREGATE_ARRAY;
 
    if (nct->type==NCT_CUBE)
       free(flat.entries);
@@ -2584,7 +2584,8 @@ void image_colortable_cast_to_array(struct neo_colortable *nct)
 void image_colortable_cast_to_mapping(struct neo_colortable *nct)
 {
    struct nct_flat flat;
-   int i,n=0;
+   struct mapping *m;
+   int i;
    
    if (nct->type==NCT_NONE)
    {
@@ -2597,6 +2598,7 @@ void image_colortable_cast_to_mapping(struct neo_colortable *nct)
    else
       flat=nct->u.flat;
 
+   push_mapping(m = allocate_mapping(flat.numentries));
    for (i=0; i<flat.numentries; i++)
       if (flat.entries[i].no!=-1)
       {
@@ -2604,10 +2606,9 @@ void image_colortable_cast_to_mapping(struct neo_colortable *nct)
 	 _image_make_rgb_color(flat.entries[i].color.r,
 			       flat.entries[i].color.g,
 			       flat.entries[i].color.b);
-	 n++;
+         mapping_insert(m, Pike_sp-2, Pike_sp-1);
+         pop_n_elems(2);
       }
-
-   f_aggregate_mapping(n*2);
 
    if (nct->type==NCT_CUBE)
       free(flat.entries);
