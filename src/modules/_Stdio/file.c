@@ -2175,11 +2175,21 @@ static void file_write(INT32 args)
       push_int(0);
       return;
     } else {
-      ONERROR eiov;
-      struct iovec *iovbase = xalloc(sizeof(struct iovec)*a->size);
-      struct iovec *iov = iovbase;
-      int iovcnt = a->size;
+      ONERROR eiov, earr;
+      struct iovec *iovbase;
+      struct iovec *iov;
+      int iovcnt;
 
+      /* The strings are written with the interpreter lock released, and
+       * other threads or Pike code run from check_signals() may change
+       * the array while it is released, so write from a copy that keeps
+       * references to them.
+       */
+      a = copy_array(a);
+      SET_ONERROR(earr, do_free_array, a);
+
+      iov = iovbase = xalloc(sizeof(struct iovec)*a->size);
+      iovcnt = a->size;
       SET_ONERROR(eiov, free, iovbase);
 
       if (!(THIS->open_mode & FILE_NONBLOCKING))
@@ -2249,6 +2259,7 @@ static void file_write(INT32 args)
 	  {
 	  default:
             CALL_AND_UNSET_ONERROR(eiov);
+            CALL_AND_UNSET_ONERROR(earr);
 	    ERRNO=errno=e;
 	    pop_n_elems(args);
 
@@ -2300,6 +2311,7 @@ static void file_write(INT32 args)
       }
 
       CALL_AND_UNSET_ONERROR(eiov);
+      CALL_AND_UNSET_ONERROR(earr);
 
       /* Minor race - see below. */
       THIS->box.revents &= ~(PIKE_BIT_FD_WRITE|PIKE_BIT_FD_WRITE_OOB);
