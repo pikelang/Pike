@@ -27,6 +27,7 @@
 #include "operators.h"
 #include "pike_types.h"
 #include "bignum.h"
+#include <setjmp.h>
 
 #ifdef HAVE_JPEGLIB_H
 
@@ -152,18 +153,50 @@ static void my_output_message(struct jpeg_common_struct *UNUSED(cinfo))
    /* (this should not be called) */
 }
 
+struct my_error_mgr
+{
+   struct jpeg_error_mgr pub;
+   int unlocked;        /* Set when other threads are allowed to run. */
+   int failed;
+   jmp_buf jmp;         /* Used when unlocked is set. */
+   char buffer[JMSG_LENGTH_MAX];
+};
+
+static void my_throw_error(struct my_error_mgr *em)
+{
+   Pike_error("Image.JPEG: fatal error in libjpeg; %s\n", em->buffer);
+}
+
 static void my_error_exit(struct jpeg_common_struct *cinfo)
 {
-   char buffer[JMSG_LENGTH_MAX];
-   (*cinfo->err->format_message) (cinfo, buffer);
+   struct my_error_mgr *em=(struct my_error_mgr *)cinfo->err;
+   (*cinfo->err->format_message) (cinfo, em->buffer);
+
+   if (em->unlocked)
+   {
+      /* Pike_error() can't be used until the threads are locked again. */
+      em->failed=1;
+      longjmp(em->jmp, 1);
+   }
 
    /* The caller's free_jpeg_state() destroys cinfo, with the rest. */
-   Pike_error("Image.JPEG: fatal error in libjpeg; %s\n",buffer);
+   my_throw_error(em);
 }
 
 static void my_emit_message(struct jpeg_common_struct *UNUSED(cinfo), int UNUSED(msg_level))
 {
    /* no trace */
+}
+
+static void init_error_mgr(struct my_error_mgr *em)
+{
+   jpeg_std_error(&em->pub);
+
+   em->pub.error_exit=my_error_exit;
+   em->pub.emit_message=my_emit_message;
+   em->pub.output_message=my_output_message;
+   em->unlocked=0;
+   em->failed=0;
 }
 
 struct my_decompress_struct
@@ -223,8 +256,8 @@ static boolean my_jpeg_marker_parser(j_decompress_ptr cinfo)
 
    length=jpeg_getc(cinfo)<<8;
    length|=jpeg_getc(cinfo);
-   length-=2;
-   length &= 0xffff;
+   /* The length includes itself. Like libjpeg, ignore it if it's less. */
+   length = length>2 ? length-2 : 0;
 
    mm=xalloc(sizeof(struct my_marker)+length);
    mm->id=cinfo->unread_marker;
@@ -643,17 +676,13 @@ static void my_copy_jpeg_markers(INT32 args,
 }
 
 static void init_src(struct pike_string *raw_img,
-		     struct jpeg_error_mgr *errmgr,
+                     struct my_error_mgr *errmgr,
 		     struct my_source_mgr *srcmgr,
                      struct my_decompress_struct *mds)
 {
    mds->first_marker=NULL;
 
-   jpeg_std_error(errmgr);
-
-   errmgr->error_exit=my_error_exit;
-   errmgr->emit_message=my_emit_message;
-   errmgr->output_message=my_output_message;
+   init_error_mgr(errmgr);
 
    srcmgr->pub.init_source=my_init_source;
    srcmgr->pub.fill_input_buffer=my_fill_input_buffer;
@@ -662,7 +691,7 @@ static void init_src(struct pike_string *raw_img,
    srcmgr->pub.term_source=my_term_source;
    srcmgr->str=raw_img;
 
-   mds->cinfo.err=errmgr;
+   mds->cinfo.err=&errmgr->pub;
 
    jpeg_create_decompress(&mds->cinfo);
 
@@ -747,6 +776,43 @@ static void set_coding_options(struct svalue *map,
 
    if (parameter_int(map,param_progressive,&p) && p)
       jpeg_simple_progression(cinfo);
+}
+
+/* Compress the image. This is called when other threads are allowed to
+ * run, so errors are only noted in the error manager. */
+static void low_write_image(struct jpeg_compress_struct *cinfo,
+                            struct image *img, unsigned char *tmp)
+{
+   JSAMPROW row_pointer[8];
+   INT32 y=img->ysize;
+   rgb_group *s=img->img;
+
+   while (y)
+   {
+      int n,i,y2=y;
+      if (y2>8) y2=8;
+      n=img->xsize*y2;
+      i=0;
+      while (n--)
+         tmp[i++]=s->r, tmp[i++]=s->g, tmp[i++]=s->b, s++;
+
+      for (i=0; i<8; i++)
+         row_pointer[i]=tmp+img->xsize*3*i;
+      jpeg_write_scanlines(cinfo, row_pointer, y2);
+
+      y-=y2;
+   }
+}
+
+static void write_image(struct jpeg_compress_struct *cinfo,
+                        struct image *img, unsigned char *tmp)
+{
+   struct my_error_mgr *em=(struct my_error_mgr *)cinfo->err;
+
+   em->unlocked=1;
+   if (!setjmp(em->jmp))
+      low_write_image(cinfo, img, tmp);
+   em->unlocked=0;
 }
 
 /*! @decl string(8bit) encode(Image.Image image, mapping|void options)
@@ -863,7 +929,7 @@ static void set_coding_options(struct svalue *map,
 
 static void image_jpeg_encode(INT32 args)
 {
-   struct jpeg_error_mgr errmgr;
+   struct my_error_mgr errmgr;
    struct my_destination_mgr destmgr;
    struct jpeg_compress_struct cinfo;
    struct image *img = NULL;
@@ -872,9 +938,6 @@ static void image_jpeg_encode(INT32 args)
    struct my_decompress_struct mds;
 
    unsigned char *tmp = NULL;
-   INT32 y;
-   rgb_group *s;
-   JSAMPROW row_pointer[8];
 
    struct jpeg_state st = { NULL, NULL, NULL, NULL };
    ONERROR uwp;
@@ -898,11 +961,7 @@ static void image_jpeg_encode(INT32 args)
 	   Pike_error("Image.JPEG.encode: out of memory\n");
        /* init jpeg library objects */
 
-       jpeg_std_error(&errmgr);
-
-       errmgr.error_exit=my_error_exit;
-       errmgr.emit_message=my_emit_message;
-       errmgr.output_message=my_output_message;
+       init_error_mgr(&errmgr);
 
        destmgr.pub.init_destination=my_init_destination;
        destmgr.pub.empty_output_buffer=my_empty_output_buffer;
@@ -910,7 +969,7 @@ static void image_jpeg_encode(INT32 args)
        destmgr.buf=NULL;
 
        memset(&cinfo, 0, sizeof(cinfo));
-       cinfo.err=&errmgr;
+       cinfo.err=&errmgr.pub;
        st.cinfo=&cinfo;
 
        jpeg_create_compress(&cinfo);
@@ -935,11 +994,7 @@ static void image_jpeg_encode(INT32 args)
                   " when Pike is compiled with this version of libjpeg.\n");
 #endif /*TRANSFORMS_SUPPORTED*/
 
-       jpeg_std_error(&errmgr);
-
-       errmgr.error_exit=my_error_exit;
-       errmgr.emit_message=my_emit_message;
-       errmgr.output_message=my_output_message;
+       init_error_mgr(&errmgr);
 
        destmgr.pub.init_destination=my_init_destination;
        destmgr.pub.empty_output_buffer=my_empty_output_buffer;
@@ -947,7 +1002,7 @@ static void image_jpeg_encode(INT32 args)
        destmgr.buf=NULL;
 
        memset(&cinfo, 0, sizeof(cinfo));
-       cinfo.err=&errmgr;
+       cinfo.err=&errmgr.pub;
        st.cinfo=&cinfo;
 
        jpeg_create_compress(&cinfo);
@@ -1035,32 +1090,10 @@ static void image_jpeg_encode(INT32 args)
 
    if (img) {
        /* Compression from Image.Image object */
-       y=img->ysize;
-       s=img->img;
-
        IMAGE_THREADS_ALLOW();
-       while (y)
-	   {
-	       int n,i,y2=y;
-	       if (y2>8) y2=8;
-	       n=img->xsize*y2;
-	       i=0;
-	       while (n--)
-		   tmp[i++]=s->r, tmp[i++]=s->g, tmp[i++]=s->b, s++;
-
-	       row_pointer[0]=tmp;
-	       row_pointer[1]=tmp+img->xsize*3;
-	       row_pointer[2]=tmp+img->xsize*3*2;
-	       row_pointer[3]=tmp+img->xsize*3*3;
-	       row_pointer[4]=tmp+img->xsize*3*4;
-	       row_pointer[5]=tmp+img->xsize*3*5;
-	       row_pointer[6]=tmp+img->xsize*3*6;
-	       row_pointer[7]=tmp+img->xsize*3*7;
-	       jpeg_write_scanlines(&cinfo, row_pointer, y2);
-
-	       y-=y2;
-	   }
+       write_image(&cinfo, img, tmp);
        IMAGE_THREADS_DISALLOW();
+       if (errmgr.failed) my_throw_error(&errmgr);
    } else {
        /* "Compression" from JPEG block */
 
@@ -1112,6 +1145,10 @@ static void image_jpeg_encode(INT32 args)
  *! @note
  *!   There is no error if the end of the image is missing. The missing
  *!   part is usually gray.
+ *!
+ *! @note
+ *!   Lossless JPEG images and images with more than 8 bits per color
+ *!   aren't supported by most versions of libjpeg.
  *!
  *! @seealso
  *!   @[_decode()], @[exif_decode()], @[encode()]
@@ -1203,21 +1240,75 @@ static void image_jpeg_encode(INT32 args)
  *!   @[_decode()], @[Image.Dims.get_JPEG()]
  */
 
+/* Decompress the image. This is called when other threads are allowed to
+ * run, so errors are only noted in the error manager. */
+static void low_read_image(struct jpeg_decompress_struct *cinfo,
+                           struct image *img, unsigned char *tmp)
+{
+   JSAMPROW row_pointer[8];
+   int bytes_per_pixel=cinfo->output_components;
+   INT32 y=img->ysize;
+   rgb_group *d=img->img;
+   int i;
+
+   for (i=0; i<8; i++)
+      row_pointer[i]=tmp+img->xsize*bytes_per_pixel*i;
+
+   while (y)
+   {
+      unsigned char *s=tmp;
+      int n,m;
+
+      if (y<8) n=y; else n=8;
+
+      n=jpeg_read_scanlines(cinfo, row_pointer, n);
+      /* read 8 rows */
+
+      m=img->xsize*n;
+      if (cinfo->out_color_space == JCS_RGB) {
+         while (m--)
+            d->r=*(s++),
+            d->g=*(s++),
+            d->b=*(s++),d++;
+      } else if (cinfo->out_color_space == JCS_CMYK) {
+         while (m--) {
+            d->r = (s[0] * s[3]) / 255;
+            d->g = (s[1] * s[3]) / 255;
+            d->b = (s[2] * s[3]) / 255;
+            s += 4;
+            d++;
+         }
+      } else {
+         while (m--)
+            d->r = d->g = d->b = *(s++), d++;
+      }
+      y-=n;
+   }
+}
+
+static void read_image(struct jpeg_decompress_struct *cinfo,
+                       struct image *img, unsigned char *tmp)
+{
+   struct my_error_mgr *em=(struct my_error_mgr *)cinfo->err;
+
+   em->unlocked=1;
+   if (!setjmp(em->jmp))
+      low_read_image(cinfo, img, tmp);
+   em->unlocked=0;
+}
+
 enum { IMG_DECODE_MUCH,IMG_DECODE_IMAGE,IMG_DECODE_HEADER };
 
 static void img_jpeg_decode(INT32 args,int mode)
 {
-   struct jpeg_error_mgr errmgr;
+   struct my_error_mgr errmgr;
    struct my_source_mgr srcmgr;
    struct my_decompress_struct mds;
 
    struct object *o=NULL;
    struct image *img=NULL;
 
-   unsigned char *tmp,*s;
-   INT32 y;
-   rgb_group *d;
-   JSAMPROW row_pointer[8];
+   unsigned char *tmp;
 
    int n=0;
 
@@ -1373,6 +1464,7 @@ static void img_jpeg_decode(INT32 args,int mode)
 		  * Remove the extra reference from above.
 		  */
 		 free_array(old);
+                 pop_stack();    /* Zap mm->id from the stack. */
 		 goto next_marker;
 	       }
 	       /* The reference we added to old has migrated to new.
@@ -1434,50 +1526,10 @@ static void img_jpeg_decode(INT32 args,int mode)
       if (!tmp)
 	 Pike_error("Image.JPEG.decode: out of memory\n");
 
-      y=img->ysize;
-      d=img->img;
-
       THREADS_ALLOW();
-      while (y)
-      {
-	 int n,m;
-
-	 if (y<8) n=y; else n=8;
-
-	 row_pointer[0]= tmp;
-	 row_pointer[1]= tmp + img->xsize * bytes_per_pixel;
-	 row_pointer[2]= tmp + img->xsize * bytes_per_pixel * 2;
-	 row_pointer[3]= tmp + img->xsize * bytes_per_pixel * 3;
-	 row_pointer[4]= tmp + img->xsize * bytes_per_pixel * 4;
-	 row_pointer[5]= tmp + img->xsize * bytes_per_pixel * 5;
-	 row_pointer[6]= tmp + img->xsize * bytes_per_pixel * 6;
-	 row_pointer[7]= tmp + img->xsize * bytes_per_pixel * 7;
-
-	 n=jpeg_read_scanlines(&mds.cinfo, row_pointer, n);
-	 /* read 8 rows */
-
-	 s=tmp;
-	 m=img->xsize*n;
-	 if (mds.cinfo.out_color_space == JCS_RGB) {
-	    while (m--)
-	      d->r=*(s++),
-	      d->g=*(s++),
-	      d->b=*(s++),d++;
-	 } else if (mds.cinfo.out_color_space == JCS_CMYK) {
-	    while (m--) {
-	      d->r = (s[0] * s[3]) / 255;
-	      d->g = (s[1] * s[3]) / 255;
-	      d->b = (s[2] * s[3]) / 255;
-	      s += 4;
-	      d++;
-	    }
-	 } else {
-	    while (m--)
-	      d->r = d->g = d->b = *(s++), d++;
-	 }
-	 y-=n;
-      }
+      read_image(&mds.cinfo, img, tmp);
       THREADS_DISALLOW();
+      if (errmgr.failed) my_throw_error(&errmgr);
 
       if (mode!=IMG_DECODE_IMAGE)
       {
@@ -1523,7 +1575,8 @@ static void img_jpeg_decode(INT32 args,int mode)
 	 }
       }
 
-      jpeg_finish_decompress(&mds.cinfo);
+      /* The image is complete, so don't call jpeg_finish_decompress(),
+       * which fails if there is something wrong after it. */
    }
    st.o=NULL;				/* The result, if any. */
    CALL_AND_UNSET_ONERROR(uwp);
@@ -1583,7 +1636,7 @@ void image_jpeg__decode(INT32 args)
  */
 void image_jpeg_quant_tables(INT32 args)
 {
-   struct jpeg_error_mgr errmgr;
+   struct my_error_mgr errmgr;
    struct my_destination_mgr destmgr;
    struct jpeg_compress_struct cinfo;
    int i,m,j;
@@ -1597,11 +1650,7 @@ void image_jpeg_quant_tables(INT32 args)
 
    SET_ONERROR(uwp, free_jpeg_state, &st);
 
-   jpeg_std_error(&errmgr);
-
-   errmgr.error_exit=my_error_exit;
-   errmgr.emit_message=my_emit_message;
-   errmgr.output_message=my_output_message;
+   init_error_mgr(&errmgr);
 
    destmgr.pub.init_destination=my_init_destination;
    destmgr.pub.empty_output_buffer=my_empty_output_buffer;
@@ -1609,7 +1658,7 @@ void image_jpeg_quant_tables(INT32 args)
    destmgr.buf=NULL;
 
    memset(&cinfo, 0, sizeof(cinfo));
-   cinfo.err=&errmgr;
+   cinfo.err=&errmgr.pub;
    st.cinfo=&cinfo;
 
    jpeg_create_compress(&cinfo);

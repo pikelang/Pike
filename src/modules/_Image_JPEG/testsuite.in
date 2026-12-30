@@ -192,6 +192,51 @@ test_any_equal([[
   return ({ m->xsize, m->ysize, m->x_density, m->y_density, m->xdpi, m->ydpi });
 ]], [[ ({ 8, 16, 100, 300, 100.0, 300.0 }) ]])
 
+dnl With many markers of a type the whole result used to be wrong.
+test_any([[
+  for (int n = 1; n < 40; n++) {
+    array(string) c = (array(string))enumerate(n);
+    mapping m = Image.JPEG._decode(Image.JPEG.encode(Image.Image(8, 8), ([
+      "marker": ([ Image.JPEG.Marker.APP2: c,
+                   Image.JPEG.Marker.COM: c ]) ])));
+    if (!equal(m->marker, n == 1 ? ([ 226: "0", 254: "0" ]) :
+               ([ 226: c, 254: c ])) ||
+        m->comment != "0" || m->xsize != 8 || m->type != "image/jpeg")
+      return sprintf("%d markers: %O", n, m);
+  }
+  return 0;
+]], 0)
+
+dnl A marker with a length of less than 2 is empty. It used to hide the
+dnl rest of the file.
+test_any_equal([[
+  string d = Image.JPEG.encode(Image.Image(8, 8));
+  mapping m = Image.JPEG._decode(d[..1] + "\xff\xfe\0\0" + d[2..]);
+  return ({ m->xsize, m->comment });
+]], [[ ({ 8, "" }) ]])
+
+dnl Damaged data after the image is ignored.
+test_any([[
+  Image.Image i = Image.Image(16, 16)->test();
+  string d = Image.JPEG.encode(i);
+  return Image.JPEG.decode(d[..<2] + "\xff\xc0\0\0") == Image.JPEG.decode(d);
+]], 1)
+
+dnl An error in the image data, which libjpeg finds when other threads are
+dnl allowed to run.
+test_any([[
+  string d = String.hex2string(
+    "ffd8ffe000104a46494600010101004800480000ffdb00430003020203020203"
+    "03030304030304050805050404050a070706080c0a0c0c0b0a0b0b0d0e12100d"
+    "0e110e0b0b1016101113141515150c0f171816141812141514ffc2000b080008"
+    "000801011100ffc40014000100000000000000000000000000000008ffda0008"
+    "01010000000154ff00ffd9");
+  for (int i = 0; i < 100; i++)
+    catch(Image.JPEG.decode(d));
+  // Other threads can still run, and images can be encoded.
+  return sizeof(Image.JPEG.encode(Image.Image(8, 8))) > 0;
+]], 1)
+
 dnl Calls that fail, through libjpeg or an option of the wrong type.
 dnl They used to leave memory behind, which test_pike --leaks, dmalloc
 dnl and valgrind detect.
