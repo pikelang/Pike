@@ -198,6 +198,11 @@ class asyncprotocol
   string|zero inbuf, outbuf = "";
   array next_cbs = ({ });
 
+  // Where the unread part of inbuf starts.
+  protected int inpos;
+  // Lines read of the reply in progress.
+  protected int reply_lines;
+
   void io_error(string fmt, mixed ... args) {
     error(fmt, @args);
   }
@@ -227,6 +232,36 @@ class asyncprotocol
 			   });
   }
 
+  // Returns the next line in inbuf without its LF, or 0 if there is
+  // no complete line. The part of inbuf that has been read is only
+  // cut off now and then, so that each line costs its own length.
+  protected string|zero take_line()
+  {
+     if (!inbuf)
+       return 0;
+     int pos = search(inbuf, "\n", inpos);
+     if (pos < 0)
+     {
+        if (max_line_length && (sizeof(inbuf) - inpos > max_line_length))
+           io_error("Server reply line longer than %d bytes.\n",
+                    max_line_length);
+        return 0;
+     }
+     string line = inbuf[inpos..pos - 1];
+     inpos = pos + 1;
+     if (inpos == sizeof(inbuf))
+     {
+        inbuf = 0;
+        inpos = 0;
+     }
+     else if (inpos > sizeof(inbuf) / 2)
+     {
+        inbuf = inbuf[inpos..];
+        inpos = 0;
+     }
+     return line;
+  }
+
   int read_cb(mixed id, string data)
   {
      if(sizeof(data))
@@ -237,15 +272,11 @@ class asyncprotocol
 
      if(sizeof(next_cbs))
      {
-	int pos;
-
-	if((pos = search(inbuf, "\n")) != -1)
+        if (string line = take_line())
 	{
-	  call_out(next_cbs[0], 0, inbuf[..pos -1], @next_cbs[1]);
-	  inbuf = inbuf[pos + 1..];
+          call_out(next_cbs[0], 0, line, @next_cbs[1]);
+          next_cbs = next_cbs[2..];
 	}
-
-	next_cbs = next_cbs[2..];
      }
 
      return 0;
@@ -257,13 +288,8 @@ class asyncprotocol
         next_cbs += ({ cb, extra });
      else
      {
-	int pos;
-
-	if(inbuf && (pos = search(inbuf, "\n")) != -1)
-	{
-	   call_out(cb, 0, inbuf[..pos - 1], @extra);
-	   inbuf = inbuf[pos + 1..];
-	}
+        if (string line = take_line())
+           call_out(cb, 0, line, @extra);
 	else
            next_cbs = ({ cb, extra });
      }
@@ -321,8 +347,13 @@ class asyncprotocol
 
   //! reads the server result code for last request
   //!  used internally by command().
+  //! @throws
+  //!   Throws an error (see @[io_error()]) for a reply line longer
+  //!   than @[max_line_length] or a reply of more than
+  //!   @[max_reply_lines] lines.
   void readreturncode(function cb, mixed ... extra)
   {
+     reply_lines = 0;
      get_next_line(iteratereturncode, cb, extra);
      rest=0;
   }
@@ -350,6 +381,9 @@ class asyncprotocol
       if(cb) cb(code,@extra);
       return;
     }
+
+    if (max_reply_lines && (++reply_lines >= max_reply_lines))
+      io_error("Server reply longer than %d lines.\n", max_reply_lines);
 
     get_next_line(iteratereturncode, cb, extra);
   }

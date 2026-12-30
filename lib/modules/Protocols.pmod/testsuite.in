@@ -477,6 +477,32 @@ test_any_equal([[
   return res;
 ]], ({ 250, "error", "error", "error", 250 }))
 
+dnl asyncprotocol reads replies that arrive in pieces, and has the same
+dnl limits.
+test_any_equal([[
+  array res = ({});
+  foreach(({ ({ "250-ab", "c\r\n250-x\r\n2", "50 d\r\n" }),
+             ({ "250-x\r\n" * 1000 + "250 y\r\n" }),
+             ({ "250 " + "x" * 5000 }) }), array(string) parts) {
+    Stdio.File a = Stdio.File(), b = a->pipe(Stdio.PROP_BIDIRECTIONAL);
+    object p = Protocols.NNTP.asyncprotocol();
+    p->assign(b);
+    p->set_nonblocking(p->read_cb, 0, 0);
+    int code;
+    mixed err;
+    p->readreturncode(lambda(int c) { code = c; });
+    foreach(parts, string part) {
+      a->write(part);
+      for (int i = 0; i < 3000 && !code && !err; i++)
+        err = catch { Pike.DefaultBackend(0.001); };
+    }
+    res += ({ err ? "error" : code });
+    a->close();
+    b->close();
+  }
+  return res;
+]], ({ 250, "error", "error" }))
+
 dnl Protocols.IRC
 
 dnl Request parameters with CR, LF or NUL are refused.
