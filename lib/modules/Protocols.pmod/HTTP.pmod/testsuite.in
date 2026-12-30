@@ -1027,4 +1027,18 @@ test_any_equal([[
        ({ "c=3" }), ({ "c=3" }), ({ "c=3" }),
        ({ "b=2", "c=3" }), ({ "b=2", "c=3" }), ({ "c=3" }) }))
 
+dnl Cookie attributes are read wherever they are, Secure too.
+test_any_equal([[
+  Protocols.HTTP.Session sess = Protocols.HTTP.Session();
+  Standards.URI from = Standards.URI("https://h.example/");
+  foreach (({ "b=2; Secure; Path=/", "c=3; Path=/; Secure",
+              "d=4; Secure; HttpOnly", "e=5;secure ", "f=6; path = /p ;x" }),
+           string c)
+    sess->set_http_cookie(c, from);
+  return ({ sort(sess->get_cookies(Standards.URI("http://h.example:443/"))),
+            sort(sess->get_cookies(Standards.URI("https://h.example/"))),
+            sort(sess->get_cookies(Standards.URI("https://h.example/p"))) });
+]], ({ ({}), ({ "b=2", "c=3", "d=4", "e=5" }),
+       ({ "b=2", "c=3", "d=4", "e=5", "f=6" }) }))
+
 END_MARKER
