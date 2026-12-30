@@ -187,7 +187,9 @@ static unsigned int TOKENIZE(struct array **res, CHAR *data, unsigned int len)
 	}
 	else
 	  Pike_error("Unexpected character %x (%c) at position %d.\n",
-		     data[pos], (isprint(data[pos])?data[pos]:'?'), pos );
+                     data[pos],
+                     ((!(data[pos] & ~0xff) && isprint(data[pos]))?
+                      data[pos]:'?'), pos );
     }
     PUSH_TOKEN( res, data+start, ( pos == len )?pos-start:pos-start+1 );
     start = pos+1;
