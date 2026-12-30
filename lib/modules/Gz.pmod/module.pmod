@@ -15,9 +15,11 @@ inherit _Gz;
 //!
 //! @returns
 //!   Returns the data in @[buf] that follows the header, which is the
-//!   empty string if there is none. The rest of the content is left
-//!   unread in @[f]. Returns @expr{0@} (zero) if the header is
-//!   incomplete or uses reserved flags.
+//!   empty string if there is none, and any data after the header that
+//!   was read from @[f] with the name or comment field of the header.
+//!   The rest of the content is left unread in @[f]. Returns
+//!   @expr{0@} (zero) if the header is incomplete or uses reserved
+//!   flags.
 //!
 //! @throws
 //!   Throws an error if the data doesn't start with the magic bytes of
@@ -31,6 +33,15 @@ string(8bit)|zero
   int buf_read(int n) {
     n -= sizeof(buf);
     return n <= 0 || f && n == buf->input_from(f, n);
+  };
+
+  // Skips a zero terminated field. f is read in growing pieces until
+  // the zero is in buf, so that a long field takes linear time.
+  int skip_zstring() {
+    for (int chunk = 4096; !buf->read_cstring(); chunk *= 2)
+      if (!f || buf->input_from(f, chunk) <= 0)
+        return 0;
+    return 1;
   };
 
   if (!buf_read(4))
@@ -54,17 +65,11 @@ string(8bit)|zero
     buf->consume(len);
   }
 
-  if (flags & 8)
-    do
-      if (!buf_read(1))
-        return 0;
-    while (buf->read_int8());
+  if (flags & 8 && !skip_zstring())
+    return 0;
 
-  if (flags & 16)
-    do
-      if (!buf_read(1))
-        return 0;
-    while (buf->read_int8());
+  if (flags & 16 && !skip_zstring())
+    return 0;
 
   if (flags & 2) {
     if (!buf_read(2))
