@@ -438,6 +438,29 @@ test_any_equal([[
 ]], ({ "first", "second", 2, "first", "second", 2 }))
 ]])
 
+dnl Response header lines: a bare CR doesn't end a line, lines without
+dnl a name and a colon are skipped, and folded lines are joined.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      s->read_request(f);
+      f->write("HTTP/1.1 200 OK\r\n"
+               "X-Echo: user-data\rSet-Cookie: injected=1; Path=/\r\n"
+               "Content-Type: text/plain\r\nContent-Type\r\n"
+               "garbage line\r\n: empty\r\n"
+               "X-Long: part1\r\n  part2\r\n"
+               "Connection: close\r\nContent-Length: 2\r\n\r\nok");
+    });
+  Protocols.HTTP.Query q =
+    Protocols.HTTP.do_method("GET", srv->url("/"), 0, 0);
+  srv->stop();
+  mapping h = q->headers;
+  return ({ q->data(), h["x-echo"], h["set-cookie"], h["content-type"],
+            h["x-long"], has_index(h, "garbage"), has_index(h, "") });
+]], ({ "ok", "user-data Set-Cookie: injected=1; Path=/", 0, "text/plain",
+       "part1 part2", 0, 0 }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER
