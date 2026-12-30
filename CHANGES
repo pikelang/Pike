@@ -274,6 +274,11 @@ o Crypto & Nettle
     than those of a binary or text document, such as key
     certifications and revocations.
 
+o Crypto & Nettle
+
+  - Nettle.bcrypt_hash() now throws an error for a log2rounds other
+    than -1 and 4 to 31, which used to be truncated to a C int.
+
 
 Incompatible changes
 --------------------
