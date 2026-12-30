@@ -541,6 +541,14 @@ void decode_cookies(string data,void|int(0..1) no_clear)
    map(cookies,set_cookie,0);
 }
 
+// The cookie path is the path or a directory of it (RFC 6265 5.1.4).
+protected int(0..1) path_match(string path, string cookie_path)
+{
+   return sizeof(cookie_path) <= 1 || path == cookie_path ||
+      (has_prefix(path, cookie_path) &&
+       (has_suffix(cookie_path, "/") || path[sizeof(cookie_path)] == '/'));
+}
+
 //! 	Get the cookies that we should send to this server,
 //!	for this url. They are presented in the form suitable
 //!	for HTTP headers (as an array).
@@ -569,7 +577,7 @@ array(string) get_cookies(Standards.URI|SessionURL for_url,
       }
       else if ((!sizeof(c->domain)
 	        || c->domain==host[sizeof(host)-sizeof(c->domain)..])
-	    && (sizeof(c->path)<=1 || has_prefix(for_url->path, c->path))
+            && path_match(for_url->path, c->path)
 	    && (!c->secure || has_prefix(for_url->scheme, "https")))
 	 res+=({key+"="+c->data});
    }
