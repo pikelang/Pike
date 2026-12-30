@@ -403,6 +403,7 @@ test_any_equal([[
 
 test_eq(String.levenshtein_distance("a",""), 1)
 test_eq(String.levenshtein_distance("pike","bikes"), 2)
+test_eq(String.levenshtein_distance("x", "y" * 2000000), 2000000)
 test_eq(String.levenshtein_distance("p\x1234ke","b\x1234kes"), 2)
 
 test_eq(String.soundex(""),"000")
