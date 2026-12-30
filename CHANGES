@@ -1876,7 +1876,9 @@ o Filesystem.Tar
   An entry "./" no longer changes the mode, time and owner of the
   destination directory itself.
 
-  A GNU long name now ends at its first NUL.
+  A GNU long name now ends at its first NUL, and a GNU long link name
+  ('K' record) is now taken as the link name of the next member instead
+  of its name.
 
 o Gdbm
 
