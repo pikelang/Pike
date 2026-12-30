@@ -4707,6 +4707,47 @@ array test_ticket_limits(ProtocolVersion version)
   return res;
 }
 
+// A handshake message may not span a ChangeCipherSpec (RFC 5246 7.1):
+// here the client sends the header of its Finished message in the
+// record of its ClientKeyExchange, before the ChangeCipherSpec, and the
+// rest after it. Returns, without and with that, "done" or the alert
+// of the server.
+array test_ccs_inside_handshake_message()
+{
+  class SplitClient {
+    inherit SSL.ClientConnection;
+    int split;
+    void send_packet(SSL.Packet packet, int|void priority)
+    {
+      if (split && (packet->content_type == PACKET_handshake) &&
+          sizeof(packet->fragment)) {
+        if (packet->fragment[0] == HANDSHAKE_client_key_exchange) {
+          packet->fragment += "\x14\0\0\x0c";
+        } else if ((packet->fragment[0] == HANDSHAKE_finished) &&
+                   (sizeof(packet->fragment) == 16)) {
+          packet->fragment = packet->fragment[4..];
+          split = 0;
+        }
+      }
+      ::send_packet(packet, priority);
+    }
+  };
+  int suite = TLS_ecdhe_rsa_with_aes_128_gcm_sha256;
+  array res = ({});
+  foreach(({ 0, 1 }), int split) {
+    TlsCtx sctx = tls12_server_ctx(suite);
+    TlsCtx cctx = TlsCtx();
+    [object c, object s, int answered] =
+      tls_handshake(cctx, sctx, 0, lambda(object ctx, string name) {
+          SplitClient c = SplitClient(ctx, name);
+          c->split = split;
+          return c;
+        });
+    res += ({ (s->state & CONNECTION_handshaking) ? sctx->alert : "done" });
+  }
+  return res;
+}
+
 int main()
 {
   test_aead_limits();
@@ -5076,6 +5117,9 @@ int main()
                ({ ({ 0, 32, 0, 0 }), ({ 0, 16384, 0, 0 }),
                   ({ 0, 0, 0, 0 }), ({ 0, 0, 0, 0 }),
                   ({ 0, 32, 7, 0 }) }));
+  test_equal("ChangeCipherSpec inside a handshake message",
+             test_ccs_inside_handshake_message,
+             ({ "done", ALERT_unexpected_message }));
 
   report_result(successes, failures, skipped);
   return 0;

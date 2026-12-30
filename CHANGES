@@ -94,6 +94,10 @@ o SSL
   seven days. A 65535-byte ticket made the next ClientConnection()
   with the session throw an error.
 
+  A ChangeCipherSpec inside a handshake message, ie after part of
+  one, now gets an unexpected_message alert, as RFC 5246 7.1
+  requires.
+
 o Gmp.mpf
 
   Preserve the sign of negative Gmp.mpz exponents in pow() without MPFR.
