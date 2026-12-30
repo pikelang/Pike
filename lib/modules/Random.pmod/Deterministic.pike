@@ -18,3 +18,9 @@ protected void create(string(8bit)|int seed)
 {
   reseed((string(8bit))seed);
 }
+
+// Keep the buffered bits, so that random() gives the same values in
+// both processes.
+protected void process_forked()
+{
+}
