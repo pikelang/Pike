@@ -1789,8 +1789,9 @@ PMOD_EXPORT void f_string_to_unicode(INT32 args)
       len = in->len * 2;
       /* Check how many extra wide characters there are. */
       for(i = in->len; i--;) {
-	if (str2[i] > 0xfffd) {
-	  if (str2[i] < 0x10000) {
+        unsigned INT32 c = str2[i];
+        if (c > 0xfffd) {
+          if (c < 0x10000) {
 	    /* 0xfffe: Byte-order detection illegal character.
 	     * 0xffff: Illegal character.
 	     */
@@ -1798,7 +1799,7 @@ PMOD_EXPORT void f_string_to_unicode(INT32 args)
                        "is not a Unicode character.",
                        str2[i], PTRDIFF_T_TO_LONG(i));
 	  }
-	  if (str2[i] > 0x10ffff) {
+          if (c > 0x10ffff) {
 	    Pike_error("Character 0x%08x (index %ld) "
                        "is out of range (0x00000000..0x0010ffff).",
                        str2[i], PTRDIFF_T_TO_LONG(i));

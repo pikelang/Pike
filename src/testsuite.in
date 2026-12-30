@@ -12216,6 +12216,7 @@ test_eq(unicode_to_string("\xff\xfe""f\0o\0o\0"), "foo")
 
 test_eval_error(return string_to_unicode("\7077077"))
 test_eval_error(return string_to_unicode("\xffff\x10000"))
+test_eval_error(return string_to_unicode((string)({ 'a', -1 })))
 test_eval_error(return unicode_to_string(" "))
 
 // - string_to_utf8, utf8_to_string
