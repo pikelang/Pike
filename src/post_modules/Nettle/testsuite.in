@@ -2656,6 +2656,41 @@ test_do( add_constant( "T" ) )
 test_do( add_constant( "H" ) )
 test_do( add_constant( "S" ) )
 
+dnl A hash, MAC or AEAD State can't be used while another thread
+dnl updates it without the interpreter lock.
+cond_resolv(Thread.Thread, [[
+test_any_equal([[
+  int(0..1) used_concurrently(object st) {
+    string big = "A" * (1024 * 1024 + 63);
+    int stop, seen;
+    Thread.Thread t = Thread.Thread(lambda() {
+                                      while (!stop) catch { st->update(big); };
+                                    });
+    int start = gethrtime();
+    while (!seen && (gethrtime() - start) < 5000000) {
+      if (catch { st->update("x"); }) seen = 1;
+    }
+    stop = 1;
+    t->wait();
+    return seen;
+  };
+  array res = ({ used_concurrently(Crypto.SHA256.State()) });
+#if constant(Crypto.AES.UMAC128)
+  res += ({ used_concurrently(Crypto.AES.UMAC128.State("k"*16)) });
+#else
+  res += ({ 1 });
+#endif
+#if constant(Crypto.ChaCha20.POLY1305)
+  object aead = Crypto.ChaCha20.POLY1305()->set_encrypt_key("k"*32);
+  aead->set_iv("n"*12);
+  res += ({ used_concurrently(aead) });
+#else
+  res += ({ 1 });
+#endif
+  return res;
+]], ({ 1, 1, 1 }))
+]])
+
 test_eq( Nettle.crc32c(""), 0 )
 test_eq( Nettle.crc32c("123456789"), 0xe3069283 )
 test_eq( Nettle.crc32c("456789", Nettle.crc32c("123")), 0xe3069283 )

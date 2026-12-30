@@ -194,6 +194,14 @@ PIKECLASS AEAD
     CVAR void *ctx;
     CVAR int key_size;
     CVAR int iv_set;
+    /* Set while crypt() or update() runs without the interpreter lock. */
+    CVAR int busy;
+
+#define CHECK_NOT_BUSY()					\
+    do {							\
+      if (THIS->busy)						\
+        Pike_error("State in use by another thread.\n");	\
+    } while(0)
 
 #define GET_META()	(((struct Nettle_AEAD_struct *)parent_storage(1, Nettle_AEAD_program))->meta)
 
@@ -213,6 +221,8 @@ PIKECLASS AEAD
 
       if (!THIS->ctx || !meta)
 	Pike_error("CipherState not properly initialized.\n");
+
+      CHECK_NOT_BUSY();
 
       NO_WIDE_STRING(key);
       key->flags |= STRING_CLEAR_ON_EXIT;
@@ -241,6 +251,8 @@ PIKECLASS AEAD
 
       if (!THIS->ctx || !meta)
 	Pike_error("CipherState not properly initialized.\n");
+
+      CHECK_NOT_BUSY();
 
       NO_WIDE_STRING(key);
       key->flags |= STRING_CLEAR_ON_EXIT;
@@ -297,6 +309,7 @@ PIKECLASS AEAD
       optflags OPT_EXTERNAL_DEPEND | OPT_SIDE_EFFECT;
     {
       const struct pike_aead *meta = GET_META();
+      struct Nettle_AEAD_State_struct *state = THIS;
       struct pike_string *result;
       pike_nettle_crypt_func crypt = THIS->crypt;
       void *ctx = THIS->ctx;
@@ -307,13 +320,17 @@ PIKECLASS AEAD
       if (meta->iv_size && !THIS->iv_set)
         Pike_error("The iv has not been set.\n");
 
+      CHECK_NOT_BUSY();
+
       NO_WIDE_STRING(data);
 
       result = begin_shared_string(data->len);
       if (data->len >= CIPHER_THREADS_ALLOW_THRESHOLD) {
+        state->busy = 1;
 	THREADS_ALLOW();
 	crypt(ctx, data->len, STR0(result), STR0(data));
 	THREADS_DISALLOW();
+        state->busy = 0;
       } else {
 	crypt(ctx, data->len, STR0(result), STR0(data));
       }
@@ -408,6 +425,8 @@ PIKECLASS AEAD
       if (!THIS->crypt)
         Pike_error("The key must be set before the iv.\n");
 
+      CHECK_NOT_BUSY();
+
       iv->flags |= STRING_CLEAR_ON_EXIT;
       NO_WIDE_STRING(iv);
 
@@ -439,6 +458,7 @@ PIKECLASS AEAD
       optflags OPT_SIDE_EFFECT;
       rawtype tFunc(tStr8, tObjImpl_NETTLE_MAC_STATE);
     {
+      struct Nettle_AEAD_State_struct *state = THIS;
       void *ctx = THIS->ctx;
       const struct pike_aead *meta = GET_META();
 
@@ -448,13 +468,17 @@ PIKECLASS AEAD
       if (meta->iv_size && !THIS->iv_set)
         Pike_error("The iv has not been set.\n");
 
+      CHECK_NOT_BUSY();
+
       NO_WIDE_STRING(data);
 
       /* Only thread this block for significant data size */
       if (data->len > HASH_THREADS_ALLOW_THRESHOLD) {
+        state->busy = 1;
 	THREADS_ALLOW();
 	meta->update(ctx, data->len, (const uint8_t *)data->str);
 	THREADS_DISALLOW();
+        state->busy = 0;
       } else {
 	meta->update(ctx, data->len, (const uint8_t *)data->str);
       }
@@ -488,6 +512,8 @@ PIKECLASS AEAD
 
       if (meta->iv_size && !THIS->iv_set)
         Pike_error("The iv has not been set.\n");
+
+      CHECK_NOT_BUSY();
 
       if (!arg)
 	length = meta->digest_size;

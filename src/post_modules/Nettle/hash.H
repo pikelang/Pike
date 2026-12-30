@@ -326,6 +326,12 @@ cmod_DIRECTIVE_EVAL(ifdef, cmod_CONCAT_EVAL(NETTLE_NAME, _shake))
     PIKEFUN string(8bit) shake(int(0..) bytes)
     {
       struct pike_string *out;
+      struct Nettle_Hash_State_struct *instance;
+      ASSIGN_CURRENT_STORAGE(instance, struct Nettle_Hash_State_struct, 1,
+                             Nettle_Hash_State_program);
+
+      if (instance->busy)
+        Pike_error("State in use by another thread.\n");
 
       out = begin_shared_string(bytes);
       cmod_CONCAT_EVAL(NETTLE_NAME, _shake)(&THIS->NETTLE_NAME, bytes,

@@ -862,6 +862,8 @@ PIKECLASS Hash
     ( ((struct Nettle_Hash_struct *)parent_storage(1, Nettle_Hash_program))->meta )
 
     CVAR void *ctx;
+    /* Set while update() runs without the interpreter lock. */
+    CVAR int busy;
 
     /* FIXME: Create should copy state from the other object, if
      * provided. */
@@ -878,6 +880,7 @@ PIKECLASS Hash
       optflags OPT_SIDE_EFFECT;
       rawtype tFunc(tStr8, tObjImpl_NETTLE_HASH_STATE);
     {
+      struct Nettle_Hash_State_struct *state = THIS;
       void *ctx = THIS->ctx;
       const struct nettle_hash *meta =
 	GET_META(Pike_fp->current_object);
@@ -885,13 +888,18 @@ PIKECLASS Hash
       if (!ctx || !meta)
 	Pike_error("State not properly initialized.\n");
 
+      if (THIS->busy)
+        Pike_error("State in use by another thread.\n");
+
       NO_WIDE_STRING(data);
 
       /* Only thread this block for significant data size */
       if (data->len > HASH_THREADS_ALLOW_THRESHOLD) {
+        state->busy = 1;
 	THREADS_ALLOW();
 	meta->update(ctx, data->len, (const uint8_t *)data->str);
 	THREADS_DISALLOW();
+        state->busy = 0;
       } else {
 	meta->update(ctx, data->len, (const uint8_t *)data->str);
       }
@@ -920,6 +928,9 @@ PIKECLASS Hash
 
       if (!THIS->ctx || !meta)
 	Pike_error("State not properly initialized.\n");
+
+      if (THIS->busy)
+        Pike_error("State in use by another thread.\n");
 
       if (!arg)
 	length = meta->digest_size;
