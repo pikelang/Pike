@@ -258,6 +258,10 @@ protected int flatten_headers()
   if ( arrayp(ct) && sizeof(Array.uniq(ct)) > 1 )
     bad = 1;
 
+  // RFC 9112 3.2: A request has at most one Host header.
+  if ( arrayp(request_headers->host) )
+    bad = 1;
+
   foreach( singular_headers, string x )
     if( arrayp(request_headers[x]) )
       request_headers[x] = request_headers[x][-1];
@@ -606,7 +610,7 @@ protected int parse_variables()
   if (flatten_headers())
   {
     // RFC 9110 §8.6: multiple Content-Length headers, and differing
-    // Content-Type headers.
+    // Content-Type headers or several Host headers.
     my_fd->write(protocol + " 400 Bad Request\r\n\r\n");
     finish(0);
     return 0;

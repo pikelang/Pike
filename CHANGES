@@ -2403,6 +2403,9 @@ o Protocols.HTTP.Server
   with differing Content-Type headers are answered with 400 Bad
   Request.
 
+  Requests with more than one Host header are answered with 400 Bad
+  Request.
+
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
 
