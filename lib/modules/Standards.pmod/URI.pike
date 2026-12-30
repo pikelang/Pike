@@ -227,6 +227,14 @@ string combine_uri_path(string base, string rel, int(0..1)|void is_abs_path)
 void reparse_uri(this_program|string|void base_uri)
 {
   string uri = raw_uri;
+
+  // Nothing is kept from an earlier parse.
+  sprintf_cache = ([]);
+  variables = 0;
+  scheme = authority = user = password = host = query = fragment = 0;
+  path = "";
+  port = 0;
+
   if(stringp(base_uri))
   {
     DEBUG("cloning base URI %O", base_uri);

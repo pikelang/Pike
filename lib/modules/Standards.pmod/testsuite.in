@@ -694,6 +694,14 @@ test_eval_error(Standards.URI("http://good.example/")->host = "evil.example/x?")
 test_eval_error(Standards.URI("http://good.example/")->host = "a@good.example")
 test_eval_error(Standards.URI("http://good.example/")->authority = "evil.example/x")
 
+dnl A new base URI replaces what came from the old one.
+test_any_equal([[
+  Standards.URI u =
+    Standards.URI("/x?q", "http://alice:secret@good.example/dir/page");
+  u->base_uri = Standards.URI("https://other.example/");
+  return ({ u->scheme, u->host, u->port, u->user, u->password, (string)u });
+]], ({ "https", "other.example", 443, 0, 0, "https://other.example/x?q" }))
+
 test_eval_error(Standards.URI(""))
 test_eval_error(Standards.URI("#foo"))
 test_eval_error(Standards.URI("/foo"))
