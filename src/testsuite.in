@@ -7065,6 +7065,24 @@ test_eval_error(array foo=({}); return mkmapping(foo,({1})); )
 test_compile_error([[mapping (string:array(string:string)) foo=([]); ]])
 test_compile_error([[int a() { switch(random(2)) { case 3: if(random(2)) { case 0: return 1; } else { case 1: return 2; } } }]])
 
+// Freeing deeply nested arrays.
+test_any([[
+  mixed a = ({});
+  for (int i = 0; i < 1000000; i++) a = ({ a, i });
+  a = 0;
+  return 1;
+]], 1)
+cond([[ all_constants()->thread_create ]], [[
+  test_any([[
+    return thread_create(lambda() {
+        mixed a = ({});
+        for (int i = 0; i < 1000000; i++) a = ({ i, a });
+        a = 0;
+        return 1;
+      })->wait();
+  ]], 1)
+]])
+
 test_true(encode_value(0)[0]=='\266')
 define(test_encode, [[ test_equal($1, decode_value(encode_value($1)))
 		       test_equal($1, decode_value(encode_value_canonic($1))) ]])
