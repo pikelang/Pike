@@ -16,8 +16,8 @@ struct atari_palette
   rgb_group *colors;
 };
 
-void rotate_atari_palette(struct atari_palette* pal, unsigned int left,
-			  unsigned int right);
+void rotate_atari_palette(struct atari_palette* pal, unsigned int first,
+                          unsigned int last, int up);
 void free_atari_palette(struct atari_palette* pal);
 struct atari_palette* decode_atari_palette(unsigned char *pal,
 					  unsigned int size);
