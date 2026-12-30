@@ -442,6 +442,11 @@ o System.Memory
   segment, for example one that exists with a mode that doesn't allow
   it, instead of returning an object with an invalid address.
 
+o Stdio.File
+
+  seek() with a unit and an addition now throws an error when the
+  offset overflows, instead of seeking to another offset.
+
 
 Incompatible changes
 --------------------
