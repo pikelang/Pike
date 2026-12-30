@@ -1390,4 +1390,9 @@ test_any_equal([[
 ]], ({ 1, 0, 49, 0, 49, 1, 52, "going away" }))
 ]])
 
+dnl encode_dn_value() escapes NUL.
+test_eq(Protocols.LDAP.encode_dn_value("adm\0in"), "adm\\00in")
+test_eq(Protocols.LDAP.ldap_decode_string(
+          Protocols.LDAP.encode_dn_value("adm\0in")), "adm\0in")
+
 END_MARKER
