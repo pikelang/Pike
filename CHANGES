@@ -2359,6 +2359,11 @@ o Protocols.HTTP.Server
   answered with 400 Bad Request, unless an error callback was given
   to attach_fd().
 
+  Protocols.HTTP.Server.Proxy builds the request header that it
+  forwards from the parsed headers: headers for the proxy itself, such
+  as Connection and Proxy-Authorization, are not forwarded, and Host
+  is the host of the URL.
+
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
 
