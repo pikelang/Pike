@@ -339,6 +339,16 @@ array(string) decode_word( string word )
     return ({ word, 0 });
 }
 
+// The characters that are encoded in a "Q" encoded word besides the
+// ones encode_qp() encodes: all printable ones but letters, digits and
+// "!*+-/=", as needed in a phrase (RFC 2047 5(3)).
+protected constant q_encode_chars =
+  "\"#$%&'(),.:;<>?@[\\]^_`{|}~";
+protected array(string) q_encode_from = q_encode_chars / "";
+protected array(string) q_encode_to =
+  map(q_encode_chars / "",
+      lambda(string c) { return sprintf("=%02X", c[0]); });
+
 //! Create an @i{encoded word@} as specified in @rfc{1522@} from an array
 //! containing a raw text string and a char set name.
 //!
@@ -372,8 +382,7 @@ string encode_word( string|array(string|zero) word, string|zero encoding )
   }
   string enc = encode( word[0], encoding, 0, 1 );
   if (encoding == "quoted-printable")
-    enc = replace( enc, ({ "?", "_", "(", ")", "\\", "\"" }),
-		   ({ "=3F", "=5F", "=28", "=29", "=5C", "=22" }) );
+    enc = replace( enc, q_encode_from, q_encode_to );
   return "=?"+word[1]+"?"+encoding[0..0]+"?"+ enc +"?=";
 }
 
