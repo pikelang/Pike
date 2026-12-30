@@ -1247,6 +1247,56 @@ void exit_threads_disable(struct object *UNUSED(o))
   }
 }
 
+/*! @decl object(_inhibit_interrupts) _inhibit_interrupts()
+ *!
+ *! Holds back @[Thread.Thread()->interrupt()] and
+ *! @[Thread.Thread()->kill()] for the current thread until the
+ *! returned object is freed. An interrupt or kill that arrives
+ *! meanwhile takes effect then.
+ *!
+ *! The master uses this while it loads modules, so that an interrupt
+ *! can't leave a module half loaded.
+ *!
+ *! @note
+ *! As with @[_disable_threads()], the returned object should only be
+ *! referenced from function local variables, so that it is freed even
+ *! if an error is thrown. When these objects are nested, they must be
+ *! freed in the reverse order.
+ *!
+ *! @seealso
+ *!   @[destruct()], which holds back interrupts too.
+ */
+struct inhibit_interrupts_struct
+{
+  struct object *thread_obj;    /* The thread's own object, or NULL. */
+  int was_inhibited;
+};
+
+#define THIS_INHIBIT ((struct inhibit_interrupts_struct *)CURRENT_STORAGE)
+
+static void init_inhibit_interrupts(struct object *UNUSED(o))
+{
+  struct thread_state *ts = Pike_interpreter.thread_state;
+  THIS_INHIBIT->thread_obj = NULL;
+  THIS_INHIBIT->was_inhibited = 1;
+  if (!ts || !ts->thread_obj) return;
+  add_ref(THIS_INHIBIT->thread_obj = ts->thread_obj);
+  THIS_INHIBIT->was_inhibited = !!(ts->flags & THREAD_FLAG_INHIBIT);
+  ts->flags |= THREAD_FLAG_INHIBIT;
+}
+
+static void exit_inhibit_interrupts(struct object *UNUSED(o))
+{
+  struct object *thread_obj = THIS_INHIBIT->thread_obj;
+  if (!thread_obj) return;
+  THIS_INHIBIT->thread_obj = NULL;
+  if (!THIS_INHIBIT->was_inhibited) {
+    /* A pending interrupt is thrown at the thread's next check. */
+    OBJ2THREADSTATE(thread_obj)->flags &= ~THREAD_FLAG_INHIBIT;
+  }
+  free_object(thread_obj);
+}
+
 void init_interleave_mutex(IMUTEX_T *im)
 {
   mt_init(&(im->lock));
@@ -5197,6 +5247,20 @@ void th_init(void)
     end_class("threads_disabled", 0);
     tmp->flags|=PROGRAM_DESTRUCT_IMMEDIATE;
     add_global_program("_disable_threads", tmp);
+    free_program(tmp);
+  }
+
+  {
+    struct program *tmp;
+    start_new_program();
+    ADD_STORAGE(struct inhibit_interrupts_struct);
+    set_init_callback(init_inhibit_interrupts);
+    set_exit_callback(exit_inhibit_interrupts);
+    tmp = Pike_compiler->new_program;
+    add_ref(tmp);
+    end_class("interrupts_inhibited", 0);
+    tmp->flags|=PROGRAM_DESTRUCT_IMMEDIATE;
+    add_global_program("_inhibit_interrupts", tmp);
     free_program(tmp);
   }
 

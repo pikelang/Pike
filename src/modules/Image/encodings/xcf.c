@@ -1281,7 +1281,7 @@ static void unpack_tile( const unsigned char *s, size_t len,
  *!   The tiles from @[___decode], or strings.
  *!
  *! @param compression
- *!   Either @[COMPRESS_NONE] or @[COMPRESS_RLE]. Tiles that are
+ *!   Either @tt{COMPRESS_NONE@} or @tt{COMPRESS_RLE@}. Tiles that are
  *!   compressed in another way must be uncompressed first.
  *!
  *! @param bpp

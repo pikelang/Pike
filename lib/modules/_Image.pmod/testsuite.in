@@ -125,7 +125,11 @@ test_do(add_constant("BITMAP_FONT"))
 dnl A font is always returned with force.
 test_false( Image.Fonts.open_font("no such font", 12, 0) )
 test_true( Image.Fonts.open_font("no such font", 12, 0, 1)->write("a") )
-test_true( Image.Fonts.open_font("fixed", 12, 0, 1)->write("a") )
+test_any([[
+  object fonts = class { inherit Image.Fonts; }();
+  fonts->set_font_dirs(({}));
+  return !!fonts->open_font("fixed", 12, 0, 1)->write("a");
+]], 1)
 
 test_any_equal([[
   object fonts = class {

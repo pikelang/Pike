@@ -2928,7 +2928,7 @@ static void mpzmod__decode(INT32 args)
 /*! @decl int _size_object()
  *!
  *! Returns the number of bytes of memory used for the number. Used by
- *! @[size_object()].
+ *! @[Debug.size_object()].
  */
 
 /*! @endclass

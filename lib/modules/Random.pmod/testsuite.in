@@ -250,32 +250,12 @@ test_any([[
 dnl After a fork random(int) gives different values in the parent and
 dnl the child, also from the bits that a generator had buffered before
 dnl the fork: one draw takes 64 bits, and uses one of them.
-test_any_equal([[
-#if constant(fork)
-  array(string) same = ({});
-  foreach(({ ({ "Random.Fast", Random.Fast() }),
-             ({ "Crypto.Random", Crypto.Random }),
-             ({ "RandomSystem", Builtin.RandomSystem() }) }),
-          [string name, object g]) {
-    g->random(2);
-    Stdio.File r = Stdio.File();
-    Stdio.File w = r->pipe();
-    object|zero child = fork();
-    string mine = "";
-    for (int i = 0; i < 63; i++) mine += (string)g->random(2);
-    if (!child) {
-      catch { w->write(mine); };
-      _exit(0);
-    }
-    w->close();
-    string theirs = r->read();
-    child->wait();
-    if (theirs == mine) same += ({ name });
-  }
-  return same;
-#else
-  return ({});
-#endif
-]], ({}))
+dnl A prior fork can start a helper thread, so run this in a fresh process.
+define(run_sub_test, [[
+  test_tests([[
+    array a() { return Tools.Testsuite.run_script($1); }
+  ]])
+]])
+run_sub_test(({ "SRCDIR/fork_random_bits.pike" }))
 
 END_MARKER

@@ -696,6 +696,14 @@ mapping(string:int) load_time=([]);
 
 #endif // PIKE_AUTORELOAD
 
+// Postpones interrupt() and kill() of the current thread until the
+// function returns, so that neither can stop a module load halfway.
+#if constant(_inhibit_interrupts)
+#define HOLD_INTERRUPTS() object interrupts_held = _inhibit_interrupts()
+#else
+#define HOLD_INTERRUPTS()
+#endif
+
 protected local class CompilationHandler
 {
   optional void compile_error(string file, int line, string msg);
@@ -2065,6 +2073,7 @@ protected program|zero low_findprog(string pname,
       }
     }
 
+    HOLD_INTERRUPTS();
     AUTORELOAD_BEGIN();
 
 #ifdef PIKE_AUTORELOAD
@@ -2800,6 +2809,7 @@ class dirnode (string dirname, CompilationHandler|void compilation_handler,
 
     resolv_debug ("dirnode(%O,%O) created with name %O\n", dirname,
                   compilation_handler, name);
+    HOLD_INTERRUPTS();
     fc[dirname]=this;
     if (!sizeof(dirname)) return;
     array(string) files = sort(master_get_dir(dirname)||({}));
@@ -2842,6 +2852,7 @@ class dirnode (string dirname, CompilationHandler|void compilation_handler,
       if (module != this) return module;
 
       resolv_debug ("dirnode(%O)->module_checker()->get()\n",dirname);
+      HOLD_INTERRUPTS();
 
       if (mixed err = catch {
         // Look up module.
@@ -3080,6 +3091,7 @@ class dirnode (string dirname, CompilationHandler|void compilation_handler,
 #endif
       return UNDEFINED;
     }
+    HOLD_INTERRUPTS();
     ret=ind(index);
 
     // We might have gotten placeholder objects in the first pass
@@ -3108,6 +3120,7 @@ class dirnode (string dirname, CompilationHandler|void compilation_handler,
   {
     mixed err;
     resolv_debug ("dirnode(%O):     %O...\n", dirname, index);
+    HOLD_INTERRUPTS();
     if (err = catch { return `[](index); }) {
       call_compile_warning (compilation_handler,
 			    dirname+"."+fname,
