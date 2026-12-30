@@ -4888,7 +4888,7 @@ void image__encode( INT32 UNUSED(args) )
 void image__decode( INT32 args )
 {
     struct array *a;
-    int w, h;
+    INT_TYPE w, h;
     if( args != 1 ||
 	TYPEOF(Pike_sp[-1]) != PIKE_T_ARRAY ||
 	Pike_sp[-1].u.array->size != 3 ||
@@ -4900,7 +4900,8 @@ void image__decode( INT32 args )
     w = a->item[0].u.integer;
     h = a->item[1].u.integer;
 
-    if( w*h*(ptrdiff_t) sizeof(rgb_group) != a->item[2].u.string->len )
+    if( image_too_big(w, h) ||
+        w*h*(ptrdiff_t) sizeof(rgb_group) != a->item[2].u.string->len )
 	Pike_error("Illegal image data\n");
 
     if( THIS->img )
