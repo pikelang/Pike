@@ -245,4 +245,25 @@ test_any([[
   return ret;
 ]], 1)
 
+dnl pmar_install saves downloads in new private files with random names
+dnl (in a child pike, with TMP set to a directory of the test).
+cond([[ all_constants()->getuid ]], [[
+  test_any_equal([[
+    string dir = combine_path(getcwd(), "pmar_tmp_test_" + getpid());
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #"
+      object pi = Tools.Standalone.pmar_install();
+      write(\"%s\\n%s\\n\", pi->savetemp_pmar(\"A\", \"x-1.0.pmar\"),
+            pi->savetemp_pmar(\"B\", \"x-1.0.pmar\"));" }),
+                            ([ "env": getenv() + ([ "TMP": dir ]) ]));
+    array(string) f = r->stdout / "\n";
+    array res = ({ r->exitcode, sizeof(f) == 3 && dirname(f[0]) == dir,
+                   f[0] != f[1], Stdio.read_file(f[0]),
+                   Stdio.read_file(f[1]), (file_stat(f[0]) || ([]))->mode & 0777 });
+    Stdio.recursive_rm(dir);
+    return res;
+  ]], ({ 0, 1, 1, "A", "B", 0600 }))
+]])
+
 END_MARKER

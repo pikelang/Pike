@@ -327,6 +327,12 @@ o Protocols.SMTP
   before it dot-stuffs it. A "." line after a bare LF ended the DATA
   early.
 
+o Tools.Standalone.pmar_install
+
+  Downloaded packages are now saved in new files with random names and
+  mode 0600, instead of files with predictable names that were opened
+  through existing links.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
