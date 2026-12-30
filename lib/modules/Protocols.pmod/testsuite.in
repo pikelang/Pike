@@ -432,6 +432,25 @@ test_any_equal([[
        0, "cn=u2", ({}) }))
 ]])
 
+dnl A failed bind is only retried as LDAPv2 if the server answered
+dnl protocolError.
+cond([[ all_constants()->LDAPFake ]], [[
+test_any_equal([[
+  object srv = LDAPFake();
+  object c = Protocols.LDAP.get_connection(srv->url, "cn=u7", "WRONG");
+  array res = ({ c->error_number(), srv->take_log() });
+  srv->done(c);
+  srv->v2only = 1;
+  c = Protocols.LDAP.get_connection(srv->url, "cn=u1", "p1");
+  res += ({ c->error_number(), c->get_protocol_version(), srv->take_log() });
+  srv->done(c);
+  srv->close();
+  return res;
+]], ({ 49, ({ "bind v3 \"cn=u7\" \"WRONG\": 49" }),
+       0, 2, ({ "bind v3 \"cn=u1\" \"p1\": 2",
+                "bind v2 \"cn=u1\" \"p1\": 0" }) }))
+]])
+
 test_do(add_constant("LDAPFake"))
 
 END_MARKER

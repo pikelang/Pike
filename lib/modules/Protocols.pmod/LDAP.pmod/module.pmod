@@ -1719,8 +1719,9 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 //! @[version] may be used to specify the required protocol version in
 //! the bind operation. If zero or left out, a bind attempt with the
 //! default version (currently @expr{3@}) is done with a fallback to
-//! @expr{2@} if that fails. Also, a cached connection for any version
-//! might be returned if @[version] isn't specified.
+//! @expr{2@} if the server answers it with @[LDAP_PROTOCOL_ERROR].
+//! Also, a cached connection for any version might be returned if
+//! @[version] isn't specified.
 //!
 //! @[ctx] may be specified to control SSL/TLS parameters to use
 //! with the @expr{"ldaps"@}-protocol. Note that changing this only
@@ -1871,7 +1872,9 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
       conn->bind (binddn, pass, version);
 
       int err_num = conn->error_number();
-      if (err_num && !version && conn->get_protocol_version() >= 3) {
+      // A server that doesn't speak LDAPv3 answers with protocolError.
+      if (err_num == LDAP_PROTOCOL_ERROR && !version &&
+          conn->get_protocol_version() >= 3) {
 	string server_err_str = conn->server_error_string();
 	conn->bind (binddn, pass, 2);
 	if (conn->error_number()) {
