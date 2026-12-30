@@ -996,10 +996,12 @@ static void eat_enc_string(struct pike_string *str, struct iso2022enc_stor *s,
 	  c = *(p_wchar2 *)p;
 	  p += sizeof(p_wchar2);
 	}
-	if (c < 0) {
-	  /* User reserved character. */
-	  /* FIXME: This doesn't work since p_wchar2 is unsigned. */
-	} else
+        if (c < 0) {
+          /* Not encodable. */
+          REPLACE_CHAR(c, str,
+                       s1 ? (p_wchar1 *) p - STR1(str) - 1 :
+                       (p_wchar2 *) p - STR2(str) - 1);
+        } else
 #ifdef OPTIMIZE_ISO2022
 	/* This optimization breaks on some 2022 decoders,
 	   such as the one in Netscape...  :-P */

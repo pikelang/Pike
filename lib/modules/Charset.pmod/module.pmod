@@ -713,7 +713,7 @@ private class ASCIIEnc
     string|zero rr;
     int l;
     foreach(s; int i; int c) {
-      if(c>255) {
+      if(c>255 || c<0) {
 	if (l < i)
 	  add (s[l..i - 1]);
 	l = i + 1;

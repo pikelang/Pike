@@ -1711,6 +1711,10 @@ o Charset
     between two calls to feed() as one character, instead of as two
     lone surrogates.
 
+  - So do the UTF-8, UTF-7.5, GB18030, GBK, ISO-8859-1 and ISO-2022
+    encoders. They used to copy negative characters into the output
+    (ISO-2022 dropped them).
+
 o Compiler
 
   - Incomplete type syntax and imports at end of source now report
