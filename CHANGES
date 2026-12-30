@@ -227,6 +227,10 @@ o Sql
     library's mysql_real_escape_string() when the connection charset
     is something else than latin1 or unicode, such as gbk or sjis.
 
+  - Sql.odbc()->quote() and Sql.dsn()->quote() now double
+    backslashes too when the database is MySQL or MariaDB, which take
+    backslashes in strings as escape characters.
+
 o Mysql
 
   The SSL options ssl_key, ssl_cert, ssl_ca, ssl_capath and

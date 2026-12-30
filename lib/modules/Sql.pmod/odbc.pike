@@ -28,6 +28,18 @@ int|object big_typed_query(object|string q,
 
 constant list_dbs = Odbc.list_dbs;
 
+//! Quote a string so that it can safely be put in a query.
+//!
+//! Single quotes are doubled, and for MySQL and MariaDB databases,
+//! which treat backslashes in string literals as escape characters,
+//! backslashes are doubled too.
+string quote(string s)
+{
+  if (::_backslash_escapes())
+    return replace(s, ({ "\\", "\'" }), ({ "\\\\", "\'\'" }));
+  return replace(s, "\'", "\'\'");
+}
+
 //!
 class typed_result
 {

@@ -85,6 +85,25 @@ int odbc_driver_is_old_freetds(HDBC odbc_conn)
   return 0;
 }
 
+/* MySQL and MariaDB treat backslashes in string literals as escape
+ * characters by default. */
+static int odbc_dbms_uses_backslash_escapes(HDBC odbc_conn)
+{
+  char buf[128];
+  SQLSMALLINT len;
+  int res = 0;
+
+  if(SQLGetInfo(odbc_conn, SQL_DBMS_NAME, buf, sizeof(buf), &len) == SQL_SUCCESS) {
+    push_text(buf);
+    f_lower_case(1);
+    if (strstr(Pike_sp[-1].u.string->str, "mysql") ||
+        strstr(Pike_sp[-1].u.string->str, "mariadb"))
+      res = 1;
+    pop_stack();
+  }
+  return res;
+}
+
 /*
  * Helper functions
  */
@@ -378,6 +397,8 @@ static void f_create(INT32 args)
   PIKE_ODBC->flags |= PIKE_ODBC_CONNECTED;
   if(odbc_driver_is_old_freetds(hdbc))
     PIKE_ODBC->flags |= PIKE_ODBC_OLD_TDS_KLUDGE;
+  if(odbc_dbms_uses_backslash_escapes(hdbc))
+    PIKE_ODBC->flags |= PIKE_ODBC_BACKSLASH_ESCAPES;
   pop_n_elems(args);
 }
 
@@ -421,6 +442,8 @@ static void f_create_dsn(INT32 args)
       SQL_DRIVER_NOPROMPT),
 		   NULL, NULL);
   PIKE_ODBC->flags |= PIKE_ODBC_CONNECTED;
+  if(odbc_dbms_uses_backslash_escapes(PIKE_ODBC->hdbc))
+    PIKE_ODBC->flags |= PIKE_ODBC_BACKSLASH_ESCAPES;
   pop_n_elems(args);
 }
 
@@ -429,6 +452,14 @@ static void f_affected_rows(INT32 args)
 {
   pop_n_elems(args);
   push_int64(PIKE_ODBC->affected_rows);
+}
+
+/* Helper function for quote(): Returns 1 if the DBMS is one that
+ * treats backslashes in string literals as escape characters. */
+static void f__backslash_escapes(INT32 args)
+{
+  pop_n_elems(args);
+  push_int(!!(PIKE_ODBC->flags & PIKE_ODBC_BACKSLASH_ESCAPES));
 }
 
 static void f_select_db(INT32 UNUSED(args))
@@ -772,6 +803,8 @@ PIKE_MODULE_INIT
 	       ID_PUBLIC);
   /* function(void:int) */
   ADD_FUNCTION("affected_rows", f_affected_rows,tFunc(tVoid,tInt), ID_PUBLIC);
+  ADD_FUNCTION("_backslash_escapes", f__backslash_escapes,
+               tFunc(tVoid,tInt01), ID_PROTECTED);
   /* function(void|string:object) */
   ADD_FUNCTION("list_tables", f_list_tables,tFunc(tOr(tVoid,tStr),tObj), ID_PUBLIC);
   /* NOOP's: */
