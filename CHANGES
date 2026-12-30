@@ -491,6 +491,9 @@ o Sql.pgsql
   range for the type now throw an error. They were sent modulo 2^16 or
   2^32.
 
+  NUL characters in the user name, database name and options are
+  refused.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
