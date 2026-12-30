@@ -458,6 +458,15 @@ static void f_make_http_headers( INT32 args )
   push_string( end_shared_string( res ) );
 }
 
+/* isxdigit() for any character: the C library's version is only
+ * defined for characters 0..255 and EOF.
+ */
+static int is_hexchar(p_wchar2 c)
+{
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+    (c >= 'A' && c <= 'F');
+}
+
 static p_wchar2 parse_hexchar(p_wchar2 hex)
 {
   if(hex>='0' && hex<='9')
@@ -508,10 +517,10 @@ static void f_http_decode_string(INT32 args)
        if (SUBTRACT_PCHARP(end, foo) <= 4)
          Pike_error("Truncated unicode sequence.\n");
        INC_PCHARP(foo, 1);
-       if (!isxdigit(INDEX_PCHARP(foo, 0)) ||
-           !isxdigit(INDEX_PCHARP(foo, 1)) ||
-           !isxdigit(INDEX_PCHARP(foo, 2)) ||
-           !isxdigit(INDEX_PCHARP(foo, 3)))
+       if (!is_hexchar(INDEX_PCHARP(foo, 0)) ||
+           !is_hexchar(INDEX_PCHARP(foo, 1)) ||
+           !is_hexchar(INDEX_PCHARP(foo, 2)) ||
+           !is_hexchar(INDEX_PCHARP(foo, 3)))
            Pike_error("Illegal transport encoding.\n");
        /* %uXXXX */
        if (EXTRACT_PCHARP(foo) != '0' || INDEX_PCHARP(foo, 1) != '0') {
@@ -520,8 +529,8 @@ static void f_http_decode_string(INT32 args)
        proc += 5;
        INC_PCHARP(foo, 4);
      } else {
-       if (!isxdigit(INDEX_PCHARP(foo, 0)) ||
-           !isxdigit(INDEX_PCHARP(foo, 1)))
+       if (!is_hexchar(INDEX_PCHARP(foo, 0)) ||
+           !is_hexchar(INDEX_PCHARP(foo, 1)))
            Pike_error("Illegal transport encoding.\n");
        proc += 2;
        INC_PCHARP(foo, 2);
