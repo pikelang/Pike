@@ -227,7 +227,9 @@ class DigestServer
     if( realm != resp->realm )
       return Concurrent.reject("Realms do not match");
 
-    if( resp->qop && resp->qop!="auth" )
+    // challenge() offers qop="auth" only. Responses without qop (RFC
+    // 2069) are not supported.
+    if( resp->qop!="auth" )
       return Concurrent.reject("Unsupported qop");
 
     string nonce = resp->nonce;
@@ -259,25 +261,18 @@ class DigestServer
         // MD5(method, digestURI, MD5(entityBody));
         string ha2 = hash(method, path);
 
-        if( (< "auth", "auth-int" >)[resp->qop] ) {
-          if( !resp->nc )
-            return p->failure("Missing nc key");
-          if( !resp->cnonce )
-            return p->failure("Missing cnonce");
-          string h = hash( ha1, nonce, resp->nc, resp->cnonce, resp->qop,
-                          ha2 );
-          if( h == resp->response ) {
-            p->success(username);
-          }
-          else {
-            p->failure("Wrong password");
-          }
+        if( !resp->nc )
+          return p->failure("Missing nc key");
+        if( !resp->cnonce )
+          return p->failure("Missing cnonce");
+        string h = hash( ha1, nonce, resp->nc, resp->cnonce, resp->qop,
+                        ha2 );
+        if( h == resp->response ) {
+          p->success(username);
         }
         else {
-          string h = hash( ha1, nonce, ha2 );
-          return h == resp->response;
+          p->failure("Wrong password");
         }
-
       },
       lambda(string msg) {
         p->failure(msg);

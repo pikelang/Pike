@@ -2316,6 +2316,9 @@ o Protocols.HTTP.Authentication
   DigestServer() refuses responses without the opaque value when it
   was created with a key.
 
+  DigestServer() refuses responses without qop (RFC 2069). It never
+  completed the authentication of such responses.
+
 o Protocols.HTTP.Query
 
   Fixed timeout calculation for asynchronous requests.
