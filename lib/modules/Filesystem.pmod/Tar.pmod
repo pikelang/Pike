@@ -238,8 +238,9 @@ class _Tar
 	  }
 	} else if (arch_name == "././@LongLink") {
 	  // GNU tar
-	  // Data contains full filename of next record.
-	  pseudo = 2;
+          // Data contains the full filename ('L') or link name ('K')
+          // of the next record.
+          pseudo = linkflag == 'K' ? 3 : 2;
 	}
       }
       else
@@ -303,7 +304,7 @@ class _Tar
 
     this::fd = fd;
     int pos = 0; // fd is at position 0 here
-    string next_name;
+    string next_name, next_linkname;
     for(;;)
     {
       Record r;
@@ -321,12 +322,18 @@ class _Tar
 	  r->name = (next_name/"/")[-1];
 	  next_name = 0;
 	}
+        if (next_linkname) {
+          r->arch_linkname = next_linkname;
+          next_linkname = 0;
+        }
 	entries += ({ r });
       }
       if(r->pseudo==2)
         // The name ends at the first NUL.
         next_name =
           combine_path("/", (r->open("r")->read(r->size) / "\0")[0]);
+      else if (r->pseudo == 3)
+        next_linkname = (r->open("r")->read(r->size) / "\0")[0];
 
       pos += 512 + r->size;
       if(pos%512)

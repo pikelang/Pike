@@ -176,7 +176,8 @@ o Filesystem.Tar
 
   Sizes, times and ids in the GNU base-256 format are now read.
 
-  A GNU long name now ends at its first NUL.
+  A GNU long name now ends at its first NUL, and a GNU long link name
+  ('K' record) supplies the link target of the next member.
 
 o Parser.XML.DOM
 
