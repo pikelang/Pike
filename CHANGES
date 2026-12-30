@@ -598,6 +598,11 @@ o Protocols.HTTP verifies HTTPS servers by default.
   system's trust store and is for the requested host name. A plain
   SSL.Context(), with AUTHLEVEL_none, accepts any certificate as before.
 
+o Protocols.HTTP.Query fails some malformed responses.
+
+  A response with Content-Length values that differ now fails, with
+  errno set to System.EIO, unless its body has a transfer coding.
+
 o Protocols.LDAP verifies ldaps:// and StartTLS servers.
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now

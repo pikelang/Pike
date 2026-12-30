@@ -183,13 +183,25 @@ protected int(0..1) connection_is_idle()
   return stream && stream->peek && !stream->peek(0);
 }
 
+// For a response that can't be used: fails the request with EIO, and
+// closes the connection, which can't be used for more requests either.
+protected int response_error()
+{
+  errno = System.EIO;
+  status = 0;
+  buf = "";
+  close_connection();
+  return 0;
+}
+
 //! Attempt to read the result header block from @[buf] and @[con].
 //!
 //! @returns
 //!   @int
 //!     @value 0
 //!       Returns @expr{0@} if the header block has not yet been
-//!       received.
+//!       received, or if the response can't be used, in which
+//!       case @[errno] is set and the connection is closed.
 //!     @value 1
 //!       Sets @[headerbuf] to the raw header block and @[headers]
 //!       to the parsed header block, calls the @[request_ok] callback
@@ -261,6 +273,7 @@ protected int ponder_answer( int|void start_position )
    headers=([]);
    sscanf(headerbuf,"%s%*[ ]%d%*[ ]%s%*[\n]",protocol,status,status_desc);
    array(array(string)) fields = ({});
+   multiset(string) lengths = (<>);
    foreach ((headerbuf/"\n")[1..],string s)
    {
       string n,d;
@@ -287,13 +300,17 @@ protected int ponder_answer( int|void start_position )
         headers[n]=(headers[n]||({}))+({d});
         break;
 
+      case "content-length":
+        lengths |= (multiset)(String.trim((d / ",")[*]) - ({ "" }));
+        headers[n]=d;
+        break;
+
       case "accept-ranges":
       case "age":
       case "connection":
       case "content-type":
       case "content-encoding":
       case "content-range":
-      case "content-length":
       case "date":
       case "etag":
       case "keep-alive":
@@ -321,6 +338,12 @@ protected int ponder_answer( int|void start_position )
         break;
       }
    }
+
+   // Content-Length values that differ leave the length of the body
+   // unknown, unless it is given by the transfer coding (RFC 9112
+   // section 6.3).
+   if (sizeof(lengths) > 1 && !transfer_codings())
+     return response_error();
 
    // done
    ok=1;
@@ -513,8 +536,11 @@ protected void async_read(mixed dummy,string s)
    if (has_value(buf, "\r\n\r\n") || has_value(buf,"\n\n"))
    {
       con->set_blocking();
-      if (ponder_answer() == -1)
+      int res = ponder_answer();
+      if (res == -1)
 	async_reconnect();
+      else if (!res)
+        async_failed();
    }
 }
 
@@ -568,9 +594,10 @@ protected void async_failed()
     status_desc = "Bad Gateway";
   }
 #if constant(System.EHOSTUNREACH)
-  low_async_failed(con?con->errno():System.EHOSTUNREACH);
+  low_async_failed(con ? con->errno() : errno || System.EHOSTUNREACH);
 #else
-  low_async_failed(con?con->errno():113);	// EHOSTUNREACH/Linux-i386
+  // EHOSTUNREACH/Linux-i386
+  low_async_failed(con ? con->errno() : errno || 113);
 #endif
 }
 

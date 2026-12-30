@@ -702,6 +702,43 @@ test_any_equal([[
        "part1 part2", 0, 0 }))
 ]])
 
+dnl Content-Length values that differ fail the request, unless there
+dnl is a transfer coding.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  array(string) heads = ({
+    "Content-Length: 2\r\nContent-Length: 10\r\n",
+    "Content-Length: 2, 10\r\n",
+    "Content-Length: 2\r\nContent-Length: 2\r\n",
+    "Transfer-Encoding: chunked\r\nContent-Length: 2\r\n"
+    "Content-Length: 10\r\n",
+  });
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      string req = s->read_request(f);
+      int i;
+      sscanf(req, "GET /%d ", i);
+      f->write("HTTP/1.1 200 OK\r\nConnection: close\r\n" + heads[i] +
+               "\r\n" + (i == 3 ? "2\r\nok\r\n0\r\n\r\n" : "okEVILEVIL"));
+    });
+  array res = ({});
+  foreach (heads; int i;) {
+    mixed err = catch {
+        res += ({ Protocols.HTTP.do_method("GET", srv->url("/" + i), 0, 0)->
+                  data() });
+      };
+    if (err) res += ({ has_prefix(err[0], "I/O error") || err[0] });
+  }
+  object q = Protocols.HTTP.Query();
+  q->set_callbacks(lambda(object q) { res += ({ "ok" }); },
+                   lambda(object q) { res += ({ q->errno == System.EIO }); });
+  Protocols.HTTP.do_async_method("GET", srv->url("/0"), 0, 0, q);
+  for (int j = 0; j < 500 && sizeof(res) < 5; j++)
+    Pike.DefaultBackend(0.01);
+  srv->stop();
+  return res;
+]], ({ 1, 1, "ok", "ok", 1 }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER
