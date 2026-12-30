@@ -209,6 +209,10 @@ void run_tests()
          "prot": "HTTP/1.0", "client": ({}), "referer": 0,
          "late_scan": 1, "late_send": 1,
        ]));
+  // The name of a variable ends at the first "=".
+  s->get("GET /?a=b=c&d==e&f=%3D&g%3Dh=i HTTP/1.0\r\n\r\n");
+  test("first =", lambda() { return results->read()->variables; },
+       ([ "a": "b=c", "d": "=e", "f": "=", "g=h": "i" ]));
 
   // Each server has its own request program.
   void report_id(object r) { results->write(r->id); r->reply(ok_reply); };

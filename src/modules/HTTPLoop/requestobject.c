@@ -178,7 +178,11 @@ static void decode_x_url_mixed(char *in, ptrdiff_t l, struct mapping *v,
     unsigned char c;
     switch(c=in[pos])
     {
-     case '=': leq = dl; break;
+     case '=':
+       /* The name ends at the first '='. */
+       if (!leq)
+         leq = dl;
+       break;
      case '+': c = ' '; break;
      case '&':
        if(leq)
