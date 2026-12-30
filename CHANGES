@@ -1791,6 +1791,12 @@ o Bz2 and Gz
   its counters. Gz deflate and inflate wait for an in-progress call to
   finish before create() replaces the compression state.
 
+o Debug
+
+  The perf map functions now write through new temporary files with
+  random names, instead of predictable names in /tmp that were opened
+  through existing links.
+
 o Debug.size_object()
 
   Fixed a leaked node reference when traversing a nonempty multiset.
