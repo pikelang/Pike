@@ -4,47 +4,61 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! submodule PNM
-**!
-**!	This submodule keeps the PNM encode/decode capabilities
-**!	of the <ref>Image</ref> module.
-**!
-**!	PNM is a common image storage format on unix systems,
-**!	and is a very simple format.
-**!
-**!	This format doesn't use any color palette.
-**!
-**!	The format is divided into seven subformats;
-**!
-**!	<pre>
-**!	P1(PBM) - ascii bitmap (only two colors)
-**!	P2(PGM) - ascii greymap (only grey levels)
-**!	P3(PPM) - ascii truecolor
-**!	P4(PBM) - binary bitmap
-**!	P5(PGM) - binary greymap
-**!	P6(PPM) - binary truecolor
-**! 	P7 - binary truecolor (used by xv for thumbnails)
-**!	</pre>
-**!
-**!	Simple encoding:<br>
-**!	<ref>encode</ref>,<br> <ref>encode_binary</ref>,<br>
-**!	<ref>encode_ascii</ref>
-**!
-**!	Simple decoding:<br>
-**!	<ref>decode</ref>
-**!
-**!	Advanced encoding:<br>
-**!	<ref>encode_P1</ref>, <br>
-**!	<ref>encode_P2</ref>, <br>
-**!	<ref>encode_P3</ref>, <br>
-**!	<ref>encode_P4</ref>, <br>
-**!	<ref>encode_P5</ref>, <br>
-**!	<ref>encode_P6</ref>
-**!
-**! see also: Image, Image.Image, Image.GIF
-*/
+/*! @module Image
+ */
+
+/*! @module PNM
+ *!
+ *! This submodule keeps the PNM encode/decode capabilities
+ *! of the @[Image] module.
+ *!
+ *! PNM is a common image storage format on unix systems,
+ *! and is a very simple format.
+ *!
+ *! This format doesn't use any color palette.
+ *!
+ *! The format is divided into seven subformats;
+ *!
+ *! @pre{
+ *! P1(PBM) - ascii bitmap (only two colors)
+ *! P2(PGM) - ascii greymap (only grey levels)
+ *! P3(PPM) - ascii truecolor
+ *! P4(PBM) - binary bitmap
+ *! P5(PGM) - binary greymap
+ *! P6(PPM) - binary truecolor
+ *! P7(PAM) - binary greymap or truecolor with optional alpha channel
+ *!           (only decoding)
+ *! @}
+ *!
+ *! Simple encoding:
+ *!
+ *! @[encode],
+ *!
+ *! @[encode_binary],
+ *!
+ *! @[encode_ascii]
+ *!
+ *! Simple decoding:
+ *!
+ *! @[decode], @[_decode]
+ *!
+ *! Advanced encoding:
+ *!
+ *! @[encode_P1],
+ *!
+ *! @[encode_P2],
+ *!
+ *! @[encode_P3],
+ *!
+ *! @[encode_P4],
+ *!
+ *! @[encode_P5],
+ *!
+ *! @[encode_P6]
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Image], @[Image.GIF]
+ */
 #include "global.h"
 
 #include <math.h>
@@ -57,6 +71,10 @@
 #include "svalue.h"
 #include "pike_error.h"
 #include "operators.h"
+#include "mapping.h"
+#include "builtin_functions.h"
+#include "module_support.h"
+#include "pike_types.h"
 
 #include "image.h"
 
@@ -71,171 +89,367 @@ extern struct program *image_program;
 
 /* internal read foo */
 
-static inline unsigned char getnext(struct pike_string *s,INT32 *pos)
+struct pnm_reader
 {
-   if (*pos>=s->len) return 0;
-   if (s->str[(*pos)]=='#')
-      for (;*pos<s->len && isspace(((unsigned char *)(s->str))[*pos]);(*pos)++);
-   return s->str[(*pos)++];
+   const unsigned char *s, *end;
+};
+
+static int is_pnm_space(unsigned char c)
+{
+   return c==' ' || (c>=9 && c<=13);
 }
 
-static inline void skip_to_eol(struct pike_string *s,INT32 *pos)
+static void skip_to_eol(struct pnm_reader *r)
 {
-   for (;*pos<s->len && s->str[*pos]!=10;(*pos)++);
+   while (r->s<r->end && *r->s!='\n') r->s++;
 }
 
-static inline unsigned char getnext_skip_comment(struct pike_string *s,INT32 *pos)
+/* Skip whitespace and comments. */
+static void skipwhite(struct pnm_reader *r)
 {
-   unsigned char c;
-   while ((c=getnext(s,pos))=='#')
-      skip_to_eol(s,pos);
-   return c;
-}
-
-static inline void skipwhite(struct pike_string *s,INT32 *pos)
-{
-   while (*pos<s->len &&
-	  ( isspace(((unsigned char *)(s->str))[*pos]) ||
-	    s->str[*pos]=='#'))
-      getnext_skip_comment(s,pos);
-}
-
-static inline INT32 getnextnum(struct pike_string *s,INT32 *pos)
-{
-   INT32 i;
-   skipwhite(s,pos);
-   i=0;
-   while (*pos<s->len &&
-	  s->str[*pos]>='0' && s->str[*pos]<='9')
+   while (r->s<r->end)
    {
-      i=(i*10)+s->str[*pos]-'0';
-      getnext(s,pos);
+      if (*r->s=='#')
+         skip_to_eol(r);
+      else if (is_pnm_space(*r->s))
+         r->s++;
+      else
+         break;
+   }
+}
+
+/* Read a number. It is limited to MAX_INT32 if it is larger, and 0 if
+ * there isn't any. */
+static INT32 getnextnum(struct pnm_reader *r)
+{
+   INT32 i=0;
+   skipwhite(r);
+   while (r->s<r->end && *r->s>='0' && *r->s<='9')
+   {
+      int digit=*(r->s++)-'0';
+      if (i>(MAX_INT32-digit)/10)
+         i=MAX_INT32;
+      else
+         i=i*10+digit;
    }
    return i;
 }
 
-/*
-**! method object decode(string data)
-**!	Decodes PNM (PBM/PGM/PPM) data and creates an image object.
-**!
-**! see also: encode
-**!
-**! note
-**!	This function may throw errors upon illegal PNM data.
-**!
-**! returns the decoded image as an image object
-*/
-
-void img_pnm_decode(INT32 args)
+/* A single whitespace separates the header from binary data. It may be
+ * the end of a comment. */
+static void skip_header_end(struct pnm_reader *r)
 {
-   INT32 type,c=0,maxval=255;
-   INT32 pos=0,x,y,i,n,nx;
-   struct object *o;
-   struct image *new;
-   rgb_group *d;
+   if (r->s<r->end && *r->s=='#') skip_to_eol(r);
+   if (r->s<r->end) r->s++;
+}
 
-   struct pike_string *s;
+static inline unsigned char scale_sample(INT32 c, INT32 maxval)
+{
+   if (c>=maxval) return 255;
+   if (maxval==255) return (unsigned char)c;
+   return (unsigned char)((c*(INT64)255+maxval/2)/maxval);
+}
 
-   if (args<1 || TYPEOF(sp[-args]) != T_STRING)
-      Pike_error("Image.PNM.decode(): Illegal arguments\n");
-
-   s=sp[-args].u.string;
-
-   skipwhite(s,&pos);
-   if (getnext(s,&pos)!='P')
-      Pike_error("Image.PNM.decode(): given string is not a pnm file\n");
-   type=getnext(s,&pos);
-   if (type<'1'||type>'6')
-      Pike_error("Image.PNM.decode(): given pnm data has illegal or unknown type\n");
-   x=getnextnum(s,&pos);
-   y=getnextnum(s,&pos);
-   if (x<=0||y<=0)
-      Pike_error("Image.PNM.decode(): given pnm data has illegal size\n");
-   if (type=='3'||type=='2'||type=='6'||type=='5')
+/* Read a binary sample with one or two bytes. The missing ones in
+ * truncated files are 0. */
+static inline unsigned char getsample(struct pnm_reader *r, INT32 maxval)
+{
+   INT32 c;
+   if (maxval<256)
    {
-      maxval=getnextnum(s,&pos);
-      if (maxval==0)
-        Pike_error("Image.PNM.decode(): Color maxvalue was 0.\n");
-   }
-
-   push_int(x);
-   push_int(y);
-
-   o=clone_object(image_program,2);
-   new=get_storage(o,image_program);
-   if (!new)
-      Pike_error("Image.PNM.decode(): cloned image object isn't an image (internal)\n");
-
-   if (type=='1'||type=='2'||type=='3')
-   {
-     skipwhite(s,&pos);
+      if (r->s>=r->end) return 0;
+      c=*(r->s++);
    }
    else
    {
-/*     skip_to_eol(s,&pos); */
-/* just skip one char:
-
-      - Whitespace is not allowed in the pixels area, and only a
-         single  character of whitespace (typically a newline) is
-         allowed after the maxval.
-
-   [man ppm]
-*/
-     pos++;
-   }
-   d=new->img;
-   n=x*y;
-   i=0;
-
-   nx=x;
-
-   if (type=='6' && maxval==255 && sizeof(rgb_group)==3)  /* optimize */
-   {
-      if (pos<s->len)
-	 memcpy(d,s->str+pos,MINIMUM(n*3,s->len-pos));
-   }
-   else while (n--)
-   {
-      switch (type)
+      if (r->end-r->s<2)
       {
-	 case '1':
-	    c=getnextnum(s,&pos);
-	    d->r=d->g=d->b=
-	       (unsigned char)~(c*255);
-	    break;
-	 case '2':
-	    c=getnextnum(s,&pos);
-	    d->r=d->g=d->b=
-	       (unsigned char)((c*255L)/maxval);
-	    break;
-	 case '3':
-	    d->r=(unsigned char)((getnextnum(s,&pos)*255L)/maxval);
-	    d->g=(unsigned char)((getnextnum(s,&pos)*255L)/maxval);
-	    d->b=(unsigned char)((getnextnum(s,&pos)*255L)/maxval);
-	    break;
-	 case '4':
-	    if (!i) c=getnext(s,&pos),i=8;
-	    d->r=d->g=d->b=
-	       (unsigned char)~(((c>>7)&1)*255);
-	    c<<=1;
-	    i--;
-	    if (!--nx) { i=0; nx=x; } /* pbm; last byte on row is padded */
-	    break;
-	 case '5':
-	    c=getnext(s,&pos);
-	    d->r=d->g=d->b=
-	       (unsigned char)((c*255L)/maxval);
-	    break;
-	 case '6':
-	    d->r=(unsigned char)((((INT32)getnext(s,&pos))*255L)/maxval);
-	    d->g=(unsigned char)((((INT32)getnext(s,&pos))*255L)/maxval);
-	    d->b=(unsigned char)((((INT32)getnext(s,&pos))*255L)/maxval);
-	    break;
+         r->s=r->end;
+         return 0;
       }
-      d++;
+      c=(r->s[0]<<8)|r->s[1];
+      r->s+=2;
    }
-   pop_n_elems(args);
-   push_object(o);
+   return scale_sample(c,maxval);
+}
+
+struct pam_header
+{
+   INT32 width, height, depth, maxval;
+};
+
+#define IS_WORD(LIT) (len==CONSTANT_STRLEN(LIT) && !memcmp(word,LIT,len))
+
+/* Read the header of a P7 file, after the magic number. */
+static void read_pam_header(struct pnm_reader *r, struct pam_header *h)
+{
+   int color=0, alpha=0;
+
+   h->width=h->height=h->depth=0;
+   h->maxval=255;
+
+   /* "P7 332" is the start of the thumbnails that xv writes. */
+   if (r->s<r->end && *r->s!='\n' && *r->s!='\r')
+      Pike_error("Image.PNM.decode(): given pnm data has illegal or unknown type\n");
+
+   for (;;)
+   {
+      const unsigned char *word;
+      size_t len;
+
+      skipwhite(r);
+      word=r->s;
+      while (r->s<r->end && !is_pnm_space(*r->s)) r->s++;
+      len=r->s-word;
+
+      if (IS_WORD("ENDHDR"))
+      {
+         skip_to_eol(r);
+         if (r->s<r->end) r->s++;
+         break;
+      }
+      else if (IS_WORD("WIDTH"))
+         h->width=getnextnum(r);
+      else if (IS_WORD("HEIGHT"))
+         h->height=getnextnum(r);
+      else if (IS_WORD("DEPTH"))
+         h->depth=getnextnum(r);
+      else if (IS_WORD("MAXVAL"))
+         h->maxval=getnextnum(r);
+      else if (IS_WORD("TUPLTYPE"))
+      {
+         while (r->s<r->end && (*r->s==' ' || *r->s=='\t')) r->s++;
+         word=r->s;
+         skip_to_eol(r);
+         len=r->s-word;
+         while (len && is_pnm_space(word[len-1])) len--;
+
+         if (IS_WORD("BLACKANDWHITE") || IS_WORD("GRAYSCALE"))
+            color=1, alpha=0;
+         else if (IS_WORD("BLACKANDWHITE_ALPHA") || IS_WORD("GRAYSCALE_ALPHA"))
+            color=1, alpha=1;
+         else if (IS_WORD("RGB"))
+            color=3, alpha=0;
+         else if (IS_WORD("RGB_ALPHA"))
+            color=3, alpha=1;
+         else if (len)
+            Pike_error("Image.PNM.decode(): unsupported tuple type in pam data\n");
+      }
+      else
+         Pike_error("Image.PNM.decode(): illegal header in pam data\n");
+   }
+
+   if (!h->depth)
+      h->depth=color+alpha;
+
+   if (h->depth<1 || h->depth>4 || (color && h->depth!=color+alpha))
+      Pike_error("Image.PNM.decode(): unsupported depth in pam data\n");
+}
+
+/* Pushes the image on the stack. If alpha isn't NULL it is set to one if
+ * there is an alpha channel, which then is pushed after the image. */
+static void low_pnm_decode(struct pike_string *s, int *alpha)
+{
+   struct pnm_reader r;
+   INT32 type,maxval=255,x,y;
+   int depth=1;
+   ptrdiff_t n;
+   struct image *img;
+   rgb_group *d, *a=NULL;
+
+   r.s=STR0(s);
+   r.end=r.s+s->len;
+
+   skipwhite(&r);
+   if (r.end-r.s<2 || r.s[0]!='P')
+      Pike_error("Image.PNM.decode(): given string is not a pnm file\n");
+   type=r.s[1];
+   if (type<'1'||type>'7')
+      Pike_error("Image.PNM.decode(): given pnm data has illegal or unknown type\n");
+   r.s+=2;
+
+   if (type=='7')
+   {
+      struct pam_header h;
+      read_pam_header(&r,&h);
+      x=h.width;
+      y=h.height;
+      depth=h.depth;
+      maxval=h.maxval;
+   }
+   else
+   {
+      x=getnextnum(&r);
+      y=getnextnum(&r);
+      if (type!='1' && type!='4')
+         maxval=getnextnum(&r);
+      if (type>='4')
+         skip_header_end(&r);
+      if (type=='3' || type=='6')
+         depth=3;
+   }
+
+   if (x<=0||y<=0)
+      Pike_error("Image.PNM.decode(): given pnm data has illegal size\n");
+   if (maxval==0)
+      Pike_error("Image.PNM.decode(): Color maxvalue was 0.\n");
+   if (maxval>65535 && type>='4')
+      Pike_error("Image.PNM.decode(): Color maxvalue is too large.\n");
+
+   push_int(x);
+   push_int(y);
+   push_object(clone_object(image_program,2));
+   img=get_storage(sp[-1].u.object,image_program);
+   d=img->img;
+   n=(ptrdiff_t)x*y;
+
+   if (alpha && (*alpha=!(depth&1)))
+   {
+      push_int(x);
+      push_int(y);
+      push_object(clone_object(image_program,2));
+      a=((struct image *)get_storage(sp[-1].u.object,image_program))->img;
+   }
+
+   switch (type)
+   {
+      case '1':
+         /* There doesn't have to be any whitespace between the bits. */
+         while (n--)
+         {
+            int c='0';
+            skipwhite(&r);
+            if (r.s<r.end && *r.s>='0' && *r.s<='9') c=*(r.s++);
+            d->r=d->g=d->b=c=='0'?255:0;
+            d++;
+         }
+         break;
+
+      case '2':
+         while (n--)
+         {
+            d->r=d->g=d->b=scale_sample(getnextnum(&r),maxval);
+            d++;
+         }
+         break;
+
+      case '3':
+         while (n--)
+         {
+            d->r=scale_sample(getnextnum(&r),maxval);
+            d->g=scale_sample(getnextnum(&r),maxval);
+            d->b=scale_sample(getnextnum(&r),maxval);
+            d++;
+         }
+         break;
+
+      case '4':
+         while (y--)
+         {
+            INT32 i;
+            int c=0;
+            /* The last byte in the row is padded. */
+            for (i=0; i<x; i++)
+            {
+               if (!(i&7)) c=r.s<r.end?*(r.s++):0;
+               d->r=d->g=d->b=(c&128)?0:255;
+               c<<=1;
+               d++;
+            }
+         }
+         break;
+
+      default: /* P5, P6 and P7 */
+         if (depth==3 && maxval==255 && sizeof(rgb_group)==3)  /* optimize */
+         {
+            memcpy(d,r.s,MINIMUM(n*3,r.end-r.s));
+            break;
+         }
+         while (n--)
+         {
+            d->r=getsample(&r,maxval);
+            if (depth>=3)
+            {
+               d->g=getsample(&r,maxval);
+               d->b=getsample(&r,maxval);
+            }
+            else
+               d->g=d->b=d->r;
+            d++;
+            if (!(depth&1))
+            {
+               unsigned char c=getsample(&r,maxval);
+               if (a)
+               {
+                  a->r=a->g=a->b=c;
+                  a++;
+               }
+            }
+         }
+         break;
+   }
+}
+
+/*! @decl object decode(string data)
+ *!
+ *! Decodes PNM (PBM/PGM/PPM/PAM) data and creates an image object.
+ *!
+ *! @returns
+ *!   the decoded image as an image object
+ *!
+ *! @note
+ *!   This function may throw errors upon illegal PNM data.
+ *!
+ *! @seealso
+ *!   @[_decode], @[encode]
+ */
+
+void img_pnm_decode(INT32 args)
+{
+   struct pike_string *s;
+   get_all_args(NULL,args,"%n",&s);
+   low_pnm_decode(s,NULL);
+   stack_pop_n_elems_keep_top(args);
+}
+
+/*! @decl mapping _decode(string data)
+ *!
+ *! Decodes PNM (PBM/PGM/PPM/PAM) data to a mapping.
+ *!
+ *! @returns
+ *!   @mapping
+ *!     @member string "type"
+ *!       @expr{"image/x-pnm"@}
+ *!     @member Image.Image "image"
+ *!       The decoded image.
+ *!     @member Image.Image "alpha"
+ *!       The alpha channel, if there is one. Only PAM files can have it.
+ *!   @endmapping
+ *!
+ *! @note
+ *!   This function may throw errors upon illegal PNM data.
+ *!
+ *! @seealso
+ *!   @[decode]
+ */
+
+void img_pnm__decode(INT32 args)
+{
+   struct pike_string *s;
+   int alpha=0;
+   get_all_args(NULL,args,"%n",&s);
+
+   ref_push_string(literal_type_string);
+   push_static_text("image/x-pnm");
+   push_static_text("image");
+   low_pnm_decode(s,&alpha);
+   if (alpha)
+   {
+      push_static_text("alpha");
+      stack_swap();
+   }
+   f_aggregate_mapping(alpha?6:4);
+   stack_pop_n_elems_keep_top(args);
 }
 
 /*
@@ -607,6 +821,7 @@ void init_image_pnm(void)
    ADD_FUNCTION("encode_P6",img_pnm_encode_P6,tFunc(tObj,tStr),0);
 
    ADD_FUNCTION("decode",img_pnm_decode,tFunc(tStr,tObj),0);
+   ADD_FUNCTION("_decode",img_pnm__decode,tFunc(tStr,tMapping),0);
 }
 
 void exit_image_pnm(void)
