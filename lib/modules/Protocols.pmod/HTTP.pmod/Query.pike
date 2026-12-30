@@ -245,7 +245,10 @@ protected int ponder_answer( int|void start_position )
       buf+=s;
    }
 
-   headerbuf = replace(buf[start_position..i-1], "\r", "\n");
+   // Lines end with LF or CR LF. A CR elsewhere is taken as a space
+   // (RFC 9112 section 2.2).
+   headerbuf = replace(buf[start_position..i-1], ({ "\r\n", "\r" }),
+                       ({ "\n", " " }));
 
    if (buf[i..i+1]=="\n\n") datapos=i+2;
    else datapos=i+4;
@@ -257,11 +260,27 @@ protected int ponder_answer( int|void start_position )
 
    headers=([]);
    sscanf(headerbuf,"%s%*[ ]%d%*[ ]%s%*[\n]",protocol,status,status_desc);
+   array(array(string)) fields = ({});
    foreach ((headerbuf/"\n")[1..],string s)
    {
       string n,d;
-      if (s == "") continue;	// Remnant of \r\n.
+      if (s == "")
+        continue;
+      if (s[0] == ' ' || s[0] == '\t') {
+        // A folded line continues the value of the previous field
+        // (RFC 9112 section 5.2).
+        if (sizeof(fields))
+          fields[-1][1] += " " + String.trim(s);
+        continue;
+      }
       sscanf(s,"%[!-9;-~]%*[ \t]:%*[ \t]%s",n,d);
+      // Not a field: no name, or no colon after it.
+      if (n == "" || !d)
+        continue;
+      fields += ({ ({ n, d }) });
+   }
+   foreach (fields, [string n, string d])
+   {
       switch(n=lower_case(n))
       {
       case "set-cookie":
