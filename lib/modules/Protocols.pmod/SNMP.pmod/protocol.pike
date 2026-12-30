@@ -76,6 +76,18 @@ private mapping msgpool = ([]);
 private function con_fail;
 private array extra_args;
 
+// Parses an OID in dotted form, eg "1.3.6.1.2.1.1.1.0".
+protected Identifier parse_oid(string oid)
+{
+  array(string) arcs = oid / ".";
+  foreach(arcs, string arc) {
+    if (!sizeof(arc) || (array_sscanf(arc, "%[0-9]")[0] != arc)) {
+      error("Invalid object identifier %O.\n", oid);
+    }
+  }
+  return Identifier(@(array(int))arcs);
+}
+
 //! create a new SNMP protocol object
 //!
 //! @param rem_port
@@ -240,7 +252,7 @@ int get_request(array(string) varlist, string|void rem_addr,
 
   foreach(varlist, string varname)
     vararr += ({Sequence(
-	        ({Identifier(@(array(int))(varname/".")),
+                ({parse_oid(varname),
                   Null()})
 	      )});
 
@@ -265,7 +277,7 @@ Object mk_asn1_val(string type, int|string val) {
 
   switch(type) {
     case "oid":		// OID
-	rv = Identifier( @(array(int))(val/".") );
+        rv = parse_oid([string]val);
 	break;
 
     case "int":		// INTEGER
@@ -365,7 +377,7 @@ int get_response(mapping varlist, mapping origdata, int|void errcode,
   foreach(indices(varlist), string varname)
     if(arrayp(varlist[varname]) || sizeof(varlist[varname]) > 1) {
       vararr += ({Sequence(
-		 ({Identifier(@(array(int))(varname/".")),
+                 ({parse_oid(varname),
 		   mk_asn1_val(varlist[varname][0], varlist[varname][1])})
 	      )});
     }
@@ -404,7 +416,7 @@ int get_nextrequest(array(string) varlist, string|void rem_addr,
 
   foreach(varlist, string varname)
     vararr += ({Sequence(
-	        ({Identifier(@(array(int))(varname/".")),
+                ({parse_oid(varname),
                   Null()})
 	      )});
 
@@ -472,7 +484,7 @@ int set_request(mapping varlist, string|void rem_addr,
 
   foreach(indices(varlist), string varname)
     vararr += ({Sequence(
-	        ({Identifier(@(array(int))(varname/".")),
+                ({parse_oid(varname),
 		  mk_asn1_val(varlist[varname][0], varlist[varname][1])})
 	      )});
 
@@ -549,7 +561,7 @@ int trap(mapping varlist, string oid, int type, int spectype, int ticks,
 
   foreach(indices(varlist), string varname)
     vararr += ({Sequence(
-	        ({Identifier(@(array(int))(varname/".")),
+                ({parse_oid(varname),
 		  mk_asn1_val(varlist[varname][0], varlist[varname][1])})
 	      )});
   pdu = ASN1_CONTEXT_SEQUENCE(4,

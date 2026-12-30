@@ -489,4 +489,17 @@ test_any_equal([[
 
 test_do(add_constant("LDAPFake"))
 
+dnl SNMP takes OIDs as dotted decimal numbers only.
+cond_resolv(Protocols.SNMP.protocol, [[
+test_any_equal([[
+  object p = Protocols.SNMP.protocol(0, "127.0.0.1", 0, "127.0.0.1");
+  array res = ({ (array)p->mk_asn1_val("oid", "1.3.6.1")->id });
+  foreach(({ "1.3.6.1x", "1.3..6", "1.3.6.-1", "" }), string oid)
+    res += ({ !!catch(p->mk_asn1_val("oid", oid)) });
+  res += ({ !!catch(p->get_request(({ "1.3..6" }), "127.0.0.1", 9)) });
+  p->close();
+  return res;
+]], ({ ({ 1, 3, 6, 1 }), 1, 1, 1, 1, 1 }))
+]])
+
 END_MARKER

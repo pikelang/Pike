@@ -2234,6 +2234,12 @@ o Protocols.SMTP
   - Addresses with characters above U+00FF in the domain can be sent
     to; they threw an error.
 
+o Protocols.SNMP
+
+  The protocol methods that take OIDs as strings now throw an error
+  for a string that isn't dotted decimal numbers, such as "1.3..6" or
+  "1.3.6.1x". They sent another OID than the one given.
+
 o Protocols.WebSocket
 
   When the TLS handshake of a wss:// connection fails, eg because the
