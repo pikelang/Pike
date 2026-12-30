@@ -267,6 +267,9 @@ class KeyBag
 #define SALT_SIZE 17
 #define MAC_COUNT 1
 
+/* The largest MAC iteration count accepted from a PFX. */
+#define MAX_MAC_COUNT 10000000
+
 class PFX
 {
   inherit Sequence;
@@ -367,7 +370,7 @@ class PFX
       string salt = elements[2]->elements[1]->value;
       int count = (sizeof(elements[2]->elements) == 3)
 	? (int) elements[2]->elements[2]->value : 1;
-      if (count < 1)
+      if ((count < 1) || (count > MAX_MAC_COUNT))
 	error("Bad count\n");
 
       return (elements[2]->elements[0]->elements[1]->value
