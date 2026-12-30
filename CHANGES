@@ -1608,6 +1608,10 @@ o Charset
     U+10FFFF. They used to decode to characters above U+FFFF and
     U+10FFFF.
 
+  - The UTF-7.5 decoder now refuses invalid bytes, sequences with
+    invalid trail bytes and non-shortest forms. An invalid lead byte
+    used to turn the rest of the input into NUL characters.
+
 o Compiler
 
   - Incomplete type syntax and imports at end of source now report

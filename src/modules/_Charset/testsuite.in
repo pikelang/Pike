@@ -129,6 +129,24 @@ test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\x3f")->drain())
 test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\x7f")->drain())
 test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\xff")->drain())
 
+// UTF-7.5
+test_eq([[Charset.decoder("utf75")->feed("a\xa2\xc0\xaf\xff\xb0\xd0\xc0\xbf\xff\xff")->drain()]],
+        "a\x80\u03ff\u0400\uffff")
+test_eq([[Charset.decoder("utf75")->feed("\xb0\xd0")->feed("\xc0")->drain()]],
+        "\u0400")
+test_eq([[Charset.decoder("utf75")->feed(Charset.encoder("utf75")->feed("<\xe5\u3042")->drain())->drain()]],
+        "<\xe5\u3042")
+dnl Non-shortest forms.
+test_eval_error(return Charset.decoder("utf75")->feed("\xa0\xfc")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xb0\xc0\xfc")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xb0\xcf\xff")->drain())
+dnl Invalid lead and trail bytes.
+test_eval_error(return Charset.decoder("utf75")->feed(" \x80<x>")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xc0")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xa1<")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xb1\xc0<")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xb1<")->drain())
+
 // Charset.UTF16
 test_eq([[Charset.decoder("utf-16")->feed("\0h\0e\0j")->drain()]],"hej")
 test_eq([[Charset.encoder("utf-16")->feed("hej")->drain()]],"\0h\0e\0j")
