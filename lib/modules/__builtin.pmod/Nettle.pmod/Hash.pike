@@ -837,6 +837,9 @@ class HKDF
 string(8bit) openssl_pbkdf(string(8bit) password, string(8bit) salt,
 			   int rounds, int bytes)
 {
+  if( rounds <=0 )
+    error("Rounds needs to be 1 or higher.\n");
+
   string(8bit) out = "";
   string(8bit) h = "";
   string(8bit) seed = password + salt;
