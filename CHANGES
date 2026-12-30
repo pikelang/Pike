@@ -2072,6 +2072,9 @@ o Filesystem.Tar
   of its name. Sizes, times and ids in the GNU base-256 format are now
   read.
 
+  On Windows, extract() refuses entries such as "..\..\x" that lead
+  out of the destination, instead of writing them there.
+
 o Gdbm
 
   Assigning values through db[key] now works. indices() and values() now
