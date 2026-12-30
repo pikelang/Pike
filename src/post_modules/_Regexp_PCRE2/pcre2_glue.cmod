@@ -1209,6 +1209,9 @@ PIKEFUN array(string|zero) split_subject(string subject,array(int) previous_resu
     INT_TYPE start = ITEM(previous_result)[i].u.integer;
     INT_TYPE end = ITEM(previous_result)[i+1].u.integer;
     if (start >= 0 && end >= start) {
+      /* Like subject[start..end-1]. */
+      if (end > subject->len) end = subject->len;
+      if (start > end) start = end;
       SET_SVAL(ITEM(res)[j], T_STRING, 0, string,
                string_slice(subject, start, end - start));
     }

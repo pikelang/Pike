@@ -10,6 +10,9 @@ cond_begin([[ master()->resolv("Regexp.PCRE2.Plain") ]])
    test_eq(Regexp.PCRE2("o*")->replace("foobar",""),"fbar");
    test_eq(Regexp.PCRE2("^o*")->replace("foobar",""),"foobar");
    test_eq(Regexp.PCRE2("o*$")->replace("foobar",""),"foobar");
+   test_equal(Regexp.PCRE2.split_subject("abc", ({ 1, 200 })), ({ "bc" }))
+   test_equal(Regexp.PCRE2.split_subject("abc", ({ 5, 200, 0, 3 })),
+              ({ "", "abc" }))
 
    test_any([[
      // replace() is linear in the number of matches: this took
