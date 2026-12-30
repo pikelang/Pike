@@ -49,6 +49,32 @@ test_any_equal([[
 ]], ({ ([ "aaaa":"4142:4344:4546:4748:494A:4B4C:4D4E:4F50", "cl":2,
   "len":16, "name":"hej", "ttl":3, "type":28 ]), 31 }))
 
+dnl Truncated and malformed messages don't decode, except that a
+dnl message with TC set keeps the records before the cut.
+test_any_equal([[
+  string h = "\0\1\201\200\0\1\0\2\0\0\0\0";
+  string q = "\3www\7example\3com\0\0\1\0\1";
+  string a = "\300\14\0\1\0\1\0\0\1\54\0\4\300\0\2\1";
+  string tc = h[..1] + "\203" + h[3..];
+  array res = ({ sizeof(P.decode_res(h + q + a + a)->an) });
+  foreach(({ h + q + a, h + q + a + a[..<3], h + q + a + a[..9],
+             h + q + a + a[..1] + "\0\1\0\1\0\0\1\54\0\1\300",
+             h + q[..<2] }), string msg)
+    res += ({ !!catch { P.decode_res(msg); } });
+  foreach(({ tc + q + a, tc + q + a + a[..<3] }), string msg)
+    res += ({ P.decode_res(msg)->an->a });
+  return res;
+]], ({ 2, 1, 1, 1, 1, 1, ({ "192.0.2.1" }), ({ "192.0.2.1" }) }))
+
+dnl Names are at most 255 octets.
+test_any_equal([[
+  string l63 = sprintf("%1H", "x" * 63);
+  string ok = l63 * 3 + sprintf("%1H", "y" * 61) + "\0";
+  string long = l63 * 4 + "\0";
+  return ({ sizeof(P.decode_domain(ok, ({ 0 }))),
+            !!catch { P.decode_domain(long, ({ 0 })); } });
+]], ({ 253, 1 }))
+
 test_do( add_constant("P"); )
 
 dnl FAKEDNS: Protocols.DNS compiled with a Stdio whose UDP and File

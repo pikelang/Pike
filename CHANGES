@@ -165,6 +165,15 @@ o Protocols.Bittorrent
   in the metainfo that would lead out of the base directory, such as
   ".." or an absolute path.
 
+o Protocols.DNS
+
+  Protocols.DNS.protocol()->decode_res() and decode_entries() now throw
+  an error for a message that ends before the records its header
+  counts, a record whose data goes past the end of the message, A and
+  AAAA records of the wrong length and names longer than 255 octets.
+  A message with the TC (truncated) bit set keeps the complete records
+  before the end.
+
 o Protocols.HTTP
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the

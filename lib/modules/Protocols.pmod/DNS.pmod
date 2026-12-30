@@ -467,6 +467,7 @@ class protocol
     int next=-1;
     array(string) ret=({});
     int labels = 0;
+    int length = 1;
     while(pos < sizeof(msg))
     {
       labels++;
@@ -480,19 +481,26 @@ class protocol
 	  return ret*".";
 	  
 	case 1..63:
+          // At most 255 octets in all (RFC 1035 3.1).
+          length += len + 1;
+          if (length > 255)
+            error("Bad domain name. Too long.\n");
 	  pos+=len+1;
+          if (pos > sizeof(msg)) break;
 	  ret+=({msg[pos-len..pos-1]});
 	  continue;
 	  
 	default:
 	  if((~len)&0xc0) 
 	    error("Invalid message compression mode.\n");
+          if (pos + 1 >= sizeof(msg)) break;
 	  if(next==-1) next=pos+2;
 	  pos=((len&63)<<8) + msg[pos+1];
 	  continue;
       }
       break;
     }
+    error("Bad domain name. Truncated.\n");
   }
 
   string decode_string(string s, array(int) next)
@@ -652,14 +660,16 @@ class protocol
   array decode_entries(string s,int num, array(int) next)
   {
     array(string) ret=({});
-    for(int e=0;e<num && next[0]<sizeof(s);e++)
+    for(int e=0;e<num;e++)
     {
       mapping m=([]);
       m->name=decode_domain(s,next);
-      sscanf(s[next[0]..next[0]+10],
-	     "%2c%2c%4c%2c",
-	     m->type,m->cl,m->ttl,m->len);
-      
+      if (sscanf(s[next[0]..next[0]+9],
+                 "%2c%2c%4c%2c",
+                 m->type,m->cl,m->ttl,m->len) != 4 ||
+          next[0] + 10 + m->len > sizeof(s))
+        error("Bad DNS record. Truncated.\n");
+
     next[0]+=10;
     int tmp=next[0];
     switch(m->type)
@@ -705,9 +715,11 @@ class protocol
 	m->name=x[2..]*".";
         break;
       case T_A:
+        if (m->len != 4) error("Bad A record.\n");
 	m->a=(array(string))values(s[next[0]..next[0]+m->len-1])*".";
 	break;
       case T_AAAA:
+        if (m->len != 16) error("Bad AAAA record.\n");
 	m->aaaa=sprintf("%{%02X%}",
                         (values(s[next[0]..next[0]+m->len-1])/2)[*])*":";
 	break;
@@ -760,7 +772,9 @@ class protocol
 	m->spf = decode_string(s, next);
 	break;
     }
-    
+
+    if (next[0] > tmp + m->len)
+      error("Bad DNS record. Data longer than its length.\n");
     next[0]=tmp+m->len;
     ret+=({m});
     }
@@ -798,12 +812,29 @@ class protocol
       if (next[0] > sizeof(s))
         error("Bad DNS request, not enough data\n");
       m->qd[i]=(["name":decode_domain(s,next)]);
-      sscanf(s[next[0]..next[0]+3],"%2c%2c",m->qd[i]->type, m->qd[i]->cl);
+      if (sscanf(s[next[0]..next[0]+3],"%2c%2c",
+                 m->qd[i]->type, m->qd[i]->cl) != 2)
+        error("Bad DNS request, not enough data\n");
       next[0]+=4;
     }
-    m->an=decode_entries(s,m->ancount,next);
-    m->ns=decode_entries(s,m->nscount,next);
-    m->ar=decode_entries(s,m->arcount,next);
+    foreach(({ "an", "ns", "ar" }), string section) {
+      int count = m[section + "count"];
+      if (!m->tc) {
+        m[section] = decode_entries(s, count, next);
+        continue;
+      }
+      // A truncated message (TC) may end before all its records, or
+      // within one. The records before that are kept.
+      m[section] = ({});
+      while (sizeof(m[section]) < count) {
+        array(int) pos = next + ({});
+        if (catch { m[section] += decode_entries(s, 1, pos); }) {
+          next[0] = sizeof(s);
+          break;
+        }
+        next[0] = pos[0];
+      }
+    }
     return m;
   }
 };
