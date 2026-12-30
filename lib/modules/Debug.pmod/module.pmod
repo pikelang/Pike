@@ -1261,10 +1261,28 @@ void generate_perf_map() {
     perf_map_tree[min(@values(layout))] = perf_map;
   }
 
-  Stdio.File o = Stdio.File(sprintf("/tmp/perf-%d.map", getpid()), "wct");
+  write_perf_map(values(perf_map_tree));
+}
 
-  o->write(values(perf_map_tree));
+// Writes the perf map file through a new temporary file with a random
+// name, so that nothing is written through a file or link that someone
+// else has put at a predictable name in /tmp.
+protected void write_perf_map(array(string) data)
+{
+  string dstnam = sprintf("/tmp/perf-%d.map", getpid());
+  Stdio.File o = Stdio.File();
+  string tmpnam;
+  for (int i = 0; i < 10; i++) {
+    tmpnam = sprintf("%s.%x.tmp", dstnam, random(1<<62));
+    if (o->open(tmpnam, "wcx")) break;
+    tmpnam = 0;
+  }
+  if (!tmpnam)
+    error("Failed to create a temporary file for %s: %s.\n",
+          dstnam, strerror(o->errno()));
+  o->write(data);
   o->close();
+  mv(tmpnam, dstnam);
 }
 
 //! Updates the perf map file with new program @expr{p@}.
@@ -1279,11 +1297,7 @@ void add_to_perf_map(program p) {
   if (!perf_map) return;
   perf_map_tree[min(@values(layout))] = perf_map;
 
-  Stdio.File n = Stdio.File(sprintf("/tmp/perf-%d.map.tmp", getpid()), "wct");
-  n->write(values(perf_map_tree));
-  n->close();
-  mv(sprintf("/tmp/perf-%d.map.tmp", getpid()),
-     sprintf("/tmp/perf-%d.map", getpid()));
+  write_perf_map(values(perf_map_tree));
 }
 
 //! Removed @expr{p@} from the perf map file.
@@ -1291,11 +1305,7 @@ void remove_from_perf_map(program p) {
   if (!perf_map_tree) error("Need to call generate_perf_map() first.\n");
   m_delete(perf_map_tree, p);
 
-  Stdio.File n = Stdio.File(sprintf("/tmp/perf-%d.map.tmp", getpid()), "wct");
-  n->write(values(perf_map_tree));
-  n->close();
-  mv(sprintf("/tmp/perf-%d.map.tmp", getpid()),
-     sprintf("/tmp/perf-%d.map", getpid()));
+  write_perf_map(values(perf_map_tree));
 }
 
 #endif /* constant(get_program_layout) */

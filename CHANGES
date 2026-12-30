@@ -327,6 +327,12 @@ o Protocols.SMTP
   before it dot-stuffs it. A "." line after a bare LF ended the DATA
   early.
 
+o Debug
+
+  The perf map functions now write through new temporary files with
+  random names, instead of predictable names in /tmp that were opened
+  through existing links.
+
 o Tools.Standalone.pmar_install
 
   Downloaded packages are now saved in new files with random names and
