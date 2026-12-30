@@ -269,6 +269,23 @@ test_any_equal([[
   return ({ m1, m2 && m2->an[0]->a });
 ]], ({ 0, "192.0.2.1" }))
 
+dnl gethostbyaddr() takes addresses only from records for the name
+dnl that was asked for.
+test_any_equal([[
+  object f = FAKEDNS();
+  string owner;
+  f->handler = lambda(string q) {
+    return ({ f->response(q, ({ f->rr(owner, 12, f->name("host.example")) })) });
+  };
+  object c = f->dns->client("127.0.0.1");
+  owner = "4.3.2.1.in-addr.arpa";
+  array good = c->gethostbyaddr("1.2.3.4");
+  owner = "9.9.9.9.in-addr.arpa";
+  array other = c->gethostbyaddr("1.2.3.4");
+  return ({ good, other });
+]], ({ ({ "host.example", ({ "1.2.3.4" }), ({ "host.example" }) }),
+       ({ "host.example", ({}), ({ "host.example" }) }) }))
+
 test_do( add_constant("FAKEDNS"); )
 
 test_tests([[

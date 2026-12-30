@@ -1859,7 +1859,8 @@ class client
   //!
   array gethostbyaddr(string s)
   {
-    mapping m=do_sync_query(mkquery(arpa_from_ip(s), C_IN, T_PTR));
+    string arpa = arpa_from_ip(s);
+    mapping m=do_sync_query(mkquery(arpa, C_IN, T_PTR));
     if (m) {
       array(string) names=({});
       array(string) ips=({});
@@ -1868,7 +1869,9 @@ class client
       {
 	if(x->ptr)
 	  names+=({x->ptr});
-	if(x->name)
+        // Records for other names don't give addresses.
+        if(x->name &&
+           (ascii_lower_case(x->name) == ascii_lower_case(arpa)))
 	{
 	  ips+=({ip_from_arpa(x->name)});
 	}
