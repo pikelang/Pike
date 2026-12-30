@@ -584,6 +584,43 @@ cond_begin([[ all_constants()->getuid ]])
     test_false( Stdio.exist(BASE + "/src/copy") )
   ]])
 
+  cond([[ all_constants()->symlink ]], [[
+    dnl recursive_rm() removes a link given with a trailing slash, not
+    dnl what it points to.
+    test_do([[
+      mkdir(BASE + "/keep");
+      Stdio.write_file(BASE + "/keep/k", "K");
+      symlink("keep", BASE + "/keep-link");
+    ]])
+    test_true( Stdio.recursive_rm(BASE + "/keep-link/") )
+    test_false( file_stat(BASE + "/keep-link", 1) )
+    test_eq( Stdio.read_file(BASE + "/keep/k"), "K" )
+
+    dnl recursive_rm() doesn't follow a directory that is replaced
+    dnl with a link while it is removed.
+    cond_resolv(Thread.Thread, [[
+      test_any([[
+        string tree = BASE + "/tree", sub = tree + "/sub";
+        string out = BASE + "/out";
+        mkdir(tree); mkdir(sub); mkdir(out);
+        for (int i = 0; i < 1000; i++) {
+          Stdio.write_file(sub + "/f" + i, "T");
+          Stdio.write_file(out + "/f" + i, "O");
+        }
+        string first = get_dir(sub)[0];
+        Thread.Thread t = Thread.Thread(lambda() {
+            int t0 = time();
+            while (file_stat(sub + "/" + first, 1) && (time() - t0 < 20))
+              ;
+            if (mv(sub, BASE + "/sub.old")) symlink("../out", sub);
+          });
+        Stdio.recursive_rm(tree);
+        t->wait();
+        return sizeof(get_dir(out));
+      ]], 1000)
+    ]])
+  ]])
+
   test_do( Stdio.recursive_rm(BASE) )
   test_false( Stdio.exist(BASE) )
   test_do( add_constant("BASE") )

@@ -3502,15 +3502,51 @@ int mkdirhier (string pathname, void|int mode)
 //! @seealso
 //! @[rm]
 //!
+protected void low_recursive_rm_at(object(File) dir)
+{
+  if (array(string) sub = dir->get_dir())
+    foreach(sub, string name) {
+      Stat a = dir->statat(name, 1);
+      if (!a) continue;
+      if (a->isdir) {
+        // Only go into the directory that was examined, not a
+        // symbolic link that has replaced it since.
+        if (object(File) subdir = dir->openat(name, "r")) {
+          Stat b = subdir->stat();
+          if (b && b->isdir && (b->dev == a->dev) && (b->ino == a->ino))
+            low_recursive_rm_at(subdir);
+          subdir->close();
+        }
+      }
+      dir->unlinkat(name);
+    }
+}
+
 int recursive_rm (string path)
 {
+  // A trailing slash would make file_stat() follow a symbolic link.
+  while ((sizeof(path) > 1) && has_suffix(path, "/"))
+    path = path[..<1];
   Stat a = file_stat(path, 1);
   if(!a)
     return 0;
-  if(a->isdir)
-    if (array(string) sub = get_dir (path))
+  if(a->isdir) {
+    object(File) dir = File();
+    if (dir->openat && dir->statat &&
+        dir->unlinkat && dir->get_dir) {
+      // Remove the contents relative to the opened directory, so
+      // that a directory that is replaced with a symbolic link
+      // during the walk is not followed.
+      if (dir->open(path, "r")) {
+        Stat b = dir->stat();
+        if (b && b->isdir && (b->dev == a->dev) && (b->ino == a->ino))
+          low_recursive_rm_at(dir);
+        dir->close();
+      }
+    } else if (array(string) sub = get_dir (path))
       foreach( sub, string name )
-	recursive_rm (combine_path(path, name));
+        recursive_rm (combine_path(path, name));
+  }
   return rm (path);
 }
 

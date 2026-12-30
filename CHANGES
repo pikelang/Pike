@@ -256,6 +256,12 @@ o Stdio.cp()
   symbolic link. Stdio.recursive_mv() then fails too, instead of
   removing the file.
 
+o Stdio.recursive_rm()
+
+  A directory that is replaced with a symbolic link while it is removed
+  is no longer followed, and a symbolic link given with a trailing slash
+  is removed, not what it points to.
+
 
 Incompatible changes
 --------------------
