@@ -104,6 +104,7 @@ class Object
 
   protected string(0..255) to_base_128(int n)
   {
+    if (n < 0) error("Negative number.\n");
     string(0..255) ret = sprintf("%c", n&0x7f);
     n >>= 7;
     while( n )
@@ -710,8 +711,8 @@ class Identifier
     // X.690 8.19.4: The first two arcs are encoded together as
     // 40 * X + Y, so Y is below 40 unless X is 2.
     if ( (sizeof(args) < 2)
-         || (args[0] > 2) || (args[0] < 0) || (args[1] < 0)
-         || ((args[0] < 2) && (args[1] >= 40)) )
+         || (args[0] > 2) || ((args[0] < 2) && (args[1] >= 40))
+         || (min(@args) < 0) )
       error( "Invalid object identifier.\n" );
     id = args;
     return this;
