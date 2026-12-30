@@ -45,6 +45,14 @@ test_eval_error([[Charset.encoder("iso-2022-jp")->
 		feed("\x9ed8\x9ed5\x9ec9\x9ec3")->drain()]])
 test_eval_error([[Charset.encoder("iso-2022-jp")->
 		feed("\xff76\xff85")->drain()]])
+
+// Second-set designations without a table, and with a bad final byte.
+test_true([[stringp(Charset.decoder("iso-2022-jp")->feed("\e,!A")->drain())]])
+test_true([[stringp(Charset.decoder("iso-2022")->feed("\e$(!AB\xc1\xc2")->drain())]])
+test_true([[stringp(Charset.decoder("iso-2022")->feed("\e$-!AB\xc1\xc2")->drain())]])
+test_eq([[Charset.decoder("iso-2022")->feed("\e(!\xff\x41\x42")->drain()]],
+        [["\e(!\xff\x41\x42"]])
+
 test_eval_error([[Charset.encoder("iso-2022-jp2")->
 		feed("\xff76\xff85")->drain()]])
 test_any([[
