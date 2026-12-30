@@ -127,9 +127,8 @@ void image_any__decode(INT32 args)
       case CHAR2('P','6'):
       case CHAR2('P','7'):
 	 /* ok, a PNM */
-	 img_pnm_decode(1);
-	 push_static_text("image/x-pnm");
-	 goto simple_image;
+         img_pnm__decode(1);
+         return;
 
       case CHAR2(255,216):
 	 /* JFIF */

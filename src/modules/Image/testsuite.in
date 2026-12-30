@@ -1949,6 +1949,64 @@ test_encoding(NEO,[[
 test_encoding(PCX,,)
 test_encoding(PNG,,)
 test_encoding(PNM,,)
+
+define(test_pnm, [[ test_eq([[ (string)Image.PNM.decode($1) ]], [[ $2 ]]) ]])
+
+dnl Bitmaps. The bits in P1 don't have to be separated.
+test_pnm("P1\n3 2\n101010", "\0\0\0\xff\xff\xff\0\0\0" "\xff\xff\xff\0\0\0\xff\xff\xff")
+test_pnm("P1 3 2 1 01\n0#1\n10", "\0\0\0\xff\xff\xff\0\0\0" "\xff\xff\xff\0\0\0\xff\xff\xff")
+test_pnm("P4 1 2\n\x80\x7f", "\0\0\0\xff\xff\xff")
+test_pnm("P4 9 1\n\xff\x7f", "\0"*24 + "\xff\xff\xff")
+
+dnl Samples are rounded, and limited to the largest value.
+test_pnm("P2 4 1 100 0 7 100 101", "\0\0\0\22\22\22\xff\xff\xff\xff\xff\xff")
+test_pnm("P2 1 1 1000 4294967296", "\xff\xff\xff")
+test_pnm("P3 1 1 65535 65535 32896 128", "\xff\x80\0")
+test_pnm("P5 4 1 100\n\0\7\x64\x65", "\0\0\0\22\22\22\xff\xff\xff\xff\xff\xff")
+test_pnm("P6 1 1 15\n\0\5\17", "\0U\xff")
+
+dnl Two bytes per sample.
+test_pnm("P5 3 1 65535\n\0\0\x80\x80\xff\xff", "\0\0\0\x80\x80\x80\xff\xff\xff")
+test_pnm("P5 2 1 256\n\1\0\0\x80", "\xff\xff\xff\x80\x80\x80")
+test_pnm("P6 1 2 1023\n\0\0\3\xff\1\0\3\xff\0\0\4\0", "\0\xff\x40\xff\0\xff")
+
+dnl Comments. The one after the maximum value ends the header.
+test_pnm("P6#a\n1#b\n#c\n 1\n255#d\nabc", "abc")
+test_pnm("P5 2 1 254\n#a", "###aaa")
+
+dnl Truncated data.
+test_pnm("P6 1 2 255\nabcd", "abcd\0\0")
+test_pnm("P5 2 1 65535\na", "\0\0\0\0\0\0")
+test_pnm("P6 1 1 255", "\0\0\0")
+
+dnl PAM.
+define(test_pam,[[
+  test_any_equal([[
+    mapping m = Image.PNM._decode("P7\n" $1);
+    return ({ (string)m->image, m->alpha && (string)m->alpha });
+  ]], [[ ({ $2, $3 }) ]])
+]])
+test_pam("WIDTH 2\nHEIGHT 1\nDEPTH 1\nMAXVAL 1\nTUPLTYPE BLACKANDWHITE\nENDHDR\n\0\1",
+         "\0\0\0\xff\xff\xff", 0)
+test_pam("DEPTH 2\n#a\n\nMAXVAL 255\nHEIGHT 1\nWIDTH 2\nENDHDR\nabcd",
+         "aaaccc", "bbbddd")
+test_pam("WIDTH 2\nHEIGHT 1\nDEPTH 3\nMAXVAL 255\nTUPLTYPE RGB\nENDHDR\nabcdef",
+         "abcdef", 0)
+test_pam("WIDTH 2\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\nabcdefgh",
+         "abcefg", "dddhhh")
+test_pam("WIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 65535\nENDHDR\n\0\0\x80\x80\xff\xff\0\xff",
+         "\0\x80\xff", "\1\1\1")
+test_eq([[ (string)Image.PNM.decode("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nENDHDR\nabcd") ]], "abc")
+test_eq([[ (string)Image.ANY.decode_alpha("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 2\nMAXVAL 255\nENDHDR\nab") ]], "bbb")
+
+test_eval_error( Image.PNM.decode("P7 332\n1 1 255\na") )
+test_eval_error( Image.PNM.decode("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 3\nMAXVAL 255\n") )
+test_eval_error( Image.PNM.decode("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 5\nMAXVAL 255\nENDHDR\nabcde") )
+test_eval_error( Image.PNM.decode("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nTUPLTYPE CMYK\nENDHDR\nabcd") )
+test_eval_error( Image.PNM.decode("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 3\nTUPLTYPE GRAYSCALE\nENDHDR\nabcd") )
+test_eval_error( Image.PNM.decode("P5 1 1 65536\nab") )
+test_eval_error( Image.PNM.decode("P5 4294967297 1 255\nab") )
+test_eval_error( Image.PNM.decode("P5 0 1 255\nab") )
 dnl test_encoding(PVR,,)
 test_encoding(RAS,,)
 
