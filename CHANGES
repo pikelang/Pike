@@ -1579,6 +1579,12 @@ o ADT.OrderedMapping
 
   Adding duplicate keys now replaces the existing keys.
 
+o Bz2.File
+
+  open(), read_open() and write_open() now fail for a file name with a
+  NUL, instead of using the part before it, and throw an error for a
+  wide string.
+
 o Calendar
 
   Hour, Minute, Second and Fraction factories in YMD calendars now declare
