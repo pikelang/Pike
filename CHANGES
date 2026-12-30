@@ -282,6 +282,12 @@ o Charset
     encoders. They used to copy negative characters into the output
     (ISO-2022 dropped them).
 
+o Protocols.HTTP.Server
+
+  Requests with a bare CR, a NUL or a folded line in the headers, or
+  with CR LF header lines not ended by CR LF CR LF, are answered
+  with 400 Bad Request.
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't
