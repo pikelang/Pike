@@ -171,6 +171,36 @@ void run_tests()
       peer->close();
       return has_prefix(response, "HTTP/1.0 500 Internal Server Error");
     }, 1);
+  // Malformed request heads are refused before anything reads them.
+  Thread.Queue strict_seen = Thread.Queue();
+  Server strict = Server(Request, lambda(object r) {
+      strict_seen->write(r->not_query);
+      r->reply(ok_reply);
+    }, 0, 1, 0);
+  foreach(({ "GET /a\n10.0.0.1 - - [x] \"GET /b HTTP/1.0\" 200 0 HTTP/1.0\r\n\r\n",
+             "GET /a\x1b[2J HTTP/1.0\r\n\r\n",
+             "GET /a HTTP/1.0\n\r\n\r\n",
+             "GET /a HTTP/1.0\r\nX-A: 1\nHost: v\r\nHost: w\r\n\r\n",
+             "GET /a HTTP/1.0\r\nHost: v\r\nHost: w\r\n\r\n",
+             "GET /a HTTP/1.0\r\nX-A: 1\rHost: v\r\n\r\n",
+             "GET /a HTTP/1.0\r\nX-A: 1\0\r\n\r\n",
+             "GET /a HTTP/1.0\r\nNo colon\r\n\r\n",
+             "GET /a HTTP/1.0\r\nHost : v\r\n\r\n",
+             "GET /a HTTP/1.0\r\n: v\r\n\r\n",
+             "GET /a HTTP/1.0\r\nX-A: 1\r\n folded\r\n\r\n" });
+          int i; string req)
+    test("malformed head " + i, lambda() {
+        Stdio.File f = strict->connect();
+        f->write(req);
+        string res = f->read();
+        f->close();
+        return has_prefix(res, "HTTP/1.0 400 ") || res;
+      }, 1);
+  strict->get("GET /fine HTTP/1.1\r\nHost: h\r\nX-A: a\tb\r\n\r\n");
+  test("well-formed head", strict_seen->read, "/fine");
+  test("malformed heads not logged",
+       lambda() { return strict->wait_for_log(1); }, 1);
+
   cached->wait_for_log(2);
   mapping status = cached->loop->cache_status();
   test("cache status",
