@@ -1787,11 +1787,13 @@ test_port_reopen([[ p->set_accept_callback(cb); p->bind(0) ]])
 test_port_reopen([[ p->bind(0); p->set_accept_callback(cb) ]])
 cond([[ Stdio.Port()->bind_unix ]], [[
   test_any([[
-    string path = combine_path(getcwd(), "port_test_" + getpid());
+    // Unix socket path lengths are small on some systems.
+    string path = "/tmp/pike-port-" + getpid();
     int called;
     Stdio.Port p = Stdio.Port();
     void cb() { called++; object f = p->accept(); f && f->close(); };
-    p->bind_unix(path, cb);
+    rm(path);
+    if (!p->bind_unix(path, cb)) return "First bind failed.";
     p->close();
     rm(path);
     int ok = p->bind_unix(path);
