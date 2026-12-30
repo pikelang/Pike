@@ -8,6 +8,11 @@ inherit Protocols.Line.imap_style;
 
 int debug_level;
 
+//! The largest literal that a client may send, in bytes, or zero for
+//! no limit. A command with a larger literal gets a BAD response.
+//! The default is 64 MiB.
+int max_literal_size = 64 * 1024 * 1024;
+
 void send_line(string s)
 {
   if (debug_level) {

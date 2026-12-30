@@ -125,6 +125,14 @@ class connection
 	io->get_line(get_line(action->handler));
 	break;
       case "expect_literal":
+        if (io->max_literal_size &&
+            (action->length > io->max_literal_size)) {
+          /* Refuse it. The client doesn't send it without the
+           * continuation response. */
+          io->send_bad_response(current_tag, "Literal too large");
+          io->get_request();
+          break;
+        }
 	/* Callback for recieving a literal */
 	io->send_imap("+", action->msg || "Ready");
 	io->get_literal(action->length, get_literal(action->handler));
@@ -140,9 +148,14 @@ class connection
       }
     }
 
+  // The tag of the request being handled.
+  protected string current_tag;
+
   void handle_request(object(.requests.request) req)
     {
       mapping action;
+
+      current_tag = req->tag;
 
       mixed e;
       if (e = catch(action = req->process(session, db, io->send_imap)))

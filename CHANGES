@@ -629,6 +629,12 @@ o Protocols.IMAP.types.imap_set()->expand() gives each number once.
   The numbers are now in increasing order, without the duplicates that
   overlapping ranges gave.
 
+o Protocols.IMAP limits the size of literals.
+
+  The IMAP server now answers a command with a literal larger than
+  Protocols.IMAP.server()->max_literal_size, 64 MiB by default, with
+  BAD instead of reading the literal.
+
 o Protocols.Line limits the length of lines.
 
   Protocols.Line.simple and its subclasses, among them the
