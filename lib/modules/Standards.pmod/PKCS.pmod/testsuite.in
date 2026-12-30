@@ -89,6 +89,18 @@ test_eq( Standards.PKCS.Identifiers.pkcs_1_id->get_der(),
 	 String.hex2string("06 08 2A 86 48 86 F7 0D 01 01") )
 
 test_true( Standards.PKCS.PFX )
+test_any([[
+  import Standards.ASN1.Types;
+  object pfx = Standards.PKCS.PFX.PFX(Sequence(({})));
+  pfx->set_passwd("password");
+  pfx->elements = ({ Integer(3), Sequence(({})),
+                     Sequence(({ Sequence(({ Standards.PKCS.Identifiers.sha1_id,
+                                             OctetString("m" * 20) })),
+                                 OctetString("saltsalt"),
+                                 Integer(10000001) })) });
+  mixed err = catch { pfx->verify_passwd(); };
+  return err && has_value(describe_error(err), "Bad count");
+]], 1)
 test_true( Standards.PKCS.RSA )
 
 // Vector from RFC 3447 Appendix C.
