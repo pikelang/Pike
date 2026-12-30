@@ -50,17 +50,29 @@ class ClientHelper
 
   //! Parses email addresses as the @[Protocols.SMTP] client classes do.
   //! Useful if emails should only be sent matching certain conditions etc..
+  //!
+  //! @throws
+  //!   Throws an error for an address with two words separated only
+  //!   by a comment or space, such as
+  //!   @expr{"user@@example.com(x)example.net"@}, since it is not
+  //!   clear which address is meant.
   protected string parse_addr(string addr)
   {
-    array(string|int) tokens = replace(MIME.tokenize(addr), '@', "@");
+    array(array(string|int)) tokens = MIME.tokenize_labled(addr);
 
     int i;
-    tokens = tokens[search(tokens, '<') + 1..];
+    tokens = tokens[search(tokens[*][1], '<') + 1..];
 
-    if ((i = search(tokens, '>')) != -1) {
+    if ((i = search(tokens[*][1], '>')) != -1) {
       tokens = tokens[..i-1];
     }
-    return tokens*"";
+    tokens = filter(tokens, lambda(array(string|int) t) {
+                              return t[0] != "comment";
+                            });
+    for (i = 1; i < sizeof(tokens); i++)
+      if (tokens[i][0] == "word" && tokens[i - 1][0] == "word")
+        error("SMTP: Ambiguous address %O.\n", addr);
+    return replace(tokens[*][1], '@', "@")*"";
   }
 
   //! Return an RFC2822 date-time string suitable for the @tt{Date:@} header.

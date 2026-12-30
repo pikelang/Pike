@@ -1,0 +1,26 @@
+START_MARKER
+
+dnl parse_addr() must not join words that a comment or space separates
+dnl (user@good.example(x)evil.example was user@good.exampleevil.example):
+dnl such addresses throw. Ordinary forms still parse.
+test_do([[
+  add_constant("SMTP_PARSE", class {
+      inherit Protocols.SMTP.ClientHelper;
+      string pa(string s) { return parse_addr(s); }
+    }()->pa);
+]])
+test_eval_error([[SMTP_PARSE("user@good.example(x)evil.example")]])
+test_eval_error([[SMTP_PARSE("Joe <user@good.example (x) evil.example>")]])
+test_eval_error([[SMTP_PARSE("\"user\"@example.com(x)evil.com")]])
+test_eq([[SMTP_PARSE("Joe User <joe@example.com>")]], [["joe@example.com"]])
+test_eq([[SMTP_PARSE("joe@example.com (Joe)")]], [["joe@example.com"]])
+test_eq([[SMTP_PARSE("\"Joe, User\" <joe@example.com>")]], [["joe@example.com"]])
+test_eq([[SMTP_PARSE("joe @ example.com")]], [["joe@example.com"]])
+test_eq([[SMTP_PARSE("joe@[127.0.0.1]")]], [["joe@[127.0.0.1]"]])
+
+dnl Remove the helper constants.
+test_do([[
+  add_constant("SMTP_PARSE");
+]])
+
+END_MARKER
