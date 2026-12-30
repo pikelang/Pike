@@ -288,6 +288,33 @@ test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\n" +
 test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-U: " + "y" * 20000 }),
              "400: served ")
 
+// Transfer-Encoding is a list of codings, where chunked must be the
+// last, and the only one.
+test_do( add_constant("TE", lambda(string te, string|void more) {
+  return "POST /a HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: " + te +
+    "\r\n" + (more || "") + "\r\n";
+}) )
+test_chunked(({ TE("Chunked") + "3\r\nfoo\r\n0\r\n\r\n" }),
+             "200:/a:foo served POST /a:foo")
+test_chunked(({ TE("xchunked", "Content-Length: 3\r\n") + "3\r\nfoo\r\n0\r\n\r\n" }),
+             "400: served ")
+test_chunked(({ TE("chunked\r\nTransfer-Encoding: identity",
+                   "Content-Length: 4\r\n") + "3\r\nfoo\r\n0\r\n\r\n" }),
+             "400: served ")
+test_chunked(({ TE("identity\r\nTransfer-Encoding: chunked") +
+                "3\r\nfoo\r\n0\r\n\r\n" }),
+             "501: served ")
+test_chunked(({ TE("gzip, chunked") + "3\r\nfoo\r\n0\r\n\r\n" }),
+             "501: served ")
+test_chunked(({ TE("", "Content-Length: 3\r\n") + "foo" }),
+             "400: served ")
+// With Content-Length too, the body is chunked and the connection is
+// closed after the response.
+test_chunked(({ TE("chunked", "Content-Length: 3\r\n") + "3\r\nfoo\r\n0\r\n\r\n",
+                GET("/b") }),
+             "200:/a:foo served POST /a:foo")
+test_do( add_constant("TE") )
+
 test_do( add_constant("CHUNKED") )
 test_do( add_constant("GET") )
 test_do( add_constant("chunked_case") )

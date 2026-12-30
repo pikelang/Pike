@@ -233,7 +233,9 @@ o Protocols.HTTP
 o Protocols.HTTP.Server
 
   Chunked request bodies with malformed chunk sizes or trailer lines
-  are answered with 400 Bad Request.
+  are answered with 400 Bad Request. So are requests with a
+  Transfer-Encoding that doesn't end with chunked, and other transfer
+  codings before chunked are answered with 501 Not Implemented.
 
 o Protocols.LDAP
 
