@@ -1109,6 +1109,27 @@ test_any_equal([[
   return res;
 ]], ({ 1, 0, 1, 0, 1, 0, 1, 0, 1, 1 }))
 
+dnl Binary containers come only from clients with SIO 5, with at most
+dnl the attachment limit of binaries per packet.
+test_any_equal([[
+  object t = EIOT();
+  array res = ({});
+  foreach (({ ({ 0, 2 }), ({ 5, 20 }), ({ 5, 2 }) }), [int sio, int n]) {
+    t->sio_opts = sio ? ([ "SIO": sio ]) : 0;
+    string sid = t->handshake("/socket.io/");
+    string q = "EIO=3&transport=polling&sid=" + Protocols.HTTP.uri_encode(sid);
+    object c = t->last;
+    t->post("/socket.io/", q, "2:40");
+    string data = "\x0c\0" * n;
+    string digits = "";
+    foreach ((string)(1 + sizeof(data));; int d) digits += sprintf("%c", d - '0');
+    t->post("/socket.io/", q, "\1" + digits + "\377\4" + data);
+    res += ({ t->universe->clients[c] });
+  }
+  t->close();
+  return res;
+]], ({ 0, 0, 1 }))
+
 test_do(add_constant("EIOT"))
 
 END_MARKER

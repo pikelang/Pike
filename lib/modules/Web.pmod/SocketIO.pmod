@@ -639,11 +639,18 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
           recvcb();
           curbins = emptyarray;
         }
+      } else if (conn.options->SIO < 5 || !brslots) {
+        // Binary containers only come from clients that negotiated them.
+        closedown();
       } else {
         do {
           int acc, slot, len;
           acc = data->read_int8();
           slot = acc & 3;
+          if (slot >= sizeof(brslots)) {
+            closedown();
+            return;
+          }
           Stdio.Buffer buf = brslots[slot][-1];
           len = acc >> 5 | data->read_int8() << 3;
           if (acc & 0x10)
@@ -654,6 +661,12 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
               flushslot(slot, brslots[slot][0]);
               break;
             case 0xc:				      // bin + finf
+              // The binaries of one packet, up to its attachments.
+              if (sizeof(brslots[slot]) >
+                  conn.options->sio_server_maxattachments) {
+                closedown();
+                return;
+              }
               brslots[slot] += ({Stdio.Buffer()});
               break;
           }
