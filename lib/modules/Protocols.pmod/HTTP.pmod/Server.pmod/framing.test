@@ -178,5 +178,11 @@ int main()
        ({ "413:" }), ({}));
   request_program = Protocols.HTTP.Server.Request;
 
+  // What follows a CONNECT request is not parsed as HTTP.
+  Case("CONNECT",
+       ({ "CONNECT a.example:443 HTTP/1.1\r\nHost: a.example:443\r\n\r\n",
+          GET("/next") }),
+       ({ "200:a.example:443:" }), ({ "CONNECT a.example:443:" }));
+
   return -1;
 }
