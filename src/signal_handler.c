@@ -4585,7 +4585,11 @@ void f_create_process(INT32 args)
 	       1;
 #endif
 	       fd++) {
-#ifdef HAVE_CLOSEFROM
+            /* NB: closefrom(3) uses close_range(2) on Linux, which makes
+             *     valgrind 3.26 fail an assertion when it is run with
+             *     --sim-hints=fuse-compatible (see configure.in).
+             */
+#if defined(HAVE_CLOSEFROM) && !defined(USE_VALGRIND)
 	    if (fd > control_pipe[1]) {
 	      /* NOTE: We need to loop on all errno's since we don't know
 	       *       if any of them failed with EINTR and got overwritten.

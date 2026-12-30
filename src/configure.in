@@ -1379,7 +1379,10 @@ if test "x$with_valgrind" = "xno"; then
 else
   VALGRIND="$with_valgrind"
   # Make valgrind a bit silent by default.
-  VALGRINDARGS="-q --tool=memcheck"
+  # NB: Without fuse-compatible, valgrind stops all threads while one
+  #     of them waits for a filesystem that is served by another one,
+  #     as in the tests for Fuse.
+  VALGRINDARGS="-q --tool=memcheck --sim-hints=fuse-compatible"
   AC_DEFINE(USE_VALGRIND)
 
   if test "x$with_cleanup_on_exit" = "x"; then
