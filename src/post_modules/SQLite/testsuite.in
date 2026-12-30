@@ -72,6 +72,17 @@ cond_resolv( SQLite.SQLite, [[
   ]], 0)
   test_equal( db->big_query("SELECT dd FROM test WHERE aa=16")->fetch_row(), ({ "cd\0e" }))
 
+  test_any([[
+    Stdio.Buffer b = Stdio.Buffer();
+    b->add("0123456789abcdef");
+    object res = db->big_query("INSERT INTO test (aa,dd) VALUES (:1,:2)",
+                               ([ 1:17, 2:b ]));
+    // The statement runs at the first fetch_row().
+    for (int i = 0; i < sizeof(b); i++) b[i] = 'X';
+    res->fetch_row();
+    return db->big_query("SELECT dd FROM test WHERE aa=17")->fetch_row()[0];
+  ]], "0123456789abcdef")
+
   dnl Bug #10160
   dnl NB: Support for the syntax was added in sqlite 3.3.0 alpha.
   dnl     cf https://www.sqlite.org/draft/changes.html 2006-01-11:2
