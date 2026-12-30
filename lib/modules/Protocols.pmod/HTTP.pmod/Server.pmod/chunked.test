@@ -50,7 +50,10 @@ class Case
   {
     seen += ({ r->request_type + " " + r->not_query + ":" +
                (r->body_raw || "") });
-    mapping m = ([ "data": r->not_query + ":" + (r->body_raw || ""),
+    // The value of an X-T trailer (or header), if any, after a "|".
+    string t = r->request_headers["x-t"];
+    mapping m = ([ "data": r->not_query + ":" + (r->body_raw || "") +
+                   (t ? "|" + (arrayp(t) ? t * "," : t) : ""),
                    "type": "text/plain" ]);
     r->response_and_finish(m);
   }
@@ -137,6 +140,38 @@ int main()
        ({ "400:" }), ({}));
   Case("Chunk extensions too long, no CRLF",
        ({ CHUNKED("/a") + "3;x=" + "y" * 5000 }),
+       ({ "400:" }), ({}));
+
+  // The trailer section ends at the first empty line, and what follows
+  // is the next request.
+  Case("Pipelined", ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\n\r\n" + GET("/b") }),
+       ({ "200:/a:foo", "200:/b:" }), ({ "POST /a:foo", "GET /b:" }));
+  Case("Trailer",
+       ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-T: 1\r\n\r\n" + GET("/b") }),
+       ({ "200:/a:foo|1", "200:/b:" }), ({ "POST /a:foo", "GET /b:" }));
+  Case("Trailers in parts",
+       ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r", "\nX-T: 1\r", "\nX-U: 2\r\n",
+          "\r", "\n" + GET("/b") }),
+       ({ "200:/a:foo|1", "200:/b:" }), ({ "POST /a:foo", "GET /b:" }));
+  // A trailer line ended by LF alone doesn't end the trailers, so the
+  // next request's headers are not taken as trailers.
+  Case("Trailer ended by LF",
+       ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX\n",
+          "POST /b HTTP/1.1\r\nHost: x\r\nX-T: 2\r\nContent-Length: " +
+          sizeof(GET("/next")) + "\r\n\r\n", GET("/next") }),
+       ({ "400:" }), ({}));
+  foreach (({ "X-T 1", " X-T: 1", "X-T: 1\r\n 2", "X T: 1", ": 1",
+              "X-T: a\rb", "X-T: a\nb", "X-T: a\0b" }), string line)
+    Case(sprintf("Trailer %O", line),
+         ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\n" + line + "\r\n\r\n" }),
+         ({ "400:" }), ({}));
+  // The trailer section is limited, like the headers.
+  Case("Trailers too long",
+       ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\n" +
+          ("X-U: " + "y" * 1000 + "\r\n") * 20 + "\r\n" }),
+       ({ "400:" }), ({}));
+  Case("Trailers too long, no CRLF",
+       ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-U: " + "y" * 20000 }),
        ({ "400:" }), ({}));
 
   return -1;
