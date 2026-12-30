@@ -2623,6 +2623,8 @@ PIKECLASS Backend
     if (me->fd_boxes) {
       FOR_EACH_ACTIVE_FD_BOX (me, box) {
 	check_box (box, INT_MAX);
+        /* Keep the internal wakeup socket when clearing user callbacks. */
+        if (box == &me->wakeup_cb_box) continue;
 
 #ifdef PIKE_DEBUG
 	if (get_backend_for_fd (box->fd) != me)
