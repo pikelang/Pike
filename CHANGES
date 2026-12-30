@@ -452,6 +452,11 @@ o Tools.Standalone.httpserver
   On Windows, requests with "\", drive letters or "\\server" in the
   path are no longer served from outside the served directory.
 
+o Filesystem.Tar
+
+  On Windows, extract() refuses entries such as "..\..\x" that lead
+  out of the destination, instead of writing them there.
+
 
 Incompatible changes
 --------------------

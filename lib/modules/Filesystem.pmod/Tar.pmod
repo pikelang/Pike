@@ -489,6 +489,12 @@ class _Tar
     if (!has_suffix (src_dir, "/")) src_dir += "/";
     if (has_suffix (dest_dir, "/")) dest_dir = dest_dir[..<1];
 
+    // On NT, combine_path() also takes "\" and drive letters as path
+    // syntax, so an entry such as "..\x" could lead out of dest_dir.
+    string dest_root = combine_path(getcwd(), sizeof(dest_dir) ? dest_dir : "/");
+    if (!has_suffix(dest_root, "/"))
+      dest_root += "/";
+
     int do_extract_bits =
       (flags & (EXTRACT_SKIP_MODE|EXTRACT_SKIP_MTIME|EXTRACT_CHOWN)) !=
       (EXTRACT_SKIP_MODE|EXTRACT_SKIP_MTIME);
@@ -635,6 +641,9 @@ class _Tar
                  (filter_res = ([function]filter)(subpath, r)))) {
 	      string destpath = dest_dir +
 		(stringp (filter_res) ? filter_res : subpath);
+              if (!has_prefix(combine_path(getcwd(), destpath) + "/",
+                              dest_root))
+                error("Entry %q leads out of the destination.\n", fullpath);
 
               check_inside(destpath, r->isdir);
 
