@@ -345,6 +345,8 @@ o Tools.Monger
   and "." and "..", are now errors, and source control URLs are no
   longer taken as options by git, hg and svn.
 
+  Existing git checkouts are now updated from the repository's URL.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
