@@ -79,6 +79,9 @@ o Crypto & Nettle
   - The Crypto.Hash.SCRAM client prepares the password with SASLprep
     (RFC 4013).
 
+  - The Crypto.Hash.SCRAM client refuses iteration counts above
+    max_iterations (2^22) from the server.
+
 o Sql
 
   - Sql.pgsql throws an error for int2, int4 and oid parameters out of

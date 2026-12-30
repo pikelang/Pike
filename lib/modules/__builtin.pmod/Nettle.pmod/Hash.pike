@@ -1488,10 +1488,17 @@ class SCRAM
     return response;
   }
 
+  //! The highest iteration count @[client_2] accepts from a server.
+  //! Each iteration costs the client as much as the server, and the
+  //! server picks the count.
+  constant max_iterations = 1 << 22;
+
   //! Client-side step 2 in the SCRAM handshake.
   //!
   //! @param line
-  //!   The received server-first challenge from the server.
+  //!   The received server-first challenge from the server.  A
+  //!   challenge with an iteration count above @[max_iterations] is
+  //!   refused.
   //!
   //! @param pass
   //!   The password to feed to the server.
@@ -1509,7 +1516,7 @@ class SCRAM
     string(7bit)|zero response;
     if (!catch([string(8bit)|zero r, string(8bit) salt, int iters] =
                [array(3: string(8bit)|int)]array_sscanf(line, format))
-	&& iters > 0
+        && iters > 0 && iters <= max_iterations
 	&& (validated_r = validate_nonce(r))
 	&& has_prefix(r, nonce)) {
       string(7bit) newline = sprintf("c=biws,r=%s", validated_r);
