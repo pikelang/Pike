@@ -152,10 +152,10 @@ class Plain
 
       if (intp(v) && !handle_exec_error([int]v)) break;
 
-      if (v[0]>i) res+=subject[i..v[0]-1];
+      if (v[0]>i) res->add(subject[i..v[0]-1]);
 
       if
-        (stringp(with)) res+=with;
+        (stringp(with)) res->add(with);
       else
       {
         array substrings = ({});
@@ -170,12 +170,12 @@ class Plain
           while(c<= (sizeof(v)-2));
         }
 
-        res += ([function]with)(subject[v[0]..v[1]-1], @substrings, @args);
+        res->add(([function]with)(subject[v[0]..v[1]-1], @substrings, @args));
       }
       if (i!=v[1]) i=v[1]; else res->add(subject[i..i++]);
     }
 
-    res+=subject[i..];
+    res->add(subject[i..]);
     return res->get();
  }
 
