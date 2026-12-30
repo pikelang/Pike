@@ -232,6 +232,9 @@ protected OutputBuffer send_buf = OutputBuffer(BLOCKSIZE);
 protected object(Stdio.File)|zero send_fd = 0;
 protected int send_stop;
 protected int keep_alive=0;
+// The request was framed in a way that makes it unsafe to read another
+// request on the connection.
+protected int(0..1) close_after_response;
 
 protected int flatten_headers()
 {
@@ -245,6 +248,10 @@ protected int flatten_headers()
       if( v != value )
         bad = 1;
   }
+
+  // Several Transfer-Encoding headers make one list of codings.
+  if( arrayp(request_headers["transfer-encoding"]) )
+    request_headers["transfer-encoding"] *= ", ";
 
   foreach( singular_headers, string x )
     if( arrayp(request_headers[x]) )
@@ -573,10 +580,29 @@ protected int parse_variables()
       my_fd->write("HTTP/1.1 100 Continue\r\n\r\n");
   }
 
-  if( request_headers["transfer-encoding"] &&
-      has_value(lower_case(request_headers["transfer-encoding"]),"chunked"))
+  if( request_headers["transfer-encoding"] )
   {
-    m_delete(request_headers, "content-length");
+    // RFC 9112 6.1 and 6.3: chunked must be the final coding, and it is
+    // the only one supported.
+    array(string) codings =
+      map(lower_case(request_headers["transfer-encoding"])/",",
+          String.trim_whites);
+    if( codings[-1] != "chunked" )
+    {
+      my_fd->write(protocol + " 400 Bad Request\r\n\r\n");
+      finish(0);
+      return 0;
+    }
+    if( sizeof(codings) > 1 )
+    {
+      my_fd->write(protocol + " 501 Not Implemented\r\n\r\n");
+      finish(0);
+      return 0;
+    }
+    // RFC 9112 6.1: With Content-Length too, close the connection after
+    // the response.
+    if( m_delete(request_headers, "content-length") )
+      close_after_response = 1;
     my_fd->set_read_callback(read_cb_chunked);
     read_cb_chunked(0,"");
     return 0;
@@ -713,6 +739,8 @@ function log_cb;
 // according to RFC 9112 9.3.
 protected int(0..1) client_keep_alive()
 {
+  if (close_after_response)
+    return 0;
   array(string) tokens =
     map(lower_case(request_headers->connection||"")/",", String.trim_whites);
   return !has_value(tokens, "close") &&
