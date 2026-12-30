@@ -344,6 +344,26 @@ test_any( [[
   return mem->pread(13,6);
 ]], "\0hopp\0" )
 
+dnl shmat() fails for a segment that can't be attached, such as one
+dnl with mode 0400, instead of returning an object with an invalid
+dnl address.
+cond([[ System.Memory()->shmat && Process.search_path("python3") ]], [[
+cond([[ Process.search_path("ipcrm") ]], [[
+  test_any([[
+    int key = 0x5e000000 + (getpid() & 0xffffff);
+    mapping r = Process.run(({ "python3", "-I", "-c", sprintf(#"
+import ctypes
+libc = ctypes.CDLL(None, use_errno=True)
+print(libc.shmget(%d, 4096, 0o1000 | 0o400))
+", key) }));
+    if ((int)r->stdout < 0) return "setup failed";
+    mixed err = catch { System.Memory()->shmat(key, 4096); };
+    Process.run(({ "ipcrm", "-M", (string)key }));
+    return !!err;
+  ]], 1)
+]])
+]])
+
 cond_begin([[ System["__MMAP__"] ]])
 
   test_any( [[

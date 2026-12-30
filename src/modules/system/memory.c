@@ -255,9 +255,17 @@ static void memory_shm( INT32 args )
       case ENOSPC:
         Pike_error("Out of resources, cannot create segment.\n");
 	break;
+      default:
+        Pike_error("Failed to get segment (errno %d).\n", errno);
+        break;
     }
   }
-  THIS->p = shmat( id, 0, 0 );
+  {
+    void *p = shmat( id, 0, 0 );
+    if (p == (void *)-1)
+      Pike_error("Failed to attach segment (errno %d).\n", errno);
+    THIS->p = p;
+  }
   THIS->size = Pike_sp[1-args].u.integer;
   THIS->flags = MEM_READ|MEM_WRITE|MEM_FREE_SHMDEL;
   pop_n_elems(args);

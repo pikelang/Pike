@@ -436,6 +436,12 @@ o Crypto & Nettle
     padding length byte of 0 with PAD_PKCS7, PAD_ANSI_X923 and
     PAD_ISO_10126.
 
+o System.Memory
+
+  shmat() now throws an error when it can't get or attach the
+  segment, for example one that exists with a mode that doesn't allow
+  it, instead of returning an object with an invalid address.
+
 
 Incompatible changes
 --------------------
