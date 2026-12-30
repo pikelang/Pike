@@ -3542,10 +3542,29 @@ void image_colortable_map(INT32 args)
       struct image *img;
       ptrdiff_t n;
       struct neo_colortable *nct=THIS;
+      struct nct_flat flat;
+      ONERROR err;
       rgb_group *d;
 
       if (args!=3) 
 	 Pike_error("illegal number of arguments to colortable->map()\n");
+
+      /* The string has indices into the flat form of the table. */
+      switch (nct->type)
+      {
+         case NCT_FLAT:
+            flat=nct->u.flat;
+            break;
+         case NCT_CUBE:
+            flat=_img_nct_cube_to_flat(nct->u.cube);
+            SET_ONERROR(err,free,flat.entries);
+            break;
+         default:
+            flat.numentries=0;
+            flat.entries=NULL;
+            break;
+      }
+
       o=clone_object(image_program,2);
       img=get_storage(o,image_program);
       d=img->img;
@@ -3561,8 +3580,8 @@ void image_colortable_map(INT32 args)
 	    
 	    while (n--)
 	    {
-	       if (*s<nct->u.flat.numentries)
-		  *(d++)=nct->u.flat.entries[*s].color;
+               if (*s<flat.numentries)
+                  *(d++)=flat.entries[*s].color;
 	       else 
 		  d++; /* it's black already, and this is illegal */
 	       s++;
@@ -3575,8 +3594,8 @@ void image_colortable_map(INT32 args)
 	    
 	    while (n--)
 	    {
-	       if (*s < nct->u.flat.numentries)
-		  *(d++)=nct->u.flat.entries[*s].color;
+               if (*s < flat.numentries)
+                  *(d++)=flat.entries[*s].color;
 	       else 
 		  d++; /* it's black already, and this is illegal */
 	       s++;
@@ -3589,8 +3608,8 @@ void image_colortable_map(INT32 args)
 	    
 	    while (n--)
 	    {
-	       if ((size_t)*s < (size_t)nct->u.flat.numentries)
-		  *(d++)=nct->u.flat.entries[*s].color;
+               if ((size_t)*s < (size_t)flat.numentries)
+                  *(d++)=flat.entries[*s].color;
 	       else 
 		  d++; /* it's black already, and this is illegal */
 	       s++;
@@ -3599,6 +3618,9 @@ void image_colortable_map(INT32 args)
 	 }
       }
       
+      if (nct->type==NCT_CUBE)
+         CALL_AND_UNSET_ONERROR(err);
+
       pop_stack(); /* pops the given string */
       push_object(o); /* pushes the image object */
 
