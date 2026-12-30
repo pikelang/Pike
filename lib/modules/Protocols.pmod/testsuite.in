@@ -22,6 +22,21 @@ test_equal( P.low_low_mkquery((["an":(["type":Protocols.DNS.T_SPF,"spf":"hej"])]
  "\0\0\0\0\0\0\0\1\0\0\0\0\0\0c\0\0\0\0\0\0\0\4\3hej" )
 test_equal( P.low_mkquery(2,"a",3,4), "\0\2\1\0\0\1\0\0\0\0\0\0\1a\0\0\4\0\3" )
 
+dnl Names with empty labels, other than the root and a final ".", and
+dnl names over 255 octets are refused.
+test_equal( P.low_mkquery(2,"a.b.",3,4), P.low_mkquery(2,"a.b",3,4) )
+test_equal( P.low_mkquery(2,".",3,4), P.low_mkquery(2,"",3,4) )
+test_equal( P.low_mkquery(2,"",3,4), "\0\2\1\0\0\1\0\0\0\0\0\0\0\0\4\0\3" )
+test_eval_error( P.low_mkquery(2,"a..b",3,4) )
+test_eval_error( P.low_mkquery(2,".a.b",3,4) )
+test_eval_error( P.low_mkquery(2,"a.b..",3,4) )
+test_eval_error( P.low_low_mkquery((["qd":(["name":({ "a", "", "b" })])])) )
+test_any([[
+  string l63 = "x" * 63;
+  return sizeof(P.low_mkquery(2, ({ l63, l63, l63, "y" * 61 }) * ".", 3, 4));
+]], 12 + 255 + 4)
+test_eval_error( P.low_mkquery(2, ({ "x" * 63 }) * 4 * ".", 3, 4) )
+
 test_any([[
   array a = ({1});
   return sprintf("%O %O", P.decode_string("\0\3hej\0",a), a[0]);

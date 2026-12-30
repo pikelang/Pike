@@ -572,6 +572,14 @@ o Protocols.DNS only decodes complete messages.
   A message with the TC (truncated) bit set keeps the complete records
   before the end.
 
+o Protocols.DNS refuses empty labels and long names when encoding.
+
+  Names given to Protocols.DNS.protocol()->mkquery() and the clients
+  with an empty label, such as "a..b" or ".a.b", were sent with the
+  empty labels left out, and names longer than 255 octets were sent
+  as they were. Both now throw an error. The root ("" or ".") and a
+  name that ends with a single "." are accepted as before.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the

@@ -338,12 +338,10 @@ class protocol
     return sprintf("%1H",s);
   }
 
-  protected private string mkname(string|array(string) labels, int pos,
-			       mapping(string:int) comp)
+  protected private string low_mkname(array(string) labels, int pos,
+                                   mapping(string:int) comp)
   {
-    if(stringp(labels))
-      labels = labels/"."-({""});
-    if(!labels || !sizeof(labels))
+    if(!sizeof(labels))
       return "\0";
     string n = labels*".";
     if(comp[n])
@@ -352,8 +350,27 @@ class protocol
       if(pos<0x4000)
 	comp[n]=pos;
       string l = mklabel(labels[0]);
-      return l + mkname(labels[1..], pos+sizeof(l), comp);
+      return l + low_mkname(labels[1..], pos+sizeof(l), comp);
     }
+  }
+
+  protected private string mkname(string|array(string) labels, int pos,
+                               mapping(string:int) comp)
+  {
+    if(stringp(labels)) {
+      // The root is "" or ".", and other names may end with one ".".
+      labels = (labels == ".") ? ({}) : labels/".";
+      if(sizeof(labels) && (labels[-1] == ""))
+        labels = labels[..<1];
+    }
+    if(!labels)
+      return "\0";
+    if(has_value(labels, ""))
+      error("Empty component in domain name.\n");
+    // At most 255 octets in all (RFC 1035 3.1).
+    if(`+(1, @map(labels, sizeof)) + sizeof(labels) > 255)
+      error("Too long domain name.\n");
+    return low_mkname(labels, pos, comp);
   }
 
   protected string make_raw_addr6(string addr6)
