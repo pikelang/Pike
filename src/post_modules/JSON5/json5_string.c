@@ -2,7 +2,6 @@
 /* -*- mode: C; c-basic-offset: 4; -*-
 * vim:syntax=ragel
 */
-#define HEX2DEC(x) ((x) <= '9' ? (x) - '0' : ((x) < 'G') ? (x) - 'A' + 10 : (x) - 'a' + 10)
 
 
 #line 148 "rl/json5_string.rl"
@@ -225,7 +224,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 15 "rl/json5_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 231 "json5_string.c"
@@ -262,7 +261,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 41 "rl/json5_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 268 "json5_string.c"
@@ -452,7 +451,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 		{
 #line 11 "rl/json5_string.rl"
 			
-			hexchr0 = HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 = hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 458 "json5_string.c"
@@ -480,7 +479,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 15 "rl/json5_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 486 "json5_string.c"
@@ -508,7 +507,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 15 "rl/json5_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 514 "json5_string.c"
@@ -595,7 +594,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 61 "rl/json5_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 601 "json5_string.c"
@@ -632,7 +631,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 41 "rl/json5_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 638 "json5_string.c"
@@ -819,7 +818,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 		{
 #line 57 "rl/json5_string.rl"
 			
-			hexchr0 = HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 = hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 825 "json5_string.c"
@@ -847,7 +846,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 61 "rl/json5_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 853 "json5_string.c"
@@ -875,7 +874,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 61 "rl/json5_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 881 "json5_string.c"
@@ -937,7 +936,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 		{
 #line 37 "rl/json5_string.rl"
 			
-			hexchr1 = HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 = hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 943 "json5_string.c"
@@ -965,7 +964,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 41 "rl/json5_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 971 "json5_string.c"
@@ -993,7 +992,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 41 "rl/json5_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 999 "json5_string.c"
@@ -1055,7 +1054,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 		{
 #line 37 "rl/json5_string.rl"
 			
-			hexchr1 = HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 = hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 1061 "json5_string.c"
@@ -1083,7 +1082,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 41 "rl/json5_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 1089 "json5_string.c"
@@ -1111,7 +1110,7 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 #line 41 "rl/json5_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 #line 1117 "json5_string.c"
@@ -1191,5 +1190,3 @@ static ptrdiff_t _parse_JSON5_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, stru
 	
 	return p;
 }
-
-#undef HEX2DEC

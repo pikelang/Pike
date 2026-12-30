@@ -1,7 +1,6 @@
 /* -*- mode: C; c-basic-offset: 4; -*-
  * vim:syntax=ragel
  */
-#define HEX2DEC(x) ((x) <= '9' ? (x) - '0' : ((x) < 'G') ? (x) - 'A' + 10 : (x) - 'a' + 10)
 
 %%{
     machine JSON_string;
@@ -10,12 +9,12 @@
     getkey ((int)INDEX_PCHARP(str, fpc));
 
     action hex0beg {
-	hexchr0 = HEX2DEC(fc);
+        hexchr0 = hex_value(fc);
     }
 
     action hex0mid {
 	hexchr0 *= 16;
-	hexchr0 += HEX2DEC(fc);
+        hexchr0 += hex_value(fc);
     }
 
     action hex0end {
@@ -36,12 +35,12 @@
     }
 
     action hex1beg {
-	hexchr1 = HEX2DEC(fc);
+        hexchr1 = hex_value(fc);
     }
 
     action hex1mid {
 	hexchr1 *= 16;
-	hexchr1 += HEX2DEC(fc);
+        hexchr1 += hex_value(fc);
     }
 
     action hex1end {
@@ -137,5 +136,3 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 
     return p;
 }
-
-#undef HEX2DEC

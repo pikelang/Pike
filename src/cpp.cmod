@@ -2875,23 +2875,13 @@ static struct pike_string *gobble_identifier (struct CPP_struct *this,
 	  stop = p + 10;
 	for (q = p + 2; q < stop; q++)
         {
-	  int tmp;
-	  switch (tmp=INDEX_PCHARP(data,q)) {
-	    case '0': case '1': case '2': case '3': case '4':
-	    case '5': case '6': case '7': case '8': case '9':
-	      c = 16 * c + tmp - '0';
-	      break;
-	    case 'a': case 'b': case 'c': case 'd': case 'e': case 'f':
-	      c = 16 * c + tmp - 'a' + 10;
-	      break;
-	    case 'A': case 'B': case 'C': case 'D': case 'E': case 'F':
-	      c = 16 * c + tmp - 'A' + 10;
-	      break;
-	    default:
-	      cpp_error_sprintf (this, "Too few hex digits in \\%c escape.",
-				 INDEX_PCHARP(data,p + 1));
-	      goto past_identifier;
-	  }
+          int digit = hex_value(INDEX_PCHARP(data, q));
+          if (digit == 16) {
+            cpp_error_sprintf (this, "Too few hex digits in \\%c escape.",
+                               INDEX_PCHARP(data,p + 1));
+            goto past_identifier;
+          }
+          c = 16 * c + digit;
 	}
 	if (!wide_isidchar (c)) goto past_identifier;
 	string_builder_putchar (&sb, c);

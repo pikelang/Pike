@@ -55,17 +55,6 @@ static const struct
    { "indigo", 75, 0, 130 },
 };
 
-static int hextoint( int what )
-{
-  if(what >= '0' && what <= '9')
-    return what-'0';
-  if(what >= 'a' && what <= 'f')
-    return 10+what-'a';
-  if(what >= 'A' && what <= 'F')
-    return 10+what-'A';
-  return -1;
-}
-
 static int is_blank( int c )
 {
   return c == ' ' || (c >= 9 && c <= 13);
@@ -96,14 +85,15 @@ static rgba_group decode_color( char *s, ptrdiff_t len )
   {
     /* The same number of digits, usually 1, 2 or 4, for each channel. */
     ptrdiff_t n = (len-1) / 3, j;
+    unsigned char *digits = (unsigned char *)s + 1;
     int v[3];
     if( !n || (len-1) % 3 ) return res;
-    for( j=1; j<len; j++ )
-      if( hextoint( s[j] ) < 0 ) return res;
+    for( j=0; j<len-1; j++ )
+      if( hexdecode[digits[j]] == 16 ) return res;
     for( j=0; j<3; j++ )
     {
-      char *digits = s + 1 + j*n;
-      v[j] = hextoint( digits[0] )*16 + hextoint( digits[n > 1] );
+      v[j] = hexdecode[digits[0]]*16 + hexdecode[digits[n > 1]];
+      digits += n;
     }
     res.r = v[0];
     res.g = v[1];

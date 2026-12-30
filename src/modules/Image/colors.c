@@ -1260,11 +1260,6 @@ static void image_color_add(INT32 args)
 
 
 
-#define HEXTONUM(C) \
-	(((C)>='0' && (C)<='9')?(C)-'0': \
-	 ((C)>='a' && (C)<='f')?(C)-'a'+10: \
-	 ((C)>='A' && (C)<='F')?(C)-'A'+10:-1)
-
 static void image_get_color(INT32 args)
 {
    struct svalue s;
@@ -1309,13 +1304,13 @@ static void image_get_color(INT32 args)
 	       unsigned INT32 z=0;
 	       for (k=0; k<i; k++)
 	       {
-		  if (HEXTONUM(*src)==-1)
+                  if (hexdecode[*src]==16)
 		  {
 		     pop_stack();
 		     push_undefined();
 		     return;
 		  }
-		  z=z*16+HEXTONUM(*src),src++;
+                  z=z*16+hexdecode[*src],src++;
 	       }
 	       switch (i)
 	       {

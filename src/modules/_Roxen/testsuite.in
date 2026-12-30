@@ -14,6 +14,10 @@ test_eq(_Roxen.http_decode_string("%uD83D%uDE02"), "\U0001f602")
 
 // the following inputs are all illegal
 test_eval_error(_Roxen.http_decode_string("%"))
+test_eval_error(_Roxen.http_decode_string("%\x7000000\x7000000"))
+test_eval_error(_Roxen.http_decode_string("%4\xffffffff"))
+test_eval_error(_Roxen.http_decode_string("%u004\x100"))
+test_eq(_Roxen.http_decode_string("%aF%u00Af"), "\xaf\xaf")
 test_eval_error(_Roxen.http_decode_string("%0"))
 test_eval_error(_Roxen.http_decode_string("%%"))
 test_eval_error(_Roxen.http_decode_string("%%%"))

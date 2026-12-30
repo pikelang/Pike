@@ -3,7 +3,6 @@
 /* -*- mode: C; c-basic-offset: 4; -*-
 * vim:syntax=ragel
 */
-#define HEX2DEC(x) ((x) <= '9' ? (x) - '0' : ((x) < 'G') ? (x) - 'A' + 10 : (x) - 'a' + 10)
 
 
 #line 99 "rl/json_string.rl"
@@ -195,7 +194,7 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 			#line 15 "rl/json_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		{
 			#line 20 "rl/json_string.rl"
@@ -224,7 +223,7 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 			#line 41 "rl/json_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		{
 			#line 46 "rl/json_string.rl"
@@ -394,7 +393,7 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 		{
 			#line 11 "rl/json_string.rl"
 			
-			hexchr0 = HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 = hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 		goto st6;
@@ -422,7 +421,7 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 			#line 15 "rl/json_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 		goto st7;
@@ -450,7 +449,7 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 			#line 15 "rl/json_string.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr0 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 		goto st8;
@@ -518,7 +517,7 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 		{
 			#line 37 "rl/json_string.rl"
 			
-			hexchr1 = HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 = hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 		goto st12;
@@ -546,7 +545,7 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 			#line 41 "rl/json_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 		goto st13;
@@ -574,7 +573,7 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 			#line 41 "rl/json_string.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC(((((int)INDEX_PCHARP(str, p)))));
+                        hexchr1 += hex_value(((((int)INDEX_PCHARP(str, p)))));
 		}
 		
 		goto st14;
@@ -642,5 +641,3 @@ static ptrdiff_t _parse_JSON_string(PCHARP str, ptrdiff_t p, ptrdiff_t pe, struc
 	
 	return p;
 }
-
-#undef HEX2DEC

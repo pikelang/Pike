@@ -300,28 +300,12 @@ int parse_esc_seq (WCHAR *buf, p_wchar2 *chr, ptrdiff_t *len)
         brace_mode = 1;
       }
       for (l = 1 + brace_mode;; l++) {
-	switch (buf[l]) {
-	  case '0': case '1': case '2': case '3': case '4':
-	  case '5': case '6': case '7': case '8': case '9':
-	    if (DO_UINT32_MUL_OVERFLOW(n, 16, &n))
-	      of = 1;
-            else
-	      n += buf[l] - '0';
-	    continue;
-	  case 'a': case 'b': case 'c': case 'd': case 'e': case 'f':
-	    if (DO_UINT32_MUL_OVERFLOW(n, 16, &n))
-	      of = 1;
-            else
-	      n += buf[l] - 'a' + 10;
-	    continue;
-	  case 'A': case 'B': case 'C': case 'D': case 'E': case 'F':
-	    if (DO_UINT32_MUL_OVERFLOW(n, 16, &n))
-	      of = 1;
-            else
-	      n += buf[l] - 'A' + 10;
-	    continue;
-	}
-	break;
+        int digit = hex_value(buf[l]);
+        if (digit == 16) break;
+        if (DO_UINT32_MUL_OVERFLOW(n, 16, &n))
+          of = 1;
+        else
+          n += digit;
       }
       if (brace_mode) {
         if (buf[l] == '}') {
@@ -389,33 +373,23 @@ int parse_esc_seq (WCHAR *buf, p_wchar2 *chr, ptrdiff_t *len)
         longq += 2;
         l++;
       }
-      for (; l < stop; l++)
-	switch (buf[l]) {
-	  case '0': case '1': case '2': case '3': case '4':
-	  case '5': case '6': case '7': case '8': case '9':
-	    n = 16 * n + buf[l] - '0';
-	    break;
-	  case 'a': case 'b': case 'c': case 'd': case 'e': case 'f':
-	    n = 16 * n + buf[l] - 'a' + 10;
-	    break;
-	  case 'A': case 'B': case 'C': case 'D': case 'E': case 'F':
-	    n = 16 * n + buf[l] - 'A' + 10;
-	    break;
-          case '}':
-            if (longq >= 2) {
+      for (; l < stop; l++) {
+        int digit = hex_value(buf[l]);
+        if (digit == 16) {
+          if (longq >= 2) {
+            if (buf[l] == '}') {
               l++;
               *len = l;
               *chr = (p_wchar2)n;
               return 0;
             }
-            /* FALLTHRU */
-	  default:
-            if (longq >= 2) {
-              yywarning("Missing '}' in unicode escape.");
-            }
-	    *len = l;
-            return 7 + longq;
-	}
+            yywarning("Missing '}' in unicode escape.");
+          }
+          *len = l;
+          return 7 + longq;
+        }
+        n = 16 * n + digit;
+      }
       c = (p_wchar2)n;
       break;
     }

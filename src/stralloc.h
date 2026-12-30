@@ -576,6 +576,15 @@ static inline enum size_shift PIKE_UNUSED_ATTRIBUTE min_magnitude(const unsigned
 #define WIDE_ISALNUM(C)	(((C) < 256)?isidchar(C):0)
 #define WIDE_ISDIGIT(C)	((C)>='0' && (C)<='9')
 
+/* The value of a hexadecimal digit, or 16 for other characters. */
+PMOD_EXPORT extern const unsigned char hexdecode[256];
+
+/* The same for characters of any width. */
+static inline int PIKE_UNUSED_ATTRIBUTE hex_value(p_wchar2 c)
+{
+  return (unsigned INT32)c < 256 ? hexdecode[c] : 16;
+}
+
 #ifdef DYNAMIC_MODULE
 /* Protect against strings keeping references to data in unloaded
  * dynamic modules.

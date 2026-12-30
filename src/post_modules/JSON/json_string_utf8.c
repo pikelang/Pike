@@ -3,7 +3,6 @@
 /* -*- mode: C; c-basic-offset: 4; -*-
 * vim:syntax=ragel
 */
-#define HEX2DEC(x) ((x) <= '9' ? (x) - '0' : ((x) < 'G') ? (x) - 'A' + 10 : (x) - 'a' + 10)
 
 
 #line 130 "rl/json_string_utf8.rl"
@@ -225,7 +224,7 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 			#line 14 "rl/json_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		{
 			#line 19 "rl/json_string_utf8.rl"
@@ -312,7 +311,7 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 			#line 40 "rl/json_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		{
 			#line 45 "rl/json_string_utf8.rl"
@@ -490,7 +489,7 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 		{
 			#line 10 "rl/json_string_utf8.rl"
 			
-			hexchr0 = HEX2DEC((( (*( p)))));
+                        hexchr0 = hex_value((( (*( p)))));
 		}
 		
 		goto st6;
@@ -518,7 +517,7 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 			#line 14 "rl/json_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		
 		goto st7;
@@ -546,7 +545,7 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 			#line 14 "rl/json_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		
 		goto st8;
@@ -797,7 +796,7 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 		{
 			#line 36 "rl/json_string_utf8.rl"
 			
-			hexchr1 = HEX2DEC((( (*( p)))));
+                        hexchr1 = hex_value((( (*( p)))));
 		}
 		
 		goto st18;
@@ -825,7 +824,7 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 			#line 40 "rl/json_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		
 		goto st19;
@@ -853,7 +852,7 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 			#line 40 "rl/json_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		
 		goto st20;
@@ -929,5 +928,3 @@ static ptrdiff_t _parse_JSON_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t en
 	}
 	return p - (unsigned char*)(str.ptr);
 }
-
-#undef HEX2DEC

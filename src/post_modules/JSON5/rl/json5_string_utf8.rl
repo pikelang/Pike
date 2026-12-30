@@ -1,7 +1,6 @@
 /* -*- mode: C; c-basic-offset: 4; -*-
  * vim:syntax=ragel
  */
-#define HEX2DEC(x) ((x) <= '9' ? (x) - '0' : ((x) < 'G') ? (x) - 'A' + 10 : (x) - 'a' + 10)
 
 %%{
     machine JSON5_string;
@@ -9,12 +8,12 @@
     include JSON5D "json5_defaults.rl";
 
     action hex0beg {
-	hexchr0 = HEX2DEC(fc);
+        hexchr0 = hex_value(fc);
     }
 
     action hex0mid {
 	hexchr0 *= 16;
-	hexchr0 += HEX2DEC(fc);
+        hexchr0 += hex_value(fc);
     }
 
     action hex0end {
@@ -35,12 +34,12 @@
     }
 
     action hex1beg {
-	hexchr1 = HEX2DEC(fc);
+        hexchr1 = hex_value(fc);
     }
 
     action hex1mid {
 	hexchr1 *= 16;
-	hexchr1 += HEX2DEC(fc);
+        hexchr1 += hex_value(fc);
     }
 
     action hex1end {
@@ -55,12 +54,12 @@
     }
 
     action hex2beg {
-        hexchr0 = HEX2DEC(fc);
+        hexchr0 = hex_value(fc);
     }
 
     action hex2mid {
         hexchr0 *= 16;
-        hexchr0 += HEX2DEC(fc);
+        hexchr0 += hex_value(fc);
     }
 
     action hex2end {
@@ -224,5 +223,3 @@ failure:
     }
     return p - (unsigned char*)(str.ptr);
 }
-
-#undef HEX2DEC

@@ -88,12 +88,10 @@ do { 						   \
   pop_stack();					   \
 } while(0)
 
+/* Other characters count as 0. */
 static int dhex(char what)
 {
-  if(what >= '0' && what <= '9') return what - '0';
-  if(what >= 'A' && what <= 'F')  return 10+what-'A';
-  if(what >= 'a' && what <= 'f')  return 10+what-'a';
-  return 0;
+  return hexdecode[(unsigned char)what] & 15;
 }
 
 

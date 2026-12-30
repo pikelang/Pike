@@ -26,6 +26,8 @@ test_eq('\o7777', "\o7777"[0]);
 test_eq('\o{7777}', "\o7777"[0]);
 test_eq('\x10000', "\x10000"[0]);
 test_eq('\x{10000}', "\x{10000}"[0]);
+test_eq([[ (int)"-\x80000000" ]], 0)
+test_eq([[ (int)"\xfffffff0" ]], 0)
 test_eq('\u1000', "\u10000"[0]); // NB: Intentional extra zero in string.
 test_eq("\u10000", "\x{1000}0");
 test_eq('\u{10000}', "\u{10000}"[0]);

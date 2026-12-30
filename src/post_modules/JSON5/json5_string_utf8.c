@@ -2,7 +2,6 @@
 /* -*- mode: C; c-basic-offset: 4; -*-
 * vim:syntax=ragel
 */
-#define HEX2DEC(x) ((x) <= '9' ? (x) - '0' : ((x) < 'G') ? (x) - 'A' + 10 : (x) - 'a' + 10)
 
 
 #line 180 "rl/json5_string_utf8.rl"
@@ -274,7 +273,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 14 "rl/json5_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		
 #line 280 "json5_string_utf8.c"
@@ -393,7 +392,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 40 "rl/json5_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		
 #line 399 "json5_string_utf8.c"
@@ -591,7 +590,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 		{
 #line 10 "rl/json5_string_utf8.rl"
 			
-			hexchr0 = HEX2DEC((( (*( p)))));
+                        hexchr0 = hex_value((( (*( p)))));
 		}
 		
 #line 597 "json5_string_utf8.c"
@@ -619,7 +618,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 14 "rl/json5_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		
 #line 625 "json5_string_utf8.c"
@@ -647,7 +646,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 14 "rl/json5_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		
 #line 653 "json5_string_utf8.c"
@@ -1044,7 +1043,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 60 "rl/json5_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		
 #line 1050 "json5_string_utf8.c"
@@ -1081,7 +1080,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 40 "rl/json5_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		
 #line 1087 "json5_string_utf8.c"
@@ -1307,7 +1306,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 		{
 #line 56 "rl/json5_string_utf8.rl"
 			
-			hexchr0 = HEX2DEC((( (*( p)))));
+                        hexchr0 = hex_value((( (*( p)))));
 		}
 		
 #line 1313 "json5_string_utf8.c"
@@ -1335,7 +1334,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 60 "rl/json5_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		
 #line 1341 "json5_string_utf8.c"
@@ -1363,7 +1362,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 60 "rl/json5_string_utf8.rl"
 			
 			hexchr0 *= 16;
-			hexchr0 += HEX2DEC((( (*( p)))));
+                        hexchr0 += hex_value((( (*( p)))));
 		}
 		
 #line 1369 "json5_string_utf8.c"
@@ -1641,7 +1640,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 		{
 #line 36 "rl/json5_string_utf8.rl"
 			
-			hexchr1 = HEX2DEC((( (*( p)))));
+                        hexchr1 = hex_value((( (*( p)))));
 		}
 		
 #line 1647 "json5_string_utf8.c"
@@ -1669,7 +1668,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 40 "rl/json5_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		
 #line 1675 "json5_string_utf8.c"
@@ -1697,7 +1696,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 40 "rl/json5_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		
 #line 1703 "json5_string_utf8.c"
@@ -1759,7 +1758,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 		{
 #line 36 "rl/json5_string_utf8.rl"
 			
-			hexchr1 = HEX2DEC((( (*( p)))));
+                        hexchr1 = hex_value((( (*( p)))));
 		}
 		
 #line 1765 "json5_string_utf8.c"
@@ -1787,7 +1786,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 40 "rl/json5_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		
 #line 1793 "json5_string_utf8.c"
@@ -1815,7 +1814,7 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 #line 40 "rl/json5_string_utf8.rl"
 			
 			hexchr1 *= 16;
-			hexchr1 += HEX2DEC((( (*( p)))));
+                        hexchr1 += hex_value((( (*( p)))));
 		}
 		
 #line 1821 "json5_string_utf8.c"
@@ -1909,5 +1908,3 @@ static ptrdiff_t _parse_JSON5_string_utf8(PCHARP str, ptrdiff_t pos, ptrdiff_t e
 	}
 	return p - (unsigned char*)(str.ptr);
 }
-
-#undef HEX2DEC

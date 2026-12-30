@@ -2654,7 +2654,7 @@ PMOD_EXPORT PCHARP MEMCHR_PCHARP(const PCHARP ptr, int chr, ptrdiff_t len)
   UNREACHABLE();
 }
 
-const unsigned char hexdecode[256] =
+PMOD_EXPORT const unsigned char hexdecode[256] =
 {
   16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
   16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
@@ -2685,7 +2685,6 @@ const unsigned char hexdecode[256] =
   16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
 };
 
-#define DIGIT(x)	( (x)<256 ? hexdecode[x] : 16 )
 #define MBASE	('z' - 'a' + 1 + 10)
 
 PMOD_EXPORT long STRTOL_PCHARP(PCHARP str, PCHARP *ptr, int base)
@@ -2726,11 +2725,11 @@ PMOD_EXPORT long STRTOL_PCHARP(PCHARP str, PCHARP *ptr, int base)
       base = 8;
   }
 
-  if (DIGIT(c) >= base)
+  if (hex_value(c) >= base)
     return 0;			/* no number formed */
   if (base == 16 && c == '0' &&
       (INDEX_PCHARP(str,1) == 'x' || INDEX_PCHARP(str,1) == 'X') &&
-      DIGIT(INDEX_PCHARP(str,2)) < 16)
+      hex_value(INDEX_PCHARP(str,2)) < 16)
   {
     INC_PCHARP(str,2);
     c = EXTRACT_PCHARP(str);		/* skip over leading "0x" or "0X" */
@@ -2745,12 +2744,12 @@ PMOD_EXPORT long STRTOL_PCHARP(PCHARP str, PCHARP *ptr, int base)
     }
   }
 
-  val=DIGIT(c);
+  val=hex_value(c);
   while(1)
   {
     INC_PCHARP(str,1);
     c=EXTRACT_PCHARP(str);
-    if( (xx=DIGIT(c)) >= base ) break;
+    if( (xx=hex_value(c)) >= base ) break;
     if (val > mul_limit || (val == mul_limit && xx > add_limit)) {
       overflow = 1;
     } else
@@ -2923,7 +2922,7 @@ static int low_pcharp_to_svalue_inumber(struct svalue *r,
     if (!base) base = prefix_base ? prefix_base : 8;
 
     if (prefix_base == base && len > 2 &&
-        DIGIT(INDEX_PCHARP(str, 2)) < base) {
+        hex_value(INDEX_PCHARP(str, 2)) < base) {
       /* Skip over the prefix. */
       INC_PCHARP(str, 2);
       len -= 2;
@@ -2942,7 +2941,7 @@ static int low_pcharp_to_svalue_inumber(struct svalue *r,
    *   values 10 through 35; only letters and digits whose ascribed
    *   values are less than that of base are permitted.
    */
-  if(DIGIT(c) >= base)
+  if(hex_value(c) >= base)
     return 0;   /* No number formed. */
 
   str_start=str;
@@ -2958,10 +2957,10 @@ static int low_pcharp_to_svalue_inumber(struct svalue *r,
 
   if (len > max_digits) len = max_digits;
 
-  for(val = DIGIT(c);
+  for(val = hex_value(c);
       INC_PCHARP(str,1), --len &&
         WIDE_ISALNUM(c = EXTRACT_PCHARP(str)) &&
-        (xx = DIGIT(c)) < base; )
+        (xx = hex_value(c)) < base; )
   {
     if (val > mul_limit || (val == mul_limit && xx > add_limit))
       overflow = 1;
@@ -3051,8 +3050,7 @@ static char *hex_float_decimal(PCHARP start, PCHARP *end, int mant_dig)
   p = ADD_PCHARP(start, 2);
   while (1) {
     c = EXTRACT_PCHARP(p);
-    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-        (c >= 'A' && c <= 'F')) {
+    if (hex_value(c) < 16) {
       digits++;
       if (dot) fractional++;
     } else if (c == '.' && !dot) {
@@ -3089,7 +3087,7 @@ static char *hex_float_decimal(PCHARP start, PCHARP *end, int mant_dig)
     int digit;
     c = EXTRACT_PCHARP(p);
     if (c == '.') continue;
-    digit = c <= '9' ? c - '0' : (c | 32) - 'a' + 10;
+    digit = hex_value(c);
     if (!kept && !digit) continue;
     if (kept < keep_digits) {
       mpz_mul_2exp(&value, &value, 4);

@@ -137,11 +137,8 @@ static INT32 parse_number( const unsigned char *word, size_t len )
   if( !len ) return -1;
   while( len-- )
   {
-    int c = *(word++);
-    if( c >= '0' && c <= '9' ) c -= '0';
-    else if( base == 16 && c >= 'a' && c <= 'f' ) c -= 'a' - 10;
-    else if( base == 16 && c >= 'A' && c <= 'F' ) c -= 'A' - 10;
-    else return -1;
+    int c = hexdecode[*(word++)];
+    if( c >= base ) return -1;
     if( res > (MAX_INT32 - c) / base ) return -1;
     res = res * base + c;
   }

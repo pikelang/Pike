@@ -466,14 +466,6 @@ static void f_make_http_headers( INT32 args )
   push_string( end_shared_string( res ) );
 }
 
-static p_wchar2 parse_hexchar(p_wchar2 hex)
-{
-  if(hex>='0' && hex<='9')
-    return hex-'0';
-  hex |= 32;
-  return hex-'W';
-}
-
 static void f_http_decode_string(INT32 args)
 /*! @decl string http_decode_string(string encoded)
  *!
@@ -516,10 +508,10 @@ static void f_http_decode_string(INT32 args)
        if (SUBTRACT_PCHARP(end, foo) <= 4)
          Pike_error("Truncated unicode sequence.\n");
        INC_PCHARP(foo, 1);
-       if (!isxdigit(INDEX_PCHARP(foo, 0)) ||
-           !isxdigit(INDEX_PCHARP(foo, 1)) ||
-           !isxdigit(INDEX_PCHARP(foo, 2)) ||
-           !isxdigit(INDEX_PCHARP(foo, 3)))
+       if (hex_value(INDEX_PCHARP(foo, 0)) == 16 ||
+           hex_value(INDEX_PCHARP(foo, 1)) == 16 ||
+           hex_value(INDEX_PCHARP(foo, 2)) == 16 ||
+           hex_value(INDEX_PCHARP(foo, 3)) == 16)
            Pike_error("Illegal transport encoding.\n");
        /* %uXXXX */
        if (EXTRACT_PCHARP(foo) != '0' || INDEX_PCHARP(foo, 1) != '0') {
@@ -528,8 +520,8 @@ static void f_http_decode_string(INT32 args)
        proc += 5;
        INC_PCHARP(foo, 4);
      } else {
-       if (!isxdigit(INDEX_PCHARP(foo, 0)) ||
-           !isxdigit(INDEX_PCHARP(foo, 1)))
+       if (hex_value(INDEX_PCHARP(foo, 0)) == 16 ||
+           hex_value(INDEX_PCHARP(foo, 1)) == 16)
            Pike_error("Illegal transport encoding.\n");
        proc += 2;
        INC_PCHARP(foo, 2);
@@ -553,22 +545,22 @@ static void f_http_decode_string(INT32 args)
         */
        if (c == 'u' || c == 'U') {
          p_wchar2 hex = INDEX_PCHARP(foo, 2);
-         c = parse_hexchar(hex)<<12;
+         c = hex_value(hex)<<12;
          hex = INDEX_PCHARP(foo, 3);
-         c |= parse_hexchar(hex)<<8;
+         c |= hex_value(hex)<<8;
          hex = INDEX_PCHARP(foo, 4);
-         c |= parse_hexchar(hex)<<4;
+         c |= hex_value(hex)<<4;
          hex = INDEX_PCHARP(foo, 5);
-         c |= parse_hexchar(hex);
+         c |= hex_value(hex);
 	 INC_PCHARP(foo, 5);
 	 if ((c & 0xf800) == 0xd800) {
 	   got_surrogates = 1;
 	 }
        } else {
          p_wchar2 hex = INDEX_PCHARP(foo, 1);
-         c = parse_hexchar(hex)<<4;
+         c = hex_value(hex)<<4;
          hex = INDEX_PCHARP(foo, 2);
-         c |= parse_hexchar(hex);
+         c |= hex_value(hex);
 	 INC_PCHARP(foo, 2);
        }
      }
