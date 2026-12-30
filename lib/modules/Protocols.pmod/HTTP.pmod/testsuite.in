@@ -197,7 +197,15 @@ test_eq(H.uri_decode("%3A%2Fa%C4%80a%2B"), ":/a\u0100a+")
 test_eq(H.iri_encode(":+<\00\x80\u0100"), "%3A%2B%3C%00\x80\u0100")
 
 dnl quoted_string_encode
+test_eq(H.quoted_string_encode(""), "")
+test_eq(H.quoted_string_encode("abc"), "abc")
+test_eq(H.quoted_string_encode("report.pdf"), "report.pdf")
+test_eq(H.quoted_string_encode("a b"), "a b")
+test_eq(H.quoted_string_encode("a\"b\\c"), "a\\\"b\\\\c")
+test_eq(H.quoted_string_encode("=?a?b?\" x?="), "=?a?b?\\\" x?=")
 dnl quoted_string_decode
+test_eq(H.quoted_string_decode("a\\\"b\\\\c"), "a\"b\\c")
+test_eq(H.quoted_string_decode(H.quoted_string_encode("x\\\"y")), "x\\\"y")
 
 test_do(add_constant("H"))
 test_do(add_constant("CON"))
