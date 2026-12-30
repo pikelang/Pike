@@ -251,6 +251,13 @@ String.hex2string("3f003d021d00a545d62d6e336775fb6a9b8495721646a54bd8c6173fc0a22
 dnl Long form tag encoding with 0-prefix.
 test_false(Standards.ASN1.Decode.secure_der_decode(
 String.hex2string("3f80003d021d00a545d62d6e336775fb6a9b8495721646a54bd8c6173fc0a2295a1b7b021c3be6bae0e8763818840a9151ad8ed2b3b348e4a2c488d3fbdbbca844")))
+dnl Tag numbers of up to 31 bits.
+test_eq(Standards.ASN1.Decode.secure_der_decode("\x9f\x87\xff\xff\xff\x7f\0")
+        ->get_tag(), 0x7fffffff)
+test_false(Standards.ASN1.Decode.secure_der_decode(
+  "\x9f\x88\x80\x80\x80\x00\0"))
+test_eval_error(Standards.ASN1.Decode.der_decode(
+  Stdio.Buffer("\x9f" + "\xff" * 1000 + "\x7f\0"), ([])))
 
 test_any([[
   string sig = String.hex2string("3082003d021d00a545d62d6e336775fb6a9b8495721646a54bd8c6173fc0a2295a1b7b021c068259cf902e5d55eb26e7bf850a82d40fc5456b3a902679612ea4a8");

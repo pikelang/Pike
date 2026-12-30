@@ -54,6 +54,11 @@ protected int read_varint(Stdio.Buffer data,
     if (secure && !ret) {
       error("Non-canonical encoding of integer.\n");
     }
+    // Tag numbers are limited to 31 bits, which is far more than
+    // any protocol uses.
+    if (ret > 0x7fffffff) {
+      error("Too large tag number.\n");
+    }
   } while (byte & 0x80);
   return ret;
 }
