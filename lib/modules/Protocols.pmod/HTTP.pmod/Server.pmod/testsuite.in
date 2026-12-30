@@ -225,6 +225,11 @@ test_eq(http_case(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 1001\r\n\r\
         "413: served ")
 test_do( add_constant("LimitedRequest") )
 
+// What follows a CONNECT request is not parsed as HTTP.
+test_framing(({ "CONNECT a.example:443 HTTP/1.1\r\nHost: a.example:443\r\n\r\n",
+                GET("/next") }),
+             "200:a.example:443: served CONNECT a.example:443:")
+
 test_do( add_constant("GET") )
 test_do( add_constant("http_case") )
 

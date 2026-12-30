@@ -805,7 +805,9 @@ Stdio.Buffer low_make_response_header(mapping m, Stdio.Buffer res)
 // FIXME: insert cookies here?
    string cc = lower_case(request_headers["connection"]||"");
 
-   if( !close_after_response &&
+   // Not after CONNECT: what the client sends after a 2xx response is
+   // for the tunnel and is not HTTP.
+   if( !close_after_response && request_type != "CONNECT" &&
        ((protocol=="HTTP/1.1" && !has_value(cc,"close")) || cc=="keep-alive") )
    {
        radd("Connection: keep-alive");
