@@ -639,6 +639,11 @@ protected int parse_variables()
     http_error(400);
     return 0;
   }
+  if (max_request_size && l > max_request_size)
+  {
+    http_error(413);
+    return 0;
+  }
   if (l <= sizeof(content_buffer))                 // Completely received yet?
   {
     body_raw = content_buffer->read(l);            // Body only
@@ -724,8 +729,8 @@ protected void finalize()
   }
 }
 
-//! Adds incoming data to raw and buf. Once @tt{content-length@} or
-//! @[max_request_size] data has been received, @[finalize()] is called.
+//! Adds incoming data to raw and buf. Once @tt{content-length@} data
+//! has been received, @[finalize()] is called.
 protected void read_cb_post(mixed dummy,string s)
 {
   raw_buffer->add(s);
@@ -733,8 +738,7 @@ protected void read_cb_post(mixed dummy,string s)
   remove_call_out(connection_timeout);
 
   int l = (int)request_headers["content-length"];
-  if (sizeof(content_buffer)>=l ||
-      ( max_request_size && sizeof(content_buffer)>max_request_size ))
+  if (sizeof(content_buffer)>=l)
   {
     body_raw = content_buffer->read(l);            // Body only
     raw_buffer->truncate(sizeof(raw_buffer) -
