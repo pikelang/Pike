@@ -1337,6 +1337,13 @@ test_any_equal([[
   return res + ({ b->read(), d->read() });
 ]], ({ 1, 1, 1, 0, 1, "group misc.test\r\n", "" }))
 
+dnl canonicalize_dn() of a single RDN, and of a value with an escaped
+dnl =, which encode_dn_value() escapes.
+test_eq(Protocols.LDAP.canonicalize_dn("CN = x"), "cn=x")
+test_eq([[Protocols.LDAP.canonicalize_dn("cn=a\\=b, dc=example")]],
+        [["cn=a\\=b,dc=example"]])
+test_eq(Protocols.LDAP.encode_dn_value("a=b"), "a\\=b")
+
 dnl Answers are matched to the request by message ID: a late answer
 dnl to an earlier request, an answer with another message ID and an
 dnl unsolicited notification are skipped, and a Notice of
