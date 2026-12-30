@@ -560,6 +560,33 @@ test_any_equal([[
   return res + ({ raw->out });
 ]], ({ 1, 1, 1, 0, "PRIVMSG #chan :hello\r\n" }))
 
+dnl IRC.Raw closes the connection when a line gets longer than
+dnl max_line_length, and handles lines that arrive in pieces.
+test_any_equal([[
+  array res = ({}), ends = ({});
+  foreach(({ ({ ":a PRIVMSG #c :h", "i\r\nPING :x\r\n" }),
+             ({ "x" * 10000, "x" * 10000 }) }), array(string) parts) {
+    Stdio.File a = Stdio.File(), b = a->pipe(Stdio.PROP_BIDIRECTIONAL);
+    ends += ({ b });
+    object raw = class {
+        inherit Protocols.IRC.Raw;
+        array got = ({});
+        int closed;
+      }(a, 0, lambda(string c, string ... x) { });
+    raw->command_callback = raw->notify_callback =
+      lambda(mixed ... x) { raw->got += ({ x }); };
+    raw->close_callback = lambda() { raw->closed = 1; };
+    foreach(parts, string part) {
+      b->write(part);
+      for (int i = 0; i < 5; i++) Pike.DefaultBackend(0.01);
+    }
+    res += ({ raw->got, raw->closed, sizeof(raw->buf) });
+  }
+  ends->close();
+  return res;
+]], ({ ({ ({ "a", "PRIVMSG", "#c", "hi" }), ({ "PING", "x" }) }), 0, 0,
+       ({}), 1, 0 }))
+
 dnl Protocols.LPD
 
 dnl Queue and job names with LF, CR or NUL are refused before anything

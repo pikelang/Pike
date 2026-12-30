@@ -52,22 +52,39 @@ void con_close()
 
 string buf="";
 
+//! The longest line accepted from the server, in bytes, or @expr{0@}
+//! for no limit. When the server sends a longer line, the connection
+//! is closed.
+int max_line_length = 16384;
+
 void con_read(mixed dummy,string what)
 {
 #ifdef IRC_DEBUG
    werror("-> %O\n",what);
 #endif
    buf+=what;
-   array lines=(buf-"\r")/"\n";
-   buf=lines[-1];
-   foreach (lines[..<1],string row)
+   // Only look for lines when a new one has ended.
+   if (has_value(what, "\n"))
    {
-      mixed err=catch
+      array lines=(buf-"\r")/"\n";
+      buf=lines[-1];
+      foreach (lines[..<1],string row)
       {
-	 handle_command(row);
-      };
-      if (err)
-	 werror(master()->describe_backtrace(err));
+         mixed err=catch
+         {
+            handle_command(row);
+         };
+         if (err)
+            werror(master()->describe_backtrace(err));
+      }
+   }
+   if (max_line_length && (sizeof(buf) > max_line_length) && con)
+   {
+#ifdef IRC_DEBUG
+      werror("-> (line too long)\n");
+#endif
+      buf = "";
+      con_close();
    }
 }
 
