@@ -1402,4 +1402,11 @@ test_any([[
   return Image.PSD.__decode(data)->resources[1];
 ]], "\0")
 
+dnl A RAS file with a large color map.
+test_eq([[
+  Image.RAS.decode(sprintf("%4c%4c%4c%4c%4c%4c%4c%4c",
+                           0x59a66a95, 1, 1, 8, 2, 1, 1, 600000) +
+                   "\0" * 600002)->xsize()
+]], 1)
+
 END_MARKER
