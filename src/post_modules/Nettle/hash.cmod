@@ -809,6 +809,11 @@ PIKECLASS Hash
 
     password->flags |= STRING_CLEAR_ON_EXIT;
 
+    /* balloon_itch() is (s_cost + 1) * digest_size, which must not
+     * wrap. */
+    if (s_cost >= (INT_TYPE)(((size_t)-1) / meta->digest_size))
+      SIMPLE_ARG_ERROR("balloon", 3, "Memory cost too large.");
+
     ctx = alloca(meta->context_size);
     if (!ctx)
       SIMPLE_OUT_OF_MEMORY_ERROR("balloon", meta->context_size);
