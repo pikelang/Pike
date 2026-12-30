@@ -229,6 +229,21 @@ test_do([[
 test_do( EXTRACT(({ ({ "a/b.txt", "B" }) })) )
 test_eq( Stdio.read_file(BASE + "/dest/a/b.txt"), "B" )
 
+dnl A "./" entry doesn't change the destination itself.
+test_do([[
+  Stdio.recursive_rm(BASE + "/dest");
+  mkdir(BASE + "/dest");
+  chmod(BASE + "/dest", 0700);
+  add_constant("DEST_MTIME", file_stat(BASE + "/dest")->mtime);
+]])
+test_do( EXTRACT(({ ({ "./", 0, '5', 0, 07777 }), ({ "./a/", 0, '5', 0, 0750 }),
+                    ({ "a.txt", "A" }) }), 1) )
+test_eq( file_stat(BASE + "/dest")->mode & 07777, 0700 )
+test_eq( file_stat(BASE + "/dest")->mtime, DEST_MTIME )
+test_eq( file_stat(BASE + "/dest/a")->mode & 07777, 0750 )
+test_eq( file_stat(BASE + "/dest/a")->mtime, 0 )
+test_do( add_constant("DEST_MTIME") )
+
 cond([[ all_constants()->symlink ]], [[
   dnl Nothing is written outside the destination through links.
   test_do( Stdio.write_file(BASE + "/outside/victim", "V") )
