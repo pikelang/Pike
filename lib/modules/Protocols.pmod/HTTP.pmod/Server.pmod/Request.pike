@@ -275,7 +275,8 @@ void opportunistic_tls(string s)
 void http_error(int err)
 {
   string message = Protocols.HTTP.response_codes[err] || "500 Internal Server Error";
-  my_fd->write(sprintf("%s %s\r\n\r\n", protocol, message));
+  // protocol is not known yet if the request line was not read.
+  my_fd->write(sprintf("%s %s\r\n\r\n", protocol || "HTTP/1.1", message));
   finish(0);
 }
 
