@@ -177,6 +177,34 @@ test_framing(({ "GET /a HTTP/1.1\r\nHost: x\r\nX: y\n\r\n", GET("/next") }),
 test_framing(({ "GET /a HTTP/1.1\r\nHost: x\r\nX: a\0b\r\n\r\n" }),
              "400: served ")
 
+// Content-Length is digits only, and several must be equal.
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabc" }),
+             "200:/a:abc served POST /a:abc")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length:  3 \r\n\r\nabc" }),
+             "200:/a:abc served POST /a:abc")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 003\r\n\r\nabc" }),
+             "200:/a:abc served POST /a:abc")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n"
+                "Content-Length: 3\r\n\r\nabc" }),
+             "200:/a:abc served POST /a:abc")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n"
+                "Content-Length: 4\r\n\r\nabcd" }),
+             "400: served ")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: +3\r\n\r\nabc" }),
+             "400: served ")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3abc\r\n\r\nabc" }),
+             "400: served ")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: -3\r\n\r\nabc" }),
+             "400: served ")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 0x3\r\n\r\nabc" }),
+             "400: served ")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3, 3\r\n\r\nabc" }),
+             "400: served ")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3 3\r\n\r\nabc" }),
+             "400: served ")
+test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: \r\n\r\nabc" }),
+             "400: served ")
+
 test_do( add_constant("GET") )
 test_do( add_constant("http_case") )
 
