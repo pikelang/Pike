@@ -621,6 +621,16 @@ cond_begin([[ all_constants()->getuid ]])
     ]])
   ]])
 
+  dnl mkdirhier() gives up at once on a path that is too long.
+  test_any_equal([[
+    string p = BASE + "/long" + "/a" * 20000;
+    int t = gethrtime();
+    int res = Stdio.mkdirhier(p);
+    return ({ res, Stdio.exist(BASE + "/long"), gethrtime() - t < 500000 });
+  ]], ({ 0, 0, 1 }))
+  test_true( Stdio.mkdirhier(BASE + "/x/y/z") )
+  test_true( Stdio.is_dir(BASE + "/x/y/z") )
+
   test_do( Stdio.recursive_rm(BASE) )
   test_false( Stdio.exist(BASE) )
   test_do( add_constant("BASE") )

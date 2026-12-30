@@ -3476,6 +3476,12 @@ int mkdirhier (string pathname, void|int mode)
     pathname = pathname[1..];
     segments = segments[1..];
   }
+#if constant(_system.ENAMETOOLONG)
+  // Don't create the directories that fit when the whole path
+  // can't be made, and don't look for them.
+  if (!file_stat(path + pathname) && (errno() == _system.ENAMETOOLONG))
+    return 0;
+#endif
   // FIXME: An alternative could be a binary search,
   //        but since it is usually only the last few
   //        segments of the path that are missing, we
