@@ -2156,6 +2156,10 @@ o Protocols.SMTP
     address with a CR, LF or other control character, or with "<" or
     ">" in MAIL FROM or RCPT TO, instead of sending it.
 
+  - The clients' send_message() makes the line ends of the message
+    CR LF before it dot-stuffs it. A "." line after a bare LF ended
+    the DATA early.
+
 o Protocols.WebSocket
 
   When the TLS handshake of a wss:// connection fails, eg because the

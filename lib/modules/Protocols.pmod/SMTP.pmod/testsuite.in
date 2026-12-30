@@ -80,6 +80,26 @@ test_any([[
   return refused;
 ]], 6)
 
+dnl The message body is dot-stuffed after its line ends are made CRLF:
+dnl a "." line after a bare LF or CR must not end the DATA early.
+test_any([[
+  [object c, Stdio.File b] =
+    SMTP_CLIENT("220 x\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n"
+                "250 ok\r\n221 bye\r\n");
+  c->send_message("a@example.com", ({ "b@example.com" }),
+                  ".x\n.\nMAIL FROM:<f@example.net>\r.\r\n.\n");
+  return (SMTP_SENT(b) / "DATA\r\n")[1];
+]], "..x\r\n..\r\nMAIL FROM:<f@example.net>\r\n..\r\n..\r\n.\r\nQUIT\r\n")
+test_any([[
+  int done;
+  [object ac, function(function:string) run] =
+    SMTP_ASYNC("220 x\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n");
+  ac->send_message("a@example.com", ({ "b@example.com" }),
+                   "x\n.\nMAIL FROM:<f@example.net>\n",
+                   lambda(mixed r) { done = 1; });
+  return (run(lambda() { return done; }) / "DATA\r\n")[-1];
+]], "x\r\n..\r\nMAIL FROM:<f@example.net>\r\n.\r\n")
+
 dnl Remove the helper constants.
 test_do([[
   add_constant("SMTP_CLIENT");
