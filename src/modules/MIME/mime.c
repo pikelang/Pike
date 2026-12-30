@@ -1031,16 +1031,18 @@ static void f_decode_uue( INT32 args )
        the base64 case, but we'll look for the "begin" line first.  */
 
     struct string_builder buf;
-    char *src;
+    char *src, *start;
     ptrdiff_t cnt;
 
     init_string_builder( &buf, 0 );
 
-    src = sp[-1].u.string->str;
+    start = src = sp[-1].u.string->str;
     cnt = sp[-1].u.string->len;
 
+    /* The "begin" line starts at the start of a line. */
     while (cnt--)
-      if(*src++=='b' && cnt>5 && !memcmp(src, "egin ", 5))
+      if(*src++=='b' && cnt>5 && !memcmp(src, "egin ", 5) &&
+         (src-1 == start || src[-2] == '\n'))
 	break;
 
     if (cnt>=0)
