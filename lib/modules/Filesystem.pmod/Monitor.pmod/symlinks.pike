@@ -182,7 +182,10 @@ protected class DefaultMonitor
       // Check the list of symlink targets.
       foreach(reverse(sort(indices(symlink_targets))), string src) {
 	string dest = symlink_targets[src];
-	if (has_prefix(path, dest)) {
+        // The target itself or something in it, not a sibling whose
+        // name starts with the same characters.
+        string dir = has_suffix(dest, "/") ? dest : dest + "/";
+        if (has_prefix(path + "/", dir)) {
 	  low_call_callback(cb, state, symlink_targets - ([ src : dest ]),
 			    src + path[sizeof(dest)..], st, symlink);
 	}

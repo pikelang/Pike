@@ -267,6 +267,11 @@ o Stdio.recursive_rm()
   is no longer followed, and a symbolic link given with a trailing slash
   is removed, not what it points to.
 
+o Filesystem.Monitor.symlinks
+
+  Files in a directory whose name starts with the name of a link's
+  target are no longer also reported under the link.
+
 
 Incompatible changes
 --------------------

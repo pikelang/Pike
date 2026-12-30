@@ -206,4 +206,39 @@ test_do([[
   add_constant("test_basedir");
 ]])
 
+dnl Files in a directory next to the target of a link, whose name
+dnl starts with the target's name, are not reported under the link.
+cond([[ all_constants()->symlink ]], [[
+  test_any_equal([[
+    string base = combine_path(getcwd(), "monitor_link_test_" + getpid());
+    Stdio.recursive_rm(base);
+    mkdir(base);
+    mkdir(base + "/data");
+    mkdir(base + "/database");
+    Stdio.write_file(base + "/data/a.txt", "a");
+    Stdio.write_file(base + "/database/old.txt", "old");
+    symlink("data", base + "/L");
+    object m = class {
+        inherit Filesystem.Monitor.symlinks;
+        array(string) events = ({});
+        protected void file_exists(string path, Stdio.Stat st)
+        {
+          events += ({ path });
+        }
+        protected void file_created(string path, Stdio.Stat st)
+        {
+          events += ({ path });
+        }
+      }();
+    m->monitor(base, Filesystem.Monitor.basic.MF_RECURSE);
+    m->check_all();
+    Stdio.write_file(base + "/database/new.txt", "new");
+    for (int i = 0; i < 3; i++) m->check_all();
+    array(string) events = map(m->events, replace, base, "");
+    destruct(m);
+    Stdio.recursive_rm(base);
+    return sort(filter(events, has_prefix, "/L"));
+  ]], ({ "/L", "/L/a.txt" }))
+]])
+
 END_MARKER
