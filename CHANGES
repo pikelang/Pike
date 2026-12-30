@@ -2151,6 +2151,10 @@ o Sql
     backslashes too when the database is MySQL or MariaDB, which take
     backslashes in strings as escape characters.
 
+  - Sql.pgsql no longer replaces named parameters, such as :name, in
+    string literals, quoted identifiers, dollar quoted strings and
+    comments.
+
 o SSL
 
   Improved session reuse and handling of session tickets, key exchange
