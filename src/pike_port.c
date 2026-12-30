@@ -166,6 +166,19 @@ PMOD_EXPORT int STRCASECMP(const char *a,const char *b)
 }
 #endif
 
+#ifndef HAVE_STRNCASECMP
+PMOD_EXPORT int STRNCASECMP(const char *a, const char *b, size_t n)
+{
+  while (n--) {
+    unsigned char ac = (unsigned char)*a++;
+    unsigned char bc = (unsigned char)*b++;
+    int diff = tolower(ac) - tolower(bc);
+    if (diff || !ac || !bc) return diff;
+  }
+  return 0;
+}
+#endif
+
 #ifdef HAVE_BROKEN_CHKSTK
 /* Intels ecl compiler adds calls to _stkchk() in the prologue,
  * MicroSoft seems to have renamed it to __stkchk() in later
