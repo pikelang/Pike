@@ -2051,6 +2051,12 @@ o Process.Process
   The "timeout" no longer kills, or calls the timeout callback for, a
   process that has exited.
 
+o Protocols.Bittorrent
+
+  Torrent()->fix_targets() now throws an error for a name or file path
+  in the metainfo that would lead out of the base directory, such as
+  ".." or an absolute path.
+
 o Protocols.HTTP.Query
 
   Fixed timeout calculation for asynchronous requests.
