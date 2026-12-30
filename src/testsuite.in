@@ -12395,6 +12395,18 @@ test_any([[mixed a; sscanf("\377\370\0\0\0\0\0\0","%8F",a); return a==0.0]],0)
 test_equal([[array_sscanf("10 20 30","%d %d %d")]],[[({10,20,30})]])
 test_equal([[array_sscanf("1 2 3 4 5 6 7 8 9","%d %d %d %d %d %d %d %d %s")]],[[({1,2,3,4,5,6,7,8,"9"})]])
 test_equal([[array_sscanf("abc","%{%c%}")]],[[ ({ ({ ({'a'}), ({'b'}), ({'c'}) }) }) ]])
+test_eval_error([[
+  // Deeply nested %{ %}. The format is not constant, so that the
+  // compiler doesn't check it.
+  array(string) p = ({ "%{", "%}" });
+  return array_sscanf("a", p[0] * 100000 + "%c" + p[1] * 100000);
+]])
+test_any([[
+  array(string) p = ({ "%{", "%}" });
+  mixed r = array_sscanf("a", p[0] * 50 + "%c" + p[1] * 50);
+  for (int i = 0; i < 100; i++) r = r[0];
+  return equal(r, ({ 'a' }));
+]], 1)
 
 test_equal([[array_sscanf("\x7fffffab#", "%c%c")]], [[ ({ 0x7fffffab, '#' }) ]])
 test_equal([[array_sscanf("\x7fffffab#", "%1c%1c")]], [[ ({  }) ]])

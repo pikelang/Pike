@@ -982,6 +982,7 @@ static INT32 PIKE_CONCAT4(very_low_sscanf_,INPUT_SHIFT,_,MATCH_SHIFT)(	 \
 	{								 \
 	  ONERROR err;							 \
 	  ptrdiff_t tmp;						 \
+          check_c_stack(sizeof(struct sscanf_set)*2 + 512);              \
 	  for(e=cnt+1,tmp=1;tmp;e++)					 \
 	  {								 \
 	    if(e>=match_len)						 \
