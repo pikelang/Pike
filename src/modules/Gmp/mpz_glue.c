@@ -429,6 +429,30 @@ void get_mpz_from_digits(MP_INT *tmp,
         Pike_error("Invalid digits, cannot convert to Gmp.mpz.\n");
     }
 
+    /* mpz_set_str() stops at a NUL. */
+    if (memchr(digits->str + offset, 0, digits->len - offset))
+      Pike_error("Invalid digits, cannot convert to Gmp.mpz.\n");
+
+    if (!base)
+    {
+      /* mpz_set_str() takes a "0x" or "0b" prefix without digits as
+       * zero. */
+      p_wchar0 *str = STR0(digits);
+      ptrdiff_t i = offset;
+      while (i < digits->len && isspace(str[i]))
+        i++;
+      if ((i + 1 < digits->len) && (str[i] == '0') &&
+          ((str[i+1] == 'x') || (str[i+1] == 'X') ||
+           (str[i+1] == 'b') || (str[i+1] == 'B')))
+      {
+        i += 2;
+        while (i < digits->len && isspace(str[i]))
+          i++;
+        if (i == digits->len)
+          Pike_error("Invalid digits, cannot convert to Gmp.mpz.\n");
+      }
+    }
+
     if (mpz_set_str(tmp, digits->str + offset, base))
       Pike_error("Invalid digits, cannot convert to Gmp.mpz.\n");
 
@@ -632,8 +656,9 @@ MP_INT *debug_get_mpz(struct svalue *s,
  *!   Values without any of these prefixes are decimal.
  *!
  *! @throws
- *!   An error is thrown if @[value] is a string that is empty, wide or
- *!   contains characters that aren't digits in the selected base, if
+ *!   An error is thrown if @[value] is a string that is empty, wide,
+ *!   has a base prefix but no digits, or contains characters that aren't
+ *!   digits in the selected base (NUL included), if
  *!   @[value] is an object that isn't a number, or if @[base] is invalid.
  *!
  *! @note
