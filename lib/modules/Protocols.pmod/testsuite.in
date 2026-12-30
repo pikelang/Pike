@@ -478,6 +478,51 @@ test_any_equal([[
   return res + ({ raw->out });
 ]], ({ 1, 1, 1, 0, "PRIVMSG #chan :hello\r\n" }))
 
+dnl Protocols.LPD
+
+dnl Queue and job names with LF, CR or NUL are refused before anything
+dnl is sent, and send_job() writes nothing to stderr.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  Stdio.Port p = Stdio.Port(0, 0, "127.0.0.1");
+  int port = (int)(p->query_address() / " ")[1];
+  // A server that acks everything: a job until the client closes
+  // (then it stops), other commands with one ack and a close.
+  string log = "";
+  Thread.Thread srv = Thread.Thread(lambda() {
+      while (Stdio.File f = p->accept()) {
+        int job;
+        while (string s = f->read(65536, 1)) {
+          if (!sizeof(s)) break;
+          if (!job && s[0] == 2) job = 1;
+          log += s;
+          f->write("\0");
+          if (!job) break;
+        }
+        f->close();
+        if (job) break;
+      }
+      p->close();
+    });
+  object cl = Protocols.LPD.client("127.0.0.1", port);
+  array res = ({ !!catch { cl->set_job_name("report\nXinjected"); } });
+  foreach(({ "start_queue", "status", "delete_job" }), string f)
+    res += ({ !!catch { cl[f]("lp\nYinjected"); } });
+  res += ({ !!catch { cl->send_job("lp\rY", "hello\n"); } });
+  cl->set_job_name("report");
+  Stdio.File saved = Stdio.stderr->dup();
+  Stdio.File r = Stdio.File(), w = r->pipe();
+  w->dup2(Stdio.stderr);
+  mixed err = catch { res += ({ cl->send_job("lp", "hello\n") }); };
+  saved->dup2(Stdio.stderr);
+  w->close();
+  res += ({ r->read() });
+  srv->wait();
+  if (err) throw(err);
+  return res + ({ has_value(log, "\nJreport\n"), has_value(log, "injected") });
+]], ({ 1, 1, 1, 1, 1, 1, "", 1, 0 }))
+]])
+
 dnl Protocols.WebSocket
 
 dnl cf WebSocket.test
