@@ -265,9 +265,13 @@ protected int flatten_headers()
   if( arrayp(request_headers->connection) )
     request_headers->connection *= ", ";
 
+  // RFC 9112 6.2: Content-Length = 1*DIGIT
   ct = request_headers["content-length"];
-  if( !bad && ct && !sizeof(array_sscanf(String.trim(ct), "%d")) ) {
-    return 1;
+  if( !bad && ct ) {
+    string digits, rest;
+    sscanf(String.trim(ct), "%[0-9]%s", digits, rest);
+    if( digits == "" || rest != "" )
+      return 1;
   }
 
   return bad;
