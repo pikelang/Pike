@@ -2041,4 +2041,18 @@ test_eval_error([[
   if (err) throw(err);
 ]])
 
+dnl seek() with a unit and an addition doesn't overflow silently.
+test_any_deprecated([[
+  string name = "seek_overflow_test_" + getpid();
+  Stdio.File f = Stdio.File(name, "wct");
+  f->write("0123456789");
+  mixed e1 = catch { f->seek(1<<40, 1<<40); };
+  mixed e2 = catch { f->seek(1<<62, 4); };
+  mixed e3 = catch { f->seek(1<<62, 1, 1<<62); };
+  int ok = f->seek(2, 3, 1);
+  f->close();
+  rm(name);
+  return sprintf("%d %d %d %d", !!e1, !!e2, !!e3, ok);
+]], "1 1 1 7")
+
 END_MARKER

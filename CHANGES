@@ -2899,6 +2899,9 @@ o Stdio.File
   symlinkat() and readlinkat() throw an error, instead of using the
   part before it.
 
+  seek() with a unit and an addition now throws an error when the
+  offset overflows, instead of seeking to another offset.
+
 o Stdio.File, Stdio.Port
 
   Work around OpenBSD hangs in blocking TCP connect() and accept(),

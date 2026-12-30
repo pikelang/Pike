@@ -3873,6 +3873,7 @@ static void file_seek(INT32 args)
 #else
   off_t to = 0;
 #endif
+  INT64 res;
   int how = SEEK_SET;
 
   if( args < 1)
@@ -3904,13 +3905,19 @@ static void file_seek(INT32 args)
     {
       if(TYPEOF(Pike_sp[-args+1]) != PIKE_T_INT)
         SIMPLE_ARG_TYPE_ERROR("seek", 2, "int");
-      to *= Pike_sp[-args+1].u.integer;
+      if (DO_INT64_MUL_OVERFLOW(to, Pike_sp[-args+1].u.integer, &res))
+        Pike_error("Bad argument 2 to Stdio.File->seek(). "
+                   "Offset too large.\n");
+      to = res;
     }
     if(args>2)
     {
       if(TYPEOF(Pike_sp[-args+2]) != PIKE_T_INT)
         SIMPLE_ARG_TYPE_ERROR("seek", 3, "int");
-      to += Pike_sp[-args+2].u.integer;
+      if (DO_INT64_ADD_OVERFLOW(to, Pike_sp[-args+2].u.integer, &res))
+        Pike_error("Bad argument 3 to Stdio.File->seek(). "
+                   "Offset too large.\n");
+      to = res;
     }
 
     if( to < 0 )
