@@ -40,106 +40,204 @@ extern struct program *image_program;
 */
 
 
-#define SWAP_S(x) ((unsigned short)((((x)&0x00ff)<<8) | ((x)&0xff00)>>8))
-#define SWAP_L(x) (SWAP_S((x)>>16)|SWAP_S((x)&0xffff)<<16)
-
 struct buffer
 {
   size_t len;
-  char *str;
+  const unsigned char *str;
 };
 
-int buf_search( struct buffer *b, unsigned char match )
+static int is_xbm_space( int c )
 {
-  unsigned int off = 0;
-  if(b->len <= 1)
-    return 0;
-  while(off < b->len)
+  return c == ' ' || (c >= 9 && c <= 13);
+}
+
+static int is_xbm_word( int c )
+{
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+    (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80;
+}
+
+/* Skip whitespace and comments. */
+static void skip_space( struct buffer *b )
+{
+  while( b->len )
   {
-    if(b->str[off]  == match)
+    if( is_xbm_space( *b->str ) )
+    {
+      b->str++;
+      b->len--;
+    }
+    else if( b->len > 1 && b->str[0] == '/' && b->str[1] == '*' )
+    {
+      b->str += 2;
+      b->len -= 2;
+      while( b->len && !(b->len > 1 && b->str[0] == '*' && b->str[1] == '/') )
+      {
+        b->str++;
+        b->len--;
+      }
+      if( b->len )
+      {
+        b->str += 2;
+        b->len -= 2;
+      }
+    }
+    else if( b->len > 1 && b->str[0] == '/' && b->str[1] == '/' )
+    {
+      while( b->len && *b->str != '\n' )
+      {
+        b->str++;
+        b->len--;
+      }
+    }
+    else
       break;
-    off++;
   }
-  off++;
-  if(off >= b->len)
-    return 0;
-  b->str += off;
-  b->len -= off;
-  return 1;
 }
 
-static int buf_getc( struct buffer *fp )
+/* Get the next identifier, number or other character. Returns the length,
+ * which is 0 at the end of the data. */
+static size_t get_word( struct buffer *b, const unsigned char **word )
 {
-  if(fp->len >= 1)
+  size_t len = 0;
+  skip_space( b );
+  *word = b->str;
+  while( len < b->len && is_xbm_word( b->str[len] ) ) len++;
+  if( !len && b->len ) len = 1;
+  b->str += len;
+  b->len -= len;
+  return len;
+}
+
+#define IS_WORD(LIT) \
+  (len == CONSTANT_STRLEN(LIT) && !memcmp(word, LIT, len))
+#define ENDS_WITH(LIT) \
+  (len >= CONSTANT_STRLEN(LIT) && \
+   !memcmp(word + len - CONSTANT_STRLEN(LIT), LIT, CONSTANT_STRLEN(LIT)))
+
+/* Parse a hexadecimal or decimal number. Returns -1 if it isn't one, or if
+ * it's too large. Emacs has the values as '\x01', i.e. without the 0. */
+static INT32 parse_number( const unsigned char *word, size_t len )
+{
+  INT32 res = 0;
+  int base = 10;
+  if( len > 1 && word[0] == 'x' )
   {
-    fp->len--;
-    return (int)*((unsigned char *)fp->str++);
+    base = 16;
+    word++;
+    len--;
   }
-  return '0';
+  else if( len > 2 && word[0] == '0' && (word[1] == 'x' || word[1] == 'X') )
+  {
+    base = 16;
+    word += 2;
+    len -= 2;
+  }
+  if( !len ) return -1;
+  while( len-- )
+  {
+    int c = *(word++);
+    if( c >= '0' && c <= '9' ) c -= '0';
+    else if( base == 16 && c >= 'a' && c <= 'f' ) c -= 'a' - 10;
+    else if( base == 16 && c >= 'A' && c <= 'F' ) c -= 'A' - 10;
+    else return -1;
+    if( res > (MAX_INT32 - c) / base ) return -1;
+    res = res * base + c;
+  }
+  return res;
 }
 
-static int hextoint( int what )
+/* Pushes the image on the stack. */
+static void load_xbm( struct pike_string *data )
 {
-  if(what >= '0' && what <= '9')
-    return what-'0';
-  if(what >= 'a' && what <= 'f')
-    return 10+what-'a';
-  if(what >= 'A' && what <= 'F')
-    return 10+what-'A';
-  return 0;
-}
-
-static struct object *load_xbm( struct pike_string *data )
-{
-  int width, height;
-  int x, y;
-  struct buffer buff;
-  struct buffer *b = &buff;
+  INT32 width = -1, height = -1, first = -1, second = -1;
+  INT32 x, y;
+  int bits = 0;
+  size_t len, count;
+  const unsigned char *word;
+  struct buffer b;
   rgb_group *dest;
-  struct object *io;
 
-  buff.str = data->str;
-  buff.len = data->len;
+  b.str = STR0(data);
+  b.len = data->len;
 
-  if(!buf_search( b, '#' ) || !buf_search( b, ' ' ) || !buf_search( b, ' ' ))
-    Pike_error("This is not a XBM image!\n");
-  width = atoi(b->str);
-  if(width <= 0)
-    Pike_error("This is not a XBM image!\n");
-  if(!buf_search( b, '#' ) || !buf_search( b, ' ' ) || !buf_search( b, ' ' ))
-    Pike_error("This is not a XBM image!\n");
-  height = atoi(b->str);
-  if(height <= 0)
+  /* The size, and the type of the data. */
+  while( (len = get_word( &b, &word )) && *word != '{' )
+  {
+    if( *word == '#' )
+    {
+      INT32 value;
+      int is_width, is_height;
+      len = get_word( &b, &word );
+      if( !IS_WORD("define") ) continue;
+      /* The name can contain any character, e.g. "foo-bar.xbm_width". */
+      skip_space( &b );
+      word = b.str;
+      while( b.len && !is_xbm_space( *b.str ) )
+      {
+        b.str++;
+        b.len--;
+      }
+      len = b.str - word;
+      is_width = ENDS_WITH("width");
+      is_height = ENDS_WITH("height");
+      len = get_word( &b, &word );
+      if( len == 1 && *word == '{' ) break;
+      value = parse_number( word, len );
+      if( value < 0 ) continue;
+      if( is_width ) width = value;
+      else if( is_height ) height = value;
+      if( first < 0 ) first = value;
+      else if( second < 0 ) second = value;
+    }
+    else if( !bits && IS_WORD("char") )
+      bits = 8;
+    else if( !bits && IS_WORD("short") )
+      bits = 16; /* X10 */
+  }
+
+  if( !bits ) bits = 8;
+
+  /* The names could be something else. */
+  if( width < 0 && height < 0 )
+  {
+    width = first;
+    height = second;
+  }
+
+  if( !len || width <= 0 || height <= 0 )
     Pike_error("This is not a XBM image!\n");
 
-  if(!buf_search( b, '{' ))
-    Pike_error("This is not a XBM image!\n");
-
+  /* Every value but the last is at least a digit and a comma. */
+  count = ((size_t)width + bits - 1) / bits;
+  if( count > (b.len + 1) / 2 / height )
+    Pike_error("Too little data in XBM image.\n");
 
   push_int( width );
   push_int( height );
-  io = clone_object( image_program, 2 );
-  dest = ((struct image*)get_storage(io, image_program))->img;
-  /* .. the code below asumes black if the read fails.. */
+  push_object( clone_object( image_program, 2 ) );
+  dest = ((struct image*)get_storage(Pike_sp[-1].u.object,
+                                     image_program))->img;
+
   for(y=0; y<height; y++)
   {
-    int next_byte, cnt;
-    for(x=0; x<width;)
+    INT32 value = 0;
+    for(x=0; x<width; x++)
     {
-      if(buf_search( b, 'x' ))
+      if( !(x % bits) )
       {
-        next_byte = (hextoint(buf_getc( b ))*0x10) | hextoint(buf_getc( b ));
-        for(cnt=0; cnt<8&&x<width; cnt++,x++)
-        {
-          if((next_byte&(1<<(x%8))))
-            dest->r = dest->g = dest->b = 255;
-          dest++;
-        }
-      } else
-	Pike_error("This is not a XBM image!\n");
+        do
+          len = get_word( &b, &word );
+        while( len && (*word == ',' || *word == '\'' || *word == '\\') );
+        value = parse_number( word, len );
+        if( value < 0 )
+          Pike_error("Illegal or missing data in XBM image.\n");
+      }
+      if( value & (1 << (x % bits)) )
+        dest->r = dest->g = dest->b = 255;
+      dest++;
     }
   }
-  return io;
 }
 
 static struct pike_string *save_xbm( struct image *i, struct pike_string *name )
@@ -198,158 +296,140 @@ static struct pike_string *save_xbm( struct image *i, struct pike_string *name )
 
 
 
-/*
-**! method object decode(string data)
-**! 	Decodes a XBM image.
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl object decode(string data)
+ *!
+ *! Decodes a XBM image. The bits that are set, which usually are
+ *! shown as black, are white in the returned image, and the other ones
+ *! are black. Use @[_decode] to get other colors.
+ *!
+ *! Both the current format and the older X10 format, with 16 bit
+ *! values, are supported.
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 static void image_xbm_decode( INT32 args )
 {
   struct pike_string *data;
-  struct object *o;
   get_all_args( NULL, args, "%n", &data );
-  o = load_xbm( data );
-  pop_n_elems(args);
-  push_object( o );
+  load_xbm( data );
+  stack_pop_n_elems_keep_top( args );
 }
 
 
-/*
-**! method object _decode(string data)
-**! method object _decode(string data, mapping options)
-**! 	Decodes a XBM image to a mapping.
-**!
-**! 	<pre>
-**!         Supported options:
-**!        ([
-**!           "fg":({fgcolor}),    // Foreground color. Default black
-**!           "bg":({bgcolor}),    // Background color. Default white
-**!           "invert":1,          // Invert the mask
-**!         ])
-**!	</pre>
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl mapping _decode(string data)
+ *! @decl mapping _decode(string data, mapping options)
+ *!
+ *! Decodes a XBM image to a mapping.
+ *!
+ *! @param options
+ *!   @mapping
+ *!     @member array(int) "fg"
+ *!       Foreground color, as an array of red, green and blue. Default
+ *!       is black.
+ *!     @member array(int) "bg"
+ *!       Background color. Default is white.
+ *!     @member int(0..1) "invert"
+ *!       Swap the foreground and the background.
+ *!   @endmapping
+ *!
+ *! @returns
+ *!   @mapping
+ *!     @member Image.Image "image"
+ *!       The image, in the given colors. If neither @expr{"fg"@} nor
+ *!       @expr{"bg"@} is given, it's the same as from @[decode], or the
+ *!       inverse of it with @expr{"invert"@}.
+ *!     @member Image.Image "alpha"
+ *!       The same as from @[decode], i.e. white for the foreground. It's
+ *!       not changed by @expr{"invert"@}.
+ *!   @endmapping
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 
 
 static struct pike_string *param_fg;
 static struct pike_string *param_bg;
 static struct pike_string *param_invert;
+
+/* Get a color from the options. Returns 0 if it isn't there. */
+static int get_color( struct mapping *options, struct pike_string *name,
+                      const char *what, rgb_group *color )
+{
+  struct svalue *v = low_mapping_string_lookup( options, name );
+  int ele;
+  if( !v || UNSAFE_IS_ZERO( v ) )
+    return 0;
+  if( TYPEOF(*v) != PIKE_T_ARRAY || v->u.array->size != 3 )
+    Pike_error("Wrong type for %s. Should be array(int(0..255))"
+               " with 3 elements\n", what);
+  for( ele=0; ele<3; ele++ )
+  {
+    struct svalue *c = ITEM(v->u.array) + ele;
+    if( TYPEOF(*c) != PIKE_T_INT || c->u.integer < 0 || c->u.integer > 255 )
+      Pike_error("Wrong type for %s. Should be array(int(0..255))"
+                 " with 3 elements\n", what);
+  }
+  color->r = (COLORTYPE)ITEM(v->u.array)[0].u.integer;
+  color->g = (COLORTYPE)ITEM(v->u.array)[1].u.integer;
+  color->b = (COLORTYPE)ITEM(v->u.array)[2].u.integer;
+  return 1;
+}
+
 static void image_xbm__decode( INT32 args )
 {
-  struct array *fg = NULL;
-  struct array *bg = NULL;
-  int invert=0, ele;
+  rgb_group fg = {0,0,0}, bg = {255,255,255};
+  int invert=0, colors=0;
   struct pike_string *data;
-  struct object *i=NULL, *a;
+  struct image *src, *dst;
+  ptrdiff_t n;
   get_all_args( NULL, args, "%n", &data );
-
 
   if (args>1)
   {
+    struct mapping *options;
+    struct svalue *v;
     if (TYPEOF(Pike_sp[1-args]) != PIKE_T_MAPPING)
       Pike_error("Image.XBM._decode: illegal argument 2\n");
+    options = Pike_sp[1-args].u.mapping;
 
-    push_svalue(Pike_sp+1-args);
-    ref_push_string(param_fg);
-    f_index(2);
-    if(!UNSAFE_IS_ZERO(Pike_sp-1))
-    {
-      if(TYPEOF(Pike_sp[-1]) != PIKE_T_ARRAY || Pike_sp[-1].u.array->size != 3)
-        Pike_error("Wrong type for foreground. Should be array(int(0..255))"
-              " with 3 elements\n");
-      for(ele=0; ele<3; ele++)
-        if(TYPEOF(Pike_sp[-1].u.array->item[ele]) != PIKE_T_INT
-           ||Pike_sp[-1].u.array->item[ele].u.integer < 0
-           ||Pike_sp[-1].u.array->item[ele].u.integer > 255)
-          Pike_error("Wrong type for foreground. Should be array(int(0..255))"
-                " with 3 elements\n");
-      fg = Pike_sp[-1].u.array;
-    }
-    Pike_sp--;
-
-    push_svalue(Pike_sp+1-args);
-    ref_push_string(param_bg);
-    f_index(2);
-    if(!UNSAFE_IS_ZERO(Pike_sp-1))
-    {
-      if(TYPEOF(Pike_sp[-1]) != PIKE_T_ARRAY || Pike_sp[-1].u.array->size != 3)
-        Pike_error("Wrong type for background. Should be array(int(0..255))"
-              " with 3 elements\n");
-      for(ele=0; ele<3; ele++)
-        if(TYPEOF(Pike_sp[-1].u.array->item[ele]) != PIKE_T_INT
-           ||Pike_sp[-1].u.array->item[ele].u.integer < 0
-           ||Pike_sp[-1].u.array->item[ele].u.integer > 255)
-          Pike_error("Wrong type for background. Should be array(int(0..255))"
-                " with 3 elements\n");
-      bg = Pike_sp[-1].u.array;
-    }
-    Pike_sp--;
-
-    push_svalue(Pike_sp+1-args);
-    ref_push_string(param_invert);
-    f_index(2);
-    invert = !UNSAFE_IS_ZERO(Pike_sp-1);
-    Pike_sp--;
+    colors = get_color( options, param_fg, "foreground", &fg );
+    colors |= get_color( options, param_bg, "background", &bg );
+    v = low_mapping_string_lookup( options, param_invert );
+    invert = v && !UNSAFE_IS_ZERO( v );
   }
 
-  a = load_xbm( data );
-
-  if(!fg)
-  {
-    if(invert)
-    {
-      apply(a, "invert", 0);
-      i = (struct object *)debug_malloc_pass(Pike_sp[-1].u.object);
-      Pike_sp--;
-    }
-    else
-    {
-      i = a;
-      add_ref(a);
-    }
-  } else {
-    if(!bg)
-    {
-      push_int(255);
-      push_int(255);
-      push_int(255);
-      f_aggregate(3);
-      bg = (struct array *)debug_malloc_pass(Pike_sp[-1].u.array);
-      Pike_sp--;
-    }
-    if(invert)
-    {
-      struct array *tmp = fg;
-      fg = bg;
-      bg = fg;
-    }
-    apply(a, "xsize", 0);
-    apply(a, "ysize", 0);
-    push_int( bg->item[0].u.integer );
-    push_int( bg->item[1].u.integer );
-    push_int( bg->item[2].u.integer );
-    i = clone_object( image_program, 5 );
-    ref_push_object( i );
-    push_int( fg->item[0].u.integer );
-    push_int( fg->item[1].u.integer );
-    push_int( fg->item[2].u.integer );
-
-    apply( i, "paste_alpha_color", 4 );
-  }
-
-  pop_n_elems(args);
   push_static_text( "alpha" );
-  push_object( a );
-    push_static_text( "image" );
-  if(i)
-    push_object( i );
+  load_xbm( data );
+  push_static_text( "image" );
+
+  if( !colors && !invert )
+    push_svalue( Pike_sp-2 );
   else
-    push_int( 0 );
+  {
+    if( !colors )
+    {
+      fg.r = fg.g = fg.b = 255;
+      bg.r = bg.g = bg.b = 0;
+    }
+    if( invert )
+    {
+      rgb_group tmp = fg;
+      fg = bg;
+      bg = tmp;
+    }
+    src = get_storage( Pike_sp[-2].u.object, image_program );
+    push_int( src->xsize );
+    push_int( src->ysize );
+    push_object( clone_object( image_program, 2 ) );
+    dst = get_storage( Pike_sp[-1].u.object, image_program );
+    for( n = (ptrdiff_t)src->xsize * src->ysize; n--; )
+      dst->img[n] = src->img[n].r ? fg : bg;
+  }
+
   f_aggregate_mapping(4);
+  stack_pop_n_elems_keep_top( args );
 }
 
 
