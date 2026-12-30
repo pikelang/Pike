@@ -556,6 +556,13 @@ o Fuse
 
 o Some GL constants have been renamed to match the documentation.
 
+o Parser.XML.DOM.DOMParser no longer reads external entities.
+
+  DOMParser()->get_external_entity() now returns 0, like the one in
+  Parser.XML.Validating, so the external DTD subset and external
+  entities are only read by a subclass that provides them. It used
+  to open the system id as a file name relative to the document.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the
