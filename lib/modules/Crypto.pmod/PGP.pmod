@@ -232,6 +232,19 @@ string encode(int type, string data) {
   return sprintf("%c%1H", type, data);
 }
 
+// The hash algorithms of RSA signatures (RFC 4880 9.4).
+protected mapping(int:Crypto.Hash) rsa_hashes = ([
+  1: Crypto.MD5,
+  2: Crypto.SHA1,
+  8: Crypto.SHA256,
+#if constant(Crypto.SHA384)
+  9: Crypto.SHA384,
+#endif
+#if constant(Crypto.SHA512)
+  10: Crypto.SHA512,
+#endif
+]);
+
 protected int(0..1) verify(Crypto.HashState hash, mapping sig, mapping key) {
 
   if(!objectp(hash) || !mappingp(sig) || !mappingp(key) || !key->key)
@@ -245,10 +258,18 @@ protected int(0..1) verify(Crypto.HashState hash, mapping sig, mapping key) {
   int csum;
   if(1 != sscanf(digest, "%2c", csum) || csum != sig->md_csum)
     return 0;
-    
-  if(key->type == 1 && sig->digest_algorithm == 1)
-    return key->key->raw_verify("0 0\14\6\10*\x86H\x86\xf7\15\2\5\5\0\4\20"+
-				digest, sig->digest);
+
+  if(key->type == 1) {
+    // EMSA-PKCS1-v1_5 with the DigestInfo for the hash (RFC 4880 5.2.2).
+    Crypto.Hash h = rsa_hashes[sig->digest_algorithm];
+    if (!h) return 0;
+    string(8bit) digest_info =
+      Standards.ASN1.Types.Sequence(({
+        Standards.ASN1.Types.Sequence(({ h->pkcs_hash_id(),
+                                         Standards.ASN1.Types.Null() })),
+        Standards.ASN1.Types.OctetString(digest) }))->get_der();
+    return key->key->raw_verify(digest_info, sig->digest);
+  }
 
   else if(key->type == 17)
     return key->key->raw_verify(Gmp.mpz(digest,256),

@@ -120,6 +120,11 @@ o System.chroot()
   chroot() now fails with ENOENT for a path with a NUL, instead of
   using the part before it, and throws an error for a wide string.
 
+o Crypto.PGP
+
+  Crypto.PGP.verify_signature() now verifies RSA signatures made with
+  SHA-1 and SHA-2 hashes, not only those made with MD5.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in
