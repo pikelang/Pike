@@ -140,14 +140,19 @@ class AsyncLookup
   }
 }
 
+//! @param timeout
+//!   The longest time to wait for the response, in seconds. The
+//!   default is 60 seconds.
+//!
 //! @throws
-//!   Throws exception upon any error.
-array(string) lookup(object fd)
+//!   Throws exception upon any error, among them a response longer
+//!   than 1024 bytes and no response within @[timeout].
+array(string) lookup(object fd, int|float|void timeout)
 {
   array(string) raddr = fd->query_address()/" ";
   array(string) laddr = fd->query_address(1)/" ";
 
-  Stdio.FILE remote_fd = Stdio.FILE();
+  Stdio.File remote_fd = Stdio.File();
   if(!remote_fd->open_socket(0, laddr[0]))
     error("open_socket() failed.\n");
 
@@ -158,8 +163,23 @@ array(string) lookup(object fd)
   if((written = remote_fd->write(query)) != sizeof(query))
     error("Short write ("+written+").\n");
 
-  string response = remote_fd->gets(); //0xefffffff, 1);
-  if(!response || !sizeof(response))
+  // Read the response line, as AsyncLookup does: at most 1024 bytes,
+  // within the timeout.
+  int deadline = gethrtime() + (int)((timeout || 60) * 1000000);
+  string response = "";
+  while (!has_value(response, "\n")) {
+    if (sizeof(response) > 1024)
+      error("Response too large.\n");
+    int left = deadline - gethrtime();
+    if ((left <= 0) || (remote_fd->peek(left / 1000000.0) <= 0))
+      error("Timeout.\n");
+    string data = remote_fd->read(1024, 1);
+    if (!data || !sizeof(data))
+      break;
+    response += data;
+  }
+  response = (response / "\n")[0];
+  if(!sizeof(response))
     error("Read failed.\n");
 
   remote_fd->close();

@@ -625,6 +625,12 @@ o Protocols.NNTP limits the length of server replies.
   default) and for a reply of more than max_reply_lines lines (1000 by
   default).
 
+o Protocols.Ident.lookup() has a timeout and a size limit.
+
+  It now gives an error when the response doesn't come within 60
+  seconds (or the new optional timeout argument) or is longer than
+  1024 bytes, as Protocols.Ident.AsyncLookup does.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the

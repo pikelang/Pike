@@ -503,6 +503,43 @@ test_any_equal([[
   return res;
 ]], ({ 250, "error", "error" }))
 
+dnl Protocols.Ident
+
+dnl The sync lookup reads at most 1024 bytes and has a timeout. Port
+dnl 113 can't be bound here, so Ident.pmod is compiled with a fake
+dnl server's port in its place.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  Stdio.Port p = Stdio.Port(0, 0, "127.0.0.1");
+  int port = (int)(p->query_address() / " ")[1];
+  string file = (Program.defined(object_program(Protocols.Ident)) / ":")[0];
+  string src = replace(Stdio.read_file(file),
+                       "remote_fd->connect(raddr[0], 113);",
+                       "remote_fd->connect(raddr[0], " + port + ");");
+  object ident = compile_string(src, file)();
+  Stdio.Port q = Stdio.Port(0, 0, "127.0.0.1");
+  Stdio.File cl = Stdio.File();
+  cl->connect("127.0.0.1", (int)(q->query_address() / " ")[1]);
+  Stdio.File fd = q->accept();
+  array res = ({});
+  foreach(({ "x" * 16384, 0, "6193, 23 : USERID : UNIX : joe\r\n" }),
+          string|zero answer) {
+    Thread.Thread t = Thread.Thread(lambda() {
+        Stdio.File f = p->accept();
+        f->read(100, 1);
+        if (answer) f->write(answer);
+        sleep(2);
+        f->close();
+      });
+    mixed r;
+    mixed err = catch { r = ident->lookup(fd, 0.5); };
+    res += ({ err ? String.trim(describe_error(err)) : r });
+    t->wait();
+  }
+  return res;
+]], ({ "Response too large.", "Timeout.", ({ "USERID", "UNIX", "joe" }) }))
+]])
+
 dnl Protocols.IRC
 
 dnl Request parameters with CR, LF or NUL are refused.
