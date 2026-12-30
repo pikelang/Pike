@@ -1581,6 +1581,10 @@ o Charset
 
   - The encoders now support encoding of characters outside the BMP.
 
+  - The UTF-7 and UTF-EBCDIC encoders treat negative characters as
+    unsupported: the replacement string or callback is used, or an
+    error is thrown.
+
 o Compiler
 
   - Incomplete type syntax and imports at end of source now report
