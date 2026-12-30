@@ -959,4 +959,8 @@ test_equal([[
   }("\"a\\\\\" \"b\" \"c\\\"d\" \"e\\f\" \"g")
 ]], ({ "a\\", "b", "c\"d", "e\\f", "\"g" }))
 
+dnl Sets with ranges given either way, and * first.
+test_equal(Protocols.IMAP.types.imap_set()->init("*:5,2:1")->expand(7),
+           ({ 5, 6, 7, 1, 2 }))
+
 END_MARKER
