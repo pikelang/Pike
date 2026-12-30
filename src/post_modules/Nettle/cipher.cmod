@@ -5105,10 +5105,12 @@ PIKECLASS BlockCipher16
       /* dmode flags */
 #define NO_ADATA	1	/* Disallow associated data. */
 #define NO_CDATA	2	/* Disallow crypted data. */
+#define NO_IV		4	/* No iv has been set. */
 
       INIT
       {
 	THIS->mode = -1;
+        THIS->dmode = NO_IV;
       }
 
       /*! @decl Cipher::State substate_factory()
@@ -5313,6 +5315,10 @@ PIKECLASS BlockCipher16
        *! @note
        *!   The @[iv] must not be empty.
        *!
+       *! @note
+       *!   An iv must be set before @[update()], @[crypt()] or
+       *!   @[digest()] is called.
+       *!
        *! @seealso
        *!   @[set_encrypt_key()], @[set_decrypt_key()].
        */
@@ -5354,6 +5360,9 @@ PIKECLASS BlockCipher16
 
 	if (THIS->mode < 0)
 	  Pike_error("Key schedule not initialized.\n");
+
+        if (THIS->dmode & NO_IV)
+          Pike_error("The iv has not been set.\n");
 
 	if (THIS->dmode & NO_ADATA)
 	  Pike_error("Public data not allowed now.\n");
@@ -5401,6 +5410,9 @@ PIKECLASS BlockCipher16
 
 	if (THIS->mode < 0)
 	  Pike_error("Key schedule not initialized.\n");
+
+        if (THIS->dmode & NO_IV)
+          Pike_error("The iv has not been set.\n");
 
 	if (THIS->dmode & NO_CDATA)
 	  Pike_error("More data not allowed before the iv is reset.\n");
@@ -5470,6 +5482,9 @@ PIKECLASS BlockCipher16
 
 	if (THIS->mode < 0)
 	  Pike_error("Key schedule not initialized.\n");
+
+        if (THIS->dmode & NO_IV)
+          Pike_error("The iv has not been set.\n");
 
 	result = begin_shared_string(GCM_BLOCK_SIZE);
 	SET_ONERROR (uwp, do_free_string, result);

@@ -1933,6 +1933,19 @@ cond_resolv( Crypto.AES.GCM, [[
   test_eq( Crypto.AES.GCM()->block_size(), 16 )
   test_eq( Crypto.AES.GCM()->key_size(), 0 )
 
+  dnl update(), crypt() and digest() need an iv.
+  test_any_equal([[
+    object o = Crypto.AES.GCM()->set_encrypt_key("A"*16);
+    return ({ !!catch(o->update("x")), !!catch(o->crypt("\0"*16)),
+              !!catch(o->digest()) });
+  ]], ({ 1, 1, 1 }))
+  dnl A 12 byte iv may be set before the key.
+  test_any([[
+    object o = Crypto.AES.GCM();
+    o->set_iv(H("000000000000000000000000"));
+    o->set_encrypt_key(H("00000000000000000000000000000000"));
+    return S(o->digest())]], "58e2fccefa7e3061367f1d57a4e7455a")
+
   dnl NIST GCM AES test vectors
 
   test_any([[
