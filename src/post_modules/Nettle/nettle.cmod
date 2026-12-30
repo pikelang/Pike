@@ -78,7 +78,8 @@ PIKEFUN string version()
  *! Low level implementation of the bcrypt password-hashing algorithm.
  *!
  *! @param password
- *! The cleartext password.  Only accepts 8-bit strings.  Typically
+ *! The cleartext password.  Only accepts 8-bit strings without
+ *! NUL bytes.  Typically
  *! passwords are encoded in UTF-8 NFC, but some platforms may have
  *! other conventions.
  *!
@@ -127,6 +128,10 @@ PIKEFUN string(7bit) bcrypt_hash(string(8bit) password, string(7bit) scheme,
   int rounds = -1;
   struct string_builder ret;
   password->flags |= STRING_CLEAR_ON_EXIT;
+  /* bcrypt repeats the password with a NUL after it to fill its key,
+   * so passwords with NUL bytes can give the same key as others. */
+  if (string_has_null(password))
+    SIMPLE_ARG_ERROR("bcrypt_hash", 1, "Password contains a NUL byte.");
   if (salt)
     NO_WIDE_STRING(salt);
   if (log2rounds) {
@@ -165,7 +170,8 @@ PIKEFUN string(7bit) bcrypt_hash(string(8bit) password, string(7bit) scheme,
  *!
  *! @returns
  *!  Returns @expr{1@} if the cleartext password matches the hashed password
- *!  and zero otherwise.
+ *!  and zero otherwise. A password or hashed password with a NUL byte
+ *!  matches nothing.
  *!
  *! @note
  *!  You should normally use @[Crypto.Password] instead.
@@ -179,6 +185,9 @@ PIKEFUN string(7bit) bcrypt_hash(string(8bit) password, string(7bit) scheme,
 PIKEFUN int bcrypt_verify(string(8bit) password, string(7bit) hashedpassword)
 {
   password->flags |= STRING_CLEAR_ON_EXIT;
+  /* Nettle compares the hashes as C strings. */
+  if (string_has_null(password) || string_has_null(hashedpassword))
+    RETURN 0;
   RETURN nettle_blowfish_bcrypt_verify(password->len, STR0(password),
                                  hashedpassword->len, STR0(hashedpassword));
 }
