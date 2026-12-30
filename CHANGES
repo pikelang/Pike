@@ -107,6 +107,9 @@ o Protocols.SMTP
   - The server looks up the client's host name in the background when
     it connects, instead of with a blocking DNS query for each message.
 
+  - The server only puts a valid host name from DNS in the Received
+    header.
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic

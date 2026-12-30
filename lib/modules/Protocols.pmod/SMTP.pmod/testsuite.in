@@ -312,6 +312,20 @@ test_any([[
   return res * "|";
 ]], [["from a (client.example [127.0.0.1])|from a (127.0.0.1 [127.0.0.1])"]])
 
+dnl A name from the reverse lookup that isn't a host name, such as one
+dnl with a CR LF, is not used: it made a header line of its own.
+test_any([[
+  object s = SMTPD("evil\r\nX-Injected: 1.example");
+  s->send("HELO a\r\nMAIL FROM:<a@example.net>\r\nRCPT TO:<b@example.com>\r\n"
+          "DATA\r\nSubject: s\r\n\r\nx\r\n.\r\n");
+  s->wait(5);
+  if (!sizeof(s->messages))
+    return "no message";
+  object m = MIME.Message((string)s->messages[0][0]);
+  return (m->headers->received / " by ")[0] +
+    (m->headers["x-injected"] ? " and X-Injected" : "");
+]], [["from a (127.0.0.1 [127.0.0.1])"]])
+
 dnl Remove the helper constants.
 test_do([[
   add_constant("SMTPD");

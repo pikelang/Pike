@@ -1032,10 +1032,19 @@ class Connection {
      };
    }
 
-   //! Called with the result of @[lookup_remotehost()].
+   //! Called with the result of @[lookup_remotehost()]. Only a name
+   //! that is a valid host name is used: the DNS data comes from
+   //! whoever controls the reverse zone, and goes into a header.
    protected void got_remotehost(string ip, string|zero host)
    {
      remotehost_request = 0;
+     if (!host || sizeof(host) > 253)
+       return;
+     foreach (host / ".", string label)
+       if (!sizeof(label) || sizeof(label) > 63 ||
+           label[0] == '-' || label[-1] == '-' ||
+           array_sscanf(label, "%*[-a-zA-Z0-9]%n")[0] != sizeof(label))
+         return;
      remotehost = host;
    }
 
