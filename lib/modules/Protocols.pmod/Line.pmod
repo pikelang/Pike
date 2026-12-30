@@ -132,6 +132,29 @@ class simple
 
   protected string read_buffer = "";
 
+  //! The longest line that is accepted, not counting the line
+  //! separator, or zero for no limit. @[line_too_long()] is called
+  //! for a longer line. The default is 1 MiB.
+  int max_line_length = 1024 * 1024;
+
+  //! This function is called when a line longer than
+  //! @[max_line_length] is received. The line is discarded.
+  //!
+  //! Overload this function as appropriate.
+  //!
+  //! The default action is to shut down the connection immediately.
+  protected void line_too_long()
+  {
+    if (con) {
+      catch {
+        con->set_nonblocking(0,0,0);    // Make sure all callbacks are cleared.
+      };
+      catch {
+        con->close();
+      };
+    }
+  }
+
   // The number of bytes at the start of read_buffer that read_line()
   // has searched without finding the start of a line separator.
   // Code that removes data from the start of read_buffer must reset it.
@@ -140,7 +163,8 @@ class simple
   //! Read a line from the input.
   //!
   //! @returns
-  //! Returns @expr{0@} when more input is needed.
+  //! Returns @expr{0@} when more input is needed, or after
+  //! @[line_too_long()] has been called.
   //! Returns the requested line otherwise.
   //!
   //! @note
@@ -156,6 +180,14 @@ class simple
       // A separator may start in the last bytes.
       read_buffer_searched =
         max(sizeof(read_buffer) - sizeof(line_separator) + 1, 0);
+      if (!max_line_length || read_buffer_searched <= max_line_length)
+        return 0;
+    }
+    if (max_line_length &&
+        ((i == -1) ? read_buffer_searched : i) > max_line_length) {
+      read_buffer = "";
+      read_buffer_searched = 0;
+      line_too_long();
       return 0;
     }
     string data = read_buffer[..i-1];		// Not the line separator.

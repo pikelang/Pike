@@ -930,6 +930,30 @@ test_any_equal([[
   return res;
 ]], ({ ({}), ({ 33 }), ({ 33, 33, 33 }) }))
 
+dnl Lines longer than max_line_length aren't accepted.
+test_equal([[
+  lambda() {
+    array res = ({});
+    foreach (({ ({ "0123456789\r", "\n" }), ({ "01234567890\r\n" }),
+                ({ "x" * 6, "x" * 6 }) }), array(string) reads) {
+      Stdio.File f = Stdio.File(), other = f->pipe();
+      object l = class {
+          inherit Protocols.Line.simple;
+          int max_line_length = 10;
+          array(string) lines = ({});
+          void handle_command(string line) { lines += ({ line }); }
+          void line_too_long() { lines += ({ "too long" }); }
+          void feed(string data) { read_callback(0, data); }
+        }(f);
+      foreach (reads, string data) l->feed(data);
+      res += ({ l->lines });
+      f->close();
+      other->close();
+    }
+    return res;
+  }()
+]], ({ ({ "0123456789" }), ({ "too long" }), ({ "too long" }) }))
+
 dnl Protocols.IMAP
 
 dnl The parser writes nothing to stderr.
@@ -1036,6 +1060,20 @@ test_equal([[
        "* STATUS \"my box\" (MESSAGES 1)\r\na2 OK STATUS done\r\n",
        "+ Ready\r\n",
        "* STATUS {11}\r\nx\r\na4 OK hi (MESSAGES 1)\r\na3 OK STATUS done\r\n" }))
+
+dnl The IMAP server says BYE to a client that sends a line longer
+dnl than max_line_length.
+test_equal([[
+  lambda() {
+    object t = IMAPT();
+    t->conn->io->max_line_length = 100;
+    array res = ({ t->send("a1 STATUS INBOX (MESSAGES)\r\n"),
+                   t->send("a2 STATUS INBOX " + "x" * 100 + "\r\n") });
+    t->close();
+    return res;
+  }()
+]], ({ "* STATUS INBOX (MESSAGES 1)\r\na1 OK STATUS done\r\n",
+       "* BYE Line too long\r\nclosed" }))
 
 test_do(add_constant("IMAPT"))
 
