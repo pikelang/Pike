@@ -657,6 +657,29 @@ test_any_equal([[
 test_pattern_diff(noise,)
 test_pattern_diff(turbulence,[[3,]])
 
+dnl Levels below the first value of the color range have the first color.
+define(test_pattern_range,[[
+test_any([[
+  Image.Image(64, 64)->$1(({ 0.0, ({ 0x5e, 0xc7, 0x3e }),
+                             1.0, ({ 0x5e, 0xc7, 0x3e }) }) $2);
+  Image.Image i =
+    Image.Image(64, 64)->$1(({ 0.5, ({ 255, 0, 0 }), 0.6, ({ 0, 0, 255 }) }) $2);
+  for (int y = 0; y < 64; y++)
+    for (int x = 0; x < 64; x++) {
+      array(int) p = i->getpixel(x, y);
+      if (p[1] || p[0] + p[2] < 250 || p[0] + p[2] > 260) return p;
+    }
+  return 1;
+]], 1)
+]])
+test_pattern_range(noise,)
+test_pattern_range(turbulence,[[, 3]])
+dnl A NaN value is taken as 0.
+test_true( Image.Image(8, 8)->noise(({ Math.nan, ({ 255, 0, 0 }),
+                                       1.0, ({ 0, 0, 255 }) })) ==
+           Image.Image(8, 8)->noise(({ 0.0, ({ 255, 0, 0 }),
+                                       1.0, ({ 0, 0, 255 }) })) )
+
 test_do( img()->orient() )
 
 test_eq( sizeof(img()->orient4()), 4 )
