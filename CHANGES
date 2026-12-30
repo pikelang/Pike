@@ -248,6 +248,9 @@ o Stdio.cp()
   of as copies of what they point to. Named pipes, devices and sockets
   make cp() fail, instead of being opened and read.
 
+  Copies are now only accessible by their owner until they are
+  complete.
+
 
 Incompatible changes
 --------------------

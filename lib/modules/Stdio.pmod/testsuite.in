@@ -550,6 +550,19 @@ cond_begin([[ all_constants()->getuid ]])
     ]])
   ]])
 
+  dnl The copy is private until it is complete.
+  cond([[ getuid() ]], [[
+    test_do([[
+      mkdir(BASE + "/psrc");
+      Stdio.write_file(BASE + "/psrc/a", "A");
+      Stdio.write_file(BASE + "/psrc/b", "B");
+      chmod(BASE + "/psrc/b", 0);
+      chmod(BASE + "/psrc", 0755);
+    ]])
+    test_false( Stdio.cp(BASE + "/psrc", BASE + "/pdst") )
+    test_eq( file_stat(BASE + "/pdst")->mode & 0777, 0700 )
+  ]])
+
   test_do( Stdio.recursive_rm(BASE) )
   test_false( Stdio.exist(BASE) )
   test_do( add_constant("BASE") )

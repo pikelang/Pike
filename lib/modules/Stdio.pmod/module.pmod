@@ -3224,7 +3224,9 @@ protected int low_cp(string from, string to, Stat stat)
 {
   if(stat->isdir)
   {
-    if(!mkdir(to))
+    // The directory is only accessible by the owner until the copy
+    // is complete.
+    if(!mkdir(to, 0700))
       return 0;
     array(string) sub_files = get_dir(from);
     if (!sub_files)
@@ -3266,12 +3268,16 @@ protected int low_cp(string from, string to, Stat stat)
       f->close();
       return 0;
     }
+    Stat t_stat = file_stat(to);
     function(int,int|void:string) r=f->read;
     t=File();
-    if(!t->open(to,"wct")) {
+    // The file is only accessible by the owner until the copy is
+    // complete.
+    if(!t->open(to,"wct",0600)) {
       f->close();
       return 0;
     }
+    if (t_stat) catch { chmod(to, 0600); };
     string data;
     function(string:int) w=t->write;
     do
@@ -3291,7 +3297,7 @@ protected int low_cp(string from, string to, Stat stat)
     return 0;
   }
 
-  chmod(to, convert_modestring2int([string]stat->mode_string));
+  chmod(to, stat->mode & 07777);
   return 1;
 }
 
@@ -3310,7 +3316,9 @@ int cp(string from, string to)
 //!
 //! @note
 //!   This function keeps file and directory mode bits, unlike in Pike
-//!   7.6 and earlier.
+//!   7.6 and earlier. The copy of a file or directory is only
+//!   accessible by its owner until it is complete; a copy that
+//!   failed half-way is left that way.
 //!
 //! @note
 //!   If @[from] is a symbolic link, the file or directory it refers
