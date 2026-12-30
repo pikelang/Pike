@@ -680,6 +680,12 @@ o Protocols.LPD
     names with LF, CR or NUL. send_job() no longer writes the control
     file to stderr, unless LPD_DEBUG is defined.
 
+o Protocols.Ident
+
+  - lookup() now gives an error when the response doesn't come within
+    60 seconds (or the new optional timeout argument) or is longer than
+    1024 bytes, as AsyncLookup does.
+
 
 New modules and functions
 -------------------------
