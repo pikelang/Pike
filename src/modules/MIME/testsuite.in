@@ -154,6 +154,19 @@ test_eq([[MIME.encode_word(({"*y x_","iso646"}), "baSE64")]],
 		"=?iso646?b?KnkgeF8=?=")
 test_eq([[MIME.encode_word(({"foo","ksc5636"}), "B")]], "=?ksc5636?b?Zm9v?=")
 test_true([[catch(MIME.encode_word(({"foo","iso8859-1"}),"x-uue"))]])
+// Q encoded words have only letters, digits, "!*+-/" and escapes
+test_eq(MIME.encode_word(({ "B\366b, Evil <e@x.example>", "iso-8859-1" }), "q"),
+        "=?iso-8859-1?q?B=F6b=2C=20Evil=20=3Ce=40x=2Eexample=3E?=")
+test_eq(MIME.encode_word(({ "\"#$%&'(),.:;<>?@[\\]^_`{|}~!*+-/=", "a" }), "q"),
+        "=?a?q?=22=23=24=25=26=27=28=29=2C=2E=3A=3B=3C=3E=3F=40=5B=5C=5D"
+        "=5E=5F=60=7B=7C=7D=7E!*+-/=3D?=")
+test_equal(MIME.decode_word(MIME.encode_word(({ (string)enumerate(256), "x" }), "q")),
+           ({ (string)enumerate(256), "x" }))
+test_equal(MIME.tokenize(MIME.encode_words_quoted_remapped(
+                           ({ "B\366b, Evil <e@x.example>",
+                              '<', "b", '@', "y.example", '>' }), "q", "utf-8")),
+           ({ "=?utf-8?q?B=C3=B6b=2C=20Evil=20=3Ce=40x=2Eexample=3E?=",
+              '<', "b", '@', "y.example", '>' }))
 
 test_eq([[MIME.guess_subtype("text")]], "plain")
 test_eq([[MIME.guess_subtype("message")]], "rfc822")
