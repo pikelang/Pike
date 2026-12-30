@@ -1432,6 +1432,8 @@ class Connection {
      }
      if (discarding)
        return;
+     if (has_prefix(line, "."))	// Remove the dot-stuffing (RFC 5321 4.5.2)
+       line = line[1..];
      messagesize += sizeof(line) + 2;
      if (messagesize > cfg->maxsize) {
        messagebuffer->clear();

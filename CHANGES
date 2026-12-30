@@ -115,6 +115,9 @@ o Protocols.SMTP
     Configuration()->maxlinelength (4096) get 500, and messages over
     maxsize get 552 while they arrive.
 
+  - The server removes the dot-stuffing from received messages:
+    cb_data got a line .line as ..line.
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic
