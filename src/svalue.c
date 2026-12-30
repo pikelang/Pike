@@ -1369,8 +1369,35 @@ static void dsv_add_string_to_buf (struct byte_buffer *buf, struct pike_string *
 static int no_pike_calls = 0;	/* FIXME: Use TLS for this. */
 
 /* FIXME: Ought to be rewritten to use string_builder. */
+static void low_describe_svalue(struct byte_buffer *buf, const struct svalue *s,
+                                int indent, struct processing *p);
+
 PMOD_EXPORT void describe_svalue(struct byte_buffer *buf, const struct svalue *s, int indent,
                                  struct processing *p)
+{
+  struct svalue copy;
+  ONERROR uwp;
+
+  if (!s || !REFCOUNTED_TYPE(TYPEOF(*s)) || no_pike_calls ||
+      !Pike_interpreter.evaluator_stack ||
+      (Pike_in_gc > GC_PASS_PREPARE && Pike_in_gc < GC_PASS_FREE)) {
+    /* No Pike code will run. */
+    low_describe_svalue(buf, s, indent, p);
+    return;
+  }
+
+  /* _sprintf() and the master may drop the references to s that the
+   * caller holds, eg when s is an element of a container that is
+   * being described, so hold one of our own while describing it.
+   */
+  assign_svalue_no_free(&copy, s);
+  SET_ONERROR(uwp, do_free_svalue, &copy);
+  low_describe_svalue(buf, &copy, indent, p);
+  CALL_AND_UNSET_ONERROR(uwp);
+}
+
+static void low_describe_svalue(struct byte_buffer *buf, const struct svalue *s,
+                                int indent, struct processing *p)
 {
   /* This needs to be a bit lower than LOW_C_STACK_MARGIN so that the
    * the raw error can be printed in exit_on_error. */
