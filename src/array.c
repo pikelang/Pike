@@ -2646,6 +2646,7 @@ PMOD_EXPORT struct array *reverse_array(struct array *a, int start, int end)
   INT32 e;
   struct array *ret;
 
+  if (start < 0) start = 0;
   if ((end <= start) || (start >= a->size)) {
     add_ref(a);
     return a;

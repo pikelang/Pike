@@ -11947,6 +11947,11 @@ test_equal(reverse(({1,5,9})),({9,5,1}))
 test_equal(reverse(({})),({}))
 test_equal(reverse(({42})),({42}))
 test_equal(reverse(({42,4711})),({4711,42}))
+test_equal(reverse(indices(allocate(40)), -100, 1)[..2], ({1,0,2}))
+test_any([[
+  array a = indices(allocate(40));
+  return equal(reverse(a, -50, 1)[..2], ({1,0,2})) && a[0] == 0;
+]], 1)
 test_equal(reverse(0x12345678),0x1e6a2c48)
 
 // - rm
