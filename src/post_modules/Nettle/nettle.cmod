@@ -101,7 +101,8 @@ PIKEFUN string version()
  *! as a 16-byte binary string.
  *!
  *! @param log2rounds
- *! The log2 number of encryption rounds.  If unspecified it is taken
+ *! The log2 number of encryption rounds, @expr{4@} to @expr{31@}.
+ *! If unspecified (or @expr{-1@}) it is taken
  *! from the @[scheme] string, and if not specified there it defaults to
  *! @expr{10@} which equals 1024 encryption rounds.
  *!
@@ -123,14 +124,22 @@ PIKEFUN string(7bit) bcrypt_hash(string(8bit) password, string(7bit) scheme,
  string(8bit)|void salt, int|void log2rounds)
 {
   int retval;
+  int rounds = -1;
   struct string_builder ret;
   password->flags |= STRING_CLEAR_ON_EXIT;
   if (salt)
     NO_WIDE_STRING(salt);
+  if (log2rounds) {
+    /* Nettle takes an int: -1 (the default) or 4..31. */
+    if (log2rounds->u.integer != -1 &&
+        (log2rounds->u.integer < 4 || log2rounds->u.integer > 31))
+      SIMPLE_ARG_ERROR("bcrypt_hash", 4, "Expected -1 or 4..31.");
+    rounds = (int)log2rounds->u.integer;
+  }
   init_string_builder_alloc(&ret, BLOWFISH_BCRYPT_HASH_SIZE, 0);
   retval = nettle_blowfish_bcrypt_hash(STR0(ret.s),
    password->len, STR0(password), scheme->len, STR0(scheme),
-   log2rounds ? log2rounds->u.integer : -1,
+   rounds,
    salt && salt->len >= BLOWFISH_BCRYPT_BINSALT_SIZE ? STR0(salt) : NULL);
   if (!retval) {
     free_string_builder(&ret);

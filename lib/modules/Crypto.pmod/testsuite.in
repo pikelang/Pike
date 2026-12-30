@@ -2138,6 +2138,11 @@ cond_resolv(Nettle.bcrypt_hash, [[
   test_false(P("Bootq9sH6",
      "$2y$10$1b2lPgo4XumibnJGN3r3sOsXFfVVYlebFjlw47qpaslC4KIwu9dAK"))
   test_false(P("1234", "$2y$"))
+  test_true(has_prefix(Nettle.bcrypt_hash("hej", "$2b$", "x" * 16, 4), "$2b$04$"))
+  test_eval_error(Nettle.bcrypt_hash("hej", "$2b$", "x" * 16, 3))
+  test_eval_error(Nettle.bcrypt_hash("hej", "$2b$", "x" * 16, 32))
+  test_eval_error(Nettle.bcrypt_hash("hej", "$2b$", "x" * 16, -2))
+  test_eval_error(Nettle.bcrypt_hash("hej", "$2b$", "x" * 16, (1 << 32) + 4))
 ]])
 cond_resolv(Crypto.SHA1, [[
   // Generated using the Python PassLib via Phpass
