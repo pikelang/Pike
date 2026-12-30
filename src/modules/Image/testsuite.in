@@ -3875,4 +3875,24 @@ dnl The size of the page is checked as soon as the header comes.
     return err && has_value(describe_error(err), "too large");
   ]], 1)
 ]])
+
+dnl DWG previews may not overlap. The argument is the preview entries,
+dnl in a file of 200 bytes, and the result the sizes of the previews.
+define(dwg_previews, [[
+  lambda(array(array(int)) entries) {
+    string d = "AC1015" + "\0" * 7 + "\x20\0\0\0" + "\0" * 15 +
+      "\x1F\x25\x6D\x07\xD4\x36\x28\x28\x9D\x57\xCA\x3F\x9D\x44\x10\x2B" +
+      "\0\0\0\0" + sprintf("%c", sizeof(entries));
+    foreach (entries, [int code, int start, int len])
+      d += sprintf("%c%-4c%-4c", code, start, len);
+    mapping m = Image.DWG.__decode(d + "x" * (200 - sizeof(d)));
+    return ({ map(m->bmp, sizeof), map(m->wmf, sizeof) });
+  }($1)
+]])
+cond_resolv(Image.DWG.__decode, [[
+  test_equal(dwg_previews(({ ({ 2, 0, 100 }), ({ 3, 100, 100 }) })),
+             ({ ({ 114 }), ({ 100 }) }))
+  test_eval_error(dwg_previews(({ ({ 2, 0, 200 }), ({ 2, 1, 200 }) })))
+  test_eval_error(dwg_previews(({ ({ 2, 0, 150 }), ({ 3, 100, 100 }) })))
+]])
 END_MARKER

@@ -55,6 +55,15 @@ mapping __decode(string data) {
   array bmps  = ({});
   array wmfs = ({});
 
+  // The previews are parts of the file, so unless they overlap they
+  // can't together be larger than it.
+  int copied;
+  void count_preview(int start, int size) {
+    copied += max(min(start + size, sizeof(data)) - max(start, 0), 0);
+    if (copied > sizeof(data))
+      error("Error while decoding DWG preview. (Overlapping previews)\n");
+  };
+
   for(; i; i--) {
     int(1..3) code = data[pos++];
     switch(code) {
@@ -74,6 +83,7 @@ mapping __decode(string data) {
       // For some reason AutoCAD thought it wise to skip the first 14
       // bytes of the BMP file. Add "BM", 4 bytes data size, 4 bytes
       // reserved and 4 bytes offset to image data.
+      count_preview(bmp_start, bmp_size);
       string header = sprintf("BM%-4c\0\0\0\0\0\0\0\0", bmp_size+14);
       bmps += ({ header+data[bmp_start..bmp_start+bmp_size-1] });
       break;
@@ -83,6 +93,7 @@ mapping __decode(string data) {
       pos += 4;
       int wmf_size = read_RL(data, pos);
       pos += 4;
+      count_preview(wmf_start, wmf_size);
       wmfs += ({ data[wmf_start..wmf_start+wmf_size-1] });
       break;
 
