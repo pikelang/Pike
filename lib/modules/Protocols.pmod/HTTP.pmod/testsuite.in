@@ -1010,8 +1010,6 @@ test_any_equal([[
 ]], ({ 200, "ok", ({ "a=1" }), 0 }))
 ]])
 
-test_do(add_constant("HCT"))
-
 dnl A cookie's path matches the same path and those below it.
 test_any_equal([[
   Protocols.HTTP.Session sess = Protocols.HTTP.Session();
@@ -1054,5 +1052,29 @@ test_any_equal([[
   int expires = sess->cookie_lookup["h.example:80"]->old->expires - time();
   return ({ sort(sess->get_cookies(at)), expires > 90 && expires <= 100 });
 ]], ({ ({ "bad=1", "nil=1", "old=1" }), 1 }))
+
+dnl A Session request dropped with its connection open hands the
+dnl connection back to be kept.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      while (s->read_request(f))
+        f->write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n"
+                 "Content-Length: 2\r\n\r\nok");
+    });
+  Protocols.HTTP.Session sess = Protocols.HTTP.Session();
+  object|zero r = sess->get_url(srv->url("/1"));
+  string d = r->data();
+  r = 0;
+  Pike.DefaultBackend(0.0);
+  int kept = sizeof(sess->connection_cache);
+  foreach (values(sess->connection_cache) * ({}), object c)
+    c->disconnect();
+  srv->stop();
+  return ({ d, kept });
+]], ({ "ok", 1 }))
+]])
+
+test_do(add_constant("HCT"))
 
 END_MARKER
