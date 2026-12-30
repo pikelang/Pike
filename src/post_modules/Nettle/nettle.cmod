@@ -136,6 +136,10 @@ PIKEFUN string(7bit) bcrypt_hash(string(8bit) password, string(7bit) scheme,
       SIMPLE_ARG_ERROR("bcrypt_hash", 4, "Expected -1 or 4..31.");
     rounds = (int)log2rounds->u.integer;
   }
+  /* Nettle takes the rounds from a scheme with a cost ("$2b$NN"), but
+   * has no default for a scheme without one. */
+  if (rounds == -1 && scheme->len < 6)
+    rounds = 10;
   init_string_builder_alloc(&ret, BLOWFISH_BCRYPT_HASH_SIZE, 0);
   retval = nettle_blowfish_bcrypt_hash(STR0(ret.s),
    password->len, STR0(password), scheme->len, STR0(scheme),
