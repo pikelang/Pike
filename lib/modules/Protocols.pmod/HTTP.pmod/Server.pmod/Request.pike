@@ -1051,6 +1051,13 @@ void response_and_finish(mapping m, function|void _log_cb)
        break;
    }
 
+   // RFC 9110 6.4.1: Responses to HEAD and 1xx, 204 and 304 responses
+   // have no content, and 1xx and 204 responses no Content-Length.
+   int(0..1) no_length =
+     intp(m->error) && (m->error >= 100 && m->error < 200 || m->error == 204);
+   int(0..1) no_body = no_length || request_type == "HEAD" ||
+     m->error == 304;
+
    multiset extra = (<>);
    if (m->extra_heads)
      foreach (m->extra_heads; string name; array|string arr) {
@@ -1083,7 +1090,9 @@ void response_and_finish(mapping m, function|void _log_cb)
    else if (m->error == 416 && !undefinedp(m->instance_size))
      radd("Content-Range: bytes */%d", m->instance_size);
 
-   if (!undefinedp(m->size)) {
+   if (no_length) {
+     // Neither Content-Length nor Transfer-Encoding.
+   } else if (!undefinedp(m->size)) {
      if (!extra["content-length"])
        radd("Content-Length: %d", m->size);
    } else if (arrayp(m->data) || m->file) {
@@ -1122,15 +1131,13 @@ void response_and_finish(mapping m, function|void _log_cb)
      Shuffler.Shuffler sfr = Shuffler.Shuffler();
      //sfr->set_backend (backend);   // FIXME to spread CPU over more cores
      // Send a limited amount only if there is no offset
-     int sendsize = !m->start && m->size > 0 ? m->size + sizeof(send_buf) : -1;
+     int sendsize = !no_body && !m->start && m->size > 0 ?
+       m->size + sizeof(send_buf) : -1;
      Shuffler.Shuffle sf = sfr->shuffle(my_fd, 0, sendsize);
      sent += sendsize > 0 ? sendsize : sizeof(send_buf);
      sf->add_source(send_buf, extend_timeout);
 
-      // The caller is presumed to take care *not* to include bodies with
-     // HEAD, 1xx, 204 or 304 responses.
-
-     if (m->file || m->data) {
+     if (!no_body && (m->file || m->data)) {
        if (arrayp(m->data)) {
          void addrest() {
            if (dochunked) {
@@ -1173,7 +1180,7 @@ void response_and_finish(mapping m, function|void _log_cb)
 
      send_stop = sizeof(send_buf);
 
-     if (request_type=="HEAD") {
+     if (no_body) {
        m->file=0;
        m->data=0;
        m->size=0;

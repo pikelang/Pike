@@ -68,6 +68,14 @@ class Case
                (r->body_raw || "") });
     mapping m = ([ "data": r->not_query + ":" + (r->body_raw || ""),
                    "type": "text/plain" ]);
+    if ((< "/204", "/304" >)[r->not_query])
+      // A whole response as data on a status that has no content.
+      m = ([ "error": (int)r->not_query[1..],
+             "data": "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nother" ]);
+    else if (r->not_query == "/shuffler") {
+      r->set_mode(r->SHUFFLER);
+      m->data = "shuffled";
+    }
     r->response_and_finish(m);
   }
 
@@ -80,7 +88,9 @@ class Case
       // Responses that have no body, whatever their headers say.
       if (head || status == 204 || status == 304) len = 0;
       if (sizeof(v[0]) < len) break;
-      responses += ({ status + ":" + v[0][..len-1] });
+      responses += ({ status + ":" +
+                      (status == 204 && v[2]["content-length"] ?
+                       "Content-Length " : "") + v[0][..len-1] });
       received = v[0][len..];
     }
     if (sizeof(responses) >= sizeof(expected)) {
@@ -183,6 +193,16 @@ int main()
        ({ "CONNECT a.example:443 HTTP/1.1\r\nHost: a.example:443\r\n\r\n",
           GET("/next") }),
        ({ "200:a.example:443:" }), ({ "CONNECT a.example:443:" }));
+
+  // No content in responses to HEAD and in 204 and 304 responses.
+  Case("204", ({ GET("/204") }), ({ "204:" }), ({ "GET /204:" }));
+  Case("304", ({ GET("/304") }), ({ "304:" }), ({ "GET /304:" }));
+  Case("HEAD", ({ replace(GET("/a"), "GET", "HEAD") * 2 }),
+       ({ "200:", "200:" }), ({ "HEAD /a:", "HEAD /a:" }), 1);
+  // Shuffler mode closes the connection after the response.
+  if (master()->resolv("Shuffler.Shuffler"))
+    Case("HEAD, Shuffler", ({ replace(GET("/shuffler"), "GET", "HEAD") }),
+         ({ "200:" }), ({ "HEAD /shuffler:" }), 1);
 
   return -1;
 }
