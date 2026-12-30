@@ -3283,6 +3283,77 @@ test_encoding(XPM,[[
   object c=Image.Colortable(16,16,16);
   img=c*img;
 ]],[[,(["colortable":c]) ]])
+
+dnl test_xpm(strings, pixels, alpha)
+define(test_xpm,[[
+  test_any_equal([[
+    mapping m = Image.XPM._decode("/* XPM */\nstatic char *a[] = {\n" $1 "};\n");
+    return ({ (array)(string)m->image, (array)(string)m->alpha/3*({}) });
+  ]], [[ ({ $2, map($3, lambda(int a) { return ({ a, a, a }); })*({}) }) ]])
+]])
+dnl test_xpm_color(definition, r, g, b)
+define(test_xpm_color,[[
+  test_xpm([["\"1 1 1 1\",\n\"x $1\",\n\"x\""]], [[ ({ $2, $3, $4 }) ]],
+           [[ ({ 255 }) ]])
+]])
+test_xpm_color(c #f80, 255, 136, 0)
+test_xpm_color(c #FF8001, 255, 128, 1)
+test_xpm_color(c #123456789, 0x12, 0x45, 0x78)
+test_xpm_color(c #ff0080000100, 255, 128, 1)
+test_xpm_color(c red, 255, 0, 0)
+test_xpm_color(c\tLIGHT golden Rod yellow, 250, 250, 210)
+test_xpm_color(c gray, 190, 190, 190)
+test_xpm_color(c Light Grey, 211, 211, 211)
+test_xpm_color(c gray50, 127, 127, 127)
+test_xpm_color(c grey70, 179, 179, 179)
+test_xpm_color(c DarkSlateGray, 47, 79, 79)
+test_xpm_color(c unknown name, 0, 0, 0)
+test_xpm_color(c #12345, 0, 0, 0)
+test_xpm_color(s c m white g blue c red g4 black, 255, 0, 0)
+test_xpm_color(m white g blue g4 black, 0, 0, 255)
+test_xpm_color(s none, 0, 0, 0)
+dnl Transparency, and other layouts than one string per line.
+test_xpm([["\"2 2 3 1 1 0\", \"  c None\", /* \"comment\" */ \"a c red\",\n"
+           "/* { } */ \"/ c blue\",\n// \"comment\"\n\" /\", \"/a\", \"ext\""]],
+         [[ ({ 0, 0, 0, 0, 0, 255, 0, 0, 255, 255, 0, 0 }) ]],
+         [[ ({ 0, 255, 255, 255 }) ]])
+dnl Other numbers of characters for each pixel, and an undefined color.
+test_xpm([["\"3 1 2 2\",\"ab c red\",\"aa c blue\",\"aaabba\""]],
+         [[ ({ 0, 0, 255, 255, 0, 0, 0, 0, 0 }) ]], [[ ({ 255, 255, 0 }) ]])
+test_xpm([["\"3 1 2 3\",\"xab c red\",\"xaa c blue\",\"xaaxabxba\""]],
+         [[ ({ 0, 0, 255, 255, 0, 0, 0, 0, 0 }) ]], [[ ({ 255, 255, 0 }) ]])
+test_xpm([["\"3 1 2 5\",\"xyzab c red\",\"xyzaa c blue\",\"xyzaaxyzabxyzba\""]],
+         [[ ({ 0, 0, 255, 255, 0, 0, 0, 0, 0 }) ]], [[ ({ 255, 255, 0 }) ]])
+test_any_equal([[
+  mapping m = Image.XPM._decode("/* XPM */\nchar *a[] = {\"1 1 1 1 2 3\",\"x c red\",\"x\"};");
+  return ({ m->hot_x, m->hot_y });
+]], [[ ({ 2, 3 }) ]])
+dnl Broken files.
+define(test_xpm_error,[[
+  test_eval_error([[ Image.XPM.decode("/* XPM */\nchar *a[] = {" $1 "};") ]])
+]])
+test_eval_error( Image.XPM.decode("") )
+test_eval_error([[ Image.XPM.decode("char *a[] = {\"1 1 1 1\",\"x c red\",\"x\"};") ]])
+test_xpm_error("")
+test_xpm_error([["\"1 1 1\",\"x c red\",\"x\""]])
+test_xpm_error([["\"0 1 1 1\",\"x c red\",\"x\""]])
+test_xpm_error([["\"1 1 1 -1\",\"x c red\",\"x\""]])
+test_xpm_error([["\"1 1 1 1\",\"x c red\""]])
+test_xpm_error([["\"1 1 1 1\",\"x c red\",\"x"]])
+test_xpm_error([["\"1 1 1 2\",\"x\",\"xx\""]])
+test_xpm_error([["\"1 2 1 1\",\"x c red\",\"x\",\"\""]])
+test_xpm_error([["\"1000000 100000 1 1\",\"x c red\",\"x\""]])
+dnl Encoding with alpha, which used to be ignored.
+test_any([[
+  Image.Image img = Image.Image(20, 10)->test(3);
+  Image.Image alpha = Image.Image(20, 10, 255, 255, 255)->box(3, 2, 9, 7, 0, 0, 0);
+  mapping options = ([ "alpha":alpha ]);
+  mapping m = Image.XPM._decode(Image.XPM.encode(img, options));
+  return m->alpha == alpha && sizeof(options) == 1 &&
+    m->image->copy(10, 0, 19, 9) ==
+    Image.XPM.decode(Image.XPM.encode(img))->copy(10, 0, 19, 9);
+]], 1)
+test_eval_error([[ Image.XPM.encode(Image.Image(2, 2), ([ "alpha":Image.Image(3, 2) ])) ]])
 test_encoding(TIFF,,)
 dnl Drawing on an image in several threads while another replaces its
 dnl memory with _decode() should not crash.
