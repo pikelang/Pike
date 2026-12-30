@@ -795,6 +795,10 @@ class PSSState {
     array(mapping(string(7bit):string(7bit)|int)|string(8bit))|zero
       jose_decode(string(7bit) jws)
     {
+      // A JWS has three segments. Check that before splitting it,
+      // which makes an array as long as the number of dots.
+      int dot = search(jws, ".", search(jws, ".") + 1);
+      if ((dot < 0) || (search(jws, ".", dot + 1) >= 0)) return 0;
       array(string(7bit)) segments = [array(string(7bit))](jws/".");
       if (sizeof(segments) != 3) return 0;
       catch {
@@ -977,6 +981,10 @@ class PKCS1_5State
     // NB: Not quite identical to the code in PSSState, but almost
     //     as it is necessary to bind to the correct variant of
     //     pkcs_sign(), and compare with the correct alg values.
+    // A JWS has three segments. Check that before splitting it,
+    // which makes an array as long as the number of dots.
+    int dot = search(jws, ".", search(jws, ".") + 1);
+    if ((dot < 0) || (search(jws, ".", dot + 1) >= 0)) return 0;
     array(string(7bit)) segments = [array(string(7bit))](jws/".");
     if (sizeof(segments) != 3) return 0;
     catch {

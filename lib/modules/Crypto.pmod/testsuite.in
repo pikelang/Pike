@@ -935,6 +935,19 @@ test_jwk_hmac(Crypto.SHA256.HMAC, "HS256")
 test_jwk_hmac(Crypto.SHA384.HMAC, "HS384")
 test_jwk_hmac(Crypto.SHA512.HMAC, "HS512")
 
+dnl jose_decode() counts the segments before it splits a JWS.
+test_any([[
+  string(7bit) dots = "." * (8 << 20);
+  Crypto.MAC.State hmac = Crypto.SHA256.HMAC("foobar");
+  Crypto.RSA.State rsa = Crypto.RSA()->generate_key(1024);
+  int res;
+  float t = gauge {
+      for (int i = 0; i < 2; i++)
+        res += !!hmac->jose_decode(dots) + !!rsa->jose_decode(dots);
+    };
+  return !res && (t < 0.2);
+]], 1)
+
 // Hash, Key, JWS
 define(test_jws_hmac, [[
   test_do( add_constant("TEST_JWK", $1.HMAC(MIME.decode_base64url($2 - "\n" - "\r"))) )
