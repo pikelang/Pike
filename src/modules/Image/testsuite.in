@@ -675,6 +675,32 @@ test_eq( Image.Font()->write("hej"),
 test_eq( Image.Font()->write("h","o"),
   Image.PNM.decode(MIME.decode_base64("UDQKNyAyMwr+vr6ulra2trb+/v7+/s62tra2zv7+/g==")) )
 
+dnl Font files. The arguments are the height and the characters, each an
+dnl array of the width, the spacing and the number of bytes of pixels.
+dnl The result is the font, or 0 if it couldn't be loaded.
+define(font_file,[[
+  lambda(int height, array(array(int)) chars) {
+    string offsets = "";
+    string data = "";
+    foreach (chars, array(int) c) {
+      offsets += sprintf("%4c", 20 + 4*sizeof(chars) + sizeof(data));
+      data += sprintf("%4c%4c%s", c[0], c[1], "\377" * c[2]);
+      data += "\0" * (-sizeof(data) & 3);
+    }
+    string f = "image-font-test.fnt";
+    Stdio.write_file(f, sprintf("FONT%4c%4c%4c%4c", 1, sizeof(chars),
+                                height, height) + offsets + data);
+    Image.Font font = Image.Font();
+    int ok = !!font->load(f);
+    rm(f);
+    return ok && font;
+  }($1, $2)
+]])
+test_eq( font_file(2, ({ ({ 1, 3, 2 }) }))->write("\0\0")->xsize(), 7 )
+dnl Characters whose pixels aren't all in the file.
+test_eq( font_file(2000, ({ ({ 20000, 1, 4 }) })), 0 )
+test_eq( font_file(2, ({ ({ 1, 3, 2 }), ({ 3, 3, 4 }) })), 0 )
+
 
 dnl #### Colortable
 

@@ -387,12 +387,15 @@ void font_load(INT32 args)
     fprintf(stderr,"FONT mapped ok\n");
 #endif
 
-    if (ntohl(fh->cookie)==0x464f4e54) /* "FONT" */
+    if ((size_t)size>=OFFSETOF(file_head, o) &&
+        ntohl(fh->cookie)==0x464f4e54) /* "FONT" */
     {
 #ifdef FONT_DEBUG
       fprintf(stderr,"FONT cookie ok\n");
 #endif
-      if (ntohl(fh->version)==1)
+      /* The offsets of all the characters must be in the file. */
+      if (ntohl(fh->version)==1 &&
+          ntohl(fh->chars)<=((size_t)size-OFFSETOF(file_head, o))/4)
       {
 	struct font *new_font;
 	unsigned long num_chars;
@@ -431,12 +434,20 @@ void font_load(INT32 args)
 
 	for (i=0; i<num_chars; i++)
 	{
-	  if ((i*sizeof(INT32) + OFFSETOF(file_head, o))<(size_t)size
-	      && ntohl(fh->o[i])<(size_t)size
-	      && ! ( ntohl(fh->o[i]) % 4) ) /* must be aligned */
+          size_t o=ntohl(fh->o[i]), pixels;
+          int ok=0;
+
+          /* The character must be aligned, and its width, spacing and
+           * pixels must be in the file. */
+          if (!(o%4) && o<=(size_t)size-OFFSETOF(char_head, data))
+          {
+            ch = (struct char_head*)(((char *)(fh)) + o);
+            ok = !DO_SIZE_T_MUL_OVERFLOW(ntohl(ch->width), new_font->height,
+                                         &pixels) &&
+              pixels<=(size_t)size-o-OFFSETOF(char_head, data);
+          }
+          if (ok)
 	  {
-	    ch = (struct char_head*)
-	      (((char *)(fh)) + ntohl(fh->o[i]));
 	    new_font->charinfo[i].width = ntohl(ch->width);
 	    new_font->charinfo[i].spacing = ntohl(ch->spacing);
 	    new_font->charinfo[i].pixels = ch->data;
