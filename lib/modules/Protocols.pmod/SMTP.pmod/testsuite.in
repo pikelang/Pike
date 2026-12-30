@@ -146,4 +146,78 @@ test_do([[
   add_constant("SMTP_PARSE");
 ]])
 
+dnl Only a valid host name from the reverse lookup of the client's
+dnl address goes into the Received header: a name with a CR LF made a
+dnl header line of its own.
+test_do([[
+  add_constant("SMTP_HOSTNAME", class {
+      inherit Protocols.SMTP.Connection;
+      protected void create() {}
+      int(0..1) valid(string h) { return valid_hostname(h); }
+    }()->valid);
+]])
+test_equal([[map(({ "client.example", "a-b.Example.COM", "x1",
+                    "a" * 63 + ".example" }), SMTP_HOSTNAME)]],
+           [[({ 1, 1, 1, 1 })]])
+test_equal([[map(({ "evil\r\nX-Injected: 1.example", "a b.example",
+                    "-a.example", "a-.example", "a..example", "",
+                    "a" * 64 + ".example", ("a" * 50 + ".") * 5 + "example",
+                    "a_b.example", "\xe5.example" }), SMTP_HOSTNAME)]],
+           [[({ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 })]])
+
+dnl Server tests. SMTPD(settings) starts a Connection on one end of a
+dnl TCP connection on 127.0.0.1 and gives the other end: send() writes
+dnl to the server, wait(n) runs the backend until n more reply lines
+dnl have arrived (or 2 s), replies holds the replies and codes() their
+dnl codes. settings are set in the Configuration. No message is
+dnl delivered in these tests, so no reverse lookup is made.
+test_do([[
+  add_constant("SMTPD", class {
+    Stdio.File client = Stdio.File();
+    string replies = "";
+    Protocols.SMTP.Configuration cfg;
+    object conn;
+    protected void create(void|mapping settings)
+    {
+      cfg = Protocols.SMTP.Configuration(({ "example.com" }),
+        lambda(string from) { return 250; },
+        lambda(string to) { return 250; },
+        lambda(object mime, string from, array to, string raw) {
+          return 250;
+        });
+      foreach (settings || ([]); string k; mixed v) cfg[k] = v;
+      Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+      client->connect("127.0.0.1", (int)(port->query_address() / " ")[1]);
+      conn = Protocols.SMTP.Connection(port->accept(), cfg);
+      conn->logfunction = lambda(string msg) {};
+      client->set_nonblocking(lambda(mixed id, string d) { replies += d; },
+                              0, 0);
+      wait(1);
+    }
+    void send(string s) { client->write(s); }
+    int wait(int n)
+    {
+      int want = sizeof(replies / "\r\n") - 1 + n;
+      int t0 = gethrtime();
+      while (sizeof(replies / "\r\n") - 1 < want &&
+             gethrtime() - t0 < 2000000)
+        Pike.DefaultBackend(0.01);
+      return sizeof(replies / "\r\n") - 1 >= want;
+    }
+    // The reply codes so far, the greeting's first.
+    array(string) codes()
+    {
+      return map((replies / "\r\n")[..<1], lambda(string l) {
+                                               return l[..2];
+                                             });
+    }
+  });
+]])
+
+dnl Remove the helper constants.
+test_do([[
+  add_constant("SMTP_HOSTNAME");
+  add_constant("SMTPD");
+]])
+
 END_MARKER

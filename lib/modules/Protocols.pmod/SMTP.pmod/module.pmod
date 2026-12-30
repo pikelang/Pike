@@ -979,12 +979,28 @@ class Connection {
        logfunction(errmsg);
    }
   
+   // Whether host, from the reverse lookup of the client's address,
+   // is a valid host name. The DNS data comes from whoever controls
+   // the reverse zone, and goes into a header.
+   protected int(0..1) valid_hostname(string host)
+   {
+     if (!host || !sizeof(host) || sizeof(host) > 253)
+       return 0;
+     foreach (host / ".", string label)
+       if (!sizeof(label) || sizeof(label) > 63 ||
+           label[0] == '-' || label[-1] == '-' ||
+           array_sscanf(label, "%*[-a-zA-Z0-9]%n")[0] != sizeof(label))
+         return 0;
+     return 1;
+   }
+
    // make the received header
    protected string received()
    {
      string remotehost =
-        Protocols.DNS.client()->gethostbyaddr(remoteaddr)[0]
-     	|| remoteaddr;
+        Protocols.DNS.client()->gethostbyaddr(remoteaddr)[0];
+     if (!valid_hostname(remotehost))
+       remotehost = remoteaddr;
      string rec;
      rec=sprintf("from %s (%s [%s]) by %s (Pike "+protocol+
 		 " server) with "+protocol+" id %d ; %s",

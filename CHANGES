@@ -516,6 +516,11 @@ o Standards.URI
   - Setting host, or an authority with such a host, throws an error
     for "/", "?", "#" or "@" in the host.
 
+o Protocols.SMTP
+
+  The server only puts a valid host name from DNS in the Received
+  header.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
