@@ -857,6 +857,23 @@ test_any_equal([[
 ]], ({ ({ "http /ws GET /next HTTP/1.1\r\nHost: x\r\n\r\n" }),
        ({ "http /ws GET /next HTTP/1.1\r\nHost: x\r\n\r\n" }) }))
 
+dnl Frames sent together with the opening handshake.
+test_any_equal([[
+  object w = WST();
+  Stdio.File f = w->connect();
+  w->write(f, w->handshake + "\r\n" + w->frame(1, "early") +
+              w->frame(1, "early2"));
+  string r = w->read(f, 5, lambda(string s) {
+                             return has_value(s, "\r\n\r\n");
+                           });
+  w->write(f, w->frame(1, "late"));
+  w->run(lambda() { return sizeof(w->events) >= 4; });
+  f->close();
+  w->close();
+  return w->events;
+]], ({ "ws /ws", "message 1 \"early\"", "message 1 \"early2\"",
+       "message 1 \"late\"" }))
+
 test_do(add_constant("WST"))
 
 test_any_equal([[
