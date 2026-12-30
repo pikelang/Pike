@@ -1844,4 +1844,30 @@ test_port_close_in_cb([[ p->close() ]])
 test_port_close_in_cb([[ destruct(p) ]])
 test_port_close_in_cb([[ object|zero q = p; p = 0; q->close(); q = 0 ]])
 
+test_any([[
+  // More open descriptors than fit on the evaluator stack, as far as
+  // the descriptor limit allows.
+  function getrlimit = System["getrlimit"], setrlimit = System["setrlimit"];
+  array(int) lim = getrlimit && setrlimit && getrlimit("nofile");
+  if (lim && (lim[0] >= 0) && (lim[0] < 150100) &&
+      ((lim[1] < 0) || (lim[1] >= 150100)))
+    setrlimit("nofile", 150100, lim[1]);
+  Stdio.File f = Stdio.File();
+  Stdio.File p = f->pipe();
+  int base = sizeof(Stdio.get_all_active_fd());
+  array(Stdio.File) dups = allocate(150000);
+  int n;
+  catch {
+    for (n = 0; n < 150000; n++) dups[n] = f->dup();
+  };
+  array(int) active = Stdio.get_all_active_fd();
+  int res = (sizeof(active) == base + n) &&
+    (!n || has_value(active, dups[n-1]->query_fd()));
+  dups[..n-1]->close();
+  f->close();
+  p->close();
+  if (lim) setrlimit("nofile", @lim);
+  return res;
+]], 1)
+
 END_MARKER
