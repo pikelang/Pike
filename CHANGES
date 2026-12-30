@@ -722,6 +722,10 @@ o Standards.URI drops the user and password when the server changes.
   Setting host, port or authority clears the old user and password,
   and setting user clears the old password.
 
+o Standards.URI refuses "/", "?", "#" and "@" in the host.
+
+  Setting host, or an authority with such a host, throws an error.
+
 
 New modules and functions
 -------------------------

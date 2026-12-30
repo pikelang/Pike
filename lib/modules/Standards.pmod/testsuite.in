@@ -827,6 +827,28 @@ test_any_equal([[
   return ({ res, gethrtime() - t < 1000000 });
 ]], ({ "http://h.example/b/z", 1 }))
 
+dnl The string form of a URI names the host the URI has.
+test_any_equal([[
+  array res = ({});
+  foreach (({ ({ "http://good.example", "path", "@evil.example/x" }),
+              ({ "http://good.example/", "user", "evil.example/" }),
+              ({ "http://u@good.example/", "password", "x@evil.example/?#" }),
+              ({ "http:/a/b", "path", "//evil.example/x" }) }),
+           [string url, string field, string val]) {
+    Standards.URI u = Standards.URI(url);
+    u[field] = val;
+    string s = (string)u;
+    res += ({ s, Standards.URI(s)->host });
+  }
+  return res;
+]], ({ "http://good.example/@evil.example/x", "good.example",
+       "http://evil.example%2F@good.example/", "good.example",
+       "http://u:x@evil.example%2F%3F%23@good.example/", "good.example",
+       "http:/.//evil.example/x", 0 }))
+test_eval_error(Standards.URI("http://good.example/")->host = "evil.example/x?")
+test_eval_error(Standards.URI("http://good.example/")->host = "a@good.example")
+test_eval_error(Standards.URI("http://good.example/")->authority = "evil.example/x")
+
 test_eval_error(Standards.URI(""))
 test_eval_error(Standards.URI("#foo"))
 test_eval_error(Standards.URI("/foo"))
