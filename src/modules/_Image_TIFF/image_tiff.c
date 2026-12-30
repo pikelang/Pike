@@ -7,16 +7,21 @@
 #include "module.h"
 #include "config.h"
 
-/*! @module ____Image_TIFF
+/*! @module Image
+ */
+
+/*! @module TIFF
  *!
- *!   Low-level interface to @tt{libtiff@}.
+ *! Decodes and encodes TIFF images using @tt{libtiff@}.
+ *!
+ *! @[decode_header()] is always available. The other functions, and the
+ *! constants, only exist if Pike has been compiled with @tt{libtiff@}.
  *!
  *! @note
- *!   You typically do not want to access this module directly,
- *!   but instead via @[Image.TIFF].
+ *!   A TIFF file can contain several images. Only the first one is read.
  *!
  *! @seealso
- *!   @[Image.TIFF]
+ *!   @[Image.ANY]
  */
 
 #ifdef HAVE_WORKING_LIBTIFF
@@ -301,6 +306,7 @@ void low_image_tiff_encode( struct buffer *buf,
   TIFF *tif;
   rgb_group *is, *as = NULL;
   int x, y;
+  uint32 rows;
   char *b;
 
   i = get_storage(img->img,image_program);
@@ -355,8 +361,13 @@ void low_image_tiff_encode( struct buffer *buf,
   if(opts->name)
     TIFFSetField(tif, TIFFTAG_DOCUMENTNAME, (char *)opts->name);
   TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, (uint16)spp);
-  TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP,
-	       (uint32)MAXIMUM(8192/i->xsize/spp,1));
+  rows = (uint32)MAXIMUM(8192/i->xsize/spp,1);
+#ifdef COMPRESSION_JPEG
+  /* The strips must contain complete 8x8 blocks. */
+  if (opts->compression == COMPRESSION_JPEG)
+    rows = (rows + 7) & ~7;
+#endif
+  TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, rows);
   TIFFSetField(tif, TIFFTAG_PLANARCONFIG, (uint16)PLANARCONFIG_CONTIG);
   TIFFSetField(tif, TIFFTAG_RESOLUTIONUNIT, (uint16)RESUNIT_INCH);
   TIFFSetField(tif, TIFFTAG_XRESOLUTION, (float)opts->xdpy);
@@ -392,14 +403,23 @@ void low_image_tiff_encode( struct buffer *buf,
     char *b = buffer;
     for(x=0; x<i->xsize; x++)
     {
-      *(b++)=is->r;
-      *(b++)=is->g;
-      *(b++)=(is++)->b;
       if(as)
       {
-	*(b++)=(as->r + as->g*2 + as->b)/4;
-	as++;
+        /* The colors are stored multiplied by alpha (ASSOCALPHA). */
+        int alpha = (as->r + as->g*2 + as->b)/4;
+        *(b++)=(is->r*alpha + 127)/255;
+        *(b++)=(is->g*alpha + 127)/255;
+        *(b++)=(is->b*alpha + 127)/255;
+        *(b++)=alpha;
+        as++;
       }
+      else
+      {
+        *(b++)=is->r;
+        *(b++)=is->g;
+        *(b++)=is->b;
+      }
+      is++;
     }
     if(TIFFWriteScanline(tif, buffer, y, 0) < 0)
     {
@@ -424,8 +444,8 @@ void low_image_tiff_encode( struct buffer *buf,
       free(buffer);
       Pike_error("TIFFWriteScanline returned error on line %d: %s(0x%04x)\n",
 		 y, last_tiff_error,
-		 opts->compression?default_tiff_compressions[n]:
-		 opts->compression);
+                 opts->compression?opts->compression:
+                 default_tiff_compressions[n]);
     }
   }
 
@@ -576,8 +596,8 @@ void low_image_tiff_decode( struct buffer *buf,
             break;
           case RESUNIT_CENTIMETER:
             push_static_text("pixels/cm");
-            if (hasxres) { push_static_text( "xdpy" );   push_float( xres/2.5 ); }
-            if (hasyres) { push_static_text( "ydpy" );   push_float( yres/2.5 ); }
+            if (hasxres) { push_static_text( "xdpy" );   push_float( xres*2.54 ); }
+            if (hasyres) { push_static_text( "ydpy" );   push_float( yres*2.54 ); }
             break;
           default:
             push_static_text( "unitless" );
@@ -604,7 +624,7 @@ void low_image_tiff_decode( struct buffer *buf,
             break;
 #endif /* PHOTOMETRIC_LOGLUV */
           default:
-            push_static_text("unkown");
+            push_static_text("unknown");
             break;
           }
       }
@@ -717,19 +737,27 @@ void low_image_tiff_decode( struct buffer *buf,
       f_aggregate(2);
     }
 
-    if (TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &tmp16) &&
+    /* libtiff can't decode palette images with more than 8 bits. */
+    if (TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &tmp16) && tmp16 <= 8 &&
         TIFFGetField(tif, TIFFTAG_COLORMAP, &tmp16p, &tmp16p2, &tmp16p3))
     {
-      int l,n = 1L<<tmp16;
+      int l, n = 1<<tmp16, shift = 0;
+
+      /* The values should have 16 bits, but some old files only use 8.
+       * This is the same check as in libtiff. */
+      for (l = 0; l < n; l++)
+        if (tmp16p[l] > 255 || tmp16p2[l] > 255 || tmp16p3[l] > 255)
+          shift = 8;
+
       push_static_text("colormap");
       for (l = 0; l < n; l++)
       {
-        push_int( tmp16p[l] );
-        push_int( tmp16p2[l] );
-        push_int( tmp16p3[l] );
+        push_int( tmp16p[l] >> shift );
+        push_int( tmp16p2[l] >> shift );
+        push_int( tmp16p3[l] >> shift );
         f_aggregate(3);
       }
-      f_aggregate(1L<<tmp16);
+      f_aggregate(n);
       push_object(clone_object(image_colortable_program, 1 ));
     }
 #ifdef COLORIMETRY_SUPPORT
@@ -785,74 +813,126 @@ static void image_tiff_decode( INT32 args )
   push_object( res.img );
 }
 
-/*! @decl object decode(string data)
- *!   Decodes a TIFF image.
+/*! @decl Image.Image decode(string(8bit) data)
+ *!
+ *! Decodes the first image in a TIFF file.
+ *!
+ *! If the image has an alpha channel, the colors are returned
+ *! multiplied by alpha, as if the image was placed on a black
+ *! background. Use @[_decode()] to get the alpha channel.
  *!
  *! @throws
- *!   Throws upon error in data.
+ *!   Throws an error if the image can't be decoded.
+ *!
+ *! @seealso
+ *!   @[_decode()], @[decode_header()], @[encode()]
  */
 
-/*! @decl mapping(string:mixed) _decode(string data)
- *! Decodes a TIFF image to a mapping with at least the members image
- *! and alpha.
+/*! @decl mapping(string:mixed) _decode(string(8bit) data)
  *!
- *! @mapping
- *!   @member Image.Image "image"
- *!     The actual image.
- *!   @member Image.Image "alpha"
- *!     Image alpha channel.
- *!   @member float "xres"
- *!   @member float "yres"
- *!     Resolution
- *!   @member string "unit"
- *!     @string
- *!       @value "unitless"
- *!       @value "pixels/inch"
- *!       @value "pixels/cm"
- *!     @endstring
- *!   @member float "xdpy"
- *!   @member float "ydpy"
- *!     Resolution
- *!   @member int "xposition"
- *!   @member int "yposition"
+ *! Decodes the first image in a TIFF file, together with information
+ *! about it. Only @expr{"image"@} and @expr{"alpha"@} are always present.
  *!
- *!   @member string "photometric"
- *!     Type of photometric. Can be @expr{"unknown"@}.
- *!   @member array(int|string) "extra_samples"
- *!     Array elements are either integers or any of
- *!     @string
- *!       @value "unspecified"
- *!       @value "assoc-alpha"
- *!       @value "unassoc-alpha"
- *!     @endstring
- *!   @member string "threshholding"
- *!
- *!   @member array(int) "halftone_hints"
- *!     Array is always two elements.
- *!   @member string "artist"
- *!   @member string "datetime"
- *!   @member string "hostcomputer"
- *!   @member string "software"
- *!   @member string "name"
- *!   @member string "comment"
- *!   @member string "make"
- *!   @member string "model"
- *!   @member string "page_name"
- *!
- *!   @member array(int) "page_number"
- *!     Array is always two elements.
- *!   @member array(array(int)) "colormap"
- *!     Array of array of RGB values.
- *!   @member array(int) "whitepoint"
- *!     Array is always two elements.
- *!   @member array(float) "primary_chromaticities"
- *!     Array is always six elements.
- *!   @member array(array(float)) "reference_black_white"
- *!     Array of array of two elements.
- *! @endmapping
+ *! @returns
+ *!   @mapping
+ *!     @member Image.Image "image"
+ *!       The image. If it has an alpha channel, the colors are
+ *!       multiplied by alpha.
+ *!     @member Image.Image "alpha"
+ *!       The alpha channel. It is white if the image doesn't have one.
+ *!     @member string "photometric"
+ *!       How the colors are stored in the file.
+ *!       @string
+ *!         @value "min-is-white"
+ *!         @value "min-is-black"
+ *!           Black and white, or grayscale.
+ *!         @value "RGB color"
+ *!         @value "palette color (RGB from colormap)"
+ *!         @value "transparency mask"
+ *!         @value "separated"
+ *!           Usually CMYK.
+ *!         @value "YCbCr"
+ *!         @value "7 (0x7)"
+ *!           Not a defined value.
+ *!         @value "CIE L*a*b*"
+ *!         @value "CIE Log2(L)"
+ *!         @value "CIE Log2(L) (u',v')"
+ *!         @value "unknown"
+ *!       @endstring
+ *!     @member Image.Colortable "colormap"
+ *!       The palette, for images that have one.
+ *!     @member array(string|int) "extra_samples"
+ *!       The meaning of every channel in addition to the colors. Unknown
+ *!       values are returned as integers.
+ *!       @string
+ *!         @value "unspecified"
+ *!         @value "assoc-alpha"
+ *!           Alpha, where the colors in the file are multiplied by alpha.
+ *!         @value "unassoc-alpha"
+ *!           Alpha, where the colors in the file are not multiplied by
+ *!           alpha.
+ *!       @endstring
+ *!     @member float "xres"
+ *!     @member float "yres"
+ *!       The resolution, in the unit given by @expr{"unit"@}.
+ *!     @member string "unit"
+ *!       @string
+ *!         @value "unitless"
+ *!           Only the ratio between @expr{"xres"@} and @expr{"yres"@}
+ *!           has a meaning.
+ *!         @value "pixels/inch"
+ *!         @value "pixels/cm"
+ *!       @endstring
+ *!     @member float "xdpy"
+ *!     @member float "ydpy"
+ *!       The resolution in pixels per inch. Not present if the
+ *!       resolution is unitless.
+ *!     @member float "xposition"
+ *!     @member float "yposition"
+ *!       The position of the image on the page, in inches or
+ *!       centimeters depending on @expr{"unit"@}.
+ *!     @member string "name"
+ *!       The name of the document.
+ *!     @member string "comment"
+ *!       A description of the image.
+ *!     @member string "artist"
+ *!     @member string "datetime"
+ *!       When the file was created, as
+ *!       @expr{"YYYY:MM:DD hh:mm:ss"@}.
+ *!     @member string "hostcomputer"
+ *!     @member string "software"
+ *!       The computer and the program that created the file.
+ *!     @member string "make"
+ *!     @member string "model"
+ *!       The manufacturer and model of the scanner or camera.
+ *!     @member string "page_name"
+ *!     @member array(int) "page_number"
+ *!       The page number, counted from zero, and the total number of
+ *!       pages, which is zero if it isn't known.
+ *!     @member string "threshholding"
+ *!       How a black and white image was made from shades of gray.
+ *!       @string
+ *!         @value "bilevel art scan"
+ *!         @value "halftone or dithered scan"
+ *!         @value "error diffused"
+ *!         @value "unknown"
+ *!       @endstring
+ *!     @member array(int) "halftone_hints"
+ *!       The lightest and the darkest gray level that should keep its
+ *!       details when the image is printed as a halftone.
+ *!     @member array(float) "whitepoint"
+ *!       The CIE x and y values of the white point.
+ *!     @member array(float) "primary_chromaticities"
+ *!       The CIE x and y values of red, green and blue, in that order.
+ *!     @member array(array(float)) "reference_black_white"
+ *!       The values for black and white, for every channel.
+ *!   @endmapping
  *!
  *! @throws
- *!   Throws upon error in data.
+ *!   Throws an error if the image can't be decoded.
+ *!
+ *! @seealso
+ *!   @[decode()], @[decode_header()], @[encode()]
  */
 
 static void image_tiff__decode( INT32 args )
@@ -861,9 +941,9 @@ static void image_tiff__decode( INT32 args )
   struct imagealpha res;
   struct svalue *osp=sp;
   if(!args)
-    Pike_error("Too few arguments to Image.TIFF.decode()\n");
+    Pike_error("Too few arguments to Image.TIFF._decode()\n");
   if(TYPEOF(sp[-args]) != T_STRING)
-    Pike_error("Invalid argument 1 to Image.TIFF.decode()\n");
+    Pike_error("Invalid argument 1 to Image.TIFF._decode()\n");
 
   memset(&res, 0, sizeof(res));
   buffer.str = sp[-args].u.string->str;
@@ -915,8 +995,13 @@ static int parameter_float(struct svalue *map,struct pike_string *what,
 {
    struct svalue *v;
    v=low_mapping_string_lookup(map->u.mapping,what);
-   if (!v || TYPEOF(*v) != T_FLOAT) return 0;
-   *p=v->u.float_number;
+   if (!v) return 0;
+   if (TYPEOF(*v) == T_INT)
+     *p=(float)v->u.integer;
+   else if (TYPEOF(*v) == T_FLOAT)
+     *p=v->u.float_number;
+   else
+     return 0;
    return 1;
 }
 
@@ -931,26 +1016,53 @@ static int parameter_object(struct svalue *map,struct pike_string *what,
 }
 
 
-/*! @decl string encode(object image)
- *! @decl string encode(object image, mapping options)
- *! @decl string _encode(object image)
- *! @decl string _encode(object image, mapping options)
- *! Encode an image object into a TIFF file. [encode] and @[_encode]
- *! are identical.
+/*! @decl string(8bit) encode(Image.Image image, @
+ *!                           mapping(string:mixed)|void options)
+ *! @decl string(8bit) _encode(Image.Image image, @
+ *!                            mapping(string:mixed)|void options)
  *!
- *! The @[options] argument may be a mapping containing zero or more
- *! encoding options. See @[_decode].
+ *! Encodes an image as a TIFF file with 8 bits per channel.
+ *! @[encode()] and @[_encode()] are identical.
+ *!
+ *! @param options
+ *!   Options with a value of the wrong type are ignored.
+ *!   @mapping
+ *!     @member Image.Image "alpha"
+ *!       Alpha channel, which must have the same size as the image. The
+ *!       brightness of its colors is used. The colors of the image are
+ *!       multiplied by alpha in the file, so the color of completely
+ *!       transparent pixels is lost.
+ *!     @member int "compression"
+ *!       Any of @[COMPRESSION_NONE], @[COMPRESSION_LZW],
+ *!       @[COMPRESSION_PACKBITS] and @[COMPRESSION_JPEG]. The default is
+ *!       @[COMPRESSION_LZW], or another lossless compression if
+ *!       @tt{libtiff@} doesn't support LZW.
+ *!     @member int|float "dpy"
+ *!       Resolution in pixels per inch. The default is @expr{150.0@}.
+ *!     @member int|float "xdpy"
+ *!     @member int|float "ydpy"
+ *!       Horizontal and vertical resolution in pixels per inch. They
+ *!       override @expr{"dpy"@}.
+ *!     @member string(8bit) "name"
+ *!       The name of the document.
+ *!     @member string(8bit) "comment"
+ *!       A description of the image.
+ *!   @endmapping
+ *!
+ *! @throws
+ *!   Throws an error if the image is empty, if the alpha channel has
+ *!   another size or if the compression can't be used.
  *!
  *! @example
- *!   Image.TIFF.encode(img, ([
- *!	    "compression":Image.TIFF.COMPRESSION_LZW,
- *!	    "name":"an image name",
- *!	    "comment":"an image comment",
- *!	    "alpha":An alpha channel,
- *!	    "dpy":Dots per inch (as a float),
- *!	    "xdpy":Horizontal dots per inch (as a float),
- *!	    "ydpy":Vertical dots per inch (as a float),
+ *!   string data = Image.TIFF.encode(img, ([
+ *!     "compression": Image.TIFF.COMPRESSION_PACKBITS,
+ *!     "dpy": 300,
+ *!     "name": "Test image",
+ *!     "alpha": alpha,
  *!   ]));
+ *!
+ *! @seealso
+ *!   @[decode()], @[_decode()]
  */
 static void image_tiff_encode( INT32 args )
 {
@@ -1006,33 +1118,41 @@ void my_tiff_error_handler(const char *UNUSED(module), const char *fmt, va_list 
 #endif /* HAVE_WORKING_LIBTIFF */
 
 /*! @decl constant COMPRESSION_NONE
+ *! @decl constant COMPRESSION_LZW
+ *! @decl constant COMPRESSION_PACKBITS
+ *! @decl constant COMPRESSION_JPEG
+ *!
+ *! Compression methods that can be used with @[encode()]. They are also
+ *! the values of @expr{"Compression"@} in the result from
+ *! @[decode_header()].
+ *!
+ *! @[COMPRESSION_PACKBITS] is a simple run length encoding.
+ *! @[COMPRESSION_JPEG] is lossy, the others are lossless.
+ *!
+ *! @note
+ *!   @[COMPRESSION_JPEG] is only defined if @tt{libtiff@} supports it.
  */
 
 /*! @decl constant COMPRESSION_CCITTRLE
+ *! @decl constant COMPRESSION_CCITTRLEW
+ *! @decl constant COMPRESSION_CCITTFAX3
+ *! @decl constant COMPRESSION_CCITTFAX4
+ *! @decl constant COMPRESSION_NEXT
+ *! @decl constant COMPRESSION_THUNDERSCAN
+ *!
+ *! Compression methods that can be decoded, but not be used with
+ *! @[encode()]. They are values of @expr{"Compression"@} in the result
+ *! from @[decode_header()].
+ *!
+ *! The CCITT methods are the ones used by fax machines, and only store
+ *! black and white images. @[COMPRESSION_NEXT] and
+ *! @[COMPRESSION_THUNDERSCAN] store images with 2 and 4 bits per pixel.
+ *!
+ *! @note
+ *!   Every constant is only defined if @tt{libtiff@} supports the method.
  */
 
-/*! @decl constant COMPRESSION_CCITTFAX3
- */
-
-/*! @decl constant COMPRESSION_CCITTFAX4
- */
-
-/*! @decl constant COMPRESSION_CCITTRLEW
- */
-
-/*! @decl constant COMPRESSION_LZW
- */
-
-/*! @decl constant COMPRESSION_JPEG
- */
-
-/*! @decl constant COMPRESSION_NEXT
- */
-
-/*! @decl constant COMPRESSION_PACKBITS
- */
-
-/*! @decl constant COMPRESSION_THUNDERSCAN
+/*! @endmodule
  */
 
 /*! @endmodule
@@ -1079,7 +1199,7 @@ PIKE_MODULE_INIT
 #ifdef COMPRESSION_PACKBITS
    add_integer_constant( "COMPRESSION_PACKBITS", COMPRESSION_PACKBITS,0);
 #endif
-#ifdef THUNDERSCAN_SUPPORT
+#ifdef THUNDER_SUPPORT
   add_integer_constant( "COMPRESSION_THUNDERSCAN",COMPRESSION_THUNDERSCAN,0);
 #endif
 

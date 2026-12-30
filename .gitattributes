@@ -688,7 +688,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/_Image_JPEG/transupp.h mixed_indent
 /src/modules/_Image_TIFF/configure.in mixed_indent
 /src/modules/_Image_TIFF/image_tiff.c mixed_indent
-/src/modules/_Image_TIFF/module.pmod.in mixed_indent
 /src/modules/_Image_TTF/configure.in mixed_indent
 /src/modules/_Image_TTF/image_ttf.c mixed_indent
 /src/modules/_Image_XFace/image_xface.c mixed_indent
