@@ -424,21 +424,26 @@ class Cookie
 
    void from_http(string s,Standards.URI at)
    {
-      array v=array_sscanf(s,"%{%s=%[^;]%*[; ]%}%s");
-
       site=at->host+":"+at->port;
 
-      if (sizeof(v)>=2 && lower_case(v[1])=="secure")
-	 secure=1;
+      // The name and value, then attributes with or without a value,
+      // all separated by ";" (RFC 6265 5.2).
+      array(string) parts = s / ";";
+      string k, d;
+      if (sscanf(parts[0], "%s=%s", k, d) != 2) return;
+      [key, data] = ({ k, d });
 
-      if (sizeof(v)<1) return;
-      v=v[0];
-      if (sizeof(v)<1) return;
-      [key,data]=v[0];
-
-      foreach (v[1..];;[string what,string value])
-	 switch (lower_case(what))
+      foreach (parts[1..], string attr)
+      {
+         string what = attr, value = "";
+         sscanf(attr, "%s=%s", what, value);
+         value = String.trim(value);
+         switch (lower_case(String.trim(what)))
 	 {
+            case "secure":
+               secure = 1;
+               break;
+
 	    case "expires": {
                object tmp =
 		  (Calendar.ISO.parse("%e, %D %M %Y %h:%m:%s %z",value)||
@@ -456,6 +461,7 @@ class Cookie
 	       domain=value;
 	       break;
 	 }
+      }
    }
 
    string encode()
