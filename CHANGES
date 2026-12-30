@@ -629,6 +629,13 @@ o Protocols.IMAP.types.imap_set()->expand() gives each number once.
   The numbers are now in increasing order, without the duplicates that
   overlapping ranges gave.
 
+o Protocols.Line limits the length of lines.
+
+  Protocols.Line.simple and its subclasses, among them the
+  Protocols.IMAP server, now call line_too_long() for a line longer
+  than max_line_length, 1 MiB by default, and by default close the
+  connection. The IMAP server says BYE first.
+
 o Protocols.LDAP verifies ldaps:// and StartTLS servers.
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now

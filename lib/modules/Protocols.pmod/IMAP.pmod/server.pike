@@ -38,6 +38,15 @@ void do_timeout()
   }
 }
 
+protected void line_too_long()
+{
+  if (con)
+  {
+    send_line("* BYE Line too long");
+    disconnect();
+  }
+}
+
 mapping(string:function) commands;
 
 function(object:void) request_callback;
