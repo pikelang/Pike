@@ -1986,6 +1986,23 @@ test_any_equal([[
   return ({ (int)e->get_private_key(), !!catch(e->raw_sign("x"*32)),
             e->jwk(1), !!e->jwk(), !!k->jwk(1)->d });
 ]], ({ 0, 1, 0, 1, 1 }))
+dnl A random function that destructs the key object stops the call.
+test_any_equal([[
+  array res = ({});
+  foreach(({ "raw_sign", "generate_key" }), string f) {
+    object k = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+    k->set_random(lambda(int n) {
+                    destruct(k);
+                    return random_string(n);
+                  });
+    mixed err = catch {
+      if (f == "raw_sign") k->raw_sign("x"*32);
+      else k->generate_key();
+    };
+    res += ({ err && has_value(err[0], "destructed") });
+  }
+  return res;
+]], ({ 1, 1 }))
 ]])
 
 cond_resolv( Nettle.AES, [[
