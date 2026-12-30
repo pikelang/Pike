@@ -2128,6 +2128,10 @@ o Sql
     instead of putting them into the ODBC connection string as they
     are, where they could add other attributes.
 
+  - A negative number formatted into a query right after a minus
+    sign, as in "100-%d", now gets a space before it, so that the two
+    signs no longer start a comment.
+
 o SSL
 
   Improved session reuse and handling of session tickets, key exchange

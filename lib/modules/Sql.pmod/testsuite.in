@@ -18,6 +18,18 @@ test_any([[
                     0, "blah", 0)[0]->formatted_query;
 ]], "INSERT INTO foo (foo, bar) VALUES (NULL, 'quote(\"blah\")') WHERE bar = 0")
 
+test_any([[
+  Sql.Sql sql = Sql.Sql("null://");
+  return sql->query("DELETE FROM foo WHERE t < 100-%d AND bar = %d",
+                    -1, 1)[0]->bindings_query;
+]], "DELETE FROM foo WHERE t < 100- -1 AND bar = 1")
+
+test_any([[
+  Sql.Sql sql = Sql.Sql("null://");
+  return sql->query("SELECT %d-%d, 1-%4.1f, 1-%f, '%d', 1-%d",
+                    -1, -2, -0.5, -0.0, -3, 5)[0]->bindings_query;
+]], [["SELECT -1- -2, 1- -0.5, 1- -0.000, '-3', 1-5"]])
+
 test_do([[
   catch {
     add_constant( "db", Sql.Sql("mysql://localhost") );
@@ -140,6 +152,11 @@ test_any([[
 test_any([[
   return tds_binding_test->normalize("VALUES (%s)", ({ "O'Reilly" }));
 ]], "VALUES ('O''Reilly')")
+
+test_any([[
+  return tds_binding_test->normalize("WHERE a = 1-%d AND b = %s",
+                                     ({ -1, "x\nOR 1 = 1 --" }));
+]], "WHERE a = 1- -1 AND b = 'x\nOR 1 = 1 --'")
 
 test_any([[
   object query = tds_binding_test->compile_query("VALUES (:name)");
