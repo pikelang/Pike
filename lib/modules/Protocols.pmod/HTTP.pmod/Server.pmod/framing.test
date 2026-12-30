@@ -10,6 +10,15 @@ constant PAUSE = 0.2;
 
 int good, bad, running;
 
+// The request program for the cases created next.
+program request_program = Protocols.HTTP.Server.Request;
+
+class LimitedRequest
+{
+  inherit Protocols.HTTP.Server.Request;
+  protected void create() { max_request_size = 1000; }
+}
+
 string GET(string path)
 {
   return "GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n";
@@ -41,7 +50,7 @@ class Case
 
     Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
     client->set_nonblocking(got_data, 0, done);
-    Protocols.HTTP.Server.Request()->attach_fd(server, 0, got_request);
+    request_program()->attach_fd(server, 0, got_request);
     call_out(done, TIMEOUT);
     send();
   }
@@ -152,6 +161,22 @@ int main()
          ({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: " + cl +
             "\r\n\r\nabc" }),
          ({ "400:" }), ({}));
+
+  // A body over max_request_size is refused, and not read as requests.
+  request_program = LimitedRequest;
+  Case("Body at max_request_size",
+       ({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n",
+          "x" * 1000 }),
+       ({ "200:/a:" + "x" * 1000 }), ({ "POST /a:" + "x" * 1000 }));
+  Case("Body over max_request_size",
+       ({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 1200\r\n\r\n",
+          (GET("/next") * 40)[..1199] }),
+       ({ "413:" }), ({}));
+  Case("Body over max_request_size, sent at once",
+       ({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 1001\r\n\r\n" +
+          "x" * 1001 }),
+       ({ "413:" }), ({}));
+  request_program = Protocols.HTTP.Server.Request;
 
   return -1;
 }
