@@ -276,6 +276,10 @@ o Protocols.SMTP
   error for an address with two words separated only by a comment or
   space, such as user@example.com(x)example.net. It joined them.
 
+  The clients' send_message() and verify() throw an error for an
+  address with a CR, LF or other control character, or with "<" or ">"
+  in MAIL FROM or RCPT TO, instead of sending it.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------

@@ -75,6 +75,17 @@ class ClientHelper
     return replace(tokens[*][1], '@', "@")*"";
   }
 
+  // SMTP has no way to send CR, LF or other control characters in a
+  // command, or "<" and ">" in a path: throw for such an address
+  // rather than send a broken or extra command.
+  protected string check_addr(string addr, int(0..1)|void anychars)
+  {
+    if (array_sscanf(addr, anychars ? "%*[^\0-\x1f\x7f]%n" :
+                     "%*[^\0-\x1f\x7f<>]%n")[0] != sizeof(addr))
+      error("SMTP: Invalid character in address %O.\n", addr);
+    return addr;
+  }
+
   //! Return an RFC2822 date-time string suitable for the @tt{Date:@} header.
   string rfc2822date_time(int ts)
   {
@@ -192,12 +203,17 @@ class Client
   //!
   //! @throws
   //!   If the mail server returns any other return code than
-  //!   200-399 an exception will be thrown.
+  //!   200-399 an exception will be thrown. An address with a CR, LF
+  //!   or other control character, or with "<" or ">", also throws,
+  //!   before anything is sent.
   void send_message(string from, array(string) to, string body)
   {
-    cmd("MAIL FROM: <" + punycode_address(from) + ">");
+    // Checked before punycode_address() too, which stops at a NUL.
+    from = check_addr(punycode_address(check_addr(from, 1)));
+    to = map(map(map(to, check_addr, 1), punycode_address), check_addr);
+    cmd("MAIL FROM: <" + from + ">");
     foreach(to, string t) {
-      cmd("RCPT TO: <" + punycode_address(t) + ">");
+      cmd("RCPT TO: <" + t + ">");
     }
     cmd("DATA");
 
@@ -291,10 +307,11 @@ class Client
   //!
   //! @throws
   //!   If the mail server returns any other return code than
-  //!   200-399 an exception will be thrown.
+  //!   200-399 an exception will be thrown. An address with a CR, LF
+  //!   or other control character also throws.
   array(int|string) verify(string addr)
   {
-    return ({command("VRFY "+addr),rest});
+    return ({command("VRFY " + check_addr(addr, 1)), rest});
   }
 }
 
@@ -649,11 +666,16 @@ class AsyncClient
   //! where direct will be @expr{1@} if this particular message caused the
   //! error and @expr{0@} otherwise.
   //!
+  //! An address with a CR, LF or other control character, or with "<"
+  //! or ">", throws an error at once.
+  //!
   //! @seealso
   //!   @[simple_mail]
   void send_message(string from, array(string) to, string body,
 		    function|void cb, mixed ... args)
   {
+    check_addr(from);
+    map(to, check_addr);
     add_sequence(cmd, cb, args, "MAIL FROM: <" + from + ">", 0, send_message2,
 		 to, 0, body, cb, @args);
   }
@@ -785,6 +807,9 @@ class AsyncClient
   //!   verification queries in order to prevent spammers
   //!   and others to gain information about the mail
   //!   addresses present on the mail server.
+  //!
+  //! An address with a CR, LF or other control character throws an
+  //! error at once.
   void verify(string addr, function cb, mixed ... args)
   {
 #if 0
@@ -795,7 +820,8 @@ class AsyncClient
     };
 #endif
 
-    add_sequence(cmd, cb, args, "VRFY "+addr, 0, verify_cb, cb, @args);
+    add_sequence(cmd, cb, args, "VRFY " + check_addr(addr, 1), 0, verify_cb,
+                 cb, @args);
   }
 
   void verify_cb(int|array result, function cb, mixed ... args) {
