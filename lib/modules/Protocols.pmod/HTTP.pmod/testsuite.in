@@ -533,6 +533,32 @@ test_any_equal([[
 ]], ({ 1, 1, "ok", "GET http://x.test/a HTTP/1.0", 1 }))
 ]])
 
+dnl Session doesn't send the user name, password or fragment in the
+dnl Referer, nor send one from https to http.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      s->read_request(f);
+      f->write("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    });
+  Protocols.HTTP.Session sess = Protocols.HTTP.Session();
+  array res = ({});
+  foreach (({ "http://alice:s3cret@intranet.example/p?t=1#frag",
+              "https://alice:s3cret@intranet.example/p?t=1#frag",
+              Standards.URI("http://intranet.example/q") }),
+           string|object referer) {
+    object u = sess->SessionURL(srv->url("/x"), srv->url("/"), referer);
+    sess->get_url(u);
+    string ref;
+    foreach (srv->requests[-1] / "\r\n", string line)
+      sscanf(lower_case(line), "referer: %s", ref);
+    res += ({ ref });
+  }
+  srv->stop();
+  return res;
+]], ({ "http://intranet.example/p?t=1", 0, "http://intranet.example/q" }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER

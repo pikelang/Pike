@@ -89,8 +89,15 @@ class Request
 	       url->scheme);
 #endif /* constant(SSL.File) */
       mapping request_headers = copy_value(default_headers);
-      if (url->referer)
-	 request_headers->referer=(string)url->referer;
+      if (url->referer) {
+        // Without the user name, password and fragment, and none from
+        // https to http (RFC 9110 section 10.1.3).
+        Standards.URI referer = Standards.URI(url->referer);
+        if (referer->scheme != "https" || url->scheme == "https") {
+          referer->user = referer->password = referer->fragment = 0;
+          request_headers->referer = (string)referer;
+        }
+      }
 
       if(url->user || url->password)
 	 request_headers->authorization = "Basic "
