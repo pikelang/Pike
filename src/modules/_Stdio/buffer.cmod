@@ -581,7 +581,23 @@ PIKECLASS Buffer
 
   static void io_append( Buffer *io, const void *p, size_t bytes )
   {
-    memcpy( io_add_space( io, bytes, 0 ), p, bytes );
+    const unsigned char *src = p;
+    if( bytes && io->buffer &&
+        (src < io->buffer + MAXIMUM(io->len, io->allocated)) &&
+        (src + bytes > io->buffer) )
+    {
+      /* The data is in this buffer (eg add() of the buffer itself),
+       * and io_add_space() may move or free it, so copy it first.
+       */
+      void *copy = xalloc( bytes );
+      ONERROR err;
+      memcpy( copy, p, bytes );
+      SET_ONERROR( err, free, copy );
+      memcpy( io_add_space( io, bytes, 0 ), copy, bytes );
+      CALL_AND_UNSET_ONERROR( err );
+    }
+    else
+      memcpy( io_add_space( io, bytes, 0 ), p, bytes );
     io->len += bytes;
     io_trigger_output( io );
   }
