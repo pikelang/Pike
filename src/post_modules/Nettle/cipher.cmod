@@ -965,7 +965,7 @@ PIKECLASS BufferedCipher
        */
       PIKEFUN string(0..255)|zero unpad(string(0..255) str, void|int method) {
 	ptrdiff_t len, bytes;
-        int m = 0, i, invalid = 0, padding=0, too_long = 0;
+        int m = 0, i, invalid = 0, padding=0, too_long = 0, no_length = 0;
 
 	len = str->len + THIS->backlog_len;
 	if( len % THIS->block_size)
@@ -1006,6 +1006,12 @@ PIKECLASS BufferedCipher
           too_long = bytes > len;
           bytes &= (ptrdiff_t)too_long - 1;
         }
+
+        /* In these modes the length byte counts itself, so a length of
+         * 0 is invalid padding too.
+         */
+        if ((m == PAD_PKCS7) || (m == PAD_ANSI_X923) || (m == PAD_ISO_10126))
+          no_length = !bytes;
 
 	switch( m )
 	{
@@ -1055,7 +1061,7 @@ PIKECLASS BufferedCipher
 	pop_stack();
 	push_string(make_shared_binary_string(str->str, len));
 	free_string(str);
-        if( invalid | too_long )
+        if( invalid | too_long | no_length )
 	{
 	  pop_stack();
 	  push_int(0);
