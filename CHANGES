@@ -2116,6 +2116,10 @@ o Runtime
     position in the buffer, not from the start position, and works on a
     buffer that is empty or has been cleared.
 
+  - string_filter_non_unicode() now always replaces the characters
+    outside the Unicode range. It could return its argument unchanged,
+    or repeated, instead.
+
   - Fixed AMD64 machine-code array indexing with local operands, including
     crashes on invalid operand types, out-of-bounds reads with large
     negative indices, and leaked array references.
