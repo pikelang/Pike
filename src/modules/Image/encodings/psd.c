@@ -553,15 +553,17 @@ void push_layer( struct layer  *l)
   ref_push_string( s_extra_data );    push_buffer( &l->extra_data );
   ref_push_string( s_name );          push_buffer( &l->name );
   ref_push_string( s_channels );
+  BEGIN_AGGREGATE_ARRAY(10);
   for( i = 0; i<l->num_channels; i++ )
   {
+    DO_AGGREGATE_ARRAY(120);
     ref_push_string( s_id );
     push_int( l->channel_info[i].id );
     ref_push_string( s_data );
     push_buffer( &l->channel_info[i].data );
     f_aggregate_mapping( 4 );
   }
-  f_aggregate( l->num_channels );
+  END_AGGREGATE_ARRAY;
   f_aggregate_mapping(DO_NOT_WARN((INT32)(sp - osp)));
 }
 
@@ -569,7 +571,7 @@ void push_layer( struct layer  *l)
 static void decode_resources( struct buffer *b );
 void push_psd_image( struct psd_image *i )
 {
-  struct svalue *osp = sp, *tsp;
+  struct svalue *osp = sp;
   struct layer *l;
   ref_push_string( s_channels ); push_int( i->num_channels );
   ref_push_string( s_height ); push_int( i->rows );
@@ -582,19 +584,23 @@ void push_psd_image( struct psd_image *i )
   ref_push_string( s_image_data ); push_buffer( &i->image_data );
   ref_push_string( s_layers );
   l = i->first_layer;
-  tsp = sp;
+  BEGIN_AGGREGATE_ARRAY(10);
   while( l )
   {
+    DO_AGGREGATE_ARRAY(120);
     push_layer( l );
     l = l->next;
   }
-  f_aggregate(DO_NOT_WARN((INT32)(sp - tsp)));
+  END_AGGREGATE_ARRAY;
   f_aggregate_mapping(DO_NOT_WARN((INT32)(sp - osp)));
 }
 
 static void decode_resources( struct buffer *b )
 {
-  struct svalue *osp = Pike_sp;
+  struct mapping *m = allocate_mapping( 8 );
+  struct svalue *osp;
+  push_mapping( m );
+  osp = Pike_sp;
 
   while( b->len > 11 )
   {
@@ -648,6 +654,7 @@ static void decode_resources( struct buffer *b )
 	    f_aggregate( 0 );
 	    break;
 	  }
+          BEGIN_AGGREGATE_ARRAY(10);
 	  for (i=0; i<num_guides; i++)
 	  {
 	    ptrdiff_t p = psd_read_int( &data );
@@ -659,8 +666,9 @@ static void decode_resources( struct buffer *b )
 	    push_text( "pos" );      push_int64( p );
 	    push_text( "vertical" ); push_int( !h );
 	    f_aggregate_mapping( 4 );
+            DO_AGGREGATE_ARRAY(120);
 	  }
-	  f_aggregate( num_guides );
+          END_AGGREGATE_ARRAY;
 	}
 	break;
       case 0x040b: /* URL */
@@ -745,8 +753,12 @@ static void decode_resources( struct buffer *b )
 	push_buffer( &data );
 	break;
     }
+    if( Pike_sp - osp == 2 )
+    {
+      mapping_insert( m, Pike_sp-2, Pike_sp-1 );
+      pop_n_elems( 2 );
+    }
   }
-  f_aggregate_mapping( DO_NOT_WARN((int)(sp-osp)) );
 }
 
 static void image_f_psd___decode( INT32 args )
