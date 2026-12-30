@@ -89,6 +89,11 @@ o Bz2.File
   NUL, instead of using the part before it, and throw an error for a
   wide string.
 
+o predef::exece()
+
+  Arguments and environment strings with a NUL or wide characters, and
+  environment variable names with "=", are now errors.
+
 o Stdio.Port and Stdio.File
 
   bind_unix() and connect_unix() now fail with ENOENT for a path with
