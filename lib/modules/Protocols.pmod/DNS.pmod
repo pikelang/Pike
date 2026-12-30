@@ -1767,28 +1767,38 @@ class client
     for (i=0; i < RETRIES; i++) {
       udp->send(nameservers[i % sizeof(nameservers)], 53, s);
 
-      // upd->wait() can throw an error sometimes.
-      //
-      // One common case is on WIN32 where select complains
-      // about it not being a socket.
-      catch {
-	udp->wait(RETRY_DELAY);
-      };
-      // Make sure that udp->read() doesn't block.
-      udp->set_nonblocking();
-      // udp->read() can throw an error on connection refused.
-      catch {
-	m = udp->read();
-        mapping res;
-	if (m && (m->port == 53) &&
-            has_value(nameservers, m->ip) &&
-            (res = decode_response(s, m->data))) {
-	  // Success.
-          return res;
-	}
-      };
-      // Restore blocking state for udp->send() on retry.
-      udp->set_blocking();
+      // Read packets until the response comes or RETRY_DELAY has
+      // passed.
+      int deadline = gethrtime() + RETRY_DELAY * 1000000;
+      int left;
+      while ((left = deadline - gethrtime()) > 0) {
+        // upd->wait() can throw an error sometimes.
+        //
+        // One common case is on WIN32 where select complains
+        // about it not being a socket. Then one packet is read, if
+        // there is one, before the next retry.
+        int ready = 1;
+        int failed = !!catch {
+          ready = udp->wait(left / 1000000.0);
+        };
+        if (!ready) break;
+        // Make sure that udp->read() doesn't block.
+        udp->set_nonblocking();
+        // udp->read() can throw an error on connection refused.
+        catch {
+          m = udp->read();
+          mapping res;
+          if (m && (m->port == 53) &&
+              has_value(nameservers, m->ip) &&
+              (res = decode_response(s, m->data))) {
+            // Success.
+            return res;
+          }
+        };
+        // Restore blocking state for udp->send() on retry.
+        udp->set_blocking();
+        if (failed) break;
+      }
     }
     // Failure.
     return 0;

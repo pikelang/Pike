@@ -256,6 +256,21 @@ test_any_equal([[
   return res;
 ]], ({ ({ "192.0.2.1" }) }))
 
+dnl The sync client reads on after packets that aren't the response,
+dnl instead of sending the query again.
+test_any_equal([[
+  object f = FAKEDNS();
+  string a1 = f->rr("www.example.com", 1, "\300\0\2\1");
+  f->handler = lambda(string q) {
+    string r = f->response(q, ({ a1 }));
+    string stray = sprintf("%2c", q[0] * 256 + q[1] + 1) + r[2..];
+    return ({ stray, stray, stray, r });
+  };
+  object c = f->dns->client("127.0.0.1");
+  mapping m = c->do_sync_query(c->mkquery("www.example.com", 1, 1));
+  return ({ sizeof(f->sent), m && m->an[0]->a });
+]], ({ 1, "192.0.2.1" }))
+
 dnl The TCP client checks the response's ID.
 test_any_equal([[
   object f = FAKEDNS();
