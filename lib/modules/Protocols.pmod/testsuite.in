@@ -969,4 +969,74 @@ test_equal(Protocols.IMAP.types.imap_set()->init("3:*,1:*,4,9,2:5")->expand(6),
 test_eq(sizeof(Protocols.IMAP.types.imap_set()->init("1:*," * 100 + "1")
                ->expand(10000)), 10000)
 
+dnl An IMAP server connection over TCP on 127.0.0.1, preauthenticated,
+dnl with a backend that answers STATUS with MESSAGES 1. send() writes
+dnl to the server and returns what it answers, run in this thread.
+test_do([[
+  add_constant("IMAPT", class {
+    Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+    Stdio.File cli = Stdio.File();
+    object conn;
+
+    protected void create() {
+      cli->connect("127.0.0.1", (int)(port->query_address() / " ")[1]);
+      cli->set_nonblocking();
+      object backend = class {
+          void connected(mapping session, object f) {}
+          void log(mixed ... args) {}
+          array(string) status(mapping session, string mbox, array list) {
+            return ({ "MESSAGES", "1" });
+          }
+        }();
+      object server = Protocols.IMAP.imap_server(
+        class { int bind(mixed ... args) { return 1; } }(), 0, 60, backend);
+      conn = server->connection(port->accept(), 60, backend,
+                                ([ "session": ([]), "message": "hi" ]));
+      send("");
+    }
+
+    // Also returns "closed" at the end if the server closed the connection.
+    string send(string s) {
+      while (sizeof(s)) {
+        int n = cli->write(s);
+        if (n < 0) break;
+        s = s[n..];
+        Pike.DefaultBackend(0.001);
+      }
+      string got = "";
+      for (int i = 0; i < 20; i++) {
+        Pike.DefaultBackend(0.01);
+        string r = cli->read(1 << 20, 1);
+        if (r && !sizeof(r)) return got + "closed";
+        if (r) got += r;
+      }
+      return got;
+    }
+
+    void close() {
+      cli->close();
+      port->close();
+    }
+  });
+]])
+
+dnl A mailbox name from the client is sent back as an atom only if it
+dnl is one, so CR and LF in it can't start a new response line.
+test_equal([[
+  lambda() {
+    object t = IMAPT();
+    array res = ({ t->send("a1 STATUS INBOX (MESSAGES)\r\n"),
+                   t->send("a2 STATUS \"my box\" (MESSAGES)\r\n"),
+                   t->send("a3 STATUS {11}\r\n"),
+                   t->send("x\r\na4 OK hi (MESSAGES)\r\n") });
+    t->close();
+    return res;
+  }()
+]], ({ "* STATUS INBOX (MESSAGES 1)\r\na1 OK STATUS done\r\n",
+       "* STATUS \"my box\" (MESSAGES 1)\r\na2 OK STATUS done\r\n",
+       "+ Ready\r\n",
+       "* STATUS {11}\r\nx\r\na4 OK hi (MESSAGES 1)\r\na3 OK STATUS done\r\n" }))
+
+test_do(add_constant("IMAPT"))
+
 END_MARKER
