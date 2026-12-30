@@ -327,7 +327,7 @@ class status
     array(string) res = server->status(session, mailbox, list);
 
     if (res) {
-      send("*", "STATUS", mailbox, imap_list(res));
+      send("*", "STATUS", imap_astring(mailbox), imap_list(res));
 
       // Stupid Outlook 5 looks at the second part...
       send(tag, "OK", "STATUS done");

@@ -8,9 +8,24 @@ string imap_format(mixed x)
 {
   if (!x)
     return "NIL";
-  else if (stringp(x))
+  else if (stringp(x)) {
+    // CR or LF would end the response line early: send such a string
+    // as a literal.
+    if (has_value(x, "\r") || has_value(x, "\n"))
+      return imap_string(x)->format();
     return x;
+  }
   else return x->format();
+}
+
+//! Returns @[s] as it is if it is an atom, and otherwise as an
+//! @[imap_string], to be sent as a quoted string or a literal.
+string|object imap_astring(string s)
+{
+  if (sizeof(s) &&
+      !sizeof(array_sscanf(s, "%*[^](){ %*\"\\\0-\037\177-\377]%s")[0]))
+    return s;
+  return imap_string(s);
 }
 
 string imap_format_array(array a)
