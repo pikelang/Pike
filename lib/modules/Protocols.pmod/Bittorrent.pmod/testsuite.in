@@ -23,4 +23,38 @@ test_eq( id("\0"*20), "Experimental 3.1" )
 
 test_do( add_constant("id") )
 
+dnl Target names from the metainfo stay in the base directory.
+test_do([[
+  add_constant("targets", lambda(mapping info, string|void base) {
+    object t = Protocols.Bittorrent.Torrent();
+    info = ([ "piece length": 16384, "pieces": "\0" * 20 ]) + info;
+    t->decode_metainfo(Protocols.Bittorrent.Bencoding.encode(
+      ([ "announce": "http://127.0.0.1:1/", "info": info ])));
+    // Allocation -1 only opens existing files, so nothing is created
+    // and the open fails.
+    mixed err = catch { t->fix_targets(-1, base); };
+    if (err && !has_prefix(describe_error(err), "failed to open target"))
+      throw(err);
+    return t->targets->filename;
+  });
+]])
+test_equal( targets(([ "name": "n", "length": 5 ])), ({ "n" }) )
+test_equal( targets(([ "name": "n", "files": ({
+              ([ "length": 5, "path": ({ "a", "b" }) ]) }) ])),
+            ({ "n/a/b" }) )
+test_equal( targets(([ "name": "../n", "length": 5 ]), "/tmp/base"),
+            ({ "/tmp/base" }) )
+test_eval_error( targets(([ "name": "../n", "length": 5 ])) )
+test_eval_error( targets(([ "name": "..", "length": 5 ])) )
+test_eval_error( targets(([ "name": "/tmp/n", "length": 5 ])) )
+test_eval_error( targets(([ "name": "n", "files": ({
+                   ([ "length": 5, "path": ({ "..", "..", "x" }) ]) }) ])) )
+test_eval_error( targets(([ "name": "n", "files": ({
+                   ([ "length": 5, "path": ({ "/tmp/x" }) ]) }) ])) )
+test_eval_error( targets(([ "name": "n", "files": ({
+                   ([ "length": 5, "path": ({ "a\\..\\..\\x" }) ]) }) ])) )
+test_eval_error( targets(([ "name": "n", "files": ({
+                   ([ "length": 5, "path": ({ }) ]) }) ])) )
+test_do( add_constant("targets") )
+
 END_MARKER

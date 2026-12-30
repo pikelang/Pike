@@ -183,6 +183,21 @@ void decode_metainfo(string s)
    throw(err);
 }
 
+// Throws unless name is a plain file name, which can't lead out of
+// the directory it is put in.
+protected string check_file_name(mixed name)
+{
+   if (!stringp(name) || (<"", ".", "..">)[name] ||
+       has_value(name, "/") || has_value(name, "\\") ||
+       has_value(name, "\0")
+#ifdef __NT__
+       || has_value(name, ":")
+#endif
+       )
+      error("Bad file name in the metainfo: %O\n", name);
+   return name;
+}
+
 //! Each bittorrent has one or more target files.
 //! This represents one of those.
 class Target(string base,int length,int offset,void|array path)
@@ -334,6 +349,12 @@ class Target(string base,int length,int offset,void|array path)
 //!     @value 2
 //!       All target files were created.
 //!   @endint
+//!
+//! @throws
+//!   The name and the file paths in the metainfo must be plain file
+//!   names: an empty one, @expr{"."@}, @expr{".."@}, or one with a
+//!   slash, backslash or NUL is an error, so that the targets stay
+//!   in the base directory.
 int fix_targets(void|int(-1..2) allocate, void|string base_filename,
 		void|function(int,int:void) progress_callback)
 {
@@ -342,7 +363,7 @@ int fix_targets(void|int(-1..2) allocate, void|string base_filename,
       if (!info->name)
 	 error("error in info (name=%O)\n",info->name);
       else
-	 base_filename=info->name;
+         base_filename=check_file_name(info->name);
 
    if (info->files)
    {
@@ -351,7 +372,11 @@ int fix_targets(void|int(-1..2) allocate, void|string base_filename,
       foreach (info->files;;mapping m)
       {
 // 	 werror("%O\n",m);
-	 targets+=({Target(base_filename,m->length,
+         if (!arrayp(m->path) || !sizeof(m->path))
+            error("error in info (path=%O)\n", m->path);
+         foreach (m->path;; mixed name)
+            check_file_name(name);
+         targets+=({Target(base_filename,m->length,
 			   offset,m->path)});
 	 offset+=m->length;
       }

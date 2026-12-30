@@ -108,6 +108,12 @@ o Parser.XML.DOM
   entities are only read by a subclass that provides them. It used
   to open the system id as a file name relative to the document.
 
+o Protocols.Bittorrent
+
+  Torrent()->fix_targets() now throws an error for a name or file path
+  in the metainfo that would lead out of the base directory, such as
+  ".." or an absolute path.
+
 o Protocols.HTTP
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the
