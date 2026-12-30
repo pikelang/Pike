@@ -1969,6 +1969,11 @@ o Postgres
   collector, allowing connection/result cycles to be collected. Results
   also handle explicitly destructed connections without using their mutexes.
 
+  Postgres.postgres() and select_db() now refuse database names with
+  "=" in them, and ones that start with "postgresql://" or
+  "postgres://", which libpq would take as connection strings that
+  can set the host and other connection parameters.
+
 o Process.Process
 
   Fixed forkd startup and request handoff races between concurrent callers.
