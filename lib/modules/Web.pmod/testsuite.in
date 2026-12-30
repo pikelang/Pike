@@ -1130,6 +1130,36 @@ test_any_equal([[
   return res;
 ]], ({ 0, 0, 1 }))
 
+dnl Event handlers run in a bounded number of threads per client.
+cond_resolv(Thread.Thread, [[
+test_any_equal([[
+  object t = EIOT();
+  int now, most, calls;
+  Thread.Mutex m = Thread.Mutex();
+  t->universe->register("", "slow", lambda(mixed ... args) {
+    mixed key = m->lock();
+    calls++;
+    most = max(most, ++now);
+    key = 0;
+    sleep(0.1);
+    key = m->lock();
+    now--;
+  });
+  string sid = t->handshake("/socket.io/");
+  string q = "EIO=3&transport=polling&sid=" + Protocols.HTTP.uri_encode(sid);
+  object c = t->last;
+  t->post("/socket.io/", q, "2:40");
+  t->post("/socket.io/", q, "10:42[\"slow\"]" * 40);
+  t->run(lambda() { return calls >= 40 && !now; }, 10);
+  array res = ({ calls, most, t->universe->clients[c] });
+  t->post("/socket.io/", q, "10:42[\"slow\"]" * 1100);
+  t->run(lambda() { return !now; }, 10);
+  res += ({ calls < 100, t->universe->clients[c] });
+  t->close();
+  return res;
+]], ({ 40, 8, 1, 1, 0 }))
+]])
+
 test_do(add_constant("EIOT"))
 
 END_MARKER

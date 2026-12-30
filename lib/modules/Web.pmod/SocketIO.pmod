@@ -111,6 +111,8 @@ final mapping(string:mixed) options = ([
 // client connects.  So avoid presetting SIO > 4 here.
   "sio_server_maxslots":	4,
   "sio_server_maxattachments":	10,	// Binary attachments per packet
+  "sio_server_maxthreads":	8,	// Event handlers running per client
+  "sio_server_maxqueued":	1000,	// Events waiting per client
   "maxdelay":			20*1000,  // = 20ms (unit in microseconds).
 ]);
 
@@ -580,23 +582,65 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
     }
   }
 
-  private void recvcb() {
-    void readthread(string namespace, int cackid, mixed ... data) {
-      void sendackcb(mixed ... data) {		// saved callback-stackframe
-        PD("Ack %d %O\n", cackid, data);
-        send(ACK, data, cackid);
-      };
-      string err = universe ? universe.read(curnamespace, this,
-       cackid >= 0 && sendackcb, @data) : "\"Unknown universe\"";
-      if (err)
-        send(ERROR, curnamespace + "," + err);
+  private void readthread(string namespace, int cackid, mixed ... data) {
+    void sendackcb(mixed ... data) {		// saved callback-stackframe
+      PD("Ack %d %O\n", cackid, data);
+      send(ACK, data, cackid);
     };
+    string err = universe ? universe.read(namespace, this,
+     cackid >= 0 && sendackcb, @data) : "\"Unknown universe\"";
+    if (err)
+      send(ERROR, namespace + "," + err);
+  }
+
+#if constant(Thread.Thread)
+  // Events run in up to sio_server_maxthreads threads per client;
+  // the rest wait, up to sio_server_maxqueued of them.
+  private Thread.Mutex dispatchlock = Thread.Mutex();
+  private int running;
+  private array(array) waiting = ({});
+
+  private void dispatch(array event) {
+    if (state >= SDISCONNECT)
+      return;
+    void|Thread.MutexKey key = dispatchlock.lock();
+    if (running >= conn.options->sio_server_maxthreads) {
+      if (sizeof(waiting) >= conn.options->sio_server_maxqueued) {
+        waiting = ({});
+        key = 0;
+        closedown();
+        return;
+      }
+      waiting += ({ event });
+      return;
+    }
+    running++;
+    key = 0;
+    Thread.Thread(runevents, event);
+  }
+
+  private void runevents(array|zero event) {
+    while (event) {
+      if (mixed err = catch(readthread(@event)))
+        master()->handle_error(err);
+      void|Thread.MutexKey key = dispatchlock.lock();
+      if (sizeof(waiting)) {
+        event = waiting[0];
+        waiting = waiting[1..];
+      } else {
+        event = 0;
+        running--;
+      }
+      key = 0;
+    }
+  }
+#endif
+
+  private void recvcb() {
     switch (curtype) {
       default: {
 #if constant(Thread.Thread)
-        // Spawn one thread per message/callback.
-        // FIXME Too much overhead?
-        Thread.Thread(readthread, curnamespace, curackid, @curevent);
+        dispatch(({ curnamespace, curackid, @curevent }));
 #else
         readthread(curnamespace, curackid, @curevent);
 #endif

@@ -941,7 +941,8 @@ o Web.Auth & Web.Api
 o Web.EngineIO & Web.SocketIO
 
   Web.SocketIO accepts at most sio_server_maxattachments (10 by
-  default) binary attachments per packet.
+  default) binary attachments per packet. A client's event handlers
+  run in at most sio_server_maxthreads (8) threads at a time.
 
 
 Enhancements to existing modules and functions
