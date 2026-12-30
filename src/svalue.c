@@ -1255,10 +1255,37 @@ static void dsv_add_string_to_buf (struct pike_string *str)
 
 static int no_pike_calls = 0;	/* FIXME: Use TLS for this. */
 
+static void low_describe_svalue(const struct svalue *s, int indent,
+                                struct processing *p);
+
+PMOD_EXPORT void describe_svalue(const struct svalue *s,int indent,struct processing *p)
+{
+  struct svalue copy;
+  ONERROR uwp;
+
+  if (!REFCOUNTED_TYPE(TYPEOF(*s)) || no_pike_calls ||
+      !Pike_interpreter.evaluator_stack ||
+      (Pike_in_gc > GC_PASS_PREPARE && Pike_in_gc < GC_PASS_FREE)) {
+    /* No Pike code will run. */
+    low_describe_svalue(s, indent, p);
+    return;
+  }
+
+  /* _sprintf() and the master may drop the references to s that the
+   * caller holds, eg when s is an element of a container that is
+   * being described, so hold one of our own while describing it.
+   */
+  assign_svalue_no_free(&copy, s);
+  SET_ONERROR(uwp, do_free_svalue, &copy);
+  low_describe_svalue(&copy, indent, p);
+  CALL_AND_UNSET_ONERROR(uwp);
+}
+
 /* FIXME: Ought to be rewritten to use string_builder.
  * FIXME: Ought not to have global state.
  */
-PMOD_EXPORT void describe_svalue(const struct svalue *s,int indent,struct processing *p)
+static void low_describe_svalue(const struct svalue *s, int indent,
+                                struct processing *p)
 {
   char buf[MAXIMUM (50, MAX_FLOAT_SPRINTF_LEN)];
 

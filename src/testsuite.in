@@ -12272,6 +12272,31 @@ dnl missing tests for objects, arrays, multisets and mappings
 
 // - sprintf
 // Tested in sprintf
+test_any([[
+  // _sprintf() dropping the last reference to the container being
+  // described by %O.
+  class C {
+    array outer;
+    array keep = ({});
+    class X {
+      protected string _sprintf(int c) {
+        outer[0] = 0;
+        for (int i = 0; i < 50; i++)
+          keep += ({ allocate(6, "ZZZ"), ([ "l": "ZZZ", "m": "ZZZ" ]) });
+        return "X";
+      }
+    }
+    string run() {
+      outer = ({ ({ X(), "a", "b", "c", "d", "e" }) });
+      string r = sprintf("%O", outer);
+      outer = ({ ([ X(): 1, "l": "v", "m": "w" ]) });
+      return r + sprintf("%O", outer);
+    }
+  };
+  string r = C()->run();
+  return !has_value(r, "ZZZ") && !has_value(r, "gone") &&
+    has_value(r, "\"e\"") && has_value(r, "\"w\"");
+]], 1)
 
 // - sqrt
 // Tested in _math
