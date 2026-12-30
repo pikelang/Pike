@@ -248,7 +248,9 @@ o Operator functions
 
 o Filesystem.Tar
 
-  A GNU long name now ends at its first NUL.
+  A GNU long name now ends at its first NUL, and a GNU long link name
+  ('K' record) is now taken as the link name of the next member instead
+  of its name.
 
 
 Incompatible changes

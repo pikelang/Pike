@@ -186,6 +186,17 @@ test_equal( TARLIST(TARFILE(({
               ({ "later.txt", "L" }) }))),
             ({ "/visible.txt 1", "/later.txt 1" }) )
 
+dnl A GNU long link name is the link name of the next member, not its
+dnl name.
+test_equal( TARLIST(TARFILE(({ ({ "././@LongLink", "L" * 150 + "\0", 'K' }),
+                               ({ "short", 0, '2', "L" * 100 }),
+                               ({ "later.txt", "L" }) }))),
+            ({ "/short -> " + "L" * 150, "/later.txt 1" }) )
+test_equal( TARLIST(TARFILE(({ ({ "././@LongLink", "N" * 150 + "\0", 'L' }),
+                               ({ "././@LongLink", "L" * 150 + "\0", 'K' }),
+                               ({ "N" * 100, 0, '2', "L" * 100 }) }))),
+            ({ "/" + "N" * 150 + " -> " + "L" * 150 }) )
+
 test_do([[
   add_constant("TARFILE");
   add_constant("TARLIST");
