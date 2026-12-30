@@ -10621,7 +10621,10 @@ static void gc_check_program(struct program *p)
 		       " as annotations for an inherit");
     }
 
-#if defined (PIKE_DEBUG) || defined (DO_PIKE_CLEANUP)
+#ifdef PIKE_DEBUG
+    /* NB: Strings only have gc markers with PIKE_DEBUG. Without it,
+     *     debug_gc_check() would overwrite the string headers.
+     */
     if (gc_keep_markers || Pike_in_gc == GC_PASS_LOCATE)
     {
       for(e = p->num_strings - 1; e >= 0; e--)
@@ -10630,7 +10633,9 @@ static void gc_check_program(struct program *p)
 	debug_gc_check (p->identifiers[e].name,
 			" as identifier name in a program");
     }
+#endif
 
+#if defined (PIKE_DEBUG) || defined (DO_PIKE_CLEANUP)
     for(e = p->num_identifiers - 1; e >= 0; e--)
       debug_gc_check (p->identifiers[e].type,
 		      " as identifier type in a program");
