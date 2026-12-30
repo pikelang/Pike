@@ -4083,6 +4083,11 @@ dnl report a negative byte count.
     };
     return !err || !has_value(describe_error(err), "got -1");
   }(tiff_rgb(2, 1, 6, 8)) )
+dnl Too large for an image, which is found before any data is read.
+  test_true( lambda(string d) {
+    mixed err = catch { Image.TIFF.decode(d); };
+    return err && has_prefix(describe_error(err), "Image.TIFF: Image too large");
+  }(tiff_rgb(16384, 43691, 6, 8)) )
 ]])
 dnl Image.PS runs Ghostscript with -dSAFER. The stand-in for gs writes an
 dnl image only when it gets that option.

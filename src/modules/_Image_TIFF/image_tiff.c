@@ -896,12 +896,11 @@ void low_image_tiff_decode( struct buffer *buf,
   }
 
   if (DO_UINT32_MUL_OVERFLOW(w, h, &pixels)
-	|| pixels > 0x7fffffff) {
-    /* There is no need to continue, Image.Image does not support >2G
-     * pixels. */
+      || pixels > 0x7fffffff / sizeof(rgb_group)) {
+    /* There is no need to continue, Image.Image does not support
+     * images of 2G bytes or more. */
     TIFFClose(tif);
-    Pike_error("Image.TIFF: Image too large (%u x %u >2G pixels)\n",
-               w, h);
+    Pike_error("Image.TIFF: Image too large (%u x %u)\n", w, h);
   }
 
 #if SIZEOF_TSIZE_T == 8
