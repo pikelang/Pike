@@ -1189,6 +1189,32 @@ test_parser([[
   p->add_entity ("cC","[c]");
   return p->finish("<aa><AA><bb></Bb><BB></bB>&cc;&CC;" WIDENER)->read();
 ]], "<aa><AA><bb></Bb><BB></bB>&cc;&CC;" WIDENER);
+test_any_equal([[
+  object p = Parser.HTML();
+  p->add_tag ("aA","[a]");
+  p->add_container ("Bb","[b]");
+  p->case_insensitive_tag (1);
+  return ({ p->tags(), p->containers(), p->finish("<AA><bb></BB>")->read() });
+]], ({ (["aa":"[a]"]), (["bb":"[b]"]), "[a][b]" }))
+test_any([[
+  // More tags than fit on the evaluator stack
+  object p = Parser.HTML();
+  for (int i = 0; i < 150000; i++) {
+    p->add_tag ("T" + i, "x");
+    p->add_container ("C" + i, "y");
+  }
+  p->case_insensitive_tag (1);
+  return sizeof(p->tags()) == 150000 && sizeof(p->containers()) == 150000 &&
+    p->tags()->t149999 == "x" && p->containers()->c149999 == "y";
+]], 1)
+test_any([[
+  // More output pieces than fit on the evaluator stack
+  object p = Parser.HTML();
+  p->add_tag ("a", lambda () { return ({ "x" }); });
+  p->feed ("<a>" * 150000);
+  p->finish ();
+  return sizeof(p->_inspect()->outfeed) >= 150000;
+]], 1)
 test_parser([[
   object p = Parser.HTML();
   p->add_tag ("t", lambda (object p, mapping a) {
