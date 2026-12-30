@@ -1,0 +1,90 @@
+START_MARKER
+
+dnl Client tests: the server side is canned replies, and what the
+dnl client sent is read back. SMTP_CLIENT(replies) gives a
+dnl Protocols.SMTP.Client on one end of a socket pair and the other
+dnl end; SMTP_ASYNC(replies, cb) an AsyncClient talking to a port on
+dnl 127.0.0.1, and a function that runs the backend until cb has been
+dnl called and returns what the client sent.
+test_do([[
+  add_constant("SMTP_CLIENT", lambda(string replies) {
+    Stdio.File a = Stdio.File();
+    Stdio.File b = a->pipe(Stdio.PROP_IPC | Stdio.PROP_BIDIRECTIONAL);
+    b->write(replies);
+    b->close("w");	// A command beyond the replies fails, doesn't hang
+    return ({ Protocols.SMTP.Client(a), b });
+  });
+  add_constant("SMTP_SENT", lambda(Stdio.File b) {
+    b->set_nonblocking();
+    return b->read() || "";
+  });
+  add_constant("SMTP_ASYNC", lambda(string replies) {
+    string sent = "";
+    Stdio.Port p = Stdio.Port();
+    p->bind(0, lambda() {
+        Stdio.File c = p->accept();
+        c->write(replies);
+        c->set_nonblocking(lambda(mixed id, string d) { sent += d; }, 0, 0);
+      }, "127.0.0.1");
+    object ac = Protocols.SMTP.AsyncClient("127.0.0.1",
+                                           (int)(p->query_address() / " ")[1]);
+    return ({ ac, lambda(function(:int) done) {
+        for (int i = 0; i < 100 && !done(); i++) Pike.DefaultBackend(0.05);
+        destruct(p);
+        return sent;
+      } });
+  });
+]])
+
+dnl Addresses with CR, LF, NUL, "<" or ">" can't be sent in MAIL FROM
+dnl or RCPT TO (and CR, LF and NUL not in VRFY): they must throw before
+dnl anything is sent, instead of adding commands or ESMTP parameters.
+test_any([[
+  array(string) bad = ({
+    "\"x\r\nRCPT TO:<evil@example.org>\r\nNOOP \"@example.com",
+    "=?us-ascii?q?x=0ARCPT_TO:<evil@example.org>=0A?=@example.com",
+    "a@example.com> AUTH=ceo@example.com RET=FULL",
+    "a@example.com\0b",
+  });
+  int refused;
+  foreach (bad, string addr)
+    foreach (({ ({ addr, ({ "b@example.com" }) }),
+                ({ "a@example.com", ({ addr }) }) }), [string from, array to]) {
+      [object c, Stdio.File b] = SMTP_CLIENT("220 x\r\n250 ok\r\n");
+      if (catch { c->send_message(from, to, "x\r\n"); } &&
+          SMTP_SENT(b) == "EHLO " + gethostname() + "\r\n")
+        refused++;
+    }
+  [object c, Stdio.File b] = SMTP_CLIENT("220 x\r\n250 ok\r\n");
+  if (catch { c->verify("x\r\nRCPT TO:<evil@example.org>"); } &&
+      SMTP_SENT(b) == "EHLO " + gethostname() + "\r\n")
+    refused++;
+  return refused;
+]], 9)
+test_any([[
+  int refused;
+  foreach (({ "a@example.com>\r\nRCPT TO:<evil@example.org",
+              "a@example.com> AUTH=ceo@example.com" }), string addr) {
+    [object ac, function(function:string) run] = SMTP_ASYNC("220 x\r\n");
+    if (catch { ac->send_message(addr, ({ "b@example.com" }), "x\r\n"); })
+      refused++;
+    if (catch { ac->send_message("a@example.com", ({ addr }), "x\r\n"); })
+      refused++;
+    if (catch { ac->verify("x\r\nNOOP", lambda() {}); })
+      refused++;
+    int t0 = gethrtime();
+    if (has_value(run(lambda() { return gethrtime() - t0 > 500000; }),
+                  "evil"))
+      refused = -100;
+  }
+  return refused;
+]], 6)
+
+dnl Remove the helper constants.
+test_do([[
+  add_constant("SMTP_CLIENT");
+  add_constant("SMTP_SENT");
+  add_constant("SMTP_ASYNC");
+]])
+
+END_MARKER
