@@ -175,6 +175,14 @@ o Runtime
     cloned from a program that inherited Pike.DestructImmediate and
     had an lfun::destroy().
 
+o Sql
+
+  - Sql.dsn now refuses user names, passwords, data source names,
+    databases and option values that contain ";" unless they are
+    enclosed in braces, and option names with ";", "=", "{" or "}",
+    instead of putting them into the ODBC connection string as they
+    are, where they could add other attributes.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------

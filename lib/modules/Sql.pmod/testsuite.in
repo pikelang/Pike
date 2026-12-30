@@ -55,4 +55,33 @@ test_do([[
   q->seek(77);
 ]])
 
+dnl Values that would add attributes to the ODBC connection string
+dnl are refused before the driver manager sees them.
+cond_resolv(Odbc.odbc, [[
+  test_any([[
+    mixed err = catch {
+      Sql.Sql("dsn://NoSuchDSN", 0, "user", "secret;DRIVER=/nonexistent.so");
+    };
+    return has_value(describe_error(err), "Unsupported characters");
+  ]], 1)
+  test_any([[
+    mixed err = catch {
+      Sql.Sql("dsn://NoSuchDSN", 0, "user", "{secret};DRIVER=/nonexistent.so}");
+    };
+    return has_value(describe_error(err), "Unsupported characters");
+  ]], 1)
+  test_any([[
+    mixed err = catch {
+      Sql.Sql("dsn://NoSuchDSN", 0, "user", "secret", ([ "a;DRIVER": "x" ]));
+    };
+    return has_value(describe_error(err), "Unsupported option name");
+  ]], 1)
+  test_any([[
+    mixed err = catch {
+      Sql.Sql("dsn://NoSuchDSN", 0, "user", "{secret;with;semicolons}");
+    };
+    return err && !has_value(describe_error(err), "Unsupported");
+  ]], 1)
+]])
+
 END_MARKER

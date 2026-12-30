@@ -13,31 +13,53 @@ constant dont_dump_program = 1;
 
 inherit Odbc.odbc;
 
+// Checks that a value can be put in an ODBC connection string as it
+// is: either without ";" and not starting with "{", or enclosed in
+// braces, with any "}" in it doubled.
+protected string check_value(string what, string val)
+{
+  if (has_prefix(val, "{")) {
+    if (has_suffix(val, "}") && (sizeof(val) > 1) &&
+        !has_value(replace(val[1..<1], "}}", ""), "}")) {
+      return val;
+    }
+  } else if (!has_value(val, ";")) {
+    return val;
+  }
+  predef::error("Unsupported characters in the %s "
+                "for the connection string.\n", what);
+}
+
 void create(string|void host, string|void db, string|void user,
 	    string|void password, mapping(string:int|string)|void options)
 {
-  // FIXME: Quoting?
   string connectstring="";
   if(user)
-    connectstring+="uid="+user+";";
+    connectstring+="uid="+check_value("user name", user)+";";
   if(password)
-    connectstring+="pwd="+password+";";
+    connectstring+="pwd="+check_value("password", password)+";";
   if(host)
     if(sizeof(host)>0)
-      connectstring+="dsn="+host+";";
+      connectstring+="dsn="+check_value("data source name", host)+";";
   if(db)
     if(sizeof(db)>0)
     {
       if (has_suffix(lower_case(db), ".dsn")) // check if file is a dsn file
-        connectstring+="filedsn="+db+";";
+        connectstring+="filedsn="+check_value("database", db)+";";
       else
-        connectstring+="dbq="+db+";";
+        connectstring+="dbq="+check_value("database", db)+";";
     }
   if(mappingp(options))
   {
     foreach(indices(options),string ind)
     {
-      connectstring+=ind+"="+options[ind]+";";
+      if ((ind == "") || has_value(ind, ";") || has_value(ind, "=") ||
+          has_value(ind, "{") || has_value(ind, "}")) {
+        predef::error("Unsupported option name %O "
+                      "for the connection string.\n", ind);
+      }
+      connectstring+=ind+"="+check_value("option "+ind,
+                                         (string)options[ind])+";";
     }
   }
   ::create_dsn(connectstring);
