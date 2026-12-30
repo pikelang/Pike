@@ -17,6 +17,7 @@
 #include "array.h"
 #include "program.h"
 #include "module_support.h"
+#include "gc.h"
 
 #if defined(HAVE_GDBM_H) && defined(HAVE_LIBGDBM)
 
@@ -31,10 +32,14 @@ static MUTEX_T gdbm_lock STATIC_MUTEX_INIT;
 
 #define sp Pike_sp
 static struct program *iterator;
+static struct program *db_program;
 struct gdbm_glue
 {
   GDBM_FILE dbf;
   struct pike_string *iter;
+  /* Only used by Iterator: the DB object being iterated over. An
+   * Iterator has no dbf of its own, it uses the one of its DB. */
+  struct object *db;
 };
 
 #define THIS ((struct gdbm_glue *)(Pike_fp->current_storage))
@@ -58,6 +63,16 @@ static void do_free(void)
     free_string(THIS->iter);
     THIS->iter=0;
   }
+}
+
+/* The gdbm_glue that holds the dbf to use: the current DB, or for an
+ * Iterator, the DB it iterates over. */
+static struct gdbm_glue *db_glue(void)
+{
+  struct gdbm_glue *this = THIS;
+  if (!this->db) return this;
+  if (!this->db->prog) Pike_error("GDBM database not open.\n");
+  return get_storage(this->db, db_program);
 }
 
 /* Compat with old gdbm. */
@@ -245,7 +260,7 @@ static void gdbmmod_create(INT32 args)
  */
 static void gdbmmod_fetch(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *this=db_glue();
   datum key,ret;
 
   if(!args)
@@ -254,7 +269,7 @@ static void gdbmmod_fetch(INT32 args)
   if(TYPEOF(sp[-args]) != T_STRING)
     Pike_error("Bad argument 1 to gdbm->fetch()\n");
 
-  if(!THIS->dbf)
+  if(!this->dbf)
     Pike_error("GDBM database not open.\n");
 
   STRING_TO_DATUM(key, sp[-args].u.string);
@@ -381,7 +396,7 @@ static void gdbmmod_m_delete(INT32 args)
 
 static void gdbmmod_firstkey(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *this=db_glue();
   datum ret;
   pop_n_elems(args);
 
@@ -432,7 +447,7 @@ static void gdbmmod_firstkey(INT32 args)
 
 static void gdbmmod_nextkey(INT32 args)
 {
-  struct gdbm_glue *this=THIS;
+  struct gdbm_glue *this=db_glue();
   datum key,ret;
   if(!args)
     Pike_error("Too few arguments to gdbm->nextkey()\n");
@@ -440,7 +455,7 @@ static void gdbmmod_nextkey(INT32 args)
   if(TYPEOF(sp[-args]) != T_STRING)
     Pike_error("Bad argument 1 to gdbm->nextkey()\n");
 
-  if(!THIS->dbf)
+  if(!this->dbf)
     Pike_error("GDBM database not open.\n");
 
   STRING_TO_DATUM(key, sp[-args].u.string);
@@ -599,33 +614,41 @@ static void gdbmmod_sync(INT32 UNUSED(args))
 static void gdbmmod_iter_first(INT32 UNUSED(args))
 {
   struct gdbm_glue *this=THIS;
+  if (this->iter) {
+    free_string(this->iter);
+    this->iter = NULL;
+  }
   gdbmmod_firstkey(0);
-  if( Pike_sp[-1].u.string )
+  if( TYPEOF(Pike_sp[-1]) == PIKE_T_STRING ) {
     this->iter = Pike_sp[-1].u.string;
-  Pike_sp--;
+    add_ref(this->iter);
+  }
+  pop_stack();
   push_int( !!this->iter );
 }
 
 static void gdbmmod_iter_next(INT32 UNUSED(args))
 {
   struct gdbm_glue *this=THIS;
-  if(!this->iter) 
+  if(!this->iter)
   {
       push_undefined();
       return;
   }
+  /* nextkey() takes over the reference to the current key. */
   push_string( this->iter );
+  this->iter = NULL;
   gdbmmod_nextkey(1);
   if( TYPEOF(Pike_sp[-1]) != PIKE_T_STRING )
   {
-    this->iter = 0;
+    pop_stack();
     push_undefined();
     return;
   }
   this->iter = Pike_sp[-1].u.string;
+  add_ref(this->iter);
+  pop_stack();
   push_int(1);
-  return;
-
 }
 
 static void gdbmmod_iter_index(INT32 UNUSED(args))
@@ -704,8 +727,10 @@ static void gdbmmod_values(INT32 UNUSED(args))
 
 static void gdbmmod_get_iterator(INT32 UNUSED(args))
 {
+  struct gdbm_glue *it;
   push_object( clone_object( iterator, 0 ) );
-  *((struct gdbm_glue *)Pike_sp[-1].u.object->storage) = *THIS;
+  it = (struct gdbm_glue *)Pike_sp[-1].u.object->storage;
+  add_ref(it->db = Pike_fp->current_object);
   apply(Pike_sp[-1].u.object, "first", 0);
   pop_stack();
 }
@@ -732,12 +757,14 @@ static void init_gdbm_glue(struct object *UNUSED(o))
 {
   THIS->dbf=0;
   THIS->iter=0;
+  THIS->db=0;
 }
 
 static void init_gdbm_iterator(struct object *UNUSED(o))
 {
   THIS->dbf=0;
   THIS->iter=0;
+  THIS->db=0;
 }
 
 static void exit_gdbm_glue(struct object *UNUSED(o))
@@ -749,6 +776,22 @@ static void exit_gdbm_iterator(struct object *UNUSED(o))
 {
   if( THIS->iter )
     free_string( THIS->iter );
+  THIS->iter = NULL;
+  if( THIS->db )
+    free_object( THIS->db );
+  THIS->db = NULL;
+}
+
+static void gc_check_gdbm_iterator(struct object *UNUSED(o))
+{
+  if( THIS->db )
+    debug_gc_check( THIS->db, " as the DB of a Gdbm.Iterator" );
+}
+
+static void gc_recurse_gdbm_iterator(struct object *UNUSED(o))
+{
+  if( THIS->db )
+    gc_recurse_object( THIS->db );
 }
 
 /*! @endclass
@@ -758,6 +801,9 @@ static void exit_gdbm_iterator(struct object *UNUSED(o))
  *! @inherit predef::Iterator
  *!
  *! Object keeping track of an iteration over a @[DB]
+ *!
+ *! The iterator keeps a reference to its @[DB]. If the database is
+ *! closed during the iteration, an error is thrown.
  *!
  *! @note
  *! Can not be usefully constructed manually, instead use the database
@@ -823,6 +869,8 @@ PIKE_MODULE_INIT
   db = end_program();
   add_program_constant( "DB", db, 0 );
   add_program_constant( "gdbm", db, 0 ); /* compat (...-7.8). */
+  /* The module keeps db alive through the constants above. */
+  db_program = db;
   free_program(db);
 
   start_new_program();
@@ -834,6 +882,8 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("`!",    gdbmmod_iter_no_value,tFunc(tNone,tInt01),0);
   set_init_callback(init_gdbm_iterator);
   set_exit_callback(exit_gdbm_iterator);
+  set_gc_check_callback(gc_check_gdbm_iterator);
+  set_gc_recurse_callback(gc_recurse_gdbm_iterator);
   iterator = end_program();
   add_program_constant( "Iterator", iterator, 0 );
   free_program(iterator);

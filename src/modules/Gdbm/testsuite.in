@@ -80,6 +80,70 @@ cond_begin([[ master()->resolv("Gdbm") ]])
     return err ? describe_error(err) : res;
   ]], ({ ({ "a", "b" }), ({ "1", "2" }) }))
 
+  dnl foreach gives each key once, with its value.
+  test_any_equal([[
+    string dir = "gdbm_iterator_test";
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    string path = combine_path(dir, "kept.gdbm");
+    object db = Gdbm.gdbm(path, "rwcf");
+    for (int i = 0; i < 1000; i++) db->store("k" + i, "v" + i);
+    int seen, wrong;
+    mapping(string:int) keys = ([]);
+    mixed err = catch {
+      foreach (db; string k; string v) {
+        seen++;
+        keys[k]++;
+        if (v != "v" + k[1..]) wrong++;
+      }
+    };
+    db->close();
+    Stdio.recursive_rm(dir);
+    if (err) return describe_error(err);
+    return ({ seen, sizeof(keys), wrong });
+  ]], ({ 1000, 1000, 0 }))
+
+  dnl The iterator keeps the database alive when only the foreach
+  dnl expression holds it.
+  test_any_equal([[
+    string dir = "gdbm_iterator_test";
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    string path = combine_path(dir, "temp.gdbm");
+    object db = Gdbm.gdbm(path, "rwcf");
+    for (int i = 0; i < 1000; i++) db->store("k" + i, "v" + i);
+    db->close();
+    int seen, wrong;
+    mapping(string:int) keys = ([]);
+    mixed err = catch {
+      foreach (Gdbm.gdbm(path, "r"); string k; string v) {
+        seen++;
+        keys[k]++;
+        if (v != "v" + k[1..]) wrong++;
+      }
+    };
+    Stdio.recursive_rm(dir);
+    if (err) return describe_error(err);
+    return ({ seen, sizeof(keys), wrong });
+  ]], ({ 1000, 1000, 0 }))
+
+  dnl An iterator over a closed database throws.
+  test_any_equal([[
+    string dir = "gdbm_iterator_test";
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    string path = combine_path(dir, "closed.gdbm");
+    object db = Gdbm.gdbm(path, "rwcf");
+    for (int i = 0; i < 10; i++) db->store("k" + i, "v" + i);
+    object it = get_iterator(db);
+    db->close();
+    array res = ({ !!catch { it->value(); }, !!catch { it->next(); } });
+    it = 0;
+    db = 0;
+    Stdio.recursive_rm(dir);
+    return res;
+  ]], ({ 1, 1 }))
+
 cond_end // Gdbm
 
 END_MARKER
