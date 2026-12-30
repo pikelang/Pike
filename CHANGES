@@ -94,6 +94,13 @@ o predef::exece()
   Arguments and environment strings with a NUL or wide characters, and
   environment variable names with "=", are now errors.
 
+o Process.Process
+
+  create_process() now throws an error for arguments, environment
+  strings, "cwd" and "chroot" with a NUL, for a wide environment
+  string, "cwd" or "chroot" (which were ignored), and for environment
+  variable names with "=".
+
 o Stdio.Port and Stdio.File
 
   bind_unix() and connect_unix() now fail with ENOENT for a path with

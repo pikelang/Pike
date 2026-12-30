@@ -14365,4 +14365,25 @@ test_do([[
     return A(0)->get(UNDEFINED);
 ]])
 
+dnl create_process() doesn't pass strings with NUL, or environment
+dnl names with "=", on as C strings, and doesn't ignore a wide cwd
+dnl or chroot.
+cond([[ has_value(cpp("__NT__"), "__NT__") && Process.search_path("sh") ]], [[
+  test_eval_error( Process.create_process(({ "/bin/sh", "-c", "exit 0\0x" })) )
+  test_eval_error( Process.create_process(({ "/bin/sh", "-c", "exit 0" }),
+                                          ([ "env": ([ "A=B": "C" ]) ])) )
+  test_eval_error( Process.create_process(({ "/bin/sh", "-c", "exit 0" }),
+                                          ([ "env": ([ "A": "B\0C=D" ]) ])) )
+  test_eval_error( Process.create_process(({ "/bin/sh", "-c", "exit 0" }),
+                                          ([ "env": ([ "A": "\x2000" ]) ])) )
+  test_eval_error( Process.create_process(({ "/bin/sh", "-c", "exit 0" }),
+                                          ([ "cwd": "/\0x" ])) )
+  test_eval_error( Process.create_process(({ "/bin/sh", "-c", "exit 0" }),
+                                          ([ "cwd": "/\x2000" ])) )
+  test_eval_error( Process.create_process(({ "/bin/sh", "-c", "exit 0" }),
+                                          ([ "chroot": "/\x2000" ])) )
+  test_eq( Process.create_process(({ "/bin/sh", "-c", "exit $A" }),
+                                  ([ "env": ([ "A": "3" ]) ]))->wait(), 3 )
+]])
+
 END_MARKER
