@@ -2984,6 +2984,11 @@ o Tools.Monger
 
   Existing git checkouts are now updated from the repository's URL.
 
+o Tools.Standalone.httpserver
+
+  On Windows, requests with "\", drive letters or "\\server" in the
+  path are no longer served from outside the served directory.
+
 o Web
 
   Web.decode_jws() and Web.decode_jwt() now refuse a JWS whose header
