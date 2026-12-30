@@ -2427,14 +2427,24 @@ static void file__disable_callbacks(INT32 UNUSED(args))
 #ifdef HAVE_WRITEV
 static ptrdiff_t file_write_array(struct my_file *file, struct array *a)
 {
-  ONERROR err, eiov;
+  ONERROR err, eiov, earr;
   struct file_busy_context busy;
   ptrdiff_t written, i;
-  struct iovec *iovbase = xalloc(sizeof(struct iovec)*a->size);
-  struct iovec *iov = iovbase;
-  int iovcnt = a->size;
+  struct iovec *iovbase;
+  struct iovec *iov;
+  int iovcnt;
   int e = 0;
 
+  /* The strings are written with the interpreter lock released, and
+   * other threads or Pike code run from check_signals() may change the
+   * array while it is released, so write from a copy that keeps
+   * references to them.
+   */
+  a = copy_array(a);
+  SET_ONERROR(earr, do_free_array, a);
+
+  iov = iovbase = xalloc(sizeof(struct iovec)*a->size);
+  iovcnt = a->size;
   SET_ONERROR(eiov, free, iovbase);
 
   i = a->size;
@@ -2551,6 +2561,8 @@ static ptrdiff_t file_write_array(struct my_file *file, struct array *a)
   CALL_AND_UNSET_ONERROR(err);
 
   CALL_AND_UNSET_ONERROR(eiov);
+
+  CALL_AND_UNSET_ONERROR(earr);
 
   file->my_errno = e;
 

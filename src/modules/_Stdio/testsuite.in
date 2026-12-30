@@ -1887,4 +1887,33 @@ test_any([[
   return res;
 ]], 1)
 
+dnl write() of an array whose strings another thread drops while the
+dnl write blocks. (freed memory written)
+cond([[ all_constants()->thread_create ]], [[
+test_any([[
+  int N = 64, SZ = 32768;
+  array(string) arr = allocate(N);
+  for (int i = 0; i < N; i++)
+    arr[i] = sprintf("%05d", i) + "A" * (SZ - 5);
+  Stdio.File r = Stdio.File(), w = r->pipe(Stdio.PROP_IPC);
+  Thread.Thread t = Thread.Thread(lambda() {
+      int n = w->write(arr);
+      w->close();
+      return n;
+    });
+  sleep(0.3);
+  for (int i = 0; i < N; i++) arr[i] = 0;
+  array(string) junk = ({});
+  for (int i = 0; i < 4 * N; i++)
+    junk += ({ sprintf("%05d", i) + "Z" * (SZ - 5) });
+  string got = r->read();
+  t->wait();
+  r->close();
+  for (int i = 0; i < N; i++)
+    if (got[i * SZ .. (i + 1) * SZ - 1] != sprintf("%05d", i) + "A" * (SZ - 5))
+      return i;
+  return -1;
+]], -1)
+]])
+
 END_MARKER
