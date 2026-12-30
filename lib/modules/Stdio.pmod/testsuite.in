@@ -563,6 +563,27 @@ cond_begin([[ all_constants()->getuid ]])
     test_eq( file_stat(BASE + "/pdst")->mode & 0777, 0700 )
   ]])
 
+  dnl A file is not copied onto itself, nor a directory into itself.
+  test_do( Stdio.write_file(BASE + "/same", "data") )
+  test_false( Stdio.cp(BASE + "/same", BASE + "/same") )
+  test_false( Stdio.cp(BASE + "/same", BASE + "/./same") )
+  test_eq( Stdio.read_file(BASE + "/same"), "data" )
+  test_false( Stdio.recursive_mv(BASE + "/same", BASE + "/same") )
+  test_eq( Stdio.read_file(BASE + "/same"), "data" )
+  cond([[ all_constants()->hardlink ]], [[
+    test_do( hardlink(BASE + "/same", BASE + "/same-hard") )
+    test_false( Stdio.cp(BASE + "/same", BASE + "/same-hard") )
+    test_eq( Stdio.read_file(BASE + "/same"), "data" )
+  ]])
+  cond([[ all_constants()->symlink ]], [[
+    test_do( symlink("same", BASE + "/same-sym") )
+    test_false( Stdio.cp(BASE + "/same", BASE + "/same-sym") )
+    test_eq( Stdio.read_file(BASE + "/same"), "data" )
+    test_do( symlink("src", BASE + "/src-link") )
+    test_false( Stdio.cp(BASE + "/src", BASE + "/src-link/copy") )
+    test_false( Stdio.exist(BASE + "/src/copy") )
+  ]])
+
   test_do( Stdio.recursive_rm(BASE) )
   test_false( Stdio.exist(BASE) )
   test_do( add_constant("BASE") )

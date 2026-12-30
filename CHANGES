@@ -251,6 +251,11 @@ o Stdio.cp()
   Copies are now only accessible by their owner until they are
   complete.
 
+  cp() now fails when the source and the destination are the same
+  file, or the destination is inside the source directory through a
+  symbolic link. Stdio.recursive_mv() then fails too, instead of
+  removing the file.
+
 
 Incompatible changes
 --------------------

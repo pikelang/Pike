@@ -3261,7 +3261,8 @@ protected int low_cp(string from, string to, Stat stat)
 #else
     File f=File(), t;
     if(!f->open(from,"r")) return 0;
-    // Check that this is still the file that was examined above.
+    // Check that this is still the file that was examined above,
+    // and that it is not the destination.
     Stat f_stat = f->stat();
     if (!f_stat || !f_stat->isreg ||
         (f_stat->dev != stat->dev) || (f_stat->ino != stat->ino)) {
@@ -3269,6 +3270,11 @@ protected int low_cp(string from, string to, Stat stat)
       return 0;
     }
     Stat t_stat = file_stat(to);
+    if (t_stat && (t_stat->dev == f_stat->dev) &&
+        (t_stat->ino == f_stat->ino)) {
+      f->close();
+      return 0;
+    }
     function(int,int|void:string) r=f->read;
     t=File();
     // The file is only accessible by the owner until the copy is
@@ -3312,7 +3318,8 @@ int cp(string from, string to)
 //! finds one.
 //!
 //! @returns
-//!  0 on error, 1 on success
+//!  0 on error, 1 on success. It is an error if @[from] and @[to]
+//!  are the same file, or if @[to] is inside the directory @[from].
 //!
 //! @note
 //!   This function keeps file and directory mode bits, unlike in Pike
@@ -3337,6 +3344,17 @@ int cp(string from, string to)
       // This is NOT a good idea, as it often will trigger an infinite loop.
       return 0;
     }
+#if constant(_system.resolvepath)
+    // Also with symbolic links resolved.
+    string real_from, real_to_dir;
+    if (!catch {
+        real_from = _system.resolvepath(from);
+        real_to_dir = _system.resolvepath(combine_path(to, ".."));
+      } && real_from && real_to_dir) {
+      if (!has_suffix(real_from, "/")) real_from += "/";
+      if (has_prefix(real_to_dir + "/", real_from)) return 0;
+    }
+#endif
   }
 
   return low_cp(from, to, stat);
