@@ -3075,21 +3075,23 @@ PIKECLASS Buffer
    */
   PIKEFUN int(-1..) _search(int character, int|void start, int|void end)
   {
-    PCHARP buf = MKPCHARP_STR(THIS->str.s);
-    ptrdiff_t len = THIS->str.s->len;
-    ptrdiff_t i;
+    PCHARP buf;
+    ptrdiff_t len = THIS->str.s ? THIS->str.s->len : 0;
+    ptrdiff_t i, off = 0;
 
-    if (end && (end->u.integer + 1 < len)) {
+    if (end && (end->u.integer < len - 1)) {
       len = end->u.integer + 1;
     }
     if (len > 0 && start && (start->u.integer > 0)) {
-      INC_PCHARP(buf, start->u.integer);
-      len -= start->u.integer;
+      off = start->u.integer;
+      len -= off;
     }
     if (len <= 0) {
       push_int(-1);
       return;
     }
+    buf = MKPCHARP_STR(THIS->str.s);
+    INC_PCHARP(buf, off);
     if (UNLIKELY(THIS->str.s->size_shift == thirtytwobit)) {
 #if SIZEOF_INT_TYPE > 4
       if (UNLIKELY((0x7fffffff < character) || (character < -0x80000000))) {
@@ -3105,9 +3107,7 @@ PIKECLASS Buffer
     for (i = 0; i < len; i++) {
       p_wchar2 c = INDEX_PCHARP(buf, i);
       if (c == character) {
-        if(start)
-          i += start->u.integer;
-	push_int64(i);
+        push_int64(i + off);
 	return;
       }
     }
@@ -3128,17 +3128,18 @@ PIKECLASS Buffer
    */
   PIKEFUN int(0..) _search(string substring, int|void start, int|void end)
   {
-    PCHARP buf = MKPCHARP_STR(THIS->str.s);
-    ptrdiff_t len = THIS->str.s->len;
+    PCHARP buf;
+    ptrdiff_t len = THIS->str.s ? THIS->str.s->len : 0;
+    ptrdiff_t off = 0;
     SearchMojt mojt;
     PCHARP res;
 
-    if (end && (end->u.integer + 1 < len)) {
+    if (end && (end->u.integer < len - 1)) {
       len = end->u.integer + 1;
     }
     if (len > 0 && start && (start->u.integer > 0)) {
-      INC_PCHARP(buf, start->u.integer);
-      len -= start->u.integer;
+      off = start->u.integer;
+      len -= off;
     }
     if (len < substring->len) {
       push_undefined();
@@ -3153,6 +3154,9 @@ PIKECLASS Buffer
       return;
     }
 
+    buf = MKPCHARP_STR(THIS->str.s);
+    INC_PCHARP(buf, off);
+
     mojt = compile_memsearcher(MKPCHARP_STR(substring), substring->len,
 			       len, substring);
 
@@ -3161,8 +3165,8 @@ PIKECLASS Buffer
     if (!res.ptr) {
       push_undefined();
     } else {
-      push_int64((((char *)res.ptr) - ((char *)buf.ptr)) >>
-		 THIS->str.s->size_shift);
+      push_int64(((((char *)res.ptr) - ((char *)buf.ptr)) >>
+                  THIS->str.s->size_shift) + off);
     }
   }
 

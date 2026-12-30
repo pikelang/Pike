@@ -2112,6 +2112,10 @@ o Runtime
     variable-length integer that overflows and for a character above
     0x7fffffff.
 
+  - search() in a String.Buffer with a start position now returns the
+    position in the buffer, not from the start position, and works on a
+    buffer that is empty or has been cleared.
+
   - Fixed AMD64 machine-code array indexing with local operands, including
     crashes on invalid operand types, out-of-bounds reads with large
     negative indices, and leaked array references.

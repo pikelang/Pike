@@ -143,6 +143,20 @@ test_any_equal([[
 	    search(b, -1), search(b, 'o', 1), search(b, 'o', 2),
 	    search(b, 'o', 0, 0), search(b, 'o', 0, 3) });
 ]], ({ 0, 1, -1, -1, -1, 1, 2, -1, 1 }))
+test_any_equal([[
+  String.Buffer b = String.Buffer();
+  b->add("abcabc");
+  return ({ search(b, "c"), search(b, "c", 3), search(b, "bc", 1, 2),
+            search(b, "c", 0, Int.NATIVE_MAX), search(b, 'c', 0, Int.NATIVE_MAX),
+            search(b, 'a', -5), zero_type(search(b, "c", 0, 1)) });
+]], ({ 2, 5, 1, 2, 2, 0, 1 }))
+test_any_equal([[
+  String.Buffer b = String.Buffer(), c = String.Buffer();
+  c->add("abc");
+  c->clear();
+  return ({ search(b, 'x'), zero_type(search(b, "x")), search(b, ""),
+            search(c, 'b'), zero_type(search(c, "b")) });
+]], ({ -1, 1, 0, -1, 1 }))
 
 test_eq([[ String.count( "", "a" ) ]], 0)
 test_eq([[ String.count( "aaa", "a" ) ]], 3)
