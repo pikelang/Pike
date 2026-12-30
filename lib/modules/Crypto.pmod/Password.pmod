@@ -198,6 +198,7 @@ int verify(string(8bit) password, string(7bit) hash)
   array(string(7bit)) split = [array(string(7bit))](hash/"$");
   switch( split[0] ) {
   case "pbkdf2_sha256":  // As implemented by Django
+    if ((sizeof(split) != 4) || ((int)split[1] < 1)) return 0;
     return MIME.encode_base64(Crypto.SHA256.pbkdf2(passwd, split[2],
                                                    [int(1..)](int)split[1],
                                                    32)) == split[3];
@@ -247,9 +248,11 @@ int verify(string(8bit) password, string(7bit) hash)
     int(0..) rounds = UNDEFINED;
     switch(scheme) {
     case "1":	// crypt_md5
+      if (!salt) return 0;
       return Nettle.crypt_md5(passwd, salt) == hash;
 
     case "apr1":// crypt_hash_apr1
+      if (!salt) return 0;
       return Crypto.MD5.crypt_hash_apr1(passwd, salt) == hash;
 
 #if constant(Nettle.bcrypt_hash)
@@ -268,7 +271,8 @@ int verify(string(8bit) password, string(7bit) hash)
 
       // cf http://www.akkadia.org/drepper/SHA-crypt.txt
     case "5":	// SHA-256
-      if (salt && has_prefix(salt, "rounds=")) {
+      if (!salt) return 0;
+      if (has_prefix(salt, "rounds=")) {
 	sscanf(salt, "rounds=%u", rounds);
 	sscanf(hash, "%s$%s", salt, hash);
       }
@@ -277,14 +281,16 @@ int verify(string(8bit) password, string(7bit) hash)
       return Crypto.SHA256.crypt_hash_pike(passwd, salt, rounds) == hash;
 
     case "5p":	// SHA-256 (pike)
-      if (salt && has_prefix(salt, "rounds=")) {
+      if (!salt) return 0;
+      if (has_prefix(salt, "rounds=")) {
         sscanf(salt, "rounds=%u", rounds);
         sscanf(hash, "%s$%s", salt, hash);
       }
       return Crypto.SHA256.crypt_hash_pike(passwd, salt, rounds) == hash;
 #if constant(Crypto.SHA512)
     case "6":	// SHA-512
-      if (salt && has_prefix(salt, "rounds=")) {
+      if (!salt) return 0;
+      if (has_prefix(salt, "rounds=")) {
 	sscanf(salt, "rounds=%u", rounds);
 	sscanf(hash, "%s$%s", salt, hash);
       }
@@ -293,7 +299,8 @@ int verify(string(8bit) password, string(7bit) hash)
       return Crypto.SHA512.crypt_hash_pike(passwd, salt, rounds) == hash;
 
     case "6p":	// SHA-512 (pike)
-      if (salt && has_prefix(salt, "rounds=")) {
+      if (!salt) return 0;
+      if (has_prefix(salt, "rounds=")) {
         sscanf(salt, "rounds=%u", rounds);
         sscanf(hash, "%s$%s", salt, hash);
       }
@@ -302,18 +309,18 @@ int verify(string(8bit) password, string(7bit) hash)
 
     case "pbkdf2":		// PBKDF2 with SHA1
       rounds = (int(0..))salt;
-      sscanf(hash, "%s$%s", salt, hash);
+      if ((sscanf(hash, "%s$%s", salt, hash) != 2) || (rounds < 1)) return 0;
       return Crypto.SHA1.crypt_pbkdf2(passwd, salt, rounds) == hash;
 
     case "pbkdf2-sha256":	// PBKDF2 with SHA256
       rounds = (int(0..))salt;
-      sscanf(hash, "%s$%s", salt, hash);
+      if ((sscanf(hash, "%s$%s", salt, hash) != 2) || (rounds < 1)) return 0;
       return Crypto.SHA256.crypt_pbkdf2(passwd, salt, rounds) == hash;
 
 #if constant(Crypto.SHA512)
     case "pbkdf2-sha512":	// PBKDF2 with SHA512
       rounds = (int(0..))salt;
-      sscanf(hash, "%s$%s", salt, hash);
+      if ((sscanf(hash, "%s$%s", salt, hash) != 2) || (rounds < 1)) return 0;
       return Crypto.SHA512.crypt_pbkdf2(passwd, salt, rounds) == hash;
 #endif
 
@@ -339,7 +346,7 @@ int verify(string(8bit) password, string(7bit) hash)
 
     case "sha1":	// SHA1-HMAC
       rounds = (int(0..))salt;
-      sscanf(hash, "%s$%s", salt, hash);
+      if ((sscanf(hash, "%s$%s", salt, hash) != 2) || (rounds < 1)) return 0;
       return Crypto.SHA1.HMAC.crypt_hash(passwd, salt, rounds) == hash;
       break;
     }
