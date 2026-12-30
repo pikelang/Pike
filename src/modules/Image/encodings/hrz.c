@@ -39,10 +39,21 @@ extern struct program *image_program;
  *! @decl string encode(object image)
  *!
  *! Handle encoding and decoding of HRZ images.
+ *!
+ *! When encoding, larger images are cropped, and smaller ones are
+ *! padded with black to the right and at the bottom.
  */
+
+/* Some programs, like ImageMagick, write 64 for the brightest values. */
+static inline COLORTYPE hrz_sample(unsigned char c)
+{
+  if(c > 63) return 255;
+  return c<<2 | c>>4;
+}
 
 void image_hrz_f_decode(INT32 args)
 {
+  unsigned char *q;
   struct object *io;
   struct pike_string *s;
   int c;
@@ -50,6 +61,7 @@ void image_hrz_f_decode(INT32 args)
 
   if(s->len != 256*240*3) Pike_error("This is not a HRZ file\n");
 
+  q = STR0(s);
   push_int( 256 );
   push_int( 240 );
   io = clone_object( image_program, 2);
@@ -57,9 +69,9 @@ void image_hrz_f_decode(INT32 args)
   for(c=0; c<256*240; c++)
   {
     rgb_group pix;
-    pix.r = s->str[c*3]<<2 | s->str[c*3]>>4;
-    pix.g = s->str[c*3+1]<<2 | s->str[c*3+1]>>4;
-    pix.b = s->str[c*3+2]<<2 | s->str[c*3+2]>>4;
+    pix.r = hrz_sample(q[c*3]);
+    pix.g = hrz_sample(q[c*3+1]);
+    pix.b = hrz_sample(q[c*3+2]);
     ((struct image *)io->storage)->img[c] = pix;
   }
   pop_n_elems(args);
