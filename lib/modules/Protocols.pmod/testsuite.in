@@ -51,6 +51,136 @@ test_any_equal([[
 
 test_do( add_constant("P"); )
 
+dnl FAKEDNS: Protocols.DNS compiled with a Stdio whose UDP and File
+dnl classes talk to a fake name server at 127.0.0.1 port 53 in this
+dnl process, without sockets. handler(query) gives the UDP packets it
+dnl answers with, tcp_handler(query) the bytes it writes over TCP (0
+dnl for none). wait() and peek() return at once when there is nothing
+dnl to read, so a timeout costs no time.
+test_do([[
+  add_constant("FAKEDNS", class {
+    function(string:array(string)) handler = lambda(string q) { return ({}); };
+    function(string:string) tcp_handler = lambda(string q) { return 0; };
+    array(string) sent = ({});
+    array(int|string) binds = ({});
+    object dns;
+
+    class UDP {
+      inherit Stdio.UDP;
+      protected array(mapping) queue = ({});
+      protected function read_cb;
+      protected array cb_args;
+      this_program bind(int|string port, mixed ... rest) {
+        binds += ({ port });
+        return this;
+      }
+      int send(string ip, int|string port, string data, mixed ... rest) {
+        if (ip != "127.0.0.1" || (int)port != 53) error("Unexpected send.\n");
+        sent += ({ data });
+        foreach (handler(data), string r)
+          queue += ({ ([ "data": r, "ip": "127.0.0.1", "port": 53 ]) });
+        if (read_cb) call_out(deliver, 0);
+        return sizeof(data);
+      }
+      protected void deliver() {
+        while (read_cb && sizeof(queue)) read_cb(read(), @cb_args);
+      }
+      int wait(int|float t) { return sizeof(queue) > 0; }
+      mapping read(mixed ... args) {
+        if (!sizeof(queue)) return 0;
+        mapping m = queue[0];
+        queue = queue[1..];
+        return m;
+      }
+      this_program set_read_callback(function(mapping, mixed ...:void) f,
+                                     mixed ... args) {
+        read_cb = f;
+        cb_args = args;
+        return this;
+      }
+      this_program set_nonblocking(mixed ... args) { return this; }
+      this_program set_blocking() { return this; }
+    }
+
+    class File {
+      inherit Stdio.File;
+      protected string buf;
+      int connect(string host, int|string port, mixed ... rest) {
+        if (host != "127.0.0.1" || (int)port != 53) error("Unexpected connect.\n");
+        return 1;
+      }
+      int write(string|array(string) data, mixed ... args) {
+        if (sizeof(args)) data = sprintf(data, @args);
+        sscanf(data, "%2H", string q);
+        sent += ({ q });
+        buf = tcp_handler(q);
+        return sizeof(data);
+      }
+      int peek(mixed ... args) { return !!buf; }
+      string read(mixed ... args) {
+        if (!buf) error("Read would block.\n");
+        int n = sizeof(args) ? args[0] : sizeof(buf);
+        string r = buf[..n-1];
+        buf = buf[n..];
+        return r;
+      }
+      int close(mixed ... args) { return 1; }
+    }
+
+    protected class FakeStdio {
+      protected mixed `[](string n) {
+        return ([ "UDP": UDP, "File": File ])[n] || Stdio[n];
+      }
+      protected mixed `->(string n) { return `[](n); }
+    }
+
+    mixed resolv(string id, mixed ... rest) {
+      return id == "Stdio" ? FakeStdio() : master()->resolv(id, @rest);
+    }
+
+    protected void create() {
+      string path = Program.defined(object_program(Protocols.DNS));
+      dns = compile_string(Stdio.read_file(path), path, this)();
+    }
+
+    // A domain name in wire format.
+    string name(string n) {
+      return sprintf("%{%1H%}\0", n / "." - ({ "" }));
+    }
+
+    // A response to the query q with the records rrs, and q's
+    // question unless another one is given.
+    string response(string q, array(string) rrs, string|void question) {
+      if (!question) {
+        int p = 12;
+        while (q[p]) p += q[p] + 1;
+        question = q[12..p + 4];
+      }
+      return q[..1] + sprintf("%2c%2c%2c%2c%2c", 0x8180, 1, sizeof(rrs), 0, 0) +
+        question + rrs * "";
+    }
+
+    // A resource record.
+    string rr(string owner, int type, string rdata) {
+      return name(owner) + sprintf("%2c%2c%4c%2H", type, 1, 300, rdata);
+    }
+  });
+]])
+
+dnl The sync client binds one random source port and uses it.
+test_any_equal([[
+  object f = FAKEDNS();
+  f->handler = lambda(string q) {
+    return ({ f->response(q, ({ f->rr("www.example.com", 1, "\300\0\2\1") })) });
+  };
+  object c = f->dns->client("127.0.0.1");
+  f->binds = ({});
+  mapping m = c->do_sync_query(c->mkquery("www.example.com", 1, 1));
+  return ({ sizeof(f->binds), f->binds[0] >= 1024, m->an[0]->a });
+]], ({ 1, 1, "192.0.2.1" }))
+
+test_do( add_constant("FAKEDNS"); )
+
 test_tests([[
   array a() {
     return Tools.Testsuite.run_script("]]SRCDIR[[/WebSocket.test");
