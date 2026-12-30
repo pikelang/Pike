@@ -807,4 +807,29 @@ test_any_equal([[
 ]], ({ ({ 1, 3, 6, 1 }), 1, 1, 1, 1, 1 }))
 ]])
 
+dnl tcp_server handles a message once all of it has arrived, and every
+dnl message that has.
+test_any_equal([[
+  object s = class {
+      inherit Protocols.DNS.tcp_server;
+      array(int) seen = ({});
+      protected mapping reply_query(mapping q, mapping m, function cb) {
+        seen += ({ sizeof(m->data) });
+        return ([]);
+      }
+    }("127.0.0.1", 0);
+  Stdio.File f = Stdio.File();
+  f->connect("127.0.0.1", (int)(s->ports[0]->query_address() / " ")[1]);
+  string q = sprintf("%2H", Protocols.DNS.protocol()->mkquery("www.example.com", 1, 1));
+  array res = ({});
+  foreach(({ q[..<2], q[<1..], q + q }), string data) {
+    f->write(data);
+    for (int i = 0; i < 5; i++) Pike.DefaultBackend(0.05);
+    res += ({ s->seen });
+  }
+  f->close();
+  destruct(s);
+  return res;
+]], ({ ({}), ({ 33 }), ({ 33, 33, 33 }) }))
+
 END_MARKER

@@ -1307,26 +1307,26 @@ class tcp_server
       int len;
 
       read_buffer += data;
-      if (sscanf(read_buffer, "%2c", len)) {
-	if (sizeof(read_buffer) > len - 2) {
-	  string data = read_buffer[2..len+1];
-	  string ip, port;
-	  mapping m;
+      // Handle every complete message in the buffer.
+      while (sscanf(read_buffer, "%2c", len) &&
+             (sizeof(read_buffer) >= len + 2)) {
+        string data = read_buffer[2..len+1];
+        string ip, port;
+        mapping m;
 
-	  read_buffer = read_buffer[len+2..];
+        read_buffer = read_buffer[len+2..];
 
-	  remove_call_out(c_id);
-	  c_id = call_out(destruct, 120, this);
+        remove_call_out(c_id);
+        c_id = call_out(destruct, 120, this);
 
-	  [ip, port] = con->query_address() / " ";
-	  m = ([ "data" : data,
-	         "ip" : ip,
-		 "port" : (int)port,
-		 "tcp_con" : this ]);
+        [ip, port] = con->query_address() / " ";
+        m = ([ "data" : data,
+               "ip" : ip,
+               "port" : (int)port,
+               "tcp_con" : this ]);
 
 
-	  rec_data(m, this);
-	}
+        rec_data(m, this);
       }
     }
 
