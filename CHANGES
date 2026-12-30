@@ -2509,6 +2509,10 @@ o Stdio.File, Stdio.Port
   bind_unix() and connect_unix() now fail with ENOENT for a path with
   a NUL, instead of using the part before it.
 
+  Host names and services with a NUL are now errors in connect(),
+  open_socket(), bind() and the Stdio.UDP functions, instead of using
+  the part before it.
+
 o Stdio.Port
 
   Improved handling of accept callbacks that have been destructed or
