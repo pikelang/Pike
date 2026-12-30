@@ -306,7 +306,9 @@ class _Tar
 	entries += ({ r });
       }
       if(r->pseudo==2)
-	next_name = combine_path("/", r->open("r")->read(r->size-1));
+        // The name ends at the first NUL.
+        next_name =
+          combine_path("/", (r->open("r")->read(r->size) / "\0")[0]);
 
       pos += 512 + r->size;
       if(pos%512)

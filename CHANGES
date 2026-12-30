@@ -1876,6 +1876,8 @@ o Filesystem.Tar
   An entry "./" no longer changes the mode, time and owner of the
   destination directory itself.
 
+  A GNU long name now ends at its first NUL.
+
 o Gdbm
 
   Assigning values through db[key] now works. indices() and values() now
