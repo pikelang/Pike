@@ -978,7 +978,7 @@ protected mapping parse_tag(TIFF file, mapping tags, mapping exif_info,
       int num_entries=file->read_short();
       for(int i=0; i<num_entries; i++) {
 	catch {
-          tags|=parse_tag(file, tags, tag_map, discard_unknown);
+          parse_tag(file, tags, tag_map, discard_unknown);
 	};
       }
     }
@@ -1028,7 +1028,8 @@ protected mapping parse_tag(TIFF file, mapping tags, mapping exif_info,
             tags[tag_name]= tag_map[make+"_"+model] || tag_map[make] || (string)a[i];
           }
       else if(tag_format=="CUSTOM")
-        tags|= ([function]tag_map)(a);
+        foreach(([function]tag_map)(a); string name; mixed value)
+          tags[name] = value;
       else
         tags[tag_name]=(array(string))a*", ";
     }
