@@ -20012,6 +20012,18 @@ test_eval_error([[
   return sprintf(f[0], "a", "b");
 ]])
 test_eval_error([[mixed i = -1; return sprintf("%[*]s", i, "a");]])
+test_eval_error([[
+  array(string) f = ({ "%" + ((1 << 32) + 5) + "d" });
+  return sprintf(f[0], 7);
+]])
+test_eval_error([[
+  array(string) f = ({ "%[" + ((1 << 32) + 1) + "]s" });
+  return sprintf(f[0], "a", "b");
+]])
+test_eval_error([[return sprintf("%*d", (1 << 32) + 5, 7);]])
+test_eval_error([[return sprintf("%.*f", 1 << 32, 1.0);]])
+test_eval_error([[return sprintf("%[*]s", (1 << 32) + 1, "a", "b");]])
+test_eval_error([[return sprintf("%*d", ([ "precision": 1 << 32 ]), 7);]])
 
 test_do(catch(sprintf("%d-" *101, @allocate(101))))
 

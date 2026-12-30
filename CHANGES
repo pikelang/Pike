@@ -2297,6 +2297,10 @@ o Runtime
   - glob() now matches a [class] or a backslash escape directly after
     a "*". Before, glob("*[ab]", "xa") was false.
 
+  - sprintf() now throws an error for a field width, precision or
+    argument position outside the 32-bit range, instead of truncating
+    it.
+
   - Fixed AMD64 machine-code array indexing with local operands, including
     crashes on invalid operand types, out-of-bounds reads with large
     negative indices, and leaked array references.

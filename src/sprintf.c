@@ -766,16 +766,27 @@ static void sprintf_error(struct format_stack *fs,
   va_end(args);
 }
 
-static void mapping_to_format_info(struct mapping * m, struct format_info * fsp, int * indent) {
+/* Widths, precisions and argument positions are stored as int. */
+static int check_format_number(struct format_stack *fs, INT_TYPE num)
+{
+  if ((num > MAX_INT32) || (num < -MAX_INT32))
+    sprintf_error(fs, "Number %"PRINTPIKEINT"d out of range in format.\n",
+                  num);
+  return (int)num;
+}
+
+static void mapping_to_format_info(struct format_stack *fs,
+                                   struct mapping * m,
+                                   struct format_info * fsp, int * indent) {
   struct svalue *sval;
 
   if ((sval = simple_mapping_string_lookup(m, "precision")) &&
       (TYPEOF(*sval) == T_INT)) {
-    fsp->precision = sval->u.integer;
+    fsp->precision = check_format_number(fs, sval->u.integer);
   }
   if ((sval = simple_mapping_string_lookup(m, "width")) &&
       (TYPEOF(*sval) == T_INT) && (sval->u.integer >= 0)) {
-    fsp->width = sval->u.integer;
+    fsp->width = check_format_number(fs, sval->u.integer);
   }
   if ((sval = simple_mapping_string_lookup(m, "flag_left")) &&
       (TYPEOF(*sval) == T_INT)) {
@@ -1097,6 +1108,7 @@ static void low_pike_sprintf(struct format_stack *fs,
 {
   int argument=0;
   int tmp,setwhat,d,e,indent;
+  INT_TYPE num;
   char buffer[140];
   ptrdiff_t start;
   struct format_info *f, *fsp;
@@ -1290,7 +1302,7 @@ cont_2:
       case '1': case '2': case '3':
       case '4': case '5': case '6':
       case '7': case '8': case '9':
-	tmp=STRTOL_PCHARP(a,&a,10);
+        num=STRTOL_PCHARP(a,&a,10);
 	INC_PCHARP(a,-1);
 	goto got_arg;
 
@@ -1299,7 +1311,7 @@ cont_2:
 	  struct svalue *sval;
 	  GET_SVALUE(sval);
 	  if (TYPEOF(*sval) == T_INT) {
-	    tmp = sval->u.integer;
+            num = sval->u.integer;
 	    goto got_arg;
 	  } else if (TYPEOF(*sval) != T_MAPPING) {
 	    sprintf_error(fs, "Wrong type for argument %d: "
@@ -1307,11 +1319,12 @@ cont_2:
 			  argument+1, "int|mapping(string:int)",
 			  get_name_of_type(TYPEOF(*sval)));
 	  }
-          mapping_to_format_info(sval->u.mapping, fsp, &indent);
+          mapping_to_format_info(fs, sval->u.mapping, fsp, &indent);
 	  continue;
 	}
 
       got_arg:
+        tmp = check_format_number(fs, num);
 	switch(setwhat)
 	{
 	case 0:
@@ -1400,13 +1413,14 @@ cont_2:
       case '[':
 	INC_PCHARP(a,1);
 	if(EXTRACT_PCHARP(a)=='*') {
-	  GET_INT(tmp);
+          GET_INT(num);
 	  INC_PCHARP(a,1);
 	} else
-	  tmp=STRTOL_PCHARP(a,&a,10);
+          num=STRTOL_PCHARP(a,&a,10);
 	if(EXTRACT_PCHARP(a)!=']')
 	  sprintf_error(fs, "Expected ] in format string, not %c.\n",
 			EXTRACT_PCHARP(a));
+        tmp = check_format_number(fs, num);
         if(tmp < 0)
           sprintf_error(fs, "Invalid argument position %d.\n", tmp);
 	if(tmp >= num_arg)
@@ -1739,7 +1753,7 @@ cont_2:
 	/* FIXME: The constant (320) is good for IEEE double precision
 	 * float, but will definitely fail for bigger precision! --aldem
 	 */
-        len = 320 + MAXIMUM(fsp->precision, 3);
+        len = 320 + (ptrdiff_t)MAXIMUM(fsp->precision, 3);
         x = (char *)xalloc(len);
 	fsp->fi_free_string=x;
 	fsp->b=MKPCHARP(x,0);
