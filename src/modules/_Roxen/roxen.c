@@ -248,6 +248,11 @@ static void f_hp_feed( INT32 args )
         /* FIXME: Remove header value trailing spaces. */
 	push_string(make_shared_binary_string((char*)in+os,j-os));
 	val_cnt++;
+        if (val_cnt > 32) {
+          /* Join as we go, to keep the stack bounded. */
+          f_add(val_cnt);
+          val_cnt = 1;
+        }
 
 	if((in[j] == '\r') && (in[j+1] == '\n')) j++;
 	os = j+1;
