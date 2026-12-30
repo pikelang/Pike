@@ -329,6 +329,19 @@ test_any_equal([[
 ]], ({ "refused", "refused", 1 }))
 ]])
 
+dnl A refused StartTLS sets the error.
+cond([[ all_constants()->LDAPFake ]], [[
+test_any_equal([[
+  object srv = LDAPFake();
+  srv->starttls_rc = 52;
+  object c = Protocols.LDAP.client(srv->url);
+  array res = ({ c->start_tls(), c->error_number(), srv->take_log() });
+  srv->done(c);
+  srv->close();
+  return res;
+]], ({ 0, 52, ({ "starttls: 52" }) }))
+]])
+
 test_do(add_constant("LDAPFake"))
 
 END_MARKER
