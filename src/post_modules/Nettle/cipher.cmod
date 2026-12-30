@@ -6994,6 +6994,7 @@ PIKECLASS CHACHA
       optflags OPT_EXTERNAL_DEPEND | OPT_SIDE_EFFECT;
     {
       struct pike_string *s;
+      struct Nettle_Cipher_State_struct *state;
 
       NO_WIDE_STRING(data);
 
@@ -7001,8 +7002,13 @@ PIKECLASS CHACHA
        *     isn't enforced.
        *
        * To simplify the code we also skip the indirection
-       * via the Cipher class and its State.
+       * via the Cipher class and its State, but not its check
+       * that a key has been set.
        */
+      ASSIGN_CURRENT_STORAGE(state, struct Nettle_Cipher_State_struct, 1,
+                             Nettle_Cipher_State_program);
+      if (!state->crypt)
+        Pike_error("CipherState not properly initialized.\n");
 
       s = begin_shared_string(data->len);
       chacha_crypt(&THIS->chacha, data->len, (uint8_t *)s->str,

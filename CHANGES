@@ -1785,6 +1785,9 @@ o Crypto & Nettle
   - An ECDSA object with only a public key now has a zero private
     key: raw_sign() throws an error, and jwk(1) returns 0.
 
+  - ChaCha20 State crypt() now throws an error when no key has been
+    set, as the other ciphers do.
+
   - Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
     validates its parameters, to avoid killing the process with SIGFPE.
 
