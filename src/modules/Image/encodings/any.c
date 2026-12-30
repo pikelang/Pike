@@ -320,7 +320,7 @@ void image_any_decode_header(INT32 args)
 
        case CHAR2('R','I'):
            /* RIFF, used for WebP */
-        call_resolved("Image.WebP._decode");
+        call_resolved("Image.WebP.decode_header");
         return;
 
       case CHAR2('B','M'):

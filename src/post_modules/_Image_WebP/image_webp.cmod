@@ -209,53 +209,126 @@ static size_t Encode(const uint8_t* rgba, int width, int height, int stride,
 
 
 /*! @module Image
- *!
- *! @module WebP
- *!
- *! WebP is a truecolor image format with alpha channel support
- *! currently developed by Google.
- *!
- *! This module supports decoding and encoding of lossy and lossless
- *! WebP images with and without alpha channels using the libwebp library.
- *!
- *! WebP images are generally smaller than the same quality JPEG or
- *! PNG image, but takes longer to encode and decode, and support in
- *! various applications is less common.
- *!
  */
 
-/*! @decl mapping _decode( string data )
+/*! @module WebP
  *!
- *! Decode a WebP image.
+ *! Decodes and encodes WebP images using @tt{libwebp@}. Both lossy and
+ *! lossless images are supported, with and without alpha.
+ *!
+ *! WebP images are usually smaller than JPEG or PNG images of the same
+ *! quality, but take longer to encode. The largest possible size is
+ *! 16383 pixels in each direction.
+ *!
+ *! @note
+ *!   Animated images can't be decoded.
+ *!
+ *! @seealso
+ *!   @[Image.ANY]
+ */
+
+/*! @decl mapping(string:mixed) decode_header(string(8bit) data)
+ *!
+ *! Reads information about a WebP image, without decoding it. Only the
+ *! beginning of the file is needed.
  *!
  *! @returns
- *! @mapping
- *! @member Image.Image "alpha"
- *! @member Image.Image "image"
- *! @member string "format"
- *! @member int(1..16384) "width"
- *! @member int(1..16384) "height"
- *! @endmapping
- */
-
-/*! @decl Image.Image decode( string data )
+ *!   @mapping
+ *!     @member string "type"
+ *!       File type information as MIME type. Always @expr{"image/webp"@}.
+ *!     @member int(1..16384) "xsize"
+ *!     @member int(1..16384) "ysize"
+ *!       Width and height of the image in pixels.
+ *!     @member int(0..1) "has_alpha"
+ *!       @expr{1@} if the image has an alpha channel.
+ *!     @member int(0..1) "has_animation"
+ *!       @expr{1@} if the image is animated. Such images can't be decoded.
+ *!   @endmapping
  *!
- *! Decode a WebP image, like @[_decode].
+ *! @throws
+ *!   Throws an error if @[data] doesn't start with a WebP header.
+ *!
+ *! @seealso
+ *!   @[_decode()], @[Image.Dims]
+ */
+PIKEFUN mapping(string:int|string) decode_header( string(0..255) data )
+{
+  WebPBitstreamFeatures features;
+
+  if( data->size_shift )
+    Pike_error("The data contains wide characters.\n");
+  if( WebPGetFeatures( (uint8_t*)data->str, data->len, &features ) !=
+      VP8_STATUS_OK )
+    Pike_error("Not a WebP image.\n");
+
+  pop_n_elems(args);
+
+  push_static_text( "type" ); push_static_text( "image/webp" );
+  push_static_text( "xsize" ); push_int( features.width );
+  push_static_text( "ysize" ); push_int( features.height );
+  push_static_text( "has_alpha" ); push_int( !!features.has_alpha );
+#if WEBP_DECODER_ABI_VERSION >= 0x0203
+  push_static_text( "has_animation" ); push_int( !!features.has_animation );
+  f_aggregate_mapping( 10 );
+#else
+  f_aggregate_mapping( 8 );
+#endif
+}
+
+/*! @decl mapping(string:mixed) _decode(string(8bit) data)
+ *!
+ *! Decodes a WebP image, including the alpha channel.
+ *!
  *! @returns
- *! The decoded image or an error
+ *!   @mapping
+ *!     @member Image.Image "image"
+ *!       The image. The colors are not multiplied by alpha.
+ *!     @member Image.Image "img"
+ *!       The same object as @expr{"image"@}, for compatibility.
+ *!     @member Image.Image "alpha"
+ *!       The alpha channel. Only present if the image has one.
+ *!     @member string "type"
+ *!       File type information as MIME type. Always @expr{"image/webp"@}.
+ *!     @member string "format"
+ *!       The same as @expr{"type"@}, for compatibility.
+ *!     @member int(1..16384) "xsize"
+ *!     @member int(1..16384) "ysize"
+ *!       Width and height of the image in pixels.
+ *!   @endmapping
+ *!
+ *! @throws
+ *!   Throws an error if the image can't be decoded.
+ *!
+ *! @seealso
+ *!   @[decode()], @[decode_header()], @[encode()]
  */
 
-PIKEFUN mapping(string:object(Image.Image)|string) _decode( string data )
+/*! @decl Image.Image decode(string(8bit) data)
+ *!
+ *! Decodes a WebP image. An alpha channel is ignored. Use @[_decode()] to
+ *! get it.
+ *!
+ *! @throws
+ *!   Throws an error if the image can't be decoded.
+ *!
+ *! @seealso
+ *!   @[_decode()], @[decode_header()], @[encode()]
+ */
+
+PIKEFUN mapping(string:object(Image.Image)|string|int) _decode( string(0..255) data )
 {
   int width, height, npix;
   uint8_t *ip, *rp, *ap;
   object *i = NULL, *a = NULL;
   WebPBitstreamFeatures features;
-  uint8_t *res = WebPDecodeRGBA( (uint8_t*)data->str, data->len,
-				 &width, &height );
-  WebPGetFeatures( (uint8_t*)data->str, data->len, &features );
+  uint8_t *res;
 
-  if( !res )
+  if( data->size_shift )
+    Pike_error("The data contains wide characters.\n");
+  if( WebPGetFeatures( (uint8_t*)data->str, data->len, &features ) !=
+      VP8_STATUS_OK ||
+      !(res = WebPDecodeRGBA( (uint8_t*)data->str, data->len,
+                              &width, &height )) )
     Pike_error("Failed to decode image\n");
 
   ip = ap = NULL;
@@ -291,18 +364,19 @@ PIKEFUN mapping(string:object(Image.Image)|string) _decode( string data )
 
   push_static_text( "image" );  push_object( i );
   push_static_text( "img" );  ref_push_object( i );
-  push_static_text( "alpha" );
-  if( a )
-    push_object( a );
-  else
-    push_undefined( );
-  push_static_text("format"); push_text("image/webp");
+  push_static_text( "type" ); push_static_text( "image/webp" );
+  push_static_text( "format" ); push_static_text( "image/webp" );
   push_static_text( "xsize" ); push_int( width );
   push_static_text( "ysize" ); push_int( height );
-  f_aggregate_mapping( 12 );
+  if( a )
+  {
+    push_static_text( "alpha" );
+    push_object( a );
+  }
+  f_aggregate_mapping( a ? 14 : 12 );
 }
 
-PIKEFUN object(Image.Image) decode( string data )
+PIKEFUN object(Image.Image) decode( string(0..255) data )
 {
   struct mapping *m;
   struct svalue *p;
@@ -351,84 +425,132 @@ static object *parameter_obj(struct mapping *map, const char *what )
 }
 
 
-/*! @decl string encode( Image.Image image, mapping(string:int|float|Image.Image)|void options )
+/*! @decl string(8bit) encode(Image.Image image, @
+ *!                           mapping(string:int|float|Image.Image)|void options)
  *!
- *! Encode an image using the WebP format.
+ *! Encodes an image as WebP.
  *!
- *! The image to encode has to be at most 16384 pixels in any direction.
+ *! @param options
+ *!   Unknown options, and options with a value of the wrong type, are
+ *!   ignored. These are the most useful ones:
+ *!   @mapping
+ *!     @member Image.Image "alpha"
+ *!       Alpha channel, which must have the same size as @[image]. The
+ *!       green component is used.
+ *!     @member int(0..1) "lossless"
+ *!       Use lossless compression. The default is @expr{0@}.
+ *!     @member int|float "quality"
+ *!       The quality of a lossy image, from @expr{0@} to less than
+ *!       @expr{100@}. The default is @expr{75@}. For lossless images it
+ *!       is instead the effort to make the file small.
  *!
- *! Commonly used options:
+ *!       With @expr{100@} or higher the image is encoded as lossless,
+ *!       with the effort @expr{70@}.
+ *!     @member int(0..6) "method"
+ *!       Higher values give smaller files or better quality, but are
+ *!       slower. The default is @expr{4@}.
+ *!     @member int "preset"
+ *!       Sets defaults that fit the kind of image, for the options below
+ *!       that start with @expr{"sns"@}, @expr{"filter"@},
+ *!       @expr{"segments"@} and @expr{"preprocessing"@}. Any of
+ *!       @[PRESET_DEFAULT], @[PRESET_PICTURE], @[PRESET_PHOTO],
+ *!       @[PRESET_DRAWING], @[PRESET_ICON] and @[PRESET_TEXT].
+ *!     @member int(0..1) "exact"
+ *!       Keep the colors of completely transparent pixels. Otherwise they
+ *!       are changed to make the file smaller, even in lossless images.
+ *!       The default is @expr{0@}. Needs @tt{libwebp@} 0.5.0 or later.
+ *!   @endmapping
  *!
- *! @mapping
- *! @member Image.Image "alpha"
- *!  If present, the alpha channel for the image will be the green
- *!  component of this image. Has to be the same size as the @[image]
- *! @member int "preset"
- *!  Initialization for the encoding options.
- *!  One of PRESET_DEFAULT, PRESET_PICTURE, PRESET_PHOTO
- *!  PRESET_DRAWING, PRESET_ICON and PRESET_TEXT
- *! @member bool "lossless"
- *!  If set, do lossless encoding.
- *! @member float "quality"
- *!  Between 0 and 99. If quality is 100+, lossless encoding with
- *!  quality 70 will be used.
- *! @endmapping
+ *!   Options for the size of lossy images:
+ *!   @mapping
+ *!     @member int "target_size"
+ *!       Try to make a file with this size in bytes. @expr{"pass"@} must
+ *!       be higher than @expr{1@}, or the option has no effect. Takes
+ *!       precedence over @expr{"quality"@} and @expr{"target_PSNR"@}.
+ *!     @member int|float "target_PSNR"
+ *!       Try to get this difference from the original, in dB. Higher
+ *!       values give a better quality. @expr{"pass"@} must be higher than
+ *!       @expr{1@}, or the option has no effect. Takes precedence over
+ *!       @expr{"quality"@}.
+ *!     @member int(1..10) "pass"
+ *!       The number of attempts. The default is @expr{1@}.
+ *!     @member int(0..1) "emulate_jpeg_size"
+ *!       Change the meaning of @expr{"quality"@} so that the size is
+ *!       similar to that of a JPEG image with the same value. The default
+ *!       is @expr{0@}.
+ *!   @endmapping
  *!
- *!  Additionally these advanced options are also supported:
+ *!   Options for the alpha channel in lossy images:
+ *!   @mapping
+ *!     @member int(0..100) "alpha_quality"
+ *!       The quality of the alpha channel. @expr{100@}, which is the
+ *!       default, is lossless.
+ *!     @member int(0..1) "alpha_compression"
+ *!       Compress the alpha channel. The default is @expr{1@}.
+ *!     @member int(0..2) "alpha_filtering"
+ *!       How to find the best filter for the alpha channel. @expr{0@} is
+ *!       no filter, @expr{1@} is fast and @expr{2@} gives the smallest
+ *!       file. The default is @expr{1@}.
+ *!   @endmapping
  *!
- *! @mapping
- *! @member int "image_hint"
- *!   One of HINT_DEFAULT, HINT_PICTURE, HINT_PHOTO and HINT_GRAPH.
- *!   Only used in lossless mode
- *! @member int "target_size"
- *!  If non zero, sets the desired filesize, in bytes. Takes
- *!  precedence over quality.
- *! @member int "target_PSNR"
- *!  if non-zero, specifies the minimal distortion to try to
- *!  achieve. Takes precedence over target_size.
- *! @member int(1..4) "segments"
- *!  maximum number of segments to use.
- *! @member int(0..100) "sns_strength"
- *!   Spatial Noise Shaping. 0=off, 100=maximum.
- *! @member int(0..100) "filter_strength"
- *!  0=off
- *! @member int(0..7) "filter_sharpness"
- *!  0=off
- *! @member int(0..1) "filter_type"
- *!   For the type, 0=simple, 1=strong.
- *! @member bool autofilter
- *!   If true, automatically adjust the filter strengths
- *! @member int(0..1) "alpha_compression"
- *!  Select alpha channel encoding format. Currently supported are 0: No alpha and 1: WebP lossless
- *! @member int(0..2) "alpha_filtering"
- *!  Select alpha filtering method. 0: none, 1: fast, 2: best. Default if 1.
- *! @member int(0..100) "alpha_quality"
- *!  Select the base image quality for the alpha channel.
- *! @member int(1..10) "pass"
- *!   The number of entropy analysis passes. Defaults to 1.
- *! @member bool "show_compressed"
+ *!   Other options for lossy images:
+ *!   @mapping
+ *!     @member int(1..4) "segments"
+ *!       The highest number of segments, which are parts of the image that
+ *!       are encoded with different settings. The default is @expr{4@}.
+ *!     @member int(0..100) "sns_strength"
+ *!       Strength of the spatial noise shaping, which uses more data for
+ *!       the parts of the image where errors are easy to see. The default
+ *!       is @expr{50@}.
+ *!     @member int(0..100) "filter_strength"
+ *!       Strength of the filter that hides the borders between blocks.
+ *!       @expr{0@} is off, and the default is @expr{60@}.
+ *!     @member int(0..7) "filter_sharpness"
+ *!       @expr{0@}, which is the default, is the sharpest.
+ *!     @member int(0..1) "filter_type"
+ *!       @expr{0@} is a simple filter and @expr{1@} is a strong filter.
+ *!       The default is @expr{1@}.
+ *!     @member int(0..1) "autofilter"
+ *!       Find the best filter strength, which takes more time. The default
+ *!       is @expr{0@}.
+ *!     @member int(0..7) "preprocessing"
+ *!       Sum of @expr{1@} to smooth the segments and @expr{2@} for
+ *!       dithering of the colors. The default is @expr{0@}.
+ *!     @member int(0..3) "partitions"
+ *!       Divide the data in 1, 2, 4 or 8 parts. The default is
+ *!       @expr{0@}, which is the best for progressive decoding.
+ *!     @member int(0..100) "partition_limit"
+ *!       How much the quality may be lowered to fit the prediction modes
+ *!       in 512 kB, which can be a problem in very large images. The
+ *!       default is @expr{0@}.
+ *!     @member int(0..1) "show_compressed"
+ *!       Has no effect in Pike.
+ *!   @endmapping
  *!
- *! @member bool "preprocessing"
- *!  If true, do preprocessing (segment-smooth)
- *! @member int(0..3) "partitions"
- *!  log2(number of token partitions). Default is set to 0 for easier
- *!  progressive decoding.
- *! @member int(0..100) "partition_limit"
- *!  quality degradation allowed to fit the 512k limit on prediction
- *!  modes coding (0: no degradation, 100: maximum possible
- *!  degradation).
- *! @member bool "emulate_jpeg_size"
- *!  If true, try to map the quality setting to generate similar sizes
- *!  when compared to jpeg.
- *! @member int "thread_level"
- *!   The maximum number of extra threads to use. Defaults to 0
- *! @member bool "low_memory"
- *!   Decrease memory usage at the cost of encoding speed
- *! @endmapping
+ *!   Other options:
+ *!   @mapping
+ *!     @member int "image_hint"
+ *!       The kind of image, for lossless images. Any of @[HINT_DEFAULT],
+ *!       @[HINT_PICTURE], @[HINT_PHOTO] and @[HINT_GRAPH].
+ *!     @member int(0..1) "thread_level"
+ *!       Use several threads if possible. The default is @expr{0@}.
+ *!     @member int(0..1) "low_memory"
+ *!       Use less memory but more time. The default is @expr{0@}.
+ *!   @endmapping
  *!
- *! @returns
- *! Always returns the encoded image as a string or throws an error.
+ *! @throws
+ *!   Throws an error if the image is empty or too large, if the alpha
+ *!   channel has another size, or if an option has an invalid value.
  *!
+ *! @example
+ *!   string data = Image.WebP.encode(img, ([
+ *!     "alpha": alpha,
+ *!     "quality": 85,
+ *!     "preset": Image.WebP.PRESET_PHOTO,
+ *!   ]));
+ *!
+ *! @seealso
+ *!   @[decode()], @[_decode()]
  */
 PIKEFUN string(0..255) encode( object(Image.Image) i,
                                mapping(string:int|float|object(Image.Image))|void options )
@@ -447,6 +569,8 @@ PIKEFUN string(0..255) encode( object(Image.Image) i,
     {
         Pike_error("Image argument is not a valid image.\n");
     }
+    if( width > WEBP_MAX_DIMENSION || height > WEBP_MAX_DIMENSION )
+        Pike_error("Invalid image size\n");
 
     if( options )
     {
@@ -503,6 +627,9 @@ PIKEFUN string(0..255) encode( object(Image.Image) i,
         GET_BOL(thread_level);
         GET_BOL(low_memory);
 #endif
+#if WEBP_ENCODER_ABI_VERSION >= 0x0209
+        GET_BOL(exact);
+#endif
 #undef GET_BOL
 #undef GET_FLT
 #undef GET_INT
@@ -539,14 +666,14 @@ PIKEFUN string(0..255) encode( object(Image.Image) i,
         if( image_width( a ) != width || image_height( a ) != height )
             Pike_error("The alpha channel does not have the same size as the image\n");
 
-        dst = rgba = xalloc( num * 4 );
+        dst = rgba = xalloc( (size_t)num * 4 );
 
         while( num-- )
         {
             *(dst++) = *(iptr++); // r
             *(dst++) = *(iptr++); // g
             *(dst++) = *(iptr++); // b
-            *(dst++) = *(aptr); // a
+            *(dst++) = aptr[1]; // a, from green
             aptr += 3;
         }
     }
@@ -576,14 +703,25 @@ EXIT {
  *! @decl constant PRESET_DRAWING
  *! @decl constant PRESET_ICON
  *! @decl constant PRESET_TEXT
- *!   Select defaults for the encoding options in @[encode()].
+ *!
+ *! Values for the option @expr{"preset"@} in @[encode()].
+ *!
+ *! @[PRESET_PICTURE] is meant for portraits and other indoor photos,
+ *! @[PRESET_PHOTO] for outdoor photos, @[PRESET_DRAWING] for drawings
+ *! with many details, @[PRESET_ICON] for small colorful images and
+ *! @[PRESET_TEXT] for images with text.
  */
 
 /*! @decl constant HINT_DEFAULT
  *! @decl constant HINT_PICTURE
  *! @decl constant HINT_PHOTO
  *! @decl constant HINT_GRAPH
- *!   Give hints to the lossless encoder in @[encode()].
+ *!
+ *! Values for the option @expr{"image_hint"@} in @[encode()].
+ *!
+ *! @[HINT_PICTURE] is meant for portraits and other indoor photos,
+ *! @[HINT_PHOTO] for outdoor photos and @[HINT_GRAPH] for graphs, maps
+ *! and similar images with few colors.
  */
 
 EXTRA {
@@ -603,9 +741,10 @@ EXTRA {
 #endif
 #undef ICONST
 }
-#endif /* HAVE_LIBVPX */
+#endif /* HAVE_LIBWEBP */
 
 /*! @endmodule
- *!
- *! @endmodule
+ */
+
+/*! @endmodule
  */

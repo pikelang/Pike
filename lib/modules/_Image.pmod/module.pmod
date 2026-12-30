@@ -113,10 +113,12 @@ mapping|zero _decode( string data, int(0..1)|void exif )
     break;
 #if constant(_Image_WebP.decode)
   case "RIFF":
-      if( has_value( data[..20], "WEBPVP8 ") )
+      if( has_prefix( data[8..], "WEBPVP8" ) )
       {
           catch {
-              i = Image.WebP.decode( data );
+              mapping res = Image.WebP._decode( data );
+              i = res->image;
+              a = res->alpha;
               format = "WebP";
           };
       }

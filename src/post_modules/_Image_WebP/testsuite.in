@@ -1,7 +1,170 @@
 START_MARKER
 
-cond_resolv( Image.WebP.decode, [[
-   test_true( stringp(Image.WebP.encode(Image.Image(100,100)->test())) )
-   test_true( Image.WebP.decode(Image.WebP.encode(Image.Image(100,100)->test()))->xsize() == 100 )
+cond_begin([[ master()->resolv("Image.WebP.encode") ]])
+
+test_any([[
+  add_constant("WebP_img", Image.Image(100, 60)->test(4711));
+  // The same picture as an alpha channel, with a different value for
+  // every component.
+  add_constant("WebP_alpha", Image.Image(100, 60, 10, 200, 90)->
+               setpixel(1, 0, 0, 0, 0)->setpixel(2, 0, 255, 255, 255));
+  // A lossless animation with two 1x1 frames.
+  string frame = Image.WebP.encode(Image.Image(1, 1, 255, 0, 0),
+                                   ([ "lossless": 1 ]))[12..];
+  string anmf = "ANMF" + sprintf("%-4c", 16 + sizeof(frame)) +
+    "\0" * 12 + "\144\0\0\0" + frame;
+  string data = "WEBPVP8X\12\0\0\0\2\0\0\0\0\0\0\0\0\0" +
+    "ANIM\6\0\0\0\0\0\0\0\0\0" + anmf * 2;
+  add_constant("WebP_animation",
+               "RIFF" + sprintf("%-4c", sizeof(data)) + data);
+  return 0;
+]], 0)
+
+dnl decode_header()
+test_equal(Image.WebP.decode_header(Image.WebP.encode(WebP_img)),
+  [[ ([ "type": "image/webp", "xsize": 100, "ysize": 60, "has_alpha": 0,
+        "has_animation": 0 ]) ]])
+test_equal([[Image.WebP.decode_header(
+             Image.WebP.encode(WebP_img, ([ "lossless": 1 ])))]],
+  [[ ([ "type": "image/webp", "xsize": 100, "ysize": 60, "has_alpha": 0,
+        "has_animation": 0 ]) ]])
+test_equal([[Image.WebP.decode_header(
+             Image.WebP.encode(WebP_img, ([ "alpha": WebP_alpha ]))[..99])]],
+  [[ ([ "type": "image/webp", "xsize": 100, "ysize": 60, "has_alpha": 1,
+        "has_animation": 0 ]) ]])
+test_equal([[Image.ANY.decode_header(Image.WebP.encode(WebP_img))]],
+           [[Image.WebP.decode_header(Image.WebP.encode(WebP_img))]])
+test_eq(Image.WebP.decode_header(WebP_animation)->has_animation, 1)
+test_eval_error(Image.WebP.decode_header(""))
+test_eval_error(Image.WebP.decode_header("Hello world"))
+test_eval_error(Image.WebP.decode_header("\x1234" * 100))
+
+dnl decode() and _decode()
+test_any_equal([[
+  mapping m = Image.WebP._decode(
+    Image.WebP.encode(WebP_img, ([ "lossless": 1 ])));
+  return ({ m->image == WebP_img, m->img == WebP_img, m->type, m->format,
+            m->xsize, m->ysize, has_index(m, "alpha") });
+]], [[ ({ 1, 1, "image/webp", "image/webp", 100, 60, 0 }) ]])
+test_eval_error(Image.WebP.decode(""))
+test_eval_error(Image.WebP.decode("Hello world"))
+test_eval_error(Image.WebP._decode("\x1234" * 100))
+test_eval_error(Image.WebP.decode(Image.WebP.encode(WebP_img)[..99]))
+test_eval_error(Image.WebP.decode(WebP_animation))
+test_eq(Image.ANY._decode(Image.WebP.encode(WebP_img))->type, "image/webp")
+
+dnl All three kinds of files are recognized by Image._decode().
+test_any_equal([[
+  return map(({ ([]), ([ "lossless": 1 ]), ([ "alpha": WebP_alpha ]) }),
+             lambda(mapping opts) {
+               mapping m = Image._decode(Image.WebP.encode(WebP_img, opts));
+               return ({ m->format, !!m->alpha });
+             });
+]], [[ ({ ({ "WebP", 0 }), ({ "WebP", 0 }), ({ "WebP", 1 }) }) ]])
+
+dnl The green component is the alpha channel.
+test_any_equal([[
+  mapping m = Image.WebP._decode(Image.WebP.encode(WebP_img, ([
+    "alpha": WebP_alpha, "lossless": 1 ])));
+  return map(enumerate(3), lambda(int x) {
+    return m->alpha->getpixel(x, 0);
+  });
+]], [[ ({ ({ 200, 200, 200 }), ({ 0, 0, 0 }), ({ 255, 255, 255 }) }) ]])
+test_eval_error([[
+  Image.WebP.encode(WebP_img, ([ "alpha": Image.Image(3, 3) ]));
 ]])
+test_eval_error([[
+  Image.WebP.encode(WebP_img, ([ "alpha": Stdio.File() ]));
+]])
+
+dnl The colors of transparent pixels are only kept with "exact".
+test_any_equal([[
+  return map(({ 0, 1 }), lambda(int exact) {
+    return Image.WebP.decode(Image.WebP.encode(WebP_img, ([
+      "alpha": Image.Image(100, 60), "lossless": 1, "exact": exact
+    ]))) == WebP_img;
+  });
+]], [[ ({ 0, 1 }) ]])
+
+dnl Quality. 100 and higher is lossless.
+test_any_equal([[
+  return map(({ 0, 75, 99.5, 100, 100.0, 1000 }), lambda(int|float q) {
+    return Image.WebP.decode(Image.WebP.encode(WebP_img, ([
+      "quality": q ]))) == WebP_img;
+  });
+]], [[ ({ 0, 0, 0, 1, 1, 1 }) ]])
+test_eq([[Image.WebP.encode(WebP_img, ([ "quality": 75 ]))]],
+        [[Image.WebP.encode(WebP_img)]])
+test_true([[
+  sizeof(Image.WebP.encode(WebP_img, ([ "quality": 10 ]))) <
+  sizeof(Image.WebP.encode(WebP_img, ([ "quality": 90 ])))
+]])
+
+dnl The default values in the documentation.
+test_eq([[Image.WebP.encode(WebP_img, ([
+  "alpha": WebP_alpha, "lossless": 0, "quality": 75, "method": 4,
+  "preset": Image.WebP.PRESET_DEFAULT, "exact": 0, "target_size": 0,
+  "target_PSNR": 0, "pass": 1, "emulate_jpeg_size": 0,
+  "alpha_quality": 100, "alpha_compression": 1, "alpha_filtering": 1,
+  "segments": 4, "sns_strength": 50, "filter_strength": 60,
+  "filter_sharpness": 0, "filter_type": 1, "autofilter": 0,
+  "preprocessing": 0, "partitions": 0, "partition_limit": 0,
+  "show_compressed": 0, "image_hint": Image.WebP.HINT_DEFAULT,
+  "thread_level": 0, "low_memory": 0 ]))]],
+  [[Image.WebP.encode(WebP_img, ([ "alpha": WebP_alpha ]))]])
+
+dnl The highest and lowest values in the documentation.
+test_any_equal([[
+  array res = ({});
+  foreach (([ "method": ({ 0, 6 }), "pass": ({ 1, 10 }),
+              "alpha_quality": ({ 0, 100 }), "alpha_filtering": ({ 0, 2 }),
+              "alpha_compression": ({ 0, 1 }), "segments": ({ 1, 4 }),
+              "sns_strength": ({ 0, 100 }), "filter_strength": ({ 0, 100 }),
+              "filter_sharpness": ({ 0, 7 }), "filter_type": ({ 0, 1 }),
+              "autofilter": ({ 0, 1 }), "preprocessing": ({ 0, 7 }),
+              "partitions": ({ 0, 3 }), "partition_limit": ({ 0, 100 }),
+              "show_compressed": ({ 0, 1 }), "image_hint": ({ 0, 3 }) ]);
+           string opt; [int low, int high])
+    foreach (({ low, high, high + 1 }), int val) {
+      int failed = !!catch {
+        Image.WebP.encode(WebP_img, ([ opt: val, "alpha": WebP_alpha ]));
+      };
+      // libwebp treats all high values of alpha_filtering as 2.
+      if (failed != (val > high && opt != "alpha_filtering"))
+        res += ({ opt + ":" + val });
+    }
+  return res;
+]], ({}))
+
+dnl The size takes precedence over PSNR, and both need more than one pass.
+test_any_equal([[
+  function size = lambda(mapping opts) {
+    return sizeof(Image.WebP.encode(WebP_img, opts));
+  };
+  int normal = size(([]));
+  int psnr = size(([ "target_PSNR": 45.0, "pass": 6 ]));
+  int target = size(([ "target_size": 2 * normal, "pass": 6 ]));
+  return ({ size(([ "target_size": 2 * normal ])) == normal,
+            size(([ "target_PSNR": 45 ])) == normal,
+            psnr != normal, target > normal && target != psnr,
+            size(([ "target_size": 2 * normal, "target_PSNR": 45.0,
+                    "pass": 6 ])) == target });
+]], [[ ({ 1, 1, 1, 1, 1 }) ]])
+
+dnl Image size.
+test_eq(Image.WebP.decode(Image.WebP.encode(Image.Image(16383, 1)))->xsize(),
+        16383)
+test_eval_error(Image.WebP.encode(Image.Image(16384, 1)))
+test_eval_error([[
+  Image.WebP.encode(Image.Image(1, 16384),
+                    ([ "alpha": Image.Image(1, 16384) ]));
+]])
+test_eval_error(Image.WebP.encode(Image.Image()))
+
+test_do([[
+  add_constant("WebP_img");
+  add_constant("WebP_alpha");
+  add_constant("WebP_animation");
+]])
+cond_end
 END_MARKER
