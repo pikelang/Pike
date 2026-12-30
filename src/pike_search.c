@@ -91,7 +91,10 @@ static const struct SearchMojtVtable nil_search_vtable = {
 #define NameNH(X) PxC3(X,NSHIFT,HSHIFT)
 
 #define BMHASH00(X) (X)
-#define BMHASH01(X) ((X)>CHARS ? CHARS : (X))
+/* An 8-bit needle in a wider haystack: characters outside the
+ * needle's range, negative ones included, all share the last slot.
+ */
+#define BMHASH01(X) ((unsigned INT32)(X)>CHARS ? CHARS : (X))
 #define BMHASH02    BMHASH01
 
 #define BMHASH10(X) (((X)*997)&(CHARS-1))

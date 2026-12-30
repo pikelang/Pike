@@ -12273,6 +12273,22 @@ test_search4("\345677777-------------------")
 test_search4("kapit\3333l>")
 test_search4("kapit\3333333l>")
 
+dnl An 8-bit needle in a string with negative characters
+test_any([[
+  foreach (({ -1, -3, -256, -0x40000000, -0x80000000 }), int c)
+    foreach (({ 7, 8, 20, 34, 35, 100 }), int len) {
+      string n = ("abcdefghijklmnopqrstuvwxyz0123456789" * 3)[..len - 1];
+      string h = (string)({ c }) * 40 + n + (string)({ c }) * 200;
+      int pos = search(h, n);
+      if (pos != 40) return sprintf("char %d, needle %d: %d", c, len, pos);
+    }
+  return 0;
+]], 0)
+
+dnl A needle starting with a character that the haystack can't hold
+test_equal(array_sscanf("\377ab", "%s" + (string)({ -1, 'a' }) + "%s"), ({}))
+test_equal(array_sscanf("\377a", "%s" + (string)({ -1 })), ({}))
+
 // - set_priority
 // - set_weak_flag
 // - setegid

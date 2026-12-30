@@ -12,7 +12,8 @@
 static INLINE HCHAR *NameNH(MEMCHR)(HCHAR *p, NCHAR c, ptrdiff_t e)
 {
 #if NSHIFT > HSHIFT
-  if(c > (1<<(8*HSHIFT))) return 0;
+  /* A character that doesn't fit in the haystack can't be found. */
+  if((unsigned INT32)c >= (1U<<(8<<HSHIFT))) return 0;
 #endif
   return NameH(MEMCHR)(p,c,e);
 }
