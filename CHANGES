@@ -133,6 +133,12 @@ o Crypto.PGP
   than those of a binary or text document, such as key certifications
   and revocations.
 
+o System.Memory
+
+  shmat() now throws an error when it can't get or attach the
+  segment, for example one that exists with a mode that doesn't allow
+  it, instead of returning an object with an invalid address.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in
