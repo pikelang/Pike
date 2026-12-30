@@ -3,7 +3,11 @@
 
 //! Dummy HTTPS server/client
 
-#include "tls.h"
+#ifdef SSL3_DEBUG
+#define SSL3_DEBUG_MSG(X ...)  werror(X)
+#else
+#define SSL3_DEBUG_MSG(X ...)
+#endif
 
 #ifndef PORT
 #define PORT 25678
@@ -33,7 +37,7 @@ class MyContext
 {
   inherit SSL.Context;
 
-  SSL.Alert alert_factory(.Connection con,
+  SSL.Alert alert_factory(SSL.Connection con,
 			  int level, int description,
 			  SSL.Constants.ProtocolVersion version,
 			  string|void message)
@@ -203,7 +207,7 @@ int main()
   ctx->preferred_suites = ctx->get_suites(CIPHER_BITS, KE_MODE);
   ctx->min_version = SSL.Constants.PROTOCOL_SSL_3_0;
   SSL3_DEBUG_MSG("Cipher suites:\n%s",
-                 .Constants.fmt_cipher_suites(ctx->preferred_suites));
+                 SSL.Constants.fmt_cipher_suites(ctx->preferred_suites));
 
   SSL3_DEBUG_MSG("Certs:\n%O\n", ctx->get_certificates());
 

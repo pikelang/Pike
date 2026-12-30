@@ -1010,8 +1010,6 @@ void test_aead_limits()
 
 void test_macs()
 {
-  test("SSL.https", lambda() { return programp(SSL.https); }, 1);
-
   function S = String.string2hex;
   test("MACsha", lambda() { return S(SSL.Cipher.MACsha("foo")->hash("bar")); },
        "2e6eda2d36d2a2f4b5d7c28c920a0b679f17d76c");

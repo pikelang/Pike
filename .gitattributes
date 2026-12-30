@@ -306,7 +306,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/SSL.pmod/ServerConnection.pike mixed_indent
 /lib/modules/SSL.pmod/Session.pike mixed_indent
 /lib/modules/SSL.pmod/State.pike mixed_indent
-/lib/modules/SSL.pmod/https.pike mixed_indent
 /lib/modules/Search.pmod/Database.pmod/Base.pike mixed_indent
 /lib/modules/Search.pmod/Database.pmod/MySQL.pike mixed_indent
 /lib/modules/Search.pmod/Filter.pmod/Base.pike mixed_indent
@@ -1035,3 +1034,4 @@ Makefile.rl -space_indent tab_indent
 /tools/changes2xml.pike mixed_indent
 /tools/pike.el mixed_indent
 /tools/release_checks.pike mixed_indent
+/tools/tls/https.pike mixed_indent
