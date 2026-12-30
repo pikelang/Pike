@@ -29,6 +29,13 @@ class client {
     return conn->connect(host, port);
   }
 
+  // Queue and job names go into command lines and control file lines.
+  protected void check_name(string s)
+  {
+    if (has_value(s, "\n") || has_value(s, "\r") || has_value(s, "\0"))
+      error("LPD queue or job name contains LF, CR or NUL: %O.\n", s);
+  }
+
   protected void send(string s, mixed ... args)
 {
 #ifdef LPD_DEBUG
@@ -67,8 +74,11 @@ class client {
 
 //! @decl int set_job_name(string name)
 //! Sets the name of the print job to @i{name@}.
+//! @throws
+//! Throws an error if @i{name@} contains LF, CR or NUL.
   int set_job_name(string name)
   {
+    check_name(name);
     jobname=name;
     return 1;
   }
@@ -77,9 +87,12 @@ class client {
 //! Start the queue @i{queue@} if not already printing.
 //! @returns
 //! Returns 0 if unable to connect, 1 otherwise. 
+//! @throws
+//! Throws an error if @i{queue@} contains LF, CR or NUL.
   int start_queue(string queue)
   {
     if(!queue) return 0;
+    check_name(queue);
 
     if(!connect(host, port))
       return 0;
@@ -121,12 +134,15 @@ protected string make_control(int jn)
 //! Send print job consisting of data @i{job@} to printer @i{queue@}.
 //! @returns
 //! Returns 1 if success, 0 otherwise.
+//! @throws
+//! Throws an error if @i{queue@} contains LF, CR or NUL.
   int send_job(string queue, string job)
   {
     int jn = jobnum++;
     string resp;
 
     if(!queue) return 0;
+    check_name(queue);
 
     if(!connect(host, port))
       return 0;
@@ -143,7 +159,9 @@ protected string make_control(int jn)
 
     string control = make_control(jn);
     
+#ifdef LPD_DEBUG
     werror("job file:\n\n" + control  + "\n\n");
+#endif
 
     send("%c%d cfA%03d%s\n", 2, sizeof(control),
          jn, gethostname());
@@ -191,9 +209,12 @@ protected string make_control(int jn)
 //! Delete job @i{job@} from printer @i{queue@}.
 //! @returns
 //! Returns 1 on success, 0 otherwise.
+//! @throws
+//! Throws an error if @i{queue@} contains LF, CR or NUL.
   int delete_job(string queue, int|void job)
   {
     if(!queue) return 0;
+    check_name(queue);
 
     if(!connect(host, port))
       return 0;
@@ -220,9 +241,12 @@ protected string make_control(int jn)
 //! Check the status of queue @i{queue@}.
 //! @returns
 //! Returns 0 on failure, otherwise returns the status response from the printer.
+//! @throws
+//! Throws an error if @i{queue@} contains LF, CR or NUL.
   string|int status(string queue)
   {
     if(!queue) return 0;
+    check_name(queue);
 
     if(!connect(host, port))
       return 0;

@@ -474,6 +474,13 @@ o Protocols.IRC
   The requests in Protocols.IRC.Requests now throw an error when their
   parameters contain CR, LF or NUL, instead of sending them.
 
+o Protocols.LPD
+
+  Protocols.LPD.client()->set_job_name(), start_queue(), send_job(),
+  delete_job() and status() now throw an error for a queue or job name
+  with LF, CR or NUL. send_job() no longer writes the control file to
+  stderr, unless LPD_DEBUG is defined.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
