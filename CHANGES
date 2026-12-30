@@ -640,6 +640,11 @@ o Protocols.HTTP.Server.Request()->response_and_finish()
   "extra_heads" has an invalid header name. Newlines used to be
   removed from the names, and everything else was sent as it was.
 
+o Protocols.HTTP.get_url_nice() and get_url_data() no longer send
+  credentials when a redirect leads to another host, port or scheme.
+  The new argument redirect_credentials sends them there anyway, for
+  trusted servers.
+
 o Protocols.HTTP.Server.Proxy()
 
   - The first argument is now the hosts that clients may connect to, as
