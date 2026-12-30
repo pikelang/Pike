@@ -1177,15 +1177,18 @@ mapping(string:mixed) get_properties(Stdio.BlockFile file, void|mapping tags)
       continue;
     default:
       int size;
-      sscanf(file->read(2), "%2c", size);
+      // The size includes its own two bytes.
+      if (sscanf(file->read(2), "%2c", size) < 1 || size < 2)
+        return ([]);
       if (marker == 0xe1) {
         //  There could be other app sections tagged with 0xE1, not just EXIF
-        if (file->read(6) == "Exif\0\0") {
+        string id = file->read(6);
+        if (id == "Exif\0\0") {
           file = Stdio.FakeFile(file->read(size - 2 - 6));
           break loop;
         } else {
           //  Undo last read
-          file->seek(file->tell() - 6);
+          file->seek(file->tell() - sizeof(id));
         }
       }
       file->read(size-2);
