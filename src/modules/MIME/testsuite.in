@@ -272,4 +272,17 @@ test_any([[
          nm == 2 && n <= 1000000000 && suffix == "";
 ]], 1)
 
+dnl A line that only starts with the delimiter is not one.
+test_equal([[map(MIME.Message("Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n"
+                              "--b\r\nContent-Type: text/plain\r\n\r\none\r\n"
+                              "--bX not a boundary\r\nContent-Type: text/x-no\r\n\r\nx\r\n"
+                              "--b \t\r\n\r\ntwo\r\n"
+                              "--b--\r\n", 0, 0, 1)->body_parts,
+                 lambda(object p) { return ({ p->type, p->getdata() }); })]],
+           ({ ({ "text", "one\r\n--bX not a boundary\r\n"
+                 "Content-Type: text/x-no\r\n\r\nx" }),
+              ({ "text", "two" }) }))
+test_eval_error([[MIME.Message("Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n"
+                               "--b\r\n\r\none\r\n--bX\r\n\r\nx\r\n--b--\r\n")]])
+
 END_MARKER
