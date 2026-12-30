@@ -1662,6 +1662,11 @@ o Bz2.File
   NUL, instead of using the part before it, and throw an error for a
   wide string.
 
+o Bz2
+
+  Deflate and Inflate now throw an error for input of 4 GiB or more,
+  and File()->write() for 2 GiB or more.
+
 o Calendar
 
   Hour, Minute, Second and Fraction factories in YMD calendars now declare
