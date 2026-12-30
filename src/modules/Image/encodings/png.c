@@ -558,154 +558,28 @@ static int _png_write_rgb(rgb_group *w1,
    /* returns 1 if alpha channel, 0 if not */
 
    static const rgb_group white={255,255,255};
-   static const rgb_group grey4[4]={{0,0,0},{85,85,85},
-			      {170,170,170},{255,255,255}};
    static const rgb_group black={0,0,0};
 
    rgb_group *d1=w1;
    rgb_group *da1=wa1;
 
-   size_t n0=n;
-
-   unsigned long x;
    ptrdiff_t mz;
-
-   /* write stuff to d1 */
+   int alpha;
 
    switch (type)
    {
       case 0: /* 1,2,4,8 or 16 bit greyscale */
-	 switch (bpp)
-	 {
-	    case 1:
-	       x=width;
-	       while (len-- && n >= (x > 8 ? 8 : x))
-	       {
-                  n -= x > 8 ? 8 : x;
-		  if (x) x--,*(d1++)=((*s)&128)?white:black;
-		  if (x) x--,*(d1++)=((*s)&64)?white:black;
-		  if (x) x--,*(d1++)=((*s)&32)?white:black;
-		  if (x) x--,*(d1++)=((*s)&16)?white:black;
-		  if (x) x--,*(d1++)=((*s)&8)?white:black;
-		  if (x) x--,*(d1++)=((*s)&4)?white:black;
-		  if (x) x--,*(d1++)=((*s)&2)?white:black;
-		  if (x) x--,*(d1++)=((*s)&1)?white:black;
-		  if (!x) x=width;
-		  s++;
-	       }
-	       break;
-	    case 2:
-	       x=width;
-	       while (len-- && n >= (x > 4 ? 4 : x))
-	       {
-                  n -= x > 4 ? 4 : x;
-		  if (x) x--,*(d1++)=grey4[((*s)>>6)&3];
-		  if (x) x--,*(d1++)=grey4[((*s)>>4)&3];
-		  if (x) x--,*(d1++)=grey4[((*s)>>2)&3];
-		  if (x) x--,*(d1++)=grey4[(*s)&3];
-		  if (!x) x=width;
-		  s++;
-	       }
-	       break;
-	    case 4:
-	       if (n>len*2) n=len*2;
-	       x=width;
-	       while (n)
-	       {
-		  int q;
-		  if (x)
-		  {
-		     x--,q=(((*s)>>4)&15)|((*s)&240);
-		     d1->r=d1->g=d1->b=q; d1++;
-		  }
-		  if (x)
-		  {
-		     x--,q=((*s)&15)|((*s)<<4);
-		     d1->r=d1->g=d1->b=q; d1++;
-		  }
-		  if (n<2) break;
-		  n-=2;
-		  s++;
-		  if (!x) x=width;
-	       }
-	       break;
-	    case 8:
-	       if (n>len) n=len;
-	       while (n)
-	       {
-		  d1->r=d1->g=d1->b=*(s++); d1++;
-		  n--;
-	       }
-	       break;
-	    case 16:
-	       if (n>len/2) n=len/2;
-	       while (n)
-	       {
-		  d1->r=d1->g=d1->b=*(s++); d1++; s++;
-		  n--;
-	       }
-	       break;
-	    default:
-	       Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (grey)/%d bit.\n",
-		     type,bpp);
-	 }
-	 if (trns && trns->len==2)
-	 {
-	    rgb_group tr;
-	    tr.r=tr.g=tr.b=_png_c16(int_from_16bit(trns->str),bpp);
-	    n=n0;
-	    d1=w1;
-	    while (n--) *(da1++)=(tr.r==(d1++)->r)?black:white;
-	    return 1; /* alpha channel */
-	 }
-	 return 0; /* no alpha channel */
-
+         if (bpp!=1 && bpp!=2 && bpp!=4 && bpp!=8 && bpp!=16)
+            Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (grey)/%d bit.\n",
+                  type,bpp);
+         alpha=trns && trns->len==2;
+         break;
       case 2: /* 8 or 16 bit r,g,b */
-	 switch (bpp)
-	 {
-	    case 8:
-	       if (n>len/3) n=len/3;
-	       while (n)
-	       {
-		  d1->r=*(s++);
-		  d1->g=*(s++);
-		  d1->b=*(s++);
-		  d1++;
-		  n--;
-	       }
-	       break;
-	    case 16:
-	       if (n>len/6) n=len/6;
-	       while (n)
-	       {
-		  d1->r=*s;
-		  s += 2;
-		  d1->g=*s;
-		  s += 2;
-		  d1->b=*s;
-		  s += 2;
-		  d1++;
-		  n--;
-	       }
-	       break;
-	    default:
-	       Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (rgb)/%d bit.\n",
-		     type,bpp);
-	 }
-	 if (trns && trns->len==6)
-	 {
-	    rgb_group tr;
-	    tr.r=_png_c16(int_from_16bit(trns->str),bpp);
-	    tr.g=_png_c16(int_from_16bit(trns->str+2),bpp);
-	    tr.b=_png_c16(int_from_16bit(trns->str+4),bpp);
-
-	    n=n0;
-	    d1=w1;
-	    while (n--) *(da1++)=(tr.r==d1->r && tr.g==d1->g && tr.b==d1->b)?black:white,d1++;
-	    return 1; /* alpha channel */
-	 }
-	 return 0; /* no alpha channel */
-
+         if (bpp!=8 && bpp!=16)
+            Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (rgb)/%d bit.\n",
+                  type,bpp);
+         alpha=trns && trns->len==6;
+         break;
       case 3: /* 1,2,4,8 bit palette index. Alpha might be in palette */
 	 if (!ct)
 	 {
@@ -715,141 +589,172 @@ static int _png_write_rgb(rgb_group *w1,
 	 {
 	    Pike_error("Image.PNG.decode: Internal error (created palette isn't flat).\n");
 	 }
-	 mz=ct->u.flat.numentries;
-	 if (mz==0)
+         if (ct->u.flat.numentries==0)
 	 {
 	    Pike_error("Image.PNG.decode: Palette is zero entries long;"
 		       " need at least one color.\n");
 	 }
+         if (bpp!=1 && bpp!=2 && bpp!=4 && bpp!=8)
+            Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (palette)/%d bit.\n",
+                  type,bpp);
+         alpha=!!trns;
+         break;
+      case 4: /* 8 or 16 bit grey,a */
+         if (bpp!=8 && bpp!=16)
+            Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (grey+a)/%d bit.\n",
+                  type,bpp);
+         alpha=1;
+         break;
+      case 6: /* 8 or 16 bit r,g,b,a */
+         if (bpp!=8 && bpp!=16)
+            Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (rgba)/%d bit.\n",
+                  type,bpp);
+         alpha=1;
+         break;
+      default:
+         Pike_error("Image.PNG._decode: Unknown color type %d (bit depth %d).\n",
+               type,bpp);
+   }
+
+   /* There may be too little data. */
+   memset(w1,0,n*sizeof(rgb_group));
+   if (wa1) memset(wa1,0,n*sizeof(rgb_group));
+
+   /* write stuff to d1 */
+
+   switch (type)
+   {
+      case 0: /* 1,2,4,8 or 16 bit greyscale */
+      {
+         /* The transparent color, compared with all the bits. It may be
+          * larger than any color in the image. */
+         unsigned long tr=0;
+         if (alpha) tr=int_from_16bit(trns->str)&(bpp==16?0xffff:0xff);
+
+         switch (bpp)
+         {
+            case 1:
+            case 2:
+            case 4:
+               while (n)
+               {
+                  unsigned long x;
+                  for (x=0; x<width && n; x++,n--)
+                  {
+                     size_t bit=(size_t)x*bpp;
+                     unsigned int z;
+                     if ((bit>>3)>=len) return alpha;
+                     z=(s[bit>>3]>>(8-bpp-(bit&7)))&((1<<bpp)-1);
+                     d1->r=d1->g=d1->b=_png_c16(z,bpp);
+                     d1++;
+                     if (alpha) *(da1++)=(z==tr)?black:white;
+                  }
+                  /* The last byte in the row is padded. */
+                  s+=((size_t)width*bpp+7)>>3;
+                  len-=((size_t)width*bpp+7)>>3;
+               }
+               break;
+            case 8:
+               if (n>len) n=len;
+               while (n)
+               {
+                  d1->r=d1->g=d1->b=*s; d1++;
+                  if (alpha) *(da1++)=(*s==tr)?black:white;
+                  s++;
+                  n--;
+               }
+               break;
+            case 16:
+               if (n>len/2) n=len/2;
+               while (n)
+               {
+                  d1->r=d1->g=d1->b=*s; d1++;
+                  if (alpha) *(da1++)=(int_from_16bit(s)==tr)?black:white;
+                  s+=2;
+                  n--;
+               }
+               break;
+         }
+         return alpha;
+      }
+
+      case 2: /* 8 or 16 bit r,g,b */
+      {
+         unsigned long tr=0,tg=0,tb=0;
+         if (alpha)
+         {
+            tr=int_from_16bit(trns->str)&((1<<bpp)-1);
+            tg=int_from_16bit(trns->str+2)&((1<<bpp)-1);
+            tb=int_from_16bit(trns->str+4)&((1<<bpp)-1);
+         }
+
+         switch (bpp)
+         {
+            case 8:
+               if (n>len/3) n=len/3;
+               while (n)
+               {
+                  if (alpha)
+                     *(da1++)=(s[0]==tr && s[1]==tg && s[2]==tb)?black:white;
+                  d1->r=*(s++);
+                  d1->g=*(s++);
+                  d1->b=*(s++);
+                  d1++;
+                  n--;
+               }
+               break;
+            case 16:
+               if (n>len/6) n=len/6;
+               while (n)
+               {
+                  if (alpha)
+                     *(da1++)=(int_from_16bit(s)==tr &&
+                               int_from_16bit(s+2)==tg &&
+                               int_from_16bit(s+4)==tb)?black:white;
+                  d1->r=*s;
+                  s += 2;
+                  d1->g=*s;
+                  s += 2;
+                  d1->b=*s;
+                  s += 2;
+                  d1++;
+                  n--;
+               }
+               break;
+         }
+         return alpha;
+      }
+
+      case 3: /* 1,2,4,8 bit palette index. Alpha might be in palette */
+         mz=ct->u.flat.numentries;
 
 #define CUTPLTE(X,Z) (((X)>=(Z))?0:(X))
-	 switch (bpp)
-	 {
-	    case 1:
-	       if (n>len*8) n=len*8;
-	       x=width;
-	       if (!trns)
-		  while (n)
-		  {
-		    if (n&&x) n--,x--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>7)&1,mz)].color;
-                    if (n&&x) n--,x--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>6)&1,mz)].color;
-                    if (n&&x) n--,x--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>5)&1,mz)].color;
-                    if (n&&x) n--,x--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>4)&1,mz)].color;
-                    if (n&&x) n--,x--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>3)&1,mz)].color;
-                    if (n&&x) n--,x--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>2)&1,mz)].color;
-                    if (n&&x) n--,x--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>1)&1,mz)].color;
-                    if (n&&x) n--,x--,*(d1++)=ct->u.flat.entries[CUTPLTE((*s)&1,mz)].color;
-                    s++;
-                    if (!x) x=width;
-		  }
-	       else
-		  while (n>0)
-		  {
-		     int i;
-		     for (i=8; i; i--)
-		     {
-                       int m=((*s)>>(i-1))&1;
-                       if(!x) break;
-                       x--;
-                       *(d1++)=ct->u.flat.entries[CUTPLTE(m,mz)].color;
-                       if (m>=trns->len)
-                         *(da1++)=white;
-                       else
-                       {
-                         da1->r=trns->str[m];
-                         da1->g=trns->str[m];
-                         da1->b=trns->str[m];
-                         da1++;
-                       }
-		     }
-		     s++;
-		     if (n<8 && n<width) break;
-		     n -= (8-i);
-		     if (!x) x=width;
-		  }
-	       break;
-	    case 2:
-	       if (n>len*4) n=len*4;
-	       x=width;
-	       if (!trns)
-		  while (n)
-		  {
-		     if (n&&x) x--,n--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>6)&3,mz)].color;
-		     if (n&&x) x--,n--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>4)&3,mz)].color;
-		     if (n&&x) x--,n--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>2)&3,mz)].color;
-		     if (n&&x) x--,n--,*(d1++)=ct->u.flat.entries[CUTPLTE((*s)&3,mz)].color;
-		     s++;
-		     if (!x) x=width;
-		  }
-	       else
-		  while (n)
-		  {
-		     int i;
-		     for (i=8; i;)
-		     {
-			i-=2;
-			if (x)
-			{
-			   int m=((*s)>>i)&3;
-			   x--;
-			   *(d1++)=ct->u.flat.entries[CUTPLTE(m,mz)].color;
-			   if (m>=trns->len)
-			      *(da1++)=white;
-			   else
-			   {
-			      da1->r=trns->str[m];
-			      da1->g=trns->str[m];
-			      da1->b=trns->str[m];
-			      da1++;
-			   }
-			}
-		     }
-		     s++;
-		     if (n<4) break;
-		     n-=4;
-		     if (!x) x=width;
-		  }
-	       break;
-	    case 4:
-	       if (n>len*2) n=len*2;
-	       x=width;
-	       if (!trns)
-		  while (n)
-		  {
-		     if (n&&x) x--,n--,*(d1++)=ct->u.flat.entries[CUTPLTE(((*s)>>4)&15,mz)].color;
-		     if (n&&x) x--,n--,*(d1++)=ct->u.flat.entries[CUTPLTE((*s)&15,mz)].color;
-		     s++;
-		     if (!x) x=width;
-		  }
-	       else
-		  while (n)
-		  {
-		     int i;
-		     for (i=8; i>=4;)
-		     {
-			i-=4;
-			if (x)
-			{
-			   int m=((*s)>>i)&15;
-			   x--;
-			   *(d1++)=ct->u.flat.entries[CUTPLTE(m,mz)].color;
-			   if (m>=trns->len)
-			      *(da1++)=white;
-			   else
-			   {
-			      da1->r=trns->str[m];
-			      da1->g=trns->str[m];
-			      da1->b=trns->str[m];
-			      da1++;
-			   }
-			}
-		     }
-		     s++;
-		     if (n<2) break;
-		     n-=2;
-		     if (!x) x=width;
-		  }
-	       break;
+         switch (bpp)
+         {
+            case 1:
+            case 2:
+            case 4:
+               while (n)
+               {
+                  unsigned long x;
+                  for (x=0; x<width && n; x++,n--)
+                  {
+                     size_t bit=(size_t)x*bpp;
+                     int m;
+                     if ((bit>>3)>=len) return alpha;
+                     m=(s[bit>>3]>>(8-bpp-(bit&7)))&((1<<bpp)-1);
+                     *(d1++)=ct->u.flat.entries[CUTPLTE(m,mz)].color;
+                     if (alpha)
+                     {
+                        da1->r=da1->g=da1->b=
+                           m>=trns->len?255:STR0(trns)[m];
+                        da1++;
+                     }
+                  }
+                  s+=((size_t)width*bpp+7)>>3;
+                  len-=((size_t)width*bpp+7)>>3;
+               }
+               break;
 	    case 8:
 	       if (n>len) n=len;
 
@@ -880,12 +785,8 @@ static int _png_write_rgb(rgb_group *w1,
 		     n--;
 		  }
 	       break;
-
-	    default:
-	       Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (palette)/%d bit.\n",
-		     type,bpp);
 	 }
-	 return !!trns; /* alpha channel if trns chunk */
+         return alpha;
 
       case 4: /* 8 or 16 bit grey,a */
 	 switch (bpp)
@@ -914,11 +815,8 @@ static int _png_write_rgb(rgb_group *w1,
 		  n--;
 	       }
 	       break;
-	    default:
-	       Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (grey+a)/%d bit.\n",
-		     type,bpp);
 	 }
-	 return 1; /* alpha channel */
+         return alpha;
 
       case 6: /* 8 or 16 bit r,g,b,a */
 	 switch (bpp)
@@ -953,19 +851,10 @@ static int _png_write_rgb(rgb_group *w1,
 		  n--;
 	       }
 	       break;
-	    default:
-	       Pike_error("Image.PNG._decode: Unsupported color type/bit depth %d (rgba)/%d bit.\n",
-		     type,bpp);
 	 }
-	 return 1; /* alpha channel */
-      default:
-	 Pike_error("Image.PNG._decode: Unknown color type %d (bit depth %d).\n",
-	       type,bpp);
+         return alpha;
    }
-#ifdef PIKE_DEBUG
-   Pike_fatal("Image.PNG._decode: illegal state\n");
-#endif
-   return 0; /* stupid */
+   return alpha;
 }
 
 struct png_interlace
@@ -1295,6 +1184,9 @@ static void img_png_decode(INT32 args, int mode)
 
 	    if (ct) break; /* we have a palette already */
 
+            /* Ignore an empty palette if it isn't needed. */
+            if (ihdr.type!=3 && len<3) break;
+
 	    ref_push_string(b->item[1].u.string);
 	    push_object(clone_object(image_colortable_program,1));
 
@@ -1425,7 +1317,7 @@ static void img_png_decode(INT32 args, int mode)
 	       case 4:
 		  if (len==2)
 		  {
-		     int z=_png_c16(data[0],ihdr.bpp);
+                     int z=_png_c16(int_from_16bit(data),ihdr.bpp);
 		     push_int(z);
 		     push_int(z);
 		     push_int(z);
@@ -1451,7 +1343,7 @@ static void img_png_decode(INT32 args, int mode)
 		     int j;
 		     for (j=0; j<3; j++)
 		     {
-			int z=_png_c16(data[j*2],ihdr.bpp);
+                        int z=_png_c16(int_from_16bit(data+j*2),ihdr.bpp);
 			push_int(z);
 		     }
 		  } else

@@ -1036,6 +1036,76 @@ cond_resolv( Gz.FIXED, [[
   test_true( Image.PNG.encode(Image.Image(5,5), (["zstrategy":Gz.FIXED])) )
 ]])
 
+dnl PNG files with different layouts. The arguments are width, height, bits
+dnl per sample, color type, interlace, other chunks, the uncompressed data,
+dnl the expected pixels, and one byte per pixel of the expected alpha.
+define(test_png_layout,[[
+  cond_resolv(Image.PNG._decode, [[
+    test_any_equal([[
+      function c = Image.PNG._chunk;
+      mapping m = Image.PNG._decode(
+        "\x89PNG\r\n\x1a\n" +
+        c("IHDR", sprintf("%4c%4c%c%c\0\0%c", $1, $2, $3, $4, $5)) + $6 +
+        c("IDAT", Gz.compress($7)) + c("IEND", ""));
+      return ({ (string)m->image,
+                m->alpha && (string)column((string)m->alpha/3, 0) });
+    ]], [[ ({ $8, $9 }) ]])
+  ]])
+]])
+dnl Greyscale with padded rows.
+test_png_layout(3, 2, 1, 0, 0, "", "\0\xa0\0\x40",
+                "\xff\xff\xff\0\0\0\xff\xff\xff\0\0\0\xff\xff\xff\0\0\0", 0)
+test_png_layout(1, 3, 2, 0, 0, "", "\0\x40\0\x80\0\xc0",
+                "UUU\xaa\xaa\xaa\xff\xff\xff", 0)
+test_png_layout(3, 2, 4, 0, 0, "", "\0\x12\x30\0\x45\x60",
+                "\21\21\21\42\42\42\63\63\63DDDUUUfff", 0)
+test_png_layout(1, 3, 4, 0, 1, "", "\0\x10\0\x30\0\x20",
+                "\21\21\21\42\42\42\63\63\63", 0)
+dnl Palettes with alpha and padded rows.
+test_png_layout(3, 2, 1, 3, 0, c("PLTE", "abcdef") + c("tRNS", "x"),
+                "\0\xa0\0\x40", "defabcdefabcdefabc", "\xffx\xffx\xffx")
+test_png_layout(3, 2, 2, 3, 0, c("PLTE", "abcdefghi") + c("tRNS", "xy"),
+                "\0\x18\0\x84", "abcdefghighiabcdef", "xy\xff\xffxy")
+test_png_layout(3, 2, 4, 3, 0, c("PLTE", "abcdefghi") + c("tRNS", "xy"),
+                "\0\1\x20\0\x20\x10", "abcdefghighiabcdef", "xy\xff\xffxy")
+dnl A transparent color, where all the bits count.
+test_png_layout(3, 1, 4, 0, 0, c("tRNS", "\0\2"), "\0\x12\x20",
+                "\21\21\21\42\42\42\42\42\42", "\xff\0\0")
+test_png_layout(2, 1, 1, 0, 0, c("tRNS", "\0\xff"), "\0\x40",
+                "\0\0\0\xff\xff\xff", "\xff\xff")
+test_png_layout(2, 1, 8, 0, 0, c("tRNS", "\0a"), "\0ab", "aaabbb", "\0\xff")
+test_png_layout(2, 1, 8, 2, 0, c("tRNS", "\0a\0b\0c"), "\0abcabd",
+                "abcabd", "\0\xff")
+test_png_layout(2, 1, 16, 0, 0, c("tRNS", "ab"), "\0abac", "aaaaaa",
+                "\0\xff")
+test_png_layout(2, 1, 16, 2, 0, c("tRNS", "abcdef"), "\0abcdefabcdeg",
+                "aceace", "\0\xff")
+dnl Missing data, that used to be uninitialized memory.
+test_png_layout(2, 2, 8, 2, 0, "", "\0abc", "abc" + "\0"*9, 0)
+test_png_layout(2, 2, 8, 2, 1, "", "\0abc", "abc" + "\0"*9, 0)
+test_png_layout(2, 2, 8, 6, 0, "", "\0abcd", "abc" + "\0"*9, "d\0\0\0")
+test_png_layout(9, 1, 1, 0, 0, "", "\0\xff", "\xff"*24 + "\0\0\0", 0)
+test_png_layout(9, 1, 1, 3, 0, c("PLTE", "abcdef") + c("tRNS", "x"),
+                "\0\xff", "def"*8 + "\0\0\0", "\xff"*8 + "\0")
+dnl An empty suggested palette.
+test_png_layout(1, 1, 8, 2, 0, c("PLTE", ""), "\0abc", "abc", 0)
+dnl The background color.
+define(test_png_background,[[
+  cond_resolv(Image.PNG.decode_header, [[
+    test_any_equal([[
+      function c = Image.PNG._chunk;
+      return Image.PNG.decode_header(
+        "\x89PNG\r\n\x1a\n" + c("IHDR", "\0\0\0\1\0\0\0\1" $1 "\0\0\0") +
+        c("bKGD", $2) + c("IEND", ""))->background;
+    ]], $3)
+  ]])
+]])
+test_png_background("\4\0", "\0\2", ({ 34, 34, 34 }))
+test_png_background("\10\2", "\0\1\0\2\0\3", ({ 1, 2, 3 }))
+test_png_background("\20\0", "ab", ({ 97, 97, 97 }))
+test_png_background("\20\6", "abcdef", ({ 97, 99, 101 }))
+
+
 cond( (master()->resolv("Image.XFace")||([]))->encode,[[
   test_any([[
     object img=Image.Image(48,48)->test(43);
