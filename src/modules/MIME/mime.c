@@ -1594,8 +1594,14 @@ static int check_atom_chars( unsigned char *str, ptrdiff_t len )
 static int check_encword( unsigned char *str, ptrdiff_t len )
 {
   int q = 0;
+  ptrdiff_t part_len = 0;
 
-  /* An encoded word begins with =?, ends with ?= and contains 2 internal ? */
+  /* An encoded word begins with =?, ends with ?= and contains 2 internal ?
+   * between the charset, the encoding and the encoded text. Only words
+   * that are read back as one word are accepted: the charset and the
+   * encoding must be atoms, and the encoded text may only have atom
+   * characters, = and /.
+   */
   if (len < 6 || str[0] != '=' || str[1] != '?' ||
       str[len-2] != '?' || str[len-1] != '=')
     return 0;
@@ -1604,11 +1610,24 @@ static int check_encword( unsigned char *str, ptrdiff_t len )
   len -= 4;
   str += 2;
 
-  /* Count number of internal ? */
-  while (len--)
-    if (*str++ == '?')
-      if(++q > 2)
-	return 0;
+  while (len--) {
+    unsigned char c = *str++;
+    if (c == '?') {
+      /* The charset and the encoding must not be empty. */
+      if (++q > 2 || !part_len)
+        return 0;
+      part_len = 0;
+      continue;
+    }
+    part_len++;
+    if (c >= 0x80)
+      return 0;
+    if (rfc822ctype[c] == CT_ATOM)
+      continue;
+    if (q == 2 && (c == '=' || c == '/'))
+      continue;
+    return 0;
+  }
 
   /* If we found exactly 2, this is an encoded word. */
   return q == 2;
