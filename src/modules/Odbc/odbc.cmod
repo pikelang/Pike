@@ -109,6 +109,17 @@ static unsigned int odbc_driver_flags(HDBC odbc_conn)
     }
   }
 
+  if(SQLGetInfo(odbc_conn, SQL_DBMS_NAME, buf, sizeof(buf), &len) == SQL_SUCCESS) {
+    /* MySQL and MariaDB treat backslashes in string literals as
+     * escape characters by default. */
+    push_text(buf);
+    f_lower_case(1);
+    if (strstr(Pike_sp[-1].u.string->str, "mysql") ||
+        strstr(Pike_sp[-1].u.string->str, "mariadb"))
+      res |= PIKE_ODBC_BACKSLASH_ESCAPES;
+    pop_stack();
+  }
+
   code = SQLAllocStmt(odbc_conn, &hstmt);
   if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
     /* Out of memory? */
@@ -644,6 +655,13 @@ PIKEFUN void create_dsn(string connectstring)
 PIKEFUN int affected_rows()
 {
   push_int64(PIKE_ODBC->affected_rows);
+}
+
+PIKEFUN int(0..1) _backslash_escapes()
+/* Helper function for quote(): Returns 1 if the DBMS is one that
+ * treats backslashes in string literals as escape characters. */
+{
+  push_int(!!(PIKE_ODBC->flags & PIKE_ODBC_BACKSLASH_ESCAPES));
 }
 
 PIKEFUN void select_db(string db)
