@@ -2523,6 +2523,11 @@ o Stdio.UDP
   Read callbacks now receive the backend's current errno in debug builds,
   instead of retaining an error from an earlier operation.
 
+o System.chroot()
+
+  chroot() now fails with ENOENT for a path with a NUL, instead of
+  using the part before it, and throws an error for a wide string.
+
 o System.Memory and Stdio.Buffer
 
   Freeing or replacing memory used by a Stdio.Buffer now raises an error,

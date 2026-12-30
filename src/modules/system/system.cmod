@@ -1875,6 +1875,15 @@ void f_chroot(INT32 args)
   if(TYPEOF(sp[-args]) == T_STRING)
   {
 #endif /* HAVE_FCHROOT */
+    if (sp[-args].u.string->size_shift)
+      SIMPLE_ARG_TYPE_ERROR("chroot", 1, "string(8bit)|object");
+    if (string_has_null(sp[-args].u.string)) {
+      /* Filenames with NUL are not supported. */
+      errno = ENOENT;
+      pop_n_elems(args);
+      push_int(0);
+      return;
+    }
     while (((res = chroot((char *)sp[-args].u.string->str)) == -1) &&
            (errno == EINTR))
       ;
