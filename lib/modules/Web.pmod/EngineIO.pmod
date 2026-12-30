@@ -594,6 +594,10 @@ class Socket {
      Protocols.WebSocket.Connection _con) {
       con = _con;
       con.onmessage = recv;
+      // A closed WebSocket ends the transport at once.
+      con.onclose = lambda(mixed ... ignored) {
+        close();
+      };
       ::create(req, read_cb);
     }
 
@@ -754,7 +758,7 @@ class Socket {
           mixed m = Standards.JSON.decode(msg);
           PD("Received %s client options %O\n", sid, msg);
           if (mappingp(m)) {
-            this::options += m &= clientoptions;
+            this::options += checkclientoptions(m);
             PD("Resulting %s options %O\n", sid, this::options);
             sendack();
           }
@@ -792,6 +796,21 @@ class Socket {
         }
         break;
     }
+  }
+
+  // The options a client may set: an EIO of 3 or 4, and the others
+  // as integers no larger than the server's own values (and for the
+  // sizes, at least 256).
+  private mapping(string:mixed) checkclientoptions(mapping m) {
+    mapping(string:mixed) res = ([]);
+    foreach (m & clientoptions; string k; mixed v) {
+      if (!intp(v))
+        continue;
+      int low = k == "server_delayack" ? 0 : k == "pingTimeout" ? 1 : 256;
+      if (k == "EIO" ? v == 3 || v == 4 : v >= low && v <= options[k])
+        res[k] = v;
+    }
+    return res;
   }
 
   private void upgrecv(int type, string|Stdio.Buffer msg) {

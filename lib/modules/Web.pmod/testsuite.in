@@ -1004,6 +1004,35 @@ test_any_equal([[
 ]], ({ "HTTP/1.1 200 OK", "HTTP/1.1 400 Bad Request",
        "HTTP/1.1 400 Bad Request" }))
 
+dnl Client options are limited to the server's values, and a session
+dnl on a WebSocket ends when the WebSocket closes.
+test_any_equal([[
+  object t = EIOT();
+  array res = ({});
+  foreach (({ "{\"pingTimeout\":1000000000,\"server_inflight\":\"x\"}",
+              "{\"pingTimeout\":5000,\"server_mtu\":1,\"EIO\":7}" }),
+           string open) {
+    string sid = t->handshake("/engine.io/");
+    t->post("/engine.io/",
+            "EIO=3&transport=polling&sid=" + Protocols.HTTP.uri_encode(sid),
+            sprintf("%d:0%s", sizeof(open) + 1, open));
+    res += ({ t->last->options->pingTimeout, t->last->options->server_inflight,
+              t->last->options->server_mtu, t->last->options->EIO });
+  }
+  t->events = ({});
+  Stdio.File f = Stdio.File();
+  f->connect("127.0.0.1", t->portno);
+  f->write("GET /engine.io/?EIO=3&transport=websocket HTTP/1.1\r\n"
+           "Host: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+           "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+           "Sec-WebSocket-Version: 13\r\n\r\n");
+  t->run(lambda() { return t->last && t->last->request && f->peek(0); });
+  f->close();
+  res += ({ t->run(lambda() { return has_value(t->events, "closed"); }) });
+  t->close();
+  return res;
+]], ({ 64000, 65536, 4096, UNDEFINED, 5000, 65536, 4096, UNDEFINED, 1 }))
+
 test_do(add_constant("EIOT"))
 
 END_MARKER
