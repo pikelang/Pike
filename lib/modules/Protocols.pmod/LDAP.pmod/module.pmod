@@ -286,9 +286,9 @@ string encode_dn_value (string str)
 {
   str = replace (str,
                  ({",",   "+",   "\"",   "\\",   "<",   ">",   ";",
-                   "\0"}),
+                   "=",   "\0"}),
                  ({"\\,", "\\+", "\\\"", "\\\\", "\\<", "\\>", "\\;",
-                   "\\00"}));
+                   "\\=", "\\00"}));
   if (has_suffix (str, " "))
     str = str[..<1] + "\\ ";
   if (has_prefix (str, " ") || has_prefix (str, "#"))
@@ -425,7 +425,8 @@ parse_loop:
 
   if (sizeof (last_rdn)) {
     sort (last_rdn);
-    if (res) res += "," + (last_rdn * "+");
+    if (res != "")
+      res += "," + (last_rdn * "+");
     else res = last_rdn * "+";
   }
 
