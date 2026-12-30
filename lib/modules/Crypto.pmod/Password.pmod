@@ -566,15 +566,15 @@ string(7bit) hash(string(8bit) password, string(7bit)|void scheme,
   case "2y":	// Blowfish (stronger)
   {
     string(8bit) salt = "";
-    int exp2 = -1;
+    int log2rounds = -1;	// From the scheme, or the default.
     if (rounds) {
       int(0..) exp2;
       for (exp2 = 0; 1 << exp2 < rounds && ++exp2 < 31; );
-      rounds = exp2;
+      log2rounds = exp2;
     }
     if (sizeof([string]scheme) < 1 + 2 + 1 + 2 + 1 + 22)
       salt = random_string(16);
-    return Nettle.bcrypt_hash(password, [string]scheme, salt, rounds);
+    return Nettle.bcrypt_hash(password, [string]scheme, salt, log2rounds);
   }
 #endif
   case "1":
