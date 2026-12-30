@@ -48,4 +48,19 @@ protected void new_connection()
 {
     while( Stdio.File fd=port->accept() )
       request_program()->attach_fd(fd,this,callback);
+
+    // When the process or the system is out of descriptors, accept()
+    // fails while the port stays readable. Wait a while before trying
+    // again, instead of being called again at once.
+    if( port && (< System.EMFILE, System.ENFILE >)[port->errno()] )
+    {
+      port->set_accept_callback(0);
+      call_out(resume_accept, 0.1);
+    }
+}
+
+protected void resume_accept()
+{
+  if( port )
+    port->set_accept_callback(new_connection);
 }

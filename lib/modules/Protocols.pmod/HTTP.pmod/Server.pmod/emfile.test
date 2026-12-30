@@ -1,0 +1,96 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+// When the process is out of descriptors, the accept callback of
+// Protocols.HTTP.Server.Port must not be called over and over while a
+// connection is pending, and the connection must be served once a
+// descriptor is free.
+
+int calls;
+
+class CountingPort
+{
+  inherit Protocols.HTTP.Server.Port;
+  protected void new_connection() { calls++; ::new_connection(); }
+}
+
+array(Stdio.File) filler = ({});
+Stdio.File client;
+CountingPort p;
+int good, bad;
+
+void check(int(0..1) ok, string fmt, mixed ... args)
+{
+  if (ok)
+    good++;
+  else {
+    bad++;
+    werror("\n" + fmt, @args);
+  }
+}
+
+void finish()
+{
+  filler->close();
+  Tools.Testsuite.report_result(good, bad);
+  exit(0);
+}
+
+void served(string response)
+{
+  check(has_prefix(response || "", "HTTP/1.1 200 OK"),
+        "No response after a descriptor was freed: %O.\n", response);
+  finish();
+}
+
+void descriptors_full(int calls0)
+{
+  // Without a pause the callback was called about a million times in
+  // this second.
+  check(calls - calls0 < 100,
+        "The accept callback was called %d times in 1 s.\n", calls - calls0);
+  filler[-1]->close();
+  filler = filler[..<1];
+  client->write("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+  string response = "";
+  client->set_nonblocking(lambda(mixed id, string s) { response += s; },
+                          0, lambda() { served(response); });
+  call_out(lambda() { served(response); }, 3);
+}
+
+void setup()
+{
+  Stdio.Port tmp = Stdio.Port(0, 0, "127.0.0.1");
+  int port = (int)(tmp->query_address() / " ")[1];
+  destruct(tmp);
+  p = CountingPort(lambda(object r) {
+                     r->response_and_finish(([ "data": "x" ]));
+                   }, port, "127.0.0.1");
+  client = Stdio.File();
+  client->open_socket();
+  Stdio.File f;
+  while ((f = Stdio.File()) && f->open("/dev/null", "r")) filler += ({ f });
+  if (!client->connect("127.0.0.1", port)) {
+    werror("\nCould not connect: %s.\n", strerror(client->errno()));
+    bad++;
+    finish();
+  }
+  call_out(descriptors_full, 1, calls);
+}
+
+int main()
+{
+  Tools.Testsuite.log_status("Test Protocols.HTTP.Server.Port out of descriptors");
+#if constant(System.setrlimit)
+  // A low limit, but above the descriptors already open.
+  int limit = 64;
+  if (array(string) fds = get_dir("/proc/self/fd"))
+    limit = max(limit, @(array(int))fds) + 32;
+  if (Stdio.exist("/dev/null") && System.setrlimit("nofile", limit, limit)) {
+    // Let the backend start first.
+    call_out(setup, 0.1);
+    return -1;
+  }
+#endif
+  Tools.Testsuite.report_result(0, 0, 1);
+  return 0;
+}
