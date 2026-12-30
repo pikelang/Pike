@@ -1,5 +1,41 @@
 START_MARKER
 
+dnl create() while another thread inflates or deflates through the same
+dnl object should wait for that call instead of freeing the zlib state
+dnl under it. In child processes, as freed memory may crash them.
+dnl Without the fix each child crashed within the second.
+cond_resolv(Thread.Thread, [[
+  test_any([[
+    foreach (({ "inflate", "deflate" }), string what) {
+      string child = replace(#"
+        string plain = random_string(4096) * 2048;
+        string comp = Gz.compress(plain);
+        object z = Gz.WHAT();
+        int stop;
+        Thread.Thread t = Thread.Thread(lambda() {
+            while (!stop)
+              catch {
+                string out = \"WHAT\" == \"deflate\" ?
+                  z->deflate(plain, Gz.SYNC_FLUSH) : z->inflate(comp);
+              };
+          });
+        int end = gethrtime() + 1000000;
+        while (gethrtime() < end) {
+          z->create();
+          sleep(0.0001);
+        }
+        stop = 1;
+        t->wait();
+        return 0;
+      ", "WHAT", what);
+      mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", child }));
+      if (r->exitcode)
+        return sprintf("%s: exit %d: %s", what, r->exitcode, r->stderr);
+    }
+    return 0;
+  ]], 0)
+]])
+
 cond_resolv(Gz.deflate,
 [[
   test_true(Gz.deflate())
