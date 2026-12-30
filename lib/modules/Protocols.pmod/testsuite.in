@@ -288,6 +288,26 @@ test_any_equal([[
 
 test_do( add_constant("FAKEDNS"); )
 
+dnl Protocols.IRC
+
+dnl Request parameters with CR, LF or NUL are refused.
+test_any_equal([[
+  object raw = class {
+      string out = "";
+      void transmit_noreply(string cmd, string args) {
+        out += cmd + " " + args + "\r\n";
+      }
+    }();
+  array res = ({});
+  foreach(({ ({ Protocols.IRC.Requests.privmsg, "#chan", "hi\r\nQUIT :x" }),
+             ({ Protocols.IRC.Requests.join, "#a\nPRIVMSG NickServ :x" }),
+             ({ Protocols.IRC.Requests.notice, "#chan", "a\0b" }),
+             ({ Protocols.IRC.Requests.privmsg, "#chan", "hello" }) }),
+          array req)
+    res += ({ !!catch { req[0]()->sync(raw, @req[1..]); } });
+  return res + ({ raw->out });
+]], ({ 1, 1, 1, 0, "PRIVMSG #chan :hello\r\n" }))
+
 test_tests([[
   array a() {
     return Tools.Testsuite.run_script("]]SRCDIR[[/WebSocket.test");

@@ -469,6 +469,11 @@ o Protocols.NNTP
   client's methods, now throw an error for a command with CR, LF or
   NUL instead of sending it.
 
+o Protocols.IRC
+
+  The requests in Protocols.IRC.Requests now throw an error when their
+  parameters contain CR, LF or NUL, instead of sending them.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
