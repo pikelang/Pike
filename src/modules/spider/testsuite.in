@@ -29,6 +29,10 @@ test_spider([[parse_html("f<bar rab>g</bar>o", ([]), ([ "bar":lambda(){return ({
 test_spider([[parse_html("f<\nbar\rt\"a b\"=\no>g<\n/bar\r>o", ([]), ([ "bar":lambda(string s, mapping(string:string) attr, string g){return g=="g"?attr["ta b"]:"-";}]))]], "foo")
 test_spider([[parse_html("f<bar><foo>o</foo>o", (["bar":lambda(string s, mapping(string:string) attr) { return ""; }]), ([]))]], "f<foo>o</foo>o")
 test_spider([[parse_html("f<!--#bar gazonk=\"o\"-->o", (["!--#bar":lambda(string s, mapping(string:string) attr) { return attr->gazonk; }]),([]))]], "foo")
+test_spider([[parse_html("<bar X y=z \"\">", (["bar":lambda(string s, mapping(string:string) attr) { return sprintf("%d%s%s", sizeof(attr), attr->x, attr->y); }]), ([]))]], "2xz")
+dnl More attributes and quoted pieces than fit on the evaluator stack
+test_spider([[parse_html("<bar" + map(indices(allocate(150000)), lambda(int i) { return " a" + i; }) * "" + ">", (["bar":lambda(string s, mapping(string:string) attr) { return sizeof(attr) + attr->a149999; }]), ([]))]], "150000a149999")
+test_spider([[parse_html("<bar a=" + "\"x\"" * 150000 + ">", (["bar":lambda(string s, mapping(string:string) attr) { return (string)sizeof(attr->a); }]), ([]))]], "150000")
 
 dnl discdate
 dnl stardate

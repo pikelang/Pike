@@ -328,6 +328,10 @@ void f_set_start_quote(INT32 args)
      if(i>=j){\
        push_string(make_shared_binary_string(s+j,i-j));\
        strs++;\
+       if(strs>32){\
+         f_add(strs);\
+         strs=1;\
+       }\
        j=i;\
      } }while(0)
 
@@ -411,7 +415,7 @@ done:
 ptrdiff_t push_parsed_tag(char *s, ptrdiff_t len)
 {
   ptrdiff_t i=0;
-  struct svalue *oldsp;
+  struct mapping *m;
   int is_SSI_tag;
 
   /* NOTE: At entry sp[-1] is the tagname */
@@ -419,7 +423,7 @@ ptrdiff_t push_parsed_tag(char *s, ptrdiff_t len)
     (!strncmp(sp[-1].u.string->str, "!--", 3));
 
   /* Find X=Y pairs. */
-  oldsp = sp;
+  push_mapping(m = allocate_mapping(4));
 
   while (i<len && s[i]!='>')
   {
@@ -431,18 +435,17 @@ ptrdiff_t push_parsed_tag(char *s, ptrdiff_t len)
     {
       /* No 'Y' part here. Assign to 'X' */
       if (sp[-1].u.string->len) {
-	assign_svalue_no_free(sp,sp-1);
-	sp++;
-      } else {
-	/* Empty string -- throw away */
-	pop_stack();
+        mapping_insert(m, sp-1, sp-1);
       }
+      /* An empty string is thrown away. */
+      pop_stack();
     } else {
       i = extract_word(s, i+1, len, is_SSI_tag);
+      mapping_insert(m, sp-2, sp-1);
+      pop_n_elems(2);
     }
     if(oldi == i) break;
   }
-  f_aggregate_mapping(DO_NOT_WARN(sp - oldsp));
   if(i<len) i++;
 
   return i;
