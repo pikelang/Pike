@@ -134,8 +134,9 @@ void get_rle_decoded_from_data( unsigned char *dest, struct buffer * source,
   }
 }
 
+/* alpha is NULL if there isn't a fourth plane. */
 static void load_rgb_pcx( struct pcx_header *hdr, struct buffer *b,
-                          rgb_group *dest )
+                          rgb_group *dest, rgb_group *alpha )
 {
   unsigned char *line = xalloc(hdr->bytesperline*hdr->planes);
   struct rle_state state;
@@ -156,6 +157,42 @@ static void load_rgb_pcx( struct pcx_header *hdr, struct buffer *b,
       dest->r = line[x];
       dest->g = line[x+hdr->bytesperline];
       (dest++)->b = line[x+hdr->bytesperline+hdr->bytesperline];
+      if(alpha)
+      {
+        alpha->r = alpha->g = alpha->b = line[x+hdr->bytesperline*3];
+        alpha++;
+      }
+    }
+  }
+  free(line);
+  IMAGE_THREADS_DISALLOW();
+}
+
+/* Load an image with 24 or 32 bits per pixel in a single plane. The order
+ * is blue, green, red and, with 32 bits, an unused byte. */
+static void load_packed_rgb_pcx( struct pcx_header *hdr, struct buffer *b,
+                                 rgb_group *dest )
+{
+  unsigned char *line = xalloc(hdr->bytesperline);
+  struct rle_state state;
+  int width, height;
+  int x, y;
+  IMAGE_THREADS_ALLOW();
+  state.nitems = 0;
+  state.value = 0;
+  width = hdr->x2 - hdr->x1 + 1;
+  height = hdr->y2 - hdr->y1 + 1;
+
+  for(y=0; y<height; y++)
+  {
+    unsigned char *c = line;
+    get_rle_decoded_from_data(line, b, hdr->bytesperline, hdr, &state);
+    for(x=0; x<width; x++)
+    {
+      dest->b = c[0];
+      dest->g = c[1];
+      (dest++)->r = c[2];
+      c += hdr->bpp >> 3;
     }
   }
   free(line);
@@ -293,13 +330,13 @@ static void load_palette_pcx( struct pcx_header *hdr, struct buffer *b,
   IMAGE_THREADS_DISALLOW();
 }
 
-static struct object *low_pcx_decode( struct pike_string *data )
+/* Pushes the image on the stack, followed by the alpha channel if there is
+ * one. Returns the number of pushed objects. */
+static int low_pcx_decode( struct pike_string *data )
 {
   struct buffer b;
-  rgb_group *dest;
+  rgb_group *dest, *alpha = NULL;
   struct pcx_header pcx_header;
-  struct ONERROR onerr;
-  struct object *io;
   ptrdiff_t width, height;
   b.str = data->str;
   b.len = data->len;
@@ -321,12 +358,22 @@ static struct object *low_pcx_decode( struct pike_string *data )
     Pike_error("This is not a known type of PCX\n");
 
   if ((pcx_header.bpp != 8) && (pcx_header.bpp != 4) &&
-      (pcx_header.bpp != 2) && (pcx_header.bpp != 1)) {
+      (pcx_header.bpp != 2) && (pcx_header.bpp != 1) &&
+      (pcx_header.bpp != 24) && (pcx_header.bpp != 32)) {
     Pike_error("Unsupported bits per plane: %d\n", pcx_header.bpp);
   }
 
   if ((pcx_header.planes < 1) || (pcx_header.planes > 4)) {
     Pike_error("Unsupported number of planes: %d\n", pcx_header.planes);
+  }
+
+  if (pcx_header.x2 < pcx_header.x1)
+  {
+    /* Some programs store the width in x2 even if x1 isn't zero. */
+    int bytes = ((pcx_header.x2 + 1) * pcx_header.bpp + 7) >> 3;
+    if (pcx_header.bytesperline == bytes ||
+        pcx_header.bytesperline == bytes + 1)
+      pcx_header.x1 = 0;
   }
 
   width = pcx_header.x2 - pcx_header.x1 + 1;
@@ -338,9 +385,8 @@ static struct object *low_pcx_decode( struct pike_string *data )
   push_int64(width);
   push_int64(height);
 
-  io = clone_object( image_program, 2 );
-  dest = ((struct image*)get_storage( io, image_program ))->img;
-  SET_ONERROR(onerr, do_free_object, io );
+  push_object( clone_object( image_program, 2 ) );
+  dest = ((struct image*)get_storage( sp[-1].u.object, image_program ))->img;
 
   switch(pcx_header.bpp)
   {
@@ -355,10 +401,19 @@ static struct object *low_pcx_decode( struct pike_string *data )
         load_palette_pcx( &pcx_header, &b, dest );
         break;
       case 3:
-	if (pcx_header.bytesperline < width)
-	  Pike_error("Malformed PCX Image.\n");
+      case 4:
+        if (pcx_header.bytesperline < width)
+          Pike_error("Malformed PCX Image.\n");
 
-        load_rgb_pcx( &pcx_header, &b, dest );
+        if (pcx_header.planes == 4)
+        {
+          push_int64(width);
+          push_int64(height);
+          push_object( clone_object( image_program, 2 ) );
+          alpha = ((struct image*)get_storage( sp[-1].u.object,
+                                               image_program ))->img;
+        }
+        load_rgb_pcx( &pcx_header, &b, dest, alpha );
         break;
       default:
         Pike_error("Unsupported number of planes for %d bpp image: %d\n",
@@ -375,11 +430,19 @@ static struct object *low_pcx_decode( struct pike_string *data )
        Pike_error("Malformed PCX Image.\n");
      load_low_palette_pcx( &pcx_header, &b, dest );
      break;
+   case 24:
+   case 32:
+     if (pcx_header.planes != 1)
+       Pike_error("Unsupported number of planes for %d bpp image: %d\n",
+                  pcx_header.bpp, pcx_header.planes);
+     if (pcx_header.bytesperline < width * (pcx_header.bpp >> 3))
+       Pike_error("Malformed PCX Image.\n");
+     load_packed_rgb_pcx( &pcx_header, &b, dest );
+     break;
    default:
      Pike_error("Unsupported bits per plane: %d\n", pcx_header.bpp);
   }
-  UNSET_ONERROR(onerr);
-  return io;
+  return alpha ? 2 : 1;
 }
 
 
@@ -388,7 +451,11 @@ static struct object *low_pcx_decode( struct pike_string *data )
  *! Decodes a PCX image.
  *!
  *! Images with 1 to 4 bits per pixel, in one or more color planes, 8 bits
- *! per pixel with a palette, and 24 bits per pixel are supported.
+ *! per pixel with a palette, and 24 bits per pixel, with or without an
+ *! alpha channel, are supported.
+ *!
+ *! @seealso
+ *!   @[_decode]
  *!
  *! @note
  *!   Throws upon error in data.
@@ -396,27 +463,48 @@ static struct object *low_pcx_decode( struct pike_string *data )
 void image_pcx_decode( INT32 args )
 {
   struct pike_string *data;
-  struct object *o;
   get_all_args( NULL, args, "%n", &data );
-  o = low_pcx_decode( data );
-  pop_n_elems(args);
-  push_object( o );
+  if( low_pcx_decode( data ) == 2 )
+    pop_stack();
+  stack_pop_n_elems_keep_top( args );
 }
 
 
-/*
-**! method mapping _decode(string data)
-**! 	Decodes a PCX image to a mapping.
-**!
-**! note
-**!	Throws upon error in data.
-*/
+/*! @decl mapping _decode(string data)
+ *!
+ *! Decodes a PCX image to a mapping.
+ *!
+ *! @returns
+ *!   @mapping
+ *!     @member string "type"
+ *!       @expr{"image/x-pcx"@}
+ *!     @member Image.Image "image"
+ *!       The decoded image.
+ *!     @member Image.Image "alpha"
+ *!       The alpha channel, if there is one.
+ *!   @endmapping
+ *!
+ *! @note
+ *!   Throws upon error in data.
+ */
 void image_pcx__decode( INT32 args )
 {
-  image_pcx_decode( args );
-  push_constant_text( "image" );
+  struct pike_string *data;
+  int n;
+  get_all_args( NULL, args, "%n", &data );
+  n = low_pcx_decode( data );
+  if( n == 2 )
+  {
+    stack_swap();
+    push_static_text( "alpha" );
+    stack_revroll( 3 );
+  }
+  push_static_text( "image" );
   stack_swap();
-  f_aggregate_mapping(2);
+  push_static_text( "type" );
+  push_static_text( "image/x-pcx" );
+  f_aggregate_mapping( n*2 + 2 );
+  stack_pop_n_elems_keep_top( args );
 }
 
 
@@ -678,7 +766,8 @@ void image_pcx_encode( INT32 args )
 static struct program *image_encoding_pcx_program=NULL;
 void init_image_pcx( )
 {
-  ADD_FUNCTION( "_decode", image_pcx__decode, tFunc(tStr,tMap(tStr,tObj)), 0);
+  ADD_FUNCTION( "_decode", image_pcx__decode,
+                tFunc(tStr,tMap(tStr,tOr(tStr,tObj))), 0);
   ADD_FUNCTION( "decode", image_pcx_decode, tFunc(tStr,tObj), 0);
   ADD_FUNCTION( "encode", image_pcx_encode,
 		tFunc(tObj tOr(tVoid,tMapping),tStr), 0);

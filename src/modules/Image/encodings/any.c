@@ -216,9 +216,8 @@ void image_any__decode(INT32 args)
       default:
 	if( sp[-args].u.string->str[0] == 10 ) {
 	  /* PCX */
-	  image_pcx_decode(1);
-	  push_static_text("image/x-pcx");
-	  goto simple_image;
+          image_pcx__decode(1);
+          return;
 	}
 unknown_format:
 	 Pike_error("Unknown image format.\n");

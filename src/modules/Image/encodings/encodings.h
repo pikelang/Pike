@@ -40,6 +40,7 @@ void image_ilbm__decode(INT32 args);
 void image_ilbm_decode_header(INT32 args);
 IMAGE_DECODE_PROTOTYPE(neo, _f_);
 IMAGE_DECODE_PROTOTYPE(pcx, EMPTY_SYMBOL);
+IMAGE_DECODE_PROTOTYPE(pcx, _);
 IMAGE_PROTOTYPE(png);
 IMG_DECODE_PROTOTYPE(pnm, EMPTY_SYMBOL);
 IMG_DECODE_PROTOTYPE(pnm, _);
