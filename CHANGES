@@ -607,6 +607,14 @@ o Protocols.HTTP.Query fails some malformed responses.
   has a chunk size line longer than 64 KiB or a trailer section larger
   than max_header_size.
 
+o Protocols.HTTP.Query refuses CR, LF and NUL in request headers.
+
+  Requests made with Protocols.HTTP.Query, and so with the
+  Protocols.HTTP functions and Protocols.HTTP.Session, now throw an
+  error for a header name or value with any of these characters, and
+  for a method with control characters. Spaces and control characters
+  in the path and query of the URL are percent-encoded.
+
 o Protocols.LDAP verifies ldaps:// and StartTLS servers.
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
