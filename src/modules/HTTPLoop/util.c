@@ -143,7 +143,8 @@ static int is_header(const unsigned char *s, ptrdiff_t len, const char *name)
  * Host header, since the cache and the request object would not
  * necessarily use the same one. Content-Length headers have to agree,
  * since the first one is used, and Transfer-Encoding is not supported,
- * so the end of the body would not be found.
+ * so the end of the body would not be found. Content-Length has to be
+ * digits only, and small enough for the int it is read into.
  *
  * Returns zero if the request can be handled, and otherwise the status
  * code to refuse it with. */
@@ -185,8 +186,20 @@ int aap_check_head(struct args *req)
             (s[value_end-1] == ' ' || s[value_end-1] == '\t')) value_end--;
       if(!length)
       {
+        ptrdiff_t j;
+        int n = 0;
         length = s + value;
         length_len = value_end - value;
+        if(!length_len)
+          return 400;
+        for(j = value; j < value_end; j++)
+        {
+          if(s[j] < '0' || s[j] > '9')
+            return 400;
+          if(n > (INT_MAX - (s[j] - '0')) / 10)
+            return 400;
+          n = n * 10 + (s[j] - '0');
+        }
       }
       else if(length_len != value_end - value ||
               memcmp(length, s + value, length_len))

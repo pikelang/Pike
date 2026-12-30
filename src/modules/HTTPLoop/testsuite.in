@@ -150,4 +150,44 @@ cond_resolv(HTTPAccept.Loop, [[
   ]], ({ ({ "501", "501", "400", "200" }), ({ "/framing:abc" }) }))
 ]])
 
+cond_resolv(HTTPAccept.Loop, [[
+  // Content-Length has to be digits that fit in an int; 4294967301
+  // used to be read as 5.
+  test_any_equal([[
+    Stdio.Port po = Stdio.Port();
+    if (!po->bind(0, 0, "127.0.0.1")) return "bind failed";
+    int port = (int)(po->query_address() / " ")[1];
+    array(string) seen = ({});
+    class R { inherit HTTPAccept.RequestProgram; };
+    object loop = HTTPAccept.Loop(po, R, lambda(object r, mixed arg) {
+        seen += ({ r->not_query + ":" + r->data });
+        r->reply("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+      }, 0, 0, 0, 10);
+    array(string) res = ({});
+    foreach (({ "4294967301\r\n\r\nhello"
+                "GET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n",
+                "2147483648\r\n\r\n", "-1\r\n\r\n", "+3\r\n\r\nabc",
+                "3abc\r\n\r\nabc", "0x3\r\n\r\nabc", "3 3\r\n\r\nabc",
+                "\r\n\r\n", "0003\r\n\r\nabc" });
+             int n; string rest) {
+      Stdio.File f = Stdio.File();
+      if (!f->connect("127.0.0.1", port)) return "connect failed";
+      f->write("POST /length HTTP/1.1\r\nHost: h\r\nContent-Length: " + rest);
+      f->set_nonblocking();
+      string got = "";
+      for (int i = 0; i < 100 && !has_value(got, "\r\n"); i++) {
+        Pike.DefaultBackend(0.02);
+        got += f->read(1000, 1) || "";
+      }
+      // Give a request served from the rest of the body time to show.
+      for (int i = 0; i < 10; i++) Pike.DefaultBackend(0.02);
+      f->close();
+      res += ({ (got / " " + ({ "", "" }))[1] });
+    }
+    destruct(loop);
+    po->close();
+    return ({ res, seen });
+  ]], ({ ({ "400" }) * 8 + ({ "200" }), ({ "/length:abc" }) }))
+]])
+
 END_MARKER

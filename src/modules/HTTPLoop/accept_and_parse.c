@@ -202,8 +202,12 @@ static int parse(struct args *arg)
 
 
   /* find content */
-  arg->res.content_len=0;
-  aap_get_header(arg, "content-length", H_INT, &arg->res.content_len);
+  {
+    /* aap_check_head() has checked that the value fits in an int. */
+    int content_len = 0;
+    aap_get_header(arg, "content-length", H_INT, &content_len);
+    arg->res.content_len = content_len;
+  }
   if((arg->res.data_len - arg->res.body_start) < arg->res.content_len)
   {
     ptrdiff_t nr;
