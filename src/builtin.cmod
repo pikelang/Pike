@@ -35,6 +35,7 @@
 #include "sprintf.h"
 #include "pike_search.h"
 #include "pike_compiler.h"
+#include "callback.h"
 
 #include <errno.h>
 #include <math.h>
@@ -2711,6 +2712,11 @@ PIKEFUN program|zero function_program(program|function func)
   push_int(0);
 }
 
+/* All RandomInterface storages. Used to call process_forked() in them
+ * after a fork. The list doesn't hold any references. */
+struct RandomInterface_struct;
+static struct RandomInterface_struct *first_random_interface = NULL;
+
 /*! @class RandomInterface
  *! @belongs Builtin
  */
@@ -2718,17 +2724,24 @@ PIKECLASS RandomInterface
 {
   CVAR UINT64 int_buffer;
   CVAR int   buffer_bits;
-  /* The process that int_buffer was filled in. */
-  CVAR int   buffer_pid;
+  CVAR struct object *self;
+  CVAR int   id_level;
+  CVAR struct RandomInterface_struct *next;
+  CVAR struct RandomInterface_struct *prev;
 
-#ifdef PIKE_NULL_IS_SPECIAL
   INIT
   {
     THIS->int_buffer = 0;
     THIS->buffer_bits = 0;
-    THIS->buffer_pid = 0;
+    THIS->self = Pike_fp->current_object;
+    THIS->id_level = Pike_fp->context->identifier_level;
+    DOUBLELINK(first_random_interface, THIS);
   }
-#endif
+
+  EXIT
+  {
+    DOUBLEUNLINK(first_random_interface, THIS);
+  }
 
   /*! @decl string(8bit) random_string(int(0..))
    *!
@@ -2739,6 +2752,29 @@ PIKECLASS RandomInterface
   PIKEFUN string(8bit) random_string(int(0..))
     prototype;
   {}
+
+  /*! @decl protected void process_forked()
+   *!
+   *! Called in the child process after @[fork()], before @[fork()]
+   *! returns. It isn't called in the parent.
+   *!
+   *! The default implementation drops the random bits that have been
+   *! buffered for @[random()], so that the parent and the child don't
+   *! use the same bits.
+   *!
+   *! Overload this method in generators that keep other state in the
+   *! process, eg to have them reseeded, and call the inherited method.
+   *! Generators that should give the same values in both processes can
+   *! overload it with a method that does nothing.
+   *!
+   *! @note
+   *!   The method is only called for forks made with @[fork()].
+   */
+  PIKEFUN void process_forked()
+    flags ID_PROTECTED;
+  {
+    THIS->buffer_bits = 0;
+  }
 
   static void fill_int_buffer()
   {
@@ -2760,17 +2796,7 @@ PIKECLASS RandomInterface
     }
 #endif
     THIS->buffer_bits = 64;
-    THIS->buffer_pid = getpid();
     pop_stack();
-  }
-
-  /* Drops the bits in int_buffer if it was filled in another
-     process. A process forked from the one that filled it would
-     otherwise use the same bits as that process. */
-  static void drop_forked_bits()
-  {
-    if (THIS->buffer_bits && (THIS->buffer_pid != getpid()))
-      THIS->buffer_bits = 0;
   }
 
   /* Generates a number 0<=c<limit from random bits taken from the
@@ -2785,7 +2811,6 @@ PIKECLASS RandomInterface
 
     if(limit <= 1) return 0;
 
-    drop_forked_bits();
     bits = my_log2(limit-1)+1;
     mask = (((UINT64)1)<<bits)-1;
     for(i=0; i<1000; i++)
@@ -2827,7 +2852,6 @@ PIKECLASS RandomInterface
   {
     UINT64 value;
     if(f<=0.0) RETURN 0.0;
-    drop_forked_bits();
     if (THIS->buffer_bits < 64)
         fill_int_buffer();
     value = THIS->int_buffer;
@@ -2950,6 +2974,44 @@ static HCRYPTPROV crypto_handle;
 #else
 static int random_fd = -1;
 #endif
+
+/* Calls process_forked() in all RandomInterface objects. The calls can
+ * create and destruct such objects, so the functions to call are
+ * collected first. */
+static void random_process_forked(struct callback *UNUSED(cb),
+                                  void *UNUSED(arg), void *UNUSED(call_arg))
+{
+  struct RandomInterface_struct *r;
+  struct array *funs;
+  INT32 i, n = 0;
+
+  for (r = first_random_interface; r; r = r->next) n++;
+  if (!n) return;
+
+  push_array(funs = allocate_array(n));
+  funs->type_field = BIT_FUNCTION | BIT_INT;
+  for (i = 0, r = first_random_interface; r && i < n; r = r->next) {
+    if (r->self->refs) {
+      SET_SVAL(ITEM(funs)[i], PIKE_T_FUNCTION,
+               f_RandomInterface_process_forked_fun_num + r->id_level,
+               object, r->self);
+      add_ref(r->self);
+      i++;
+    } else {
+      /* Waiting to be destructed, and must not get any references. */
+      r->buffer_bits = 0;
+    }
+  }
+
+  for (n = i, i = 0; i < n; i++) {
+    struct svalue *fun = ITEM(funs) + i;
+    if (!fun->u.object->prog) continue;
+    safe_apply_low(fun->u.object, SUBTYPEOF(*fun), 0);
+    pop_stack();
+  }
+  pop_stack();
+}
+
 /*! @class RandomSystem
  *! @belongs Builtin
  */
@@ -7658,6 +7720,8 @@ PIKECLASS __Backtrace_Tester__
 
 void init_builtin(void)
 {
+  dmalloc_accept_leak(add_to_callback(&fork_child_callback,
+                                      random_process_forked, NULL, NULL));
   SET_SVAL(gc_pre_cb, PIKE_T_INT, NUMBER_NUMBER, integer, 0);
   SET_SVAL(gc_post_cb, PIKE_T_INT, NUMBER_NUMBER, integer, 0);
   SET_SVAL(gc_destruct_cb, PIKE_T_INT, NUMBER_NUMBER, integer, 0);

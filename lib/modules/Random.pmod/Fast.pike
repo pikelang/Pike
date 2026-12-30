@@ -22,22 +22,27 @@ protected .Interface rnd = .Hardware();
 protected .Interface rnd = .System();
 #endif
 
-protected int counter;
+// Number of bytes to generate before the generator is reseeded.
+#define RESEED_LIMIT (1<<20)
 
-// The process that the generator was last seeded in.
-protected int pid;
+protected int counter;
 
 protected void create()
 {
   counter = 0;
-  pid = getpid();
   reseed(rnd->random_string(32));
+}
+
+// Makes the next use of the Fortuna generator reseed it. Not done here
+// since many forked processes never use it.
+protected void process_forked()
+{
+  ::process_forked();
+  counter = RESEED_LIMIT + 1;
 }
 
 string(8bit) random_string(int(0..) length)
 {
-  if( pid != getpid() )
-    create();
 #if constant(Random.Hardware)
   /*
     Tested on a Intel(R) Core(TM) i5-4460  CPU @ 3.20GHz
@@ -55,7 +60,7 @@ string(8bit) random_string(int(0..) length)
   if( length<48 )
     return rnd->random_string(length);
 #endif
-  if( counter > (1<<20) )
+  if( counter > RESEED_LIMIT )
     create();
   counter += length;
   return Fortuna::random_string(length);

@@ -258,4 +258,9 @@ define(run_sub_test, [[
 ]])
 run_sub_test(({ "SRCDIR/fork_random_bits.pike" }))
 
+dnl process_forked() is called in the child only. Random.Deterministic
+dnl gives the same values in both processes, and Random.AES128_CTR_DRBG
+dnl gives different ones.
+run_sub_test(({ "SRCDIR/process_forked.pike" }))
+
 END_MARKER
