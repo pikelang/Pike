@@ -2476,6 +2476,10 @@ o Stdio.File
   retries now continue until Pike handles the interrupt, and stop before
   subsequent I/O.
 
+  cd() now fails with ENOENT for a name with a NUL, and hardlinkat(),
+  symlinkat() and readlinkat() throw an error, instead of using the
+  part before it.
+
 o Stdio.File, Stdio.Port
 
   Work around OpenBSD hangs in blocking TCP connect() and accept(),

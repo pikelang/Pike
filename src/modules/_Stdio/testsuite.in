@@ -1948,4 +1948,35 @@ cond([[ Stdio.Port()->bind_unix && Stdio.File()->connect_unix ]], [[
   ]], ({ 0, 1, 0, 0, 0, 1 }))
 ]])
 
+dnl cd() and the *at() link functions don't cut names at a NUL.
+cond([[ Stdio.File()->symlinkat && Stdio.File()->readlinkat ]], [[
+cond([[ Stdio.File()->hardlinkat && Stdio.File()->cd ]], [[
+  test_any_equal([[
+    string dir = "nul_at_test_" + getpid();
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    mkdir(dir + "/sub");
+    Stdio.write_file(dir + "/f", "F");
+    symlink("sub", dir + "/sym");
+    Stdio.File d = Stdio.File(dir, "r");
+    string old = getcwd();
+    int cd_res = d->cd("sub\0/nonexistent");
+    int cd_errno = d->errno();
+    cd(old);
+    array res = ({
+      !!catch(d->symlinkat("sub", "sym2\0.x")),
+      Stdio.exist(dir + "/sym2"),
+      !!catch(d->hardlinkat("f\0.x", "hard")),
+      !!catch(d->hardlinkat("f", "hard\0.x")),
+      Stdio.exist(dir + "/hard"),
+      !!catch(d->readlinkat("sym\0.x")),
+      cd_res, cd_errno == System.ENOENT,
+    });
+    d->close();
+    Stdio.recursive_rm(dir);
+    return res;
+  ]], ({ 1, 0, 1, 1, 0, 1, 0, 1 }))
+]])
+]])
+
 END_MARKER

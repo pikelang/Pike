@@ -2193,6 +2193,12 @@ PIKEFUN int(0..1) cd(string(8bit)|void relpath)
     Pike_error("File not open.\n");
   }
 
+  if (relpath && string_has_null(relpath)) {
+    /* Filenames with NUL are not supported. */
+    errno = ENOENT;
+    goto fail;
+  }
+
 #ifdef HAVE_OPENAT
   /* NB: Several OSes (eg Solaris 8, MacOS X 10.5, Linux/glibc 2.3.x)
    *     have fchdir(2) but not openat(2).
@@ -4222,6 +4228,12 @@ PIKEFUN void hardlinkat(string(8bit) from, string(8bit) to, object|void tofd)
   int tfd = FD;
   int err;
 
+  /* Filenames with NUL are not supported. */
+  if (string_has_null(from))
+    SIMPLE_ARG_ERROR("hardlinkat", 1, "NUL in string.");
+  if (string_has_null(to))
+    SIMPLE_ARG_ERROR("hardlinkat", 2, "NUL in string.");
+
   if (tofd) {
     struct my_file *tfds = get_file_storage(tofd);
 
@@ -4264,6 +4276,12 @@ PIKEFUN void symlinkat(string(8bit) from, string(8bit) to)
   int fd = FD;
   int err;
 
+  /* Filenames with NUL are not supported. */
+  if (string_has_null(from))
+    SIMPLE_ARG_ERROR("symlinkat", 1, "NUL in string.");
+  if (string_has_null(to))
+    SIMPLE_ARG_ERROR("symlinkat", 2, "NUL in string.");
+
   do {
     THREADS_ALLOW_UID();
     err = symlinkat(from->str, fd, to->str);
@@ -4297,6 +4315,10 @@ PIKEFUN string(8bit) readlinkat(string(8bit) path)
   char *buf;
   ptrdiff_t buflen = 100;
   ptrdiff_t err = 0;
+
+  /* Filenames with NUL are not supported. */
+  if (string_has_null(path))
+    SIMPLE_ARG_ERROR("readlinkat", 1, "NUL in string.");
 
   do {
     buflen *= 2;
