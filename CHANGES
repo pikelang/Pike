@@ -122,6 +122,10 @@ o Protocols.LDAP
   authority in the system's trust store and is for the host name in
   the URL, which is now also sent as the server name.
 
+  Protocols.LDAP.get_connection() now only reuses a pooled connection
+  for a call with the same ctx argument as the one that made it, or
+  both without one.
+
 o Protocols.WebSocket
 
   Connection()->connect() to a wss:// URL now verifies the server: it

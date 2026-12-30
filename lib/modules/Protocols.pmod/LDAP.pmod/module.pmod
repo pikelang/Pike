@@ -1705,8 +1705,8 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 //! might be returned if @[version] isn't specified.
 //!
 //! @[ctx] may be specified to control SSL/TLS parameters to use
-//! with the @expr{"ldaps"@}-protocol. Note that changing this only
-//! affects new connections.
+//! with the @expr{"ldaps"@}-protocol. A pooled connection is only
+//! returned if it was made with the same @[ctx], or both without one.
 //!
 //! As opposed to creating an @[Protocols.LDAP.client] instance
 //! directly, this function can return an already established
@@ -1744,6 +1744,11 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 		    now - last_use);
 	    conns = conns[..i-1] + conns[i+1..];
 	  }
+          else if (conn->get_given_tls_context() != ctx) {
+            // Made with another TLS context, which may check the
+            // server differently.
+            i++;
+          }
 	  else {
 	    if (!binddn ||
 		(conn->get_bound_dn() == binddn &&
