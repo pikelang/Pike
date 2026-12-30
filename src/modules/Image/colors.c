@@ -214,6 +214,7 @@
 #define sp Pike_sp
 
 static struct mapping *colors=NULL;
+static size_t max_color_name_len=0;
 static struct object *colortable=NULL;
 static struct array *colornames=NULL;
 
@@ -274,6 +275,8 @@ static void make_colors(void)
    for (i=0;i<n;i++)
    {
       struct color_struct *cs;
+      if (strlen(c[i].name)>max_color_name_len)
+         max_color_name_len=strlen(c[i].name);
       push_text(c[i].name);
       copy_shared_string(c[i].pname,sp[-1].u.string);
 
@@ -1363,20 +1366,58 @@ static void image_get_color(INT32 args)
 	 }
 	 pop_stack();
       }
-      for (n=0; (size_t)n<sizeof(callables)/sizeof(callables[0]); n++)
-	 if (sp[-1].u.string->len>(ptrdiff_t)strlen(callables[n]) &&
-	     memcmp(sp[-1].u.string->str,callables[n],strlen(callables[n]))==0)
-	 {
-            push_int((INT32)strlen(callables[n]));
-	    push_int(1000000);
-	    f_index(3);
-	    image_get_color(1);
-	    if (TYPEOF(sp[-1]) != T_OBJECT) return; /* no way */
-	    safe_apply(sp[-1].u.object,callables[n],0);
-	    stack_swap();
-	    pop_stack();
-	    return;
-	 }
+      {
+         struct pike_string *str=sp[-1].u.string;
+         ptrdiff_t pos=0;
+         size_t nmods=0;
+         unsigned char *mods=NULL;
+         ONERROR err;
+
+         for (;;)
+         {
+            ptrdiff_t rest=str->len-pos;
+            if (pos && (size_t)rest<=max_color_name_len)
+            {
+               struct svalue *named;
+               struct pike_string *name=
+                  make_shared_binary_string(str->str+pos,rest);
+               named=low_mapping_string_lookup(colors,name);
+               free_string(name);
+               if (named && TYPEOF(*named)==T_OBJECT)
+                 break;
+            }
+            for (n=0; (size_t)n<sizeof(callables)/sizeof(callables[0]); n++)
+               if (rest>(ptrdiff_t)strlen(callables[n]) &&
+                   memcmp(str->str+pos,callables[n],strlen(callables[n]))==0)
+                  break;
+            if ((size_t)n==sizeof(callables)/sizeof(callables[0]))
+              break;
+            if (!mods)
+            {
+               /* Each modifier has at least four characters. */
+               mods=xalloc(str->len/4+1);
+               SET_ONERROR(err,free,mods);
+            }
+            mods[nmods++]=(unsigned char)n;
+            pos+=strlen(callables[n]);
+         }
+
+         if (nmods)
+         {
+            push_string(string_slice(str,pos,str->len-pos));
+            image_get_color(1);
+            stack_swap();
+            pop_stack();
+            while (nmods-- && TYPEOF(sp[-1])==T_OBJECT)
+            {
+               safe_apply(sp[-1].u.object,callables[mods[nmods]],0);
+               stack_swap();
+               pop_stack();
+            }
+            CALL_AND_UNSET_ONERROR(err);
+            return;
+         }
+      }
       if (sp[-1].u.string->len>=4 &&
 	  sp[-1].u.string->str[0]=='g')
       {
