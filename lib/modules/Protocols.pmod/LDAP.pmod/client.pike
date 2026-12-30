@@ -1199,8 +1199,7 @@ protected mapping(string:array(string)) simple_read (string object_name,
     response = response->elements[1];
     foreach(ASN1_GET_ATTR_ARRAY (response), object attr)
       res[lower_case (ASN1_GET_ATTR_NAME (attr))] = ASN1_GET_ATTR_VALUES (attr);
-    // NB: The msgid stuff is defunct in readmsg, so we can
-    // just as well pass a zero there. :P
+    // readmsg() returns the next answer to the operation do_op() sent.
     if (intp(raw = readmsg(0))) {
       THROW(({error_string()+"\n",backtrace()}));
       return 0;
@@ -1685,8 +1684,7 @@ mapping(string:string|array(string)) read (
       entries = ({entry});
       while (ASN1_GET_RESULTAPP(entry) != 5) {
 	string|int raw;
-	// NB: The msgid stuff is defunct in readmsg, so we can
-	// just as well pass a zero there. :P
+        // readmsg() returns the next answer to the operation do_op() sent.
 	PROFILE("readmsg", raw = readmsg(0));
 	if (intp(raw)) {
 	  THROW(({error_string()+"\n",backtrace()}));
