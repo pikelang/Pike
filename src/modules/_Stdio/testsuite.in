@@ -1979,4 +1979,27 @@ cond([[ Stdio.File()->hardlinkat && Stdio.File()->cd ]], [[
 ]])
 ]])
 
+dnl exece() doesn't pass strings with NUL on as C strings.
+cond([[ all_constants()->exece && Process.search_path("sh") ]], [[
+  test_any_equal([[
+    string sh = Process.search_path("sh");
+    array(int) res = ({});
+    foreach(({ sprintf("exece(%q, ({ %q }), ([]));", sh, "-c\0exit 3"),
+               sprintf("exece(%q, ({ %q, %q }), ([]));", sh, "-c",
+                       "exit 3\0; exit 5"),
+               sprintf("exece(%q, ({ %q, %q }), ([ %q: %q ]));", sh, "-c",
+                       "exit 3", "A=B", "C"),
+               sprintf("exece(%q, ({ %q, %q }), ([ %q: %q ]));", sh, "-c",
+                       "exit 3", "A", "B\0C=D"),
+               sprintf("exece(%q, ({ %q, %q }), ([]));", sh + "\0x", "-c",
+                       "exit 3"),
+            }), string code) {
+      mapping r = Process.run(RUNPIKE_ARRAY +
+                              ({ "-e", "exit(catch {" + code + "} ? 7 : 9);" }));
+      res += ({ r->exitcode });
+    }
+    return res;
+  ]], ({ 7, 7, 7, 7, 7 }))
+]])
+
 END_MARKER
