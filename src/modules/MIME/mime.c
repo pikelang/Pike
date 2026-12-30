@@ -715,16 +715,14 @@ static void f_encode_uue( INT32 args )
 static void low_tokenize( const char *funname, INT32 args, int mode )
 {
 
-  /* Tokenize string in sp[-args].u.string.  We'll just push the
-     tokens on the stack, and then do an aggregate_array just
-     before exiting. */
+  /* Tokenize string in sp[-args].u.string.  The tokens are pushed
+     on the stack and collected into the result array as we go. */
 
   unsigned char *src;
   int flags = 0;
-  struct array *arr;
   struct pike_string *str;
   ptrdiff_t cnt;
-  INT32 n = 0, l, e, d;
+  INT32 l, e, d;
   char *p;
 
   get_all_args(funname, args, "%S.%d", &str, &flags);
@@ -732,6 +730,7 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
   src = STR0(str);
   cnt = str->len;
 
+  BEGIN_AGGREGATE_ARRAY(16) {
   while (cnt>0)
     switch (rfc822ctype[*src]) {
     case CT_EQUAL:
@@ -756,7 +755,7 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
 	push_string( make_shared_binary_string( (char *)src, l ) );
 	if(mode)
 	  f_aggregate(2);
-	n++;
+        DO_AGGREGATE_ARRAY(120);
 	src += l;
 	cnt -= l;
 	break;
@@ -770,7 +769,7 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
       push_int( *src++ );
       if(mode)
 	f_aggregate(2);
-      n++;
+      DO_AGGREGATE_ARRAY(120);
       --cnt;
       break;
 
@@ -785,7 +784,7 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
       push_string( make_shared_binary_string( (char *)src, l ) );
       if(mode)
 	f_aggregate(2);
-      n++;
+      DO_AGGREGATE_ARRAY(120);
       src += l;
       cnt -= l;
       break;
@@ -822,7 +821,7 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
       }
       if(mode)
 	f_aggregate(2);
-      n++;
+      DO_AGGREGATE_ARRAY(120);
       src += l+1;
       cnt -= l+1;
       break;
@@ -846,7 +845,7 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
 	push_int( *src++ );
 	if(mode)
 	  f_aggregate(2);
-	n++;
+        DO_AGGREGATE_ARRAY(120);
 	--cnt;
 	break;
       }
@@ -865,7 +864,7 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
       push_string( end_shared_string( str ) );
       if(mode)
 	f_aggregate(2);
-      n++;
+      DO_AGGREGATE_ARRAY(120);
       src += l+1;
       cnt -= l+1;
       break;
@@ -899,7 +898,7 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
 
 	push_string( end_shared_string( str ) );
 	f_aggregate(2);
-	n++;
+        DO_AGGREGATE_ARRAY(120);
       }
 
       /* Skip the comment altogether */
@@ -922,10 +921,10 @@ static void low_tokenize( const char *funname, INT32 args, int mode )
       Pike_error( "Invalid character in header field\n" );
     }
 
-  /* Create the resulting array and push it */
-  arr = aggregate_array( n );
-  pop_n_elems( args );
-  push_array( arr );
+  } END_AGGREGATE_ARRAY;
+
+  /* Leave the resulting array in place of the arguments */
+  stack_pop_n_elems_keep_top( args );
 }
 
 /*! @decl array(string|int) tokenize(string header, int|void flags)

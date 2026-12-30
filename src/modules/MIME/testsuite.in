@@ -76,6 +76,17 @@ test_equal([[MIME.tokenize_labled("\":sysmail\"@  Some-Group. Some-Org, "
 	    ({"special",'@'}),({"comment","t())he"}),({"word","Vegas."}),
 	    ({"domain-literal","[10.0.3.19]"})})]])
 
+// Many tokens, more than fit on the evaluator stack
+test_any([[
+  array a = MIME.tokenize(";" * 300000);
+  return sizeof(a) == 300000 && a[0] == ';' && a[-1] == ';';
+]], 1)
+test_any([[
+  array a = MIME.tokenize_labled("a;" * 200000);
+  return sizeof(a) == 400000 && equal(a[-2], ({ "word", "a" })) &&
+    equal(a[-1], ({ "special", ';' }));
+]], 1)
+test_eval_error(MIME.tokenize(";" * 300000 + "\1"))
 
 test_any([[int n; string t; return 2==sscanf(MIME.generate_boundary(),
 		"'ThIs-RaNdOm-StRiNg-/=_.%d:%s", n, t) && n>=0 &&
