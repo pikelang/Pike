@@ -75,6 +75,11 @@ int data_timeout = 0;	// seconds
 int timeout = 120;	// seconds
 int maxtime;
 
+//! The largest response header block that is accepted, in bytes. A
+//! response with a larger one fails, with @[errno] set to
+//! @expr{System.EIO@}. Zero means no limit. Defaults to 1 MiB.
+int max_header_size = 1024 * 1024;
+
 // internal
 int(0..1) https = 0;
 
@@ -230,6 +235,9 @@ protected int ponder_answer( int|void start_position )
 	  break;
       }
 
+      if (max_header_size && sizeof(buf) - start_position > max_header_size)
+        return response_error();
+
       s=con->read(8192,1);
       DBG("-> %O\n",s);
 
@@ -256,6 +264,9 @@ protected int ponder_answer( int|void start_position )
       i=sizeof(buf)-3;
       buf+=s;
    }
+
+   if (max_header_size && i - start_position > max_header_size)
+     return response_error();
 
    // Lines end with LF or CR LF. A CR elsewhere is taken as a space
    // (RFC 9112 section 2.2).
@@ -533,7 +544,8 @@ protected void async_read(mixed dummy,string s)
    DBG("-> %d bytes of data\n",sizeof(s));
 
    buf+=s;
-   if (has_value(buf, "\r\n\r\n") || has_value(buf,"\n\n"))
+   if (has_value(buf, "\r\n\r\n") || has_value(buf,"\n\n") ||
+       (max_header_size && sizeof(buf) > max_header_size))
    {
       con->set_blocking();
       int res = ponder_answer();
