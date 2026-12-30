@@ -481,6 +481,12 @@ o Protocols.LPD
   with LF, CR or NUL. send_job() no longer writes the control file to
   stderr, unless LPD_DEBUG is defined.
 
+o Sql.pgsql
+
+  cancelquery(), which query timeouts also use, now sends the
+  CancelRequest over TLS when the connection uses TLS. It was sent
+  unencrypted.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------

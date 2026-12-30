@@ -1893,23 +1893,42 @@ class proxy {
                    c ? c->socket->query_fd() : -1, host, port, backendpid);
   }
 
+  // Sends a CancelRequest on a new connection, over TLS when the
+  // session uses TLS.
+  private void sendcancel(int pid, string secret) {
+    Stdio.File f = Stdio.File();
+    mixed err = catch {
+      if (!f->connect(host, port))
+        error(strerror(f->errno()) + ".\n");
+      object s = f;
+      if (options.use_ssl || options.force_ssl) {
+#if constant(SSL.File)
+        f->write(sprintf("%4c%4c", 8, PG_PROTOCOL(1234, 5679)));  // SSLRequest
+        if (f->read(1) == "S") {
+          s = SSL.File(f, SSL.Context());
+          s->set_blocking();
+          if (!s->connect())
+            error("TLS handshake failed\n");
+        } else if (options.force_ssl)
+          error("Encryption not supported\n");
+#else
+        if (options.force_ssl)
+          error("Encryption library missing\n");
+#endif
+      }
+      s->write(sprintf("%4c%4c%4c%s", 16, PG_PROTOCOL(1234, 5678), pid,
+                       secret));
+      s->read(1);		// The server closes when it has the request
+      s->close();
+    };
+    PD("CancelRequest %s\n", err ? describe_backtrace(err) : "sent");
+    catch(f->close());
+  }
+
   final void cancelquery() {
     if (cancelsecret > "") {
       PD("CancelRequest\n");
-      conxion lcon = conxion(this, 0, 2);
-#ifdef PG_DEBUG
-      mixed err =
-#endif
-      catch(lcon->add_int32(16)->add_int32(PG_PROTOCOL(1234, 5678))
-        ->add_int32(backendpid)->add(cancelsecret)->sendcmd(FLUSHSEND));
-#ifdef PG_DEBUG
-      if (err)
-        PD("CancelRequest failed to connect %s\n", describe_backtrace(err));
-#endif
-      destruct(lcon);		// Destruct explicitly to avoid delayed close
-#ifdef PG_DEBUGMORE
-      PD("Closetrace %O\n", backtrace());
-#endif
+      Thread.Thread(sendcancel, backendpid, cancelsecret);
     } else
       error("Connection not established, cannot cancel any query\n");
   }
