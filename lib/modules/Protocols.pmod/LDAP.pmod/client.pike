@@ -638,6 +638,8 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
 #if constant(SSL.Cipher)
   // The TLS context given to create(), or the default one.
   protected SSL.Context tls_context;
+  // The TLS context given to create(), if any.
+  protected SSL.Context|zero given_tls_context;
 
   protected SSL.Context get_tls_context()
   {
@@ -725,7 +727,7 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
       lauth += ([ "port" : lauth->scheme == "ldap" ? LDAP_DEFAULT_PORT : LDAPS_DEFAULT_PORT ]);
 
 #if constant(SSL.Cipher)
-    if (context) tls_context = context;
+    if (context) tls_context = given_tls_context = context;
 #endif
 
     Stdio.File low_fd = Stdio.File();
@@ -1764,6 +1766,17 @@ string get_bound_dn() {return bound_dn;}
 //! @[bind] then an empty string was sent as password, and the MD5
 //! hash of that is therefore returned.
 string|zero get_bind_password_hash() {return md5_password;}
+
+//! Returns the TLS context given to @[create()], or zero if none was
+//! given.
+object|zero get_given_tls_context()
+{
+#if constant(SSL.Cipher)
+  return given_tls_context;
+#else
+  return 0;
+#endif
+}
 
   //!
   //! Sets value of scope for search operation.

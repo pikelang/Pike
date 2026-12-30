@@ -571,6 +571,11 @@ o Protocols.LDAP verifies ldaps:// and StartTLS servers.
   certificate is issued by a certificate authority in the system's
   trust store and is for the host name in the URL.
 
+o Protocols.LDAP.get_connection() pools connections per TLS context.
+
+  A pooled connection is now only reused by a call with the same ctx
+  argument as the one that made it, or both without one.
+
 o Protocols.WebSocket verifies wss:// servers.
 
   Protocols.WebSocket.Connection()->connect() to a wss:// URL now fails

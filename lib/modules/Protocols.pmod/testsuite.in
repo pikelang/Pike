@@ -451,6 +451,29 @@ test_any_equal([[
                 "bind v2 \"cn=u1\" \"p1\": 0" }) }))
 ]])
 
+dnl A pooled connection made with a TLS context that doesn't check the
+dnl server is not given to a caller with another context. The default
+dnl one refuses the server's self-signed certificate.
+cond([[ all_constants()->LDAPFake ]], [[
+test_any_equal([[
+  object srv = LDAPFake(1);
+  SSL.Context unchecked = SSL.Context();
+  object c = Protocols.LDAP.get_connection(srv->url, 0, 0, 0, unchecked);
+  Protocols.LDAP.return_connection(c);
+  array res = ({ catch { Protocols.LDAP.get_connection(srv->url); } ?
+                 "refused" : "connected" });
+  SSL.Context other = SSL.Context();
+  other->auth_level = SSL.Constants.AUTHLEVEL_require;
+  res += ({ catch { Protocols.LDAP.get_connection(srv->url, 0, 0, 0, other); } ?
+            "refused" : "connected" });
+  object c2 = Protocols.LDAP.get_connection(srv->url, 0, 0, 0, unchecked);
+  res += ({ c2 == c });
+  srv->done(c2);
+  srv->close();
+  return res;
+]], ({ "refused", "refused", 1 }))
+]])
+
 test_do(add_constant("LDAPFake"))
 
 END_MARKER
