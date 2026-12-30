@@ -560,6 +560,17 @@ test_do( img()->dct(0,0) )
 
 test_do( img()->distancesq() )
 test_do( img()->distancesq(0,255,255) )
+dnl select_from() of a small area, and of a long winding path.
+test_eq( (string)Image.Image(4, 1, 255, 255, 255)->setpixel(2, 0, 0, 0, 0)
+           ->select_from(0, 0), "\377" * 6 + "\0" * 6 )
+test_any([[
+  Image.Image i = Image.Image(3, 600000, 255, 255, 255);
+  for (int y = 0; y < 600000; y += 2) i->line(0, y, 2, y, 0, 0, 0);
+  for (int y = 1; y < 600000; y += 4) i->setpixel(2, y, 0, 0, 0);
+  for (int y = 3; y < 600000; y += 4) i->setpixel(0, y, 0, 0, 0);
+  Image.Image s = i->select_from(0, 0);
+  return s->getpixel(0, 599998)[0] + s->getpixel(1, 1)[0];
+]], 255)
 
 // find_autocrop above
 
