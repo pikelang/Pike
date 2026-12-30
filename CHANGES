@@ -591,6 +591,13 @@ o Protocols.HTTP.Query refuses CR, LF and NUL in request headers.
   for a method with control characters. Spaces and control characters
   in the path and query of the URL are percent-encoded.
 
+o HTTPAccept refuses malformed requests.
+
+  HTTPAccept.Loop now answers 400 Bad Request, and closes the
+  connection, when the request line has control characters in it, a
+  line doesn't end with CR LF, a header line has no name and colon or
+  is folded, or there is more than one Host header.
+
 o Protocols.HTTP.Server.Proxy()
 
   - The first argument is now the hosts that clients may connect to, as

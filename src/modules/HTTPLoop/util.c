@@ -190,4 +190,56 @@ int aap_keep_alive(struct args *req)
 {
   return req->res.keep_alive && !(req->loop && req->loop->stopped);
 }
+
+/* Compare a header name with a name in lower case. */
+static int is_header(const unsigned char *s, ptrdiff_t len, const char *name)
+{
+  ptrdiff_t i;
+  if(len != (ptrdiff_t)strlen(name)) return 0;
+  for(i = 0; i < len; i++)
+  {
+    unsigned char c = s[i];
+    if(c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    if(c != (unsigned char)name[i]) return 0;
+  }
+  return 1;
+}
+
+/* Check the request line and the header lines before anything else
+ * reads them. Every line has to end with CR LF, the request line can't
+ * have other control characters in it, and a header line has to start
+ * with a name without white space, followed by a colon and a value
+ * without control characters other than tab. There can only be one
+ * Host header, since the cache and the request object would not
+ * necessarily use the same one.
+ *
+ * Returns zero if the request can be handled, and otherwise the status
+ * code to refuse it with. */
+int aap_check_head(struct args *req)
+{
+  const unsigned char *s = (const unsigned char *)req->res.data;
+  /* The head ends with the first CR LF CR LF, so there is a CR at
+   * end - 2, and the loops below stop at it at the latest. */
+  ptrdiff_t i = 0, end = req->res.body_start;
+  int hosts = 0;
+
+  for(; s[i] != '\r'; i++)
+    if(s[i] < 32 || s[i] == 127) return 400;
+  if(s[i+1] != '\n') return 400;
+  i += 2;
+
+  while(i < end - 2)
+  {
+    ptrdiff_t name = i;
+    for(; s[i] != ':'; i++)
+      if(s[i] <= 32 || s[i] == 127) return 400;
+    if(i == name) return 400;
+    if(is_header(s + name, i - name, "host") && ++hosts > 1) return 400;
+    for(i++; s[i] != '\r'; i++)
+      if((s[i] < 32 && s[i] != '\t') || s[i] == 127) return 400;
+    if(s[i+1] != '\n') return 400;
+    i += 2;
+  }
+  return 0;
+}
 #endif

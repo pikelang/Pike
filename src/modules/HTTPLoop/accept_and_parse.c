@@ -21,6 +21,8 @@
 
 #define BODY_TOO_LARGE ("HTTP/1.0 413 Content Too Large\r\nContent-Type: text/html\r\n\r\nThe request body is too large.\r\n")
 
+#define BAD_REQUEST ("HTTP/1.0 400 Bad Request\r\nContent-Type: text/html\r\n\r\nThe request is malformed.\r\n")
+
 /* The default maximum size of the log, in bytes. */
 #define DEFAULT_MAX_LOG_SIZE (256*1024*1024)
 
@@ -395,6 +397,14 @@ static int parse(struct args *arg)
   int s1=0, s2=0, i;
   ptrdiff_t host_start;
   struct cache_entry *ce ;
+
+  if(aap_check_head(arg))
+  {
+    WRITE(arg->fd, BAD_REQUEST, strlen(BAD_REQUEST));
+    free_args(arg);
+    return 0;
+  }
+
   /* get: URL, Protocol, method, headers*/
   for(i=0;i<arg->res.data_len;i++)
     if(arg->res.data[i] == ' ') {
