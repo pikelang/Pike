@@ -449,15 +449,34 @@ private void add2map(mapping res,string name,mixed entry)
 //!  @[fetch()]
 int skipemptylines()
 {
-  string line; int eof=1;
-  while((line=_in->gets()) && String.width(line)==8 && emptyline->match(line))
-    recordcount++;
-  if(line)
+  // This uses read() and not gets(), since a Stdio.FILE splits its
+  // whole buffer into lines for a gets() after a read().
+  for(;;)
   {
-    eof=0;
-    _in->unread(line+"\n");
+    string line=_in->read(prefetch);
+    int nl;
+    while((nl=search(line,"\n"))<0)
+    {
+      string more=_in->read(prefetch);
+      if(!sizeof(more))
+        break;
+      line+=more;
+    }
+    if(!sizeof(line))
+      return 1;
+    string l=nl<0?line:line[..nl-1];
+    if(String.width(l)==8 && emptyline->match(l))
+    {
+      recordcount++;
+      if(nl<0)
+        return 1;
+      _in->unread(line[nl+1..]);
+      continue;
+    }
+    // Like gets(), end the last line with a newline.
+    _in->unread(nl<0?line+"\n":line);
+    return 0;
   }
-  return eof;
 }
 
 //! This function consumes as much input as needed to parse
