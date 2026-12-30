@@ -207,16 +207,40 @@ static void exit_font_struct(struct object *UNUSED(obj))
 
 /***************** internals ***********************************/
 
-static INLINE int char_space(struct font *this, INT32 c)
+/* Sizes are computed in doubles and INT64s, and limited to this, which
+ * is too large for an image, so that they don't overflow. */
+#define FONT_MAX_SIZE ((INT64)0x7fffffff)
+
+static INLINE INT64 font_size_limit(double size)
 {
-  if(c==0x20)
-    return DOUBLE_TO_INT((double)(this->height*this->xspacing_scale)/4.5);
-  else if(c==0x20+128)
-    return DOUBLE_TO_INT((this->height*this->xspacing_scale)/18);
-  return DOUBLE_TO_INT(this->charinfo[c].spacing*this->xspacing_scale);
+  if (!(size > 0.0))
+    return 0;
+  if (size > (double)FONT_MAX_SIZE)
+    return FONT_MAX_SIZE;
+  return (INT64)size;
 }
 
-static INLINE int char_width(struct font *this, INT32 c)
+/* The height of an image with the given number of lines. */
+static INT64 font_text_height(struct font *this, int lines)
+{
+  if (lines < 2)
+    return font_size_limit((double)this->height);
+  return font_size_limit(this->height+
+                         ((double)this->height*(double)(lines-1)*
+                          (double)this->yspacing_scale)+1);
+}
+
+static INLINE INT64 char_space(struct font *this, INT32 c)
+{
+  if(c==0x20)
+    return font_size_limit((double)this->height*this->xspacing_scale/4.5);
+  else if(c==0x20+128)
+    return font_size_limit((double)this->height*this->xspacing_scale/18);
+  return font_size_limit((double)this->charinfo[c].spacing*
+                         this->xspacing_scale);
+}
+
+static INLINE INT64 char_width(struct font *this, INT32 c)
 {
   if(c==0x20 || c==0x20+128)  return 0;
   return this->charinfo[c].width;
@@ -522,8 +546,9 @@ void font_write(INT32 args)
 {
    struct object *o;
    struct image *img;
-   INT32 xsize=0,i,maxwidth2,j;
-   int *width_of;
+   INT64 xsize=0,maxwidth2,ysize;
+   INT32 i,j;
+   INT64 *width_of;
    p_wchar0 *to_write0;
    p_wchar1 *to_write1;
    p_wchar2 *to_write2;
@@ -543,12 +568,12 @@ void font_write(INT32 args)
 
    maxwidth2=1;
 
-   width_of=xalloc((args+1)*sizeof(int));
+   width_of=xalloc((args+1)*sizeof(INT64));
    SET_ONERROR(err, free, width_of);
 
    for (j=0; j<args; j++)
    {
-      int max;
+      INT64 max;
       if (TYPEOF(sp[j-args]) != T_STRING)
         SIMPLE_BAD_ARG_ERROR("write",1,"string");
 
@@ -603,16 +628,17 @@ void font_write(INT32 args)
       width_of[j]=max;
       if (max>maxwidth2) maxwidth2=max;
    }
-   
+
+   ysize = font_text_height(this, args);
+   if (maxwidth2 >= FONT_MAX_SIZE || ysize >= FONT_MAX_SIZE ||
+       maxwidth2 * ysize >
+       (INT64)((0x7fffffff - RGB_VEC_PAD) / sizeof(rgb_group)))
+      Pike_error("font->write: The text is too large.\n");
+
    o = clone_object(image_program,0);
    img = ((struct image*)o->storage);
-   img->xsize = maxwidth2;
-   if(args>1)
-     img->ysize = DOUBLE_TO_INT(this->height+
-				((double)this->height*(double)(args-1)*
-				 (double)this->yspacing_scale)+1);
-   else
-     img->ysize = this->height;
+   img->xsize = (INT32)maxwidth2;
+   img->ysize = (INT32)ysize;
    img->rgb.r=img->rgb.g=img->rgb.b=255;
    img->img=malloc(img->xsize*img->ysize*sizeof(rgb_group)+RGB_VEC_PAD);
 
@@ -751,7 +777,8 @@ void font_height(INT32 args)
 
 void font_text_extents(INT32 args)
 {
-  INT32 xsize,i,maxwidth2,j;
+  INT64 xsize,maxwidth2;
+  INT32 i,j;
 
   if (!THIS) Pike_error("font->text_extents: no font loaded\n");
 
@@ -765,7 +792,7 @@ void font_text_extents(INT32 args)
 
   for (j=0; j<args; j++)
   {
-     int max;
+     INT64 max;
      p_wchar0 *to_write0;
      p_wchar1 *to_write1;
      p_wchar2 *to_write2;
@@ -816,7 +843,7 @@ void font_text_extents(INT32 args)
   }
 
   pop_n_elems(args);
-  push_int(maxwidth2);
+  push_int64(maxwidth2);
   push_int64(DO_NOT_WARN((INT64)(args * THIS->height * THIS->yspacing_scale)));
   f_aggregate(2);
 }
@@ -837,7 +864,8 @@ void font_set_xspacing_scale(INT32 args)
   if(!THIS) Pike_error("font->set_xspacing_scale(): No font loaded.\n");
   get_all_args("set_xspaxing_scale", args, "%f", &f);
 
-  if(f < 0.0) f=0.1;
+  if (!(f >= 0.0))
+    f = (FLOAT_TYPE)0.1;
   THIS->xspacing_scale = (double)f;
   pop_n_elems(args);
 }
@@ -850,7 +878,8 @@ void font_set_yspacing_scale(INT32 args)
   if(!THIS) Pike_error("font->set_yspacing_scale(): No font loaded.\n");
   get_all_args("set_yspacing_scale", args, "%f", &f);
 
-  if(f <= 0.0) f=0.1;
+  if (!(f > 0.0))
+    f = (FLOAT_TYPE)0.1;
   THIS->yspacing_scale = (double)f;
   pop_n_elems(args);
 }

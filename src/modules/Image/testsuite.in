@@ -700,6 +700,21 @@ test_eq( font_file(2, ({ ({ 1, 3, 2 }) }))->write("\0\0")->xsize(), 7 )
 dnl Characters whose pixels aren't all in the file.
 test_eq( font_file(2000, ({ ({ 20000, 1, 4 }) })), 0 )
 test_eq( font_file(2, ({ ({ 1, 3, 2 }), ({ 3, 3, 4 }) })), 0 )
+dnl Spacing too large for an image.
+test_eval_error( font_file(2, map(enumerate(66), lambda(int i) {
+                   return ({ 2, i == 65 ? 0x80000000 : 3, 4 });
+                 }))->write("AAB") )
+test_eval_error([[
+  Image.Font f = Image.Font();
+  f->set_x_spacing(1e12);
+  f->write("ABC");
+]])
+test_any([[
+  Image.Font f = Image.Font(), g = Image.Font();
+  f->set_x_spacing(Math.nan);
+  g->set_x_spacing(0.1);
+  return f->write("ABC") == g->write("ABC");
+]], 1)
 
 
 dnl #### Colortable
