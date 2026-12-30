@@ -1075,6 +1075,35 @@ test_any_equal([[
 ]], ({ "ok", 1 }))
 ]])
 
+dnl Session uses a kept connection for the next request, and opens a
+dnl new one when the server has closed it.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      while (string req = s->read_request(f)) {
+        f->write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n"
+                 "Content-Length: 2\r\n\r\nok");
+        // Closes the connection after the response.
+        if (has_prefix(req, "GET /close ")) break;
+      }
+    });
+  Protocols.HTTP.Session sess = Protocols.HTTP.Session();
+  array res = ({});
+  foreach (({ "/1", "/2", "/close", "/3" }), string path) {
+    object r = sess->get_url(srv->url(path));
+    res += ({ r->data() });
+    r->destroy();
+    res += ({ srv->connections });
+    // Let the close arrive.
+    if (path == "/close") sleep(0.2);
+  }
+  foreach (values(sess->connection_cache) * ({}), object c)
+    c->disconnect();
+  srv->stop();
+  return res;
+]], ({ "ok", 1, "ok", 1, "ok", 1, "ok", 2 }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER
