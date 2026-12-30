@@ -3324,7 +3324,12 @@ static double low_strtod_pcharp(const PCHARP nptr, PCHARP *endptr,
 	end = ADD_PCHARP(s,-1);
       errno = save;
       s = end;
-      exponent += exp;
+      /* exponent is at most 0 here. Saturate instead of overflowing:
+       * strtod() below then gives 0 for such a small number. */
+      if (exp < 0 && exponent < LONG_MIN - exp)
+        exponent = LONG_MIN;
+      else
+        exponent += exp;
     }
 
   if(got_dot && INDEX_PCHARP(s,-1)=='.') INC_PCHARP(s,-1);
@@ -3496,7 +3501,12 @@ PMOD_EXPORT long double STRTOLD_PCHARP(const PCHARP nptr, PCHARP *endptr)
 	end = ADD_PCHARP(s,-1);
       errno = save;
       s = end;
-      exponent += exp;
+      /* exponent is at most 0 here. Saturate instead of overflowing:
+       * strtod() below then gives 0 for such a small number. */
+      if (exp < 0 && exponent < LONG_MIN - exp)
+        exponent = LONG_MIN;
+      else
+        exponent += exp;
     }
 
   if(got_dot && INDEX_PCHARP(s,-1)=='.') INC_PCHARP(s,-1);
