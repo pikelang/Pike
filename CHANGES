@@ -2355,6 +2355,10 @@ o Protocols.HTTP.Server
   Transfer-Encoding that doesn't end with chunked, and other transfer
   codings before chunked are answered with 501 Not Implemented.
 
+  A malformed %-escape in the query or in a urlencoded body is
+  answered with 400 Bad Request, unless an error callback was given
+  to attach_fd().
+
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
 

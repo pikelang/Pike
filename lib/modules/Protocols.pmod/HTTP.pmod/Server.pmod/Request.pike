@@ -562,8 +562,13 @@ private void read_cb_chunked( mixed dummy, string data )
 //! Parse @[query] into @[variables].
 protected int parse_variables()
 {
-  if (query!="")
-    .http_decode_urlencoded_query(query,variables);
+  if (query!="" && catch(.http_decode_urlencoded_query(query,variables)))
+  {
+    // A malformed %-escape.
+    my_fd->write(protocol + " 400 Bad Request\r\n\r\n");
+    finish(0);
+    return 0;
+  }
 
   if (flatten_headers())
   {
@@ -673,7 +678,9 @@ protected void parse_post()
 }
 
 //! Parse the remainder of the request and call the
-//! @[request_callback] or @[error_callback] (if set).
+//! @[request_callback], or the @[error_callback] (if set) if the body
+//! can't be parsed. Without an @[error_callback] such requests are
+//! answered with 400 Bad Request.
 protected void finalize()
 {
   my_fd->set_blocking();
@@ -681,7 +688,11 @@ protected void finalize()
   if (array err = catch {parse_post();})
   {
     if (error_callback) error_callback(this, err);
-    else throw(err);
+    else
+    {
+      my_fd->write(protocol + " 400 Bad Request\r\n\r\n");
+      finish(0);
+    }
   }
   else
   {
