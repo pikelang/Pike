@@ -189,6 +189,12 @@ protected void check_headers(mapping(string:string) headers) {
                 error("Invalid character in header %O.\n", name);
 }
 
+// Thrown by low_parse() for a frame larger than the connection takes.
+protected class TooLarge {
+    inherit Error.Generic;
+    constant websocket_too_large = 1;
+}
+
 //! Parses one WebSocket frame. Throws an error if there isn't enough data in the buffer.
 protected Frame low_parse(Connection con, Stdio.Buffer buf) {
     int opcode, len;
@@ -206,6 +212,11 @@ protected Frame low_parse(Connection con, Stdio.Buffer buf) {
         len = buf->read_int16();
     }  else if (len == 127) {
         len = buf->read_int(8);
+    }
+
+    if (con && len > con->max_message_size) {
+        throw(TooLarge(sprintf("Frame of %d bytes is larger than %d.\n",
+                               len, con->max_message_size)));
     }
 
     if (masked) {
@@ -436,6 +447,12 @@ class Connection {
 
     //! If true, all outgoing frames are masked.
     int(0..1) masking;
+
+    //! The largest frame and message, in bytes, that is received. A
+    //! larger one fails the connection with @[CLOSE_OVERFLOW]. With
+    //! @[permessagedeflate], this is the size after inflating. The
+    //! default is 16 MiB.
+    int(0..) max_message_size = 16 * 1024 * 1024;
 
     //!
     enum STATE {
@@ -827,7 +844,20 @@ class Connection {
         // without a read callback pike does not trigger the
         // close event.
 
-        FRAMES: while (Frame frame = parse(this, in)) {
+        FRAMES: while (1) {
+            Frame frame;
+            if (mixed err = catch { frame = parse(this, in); }) {
+                if (!objectp(err) || !err->websocket_too_large) throw(err);
+                WS_WERR(1, "%s", err->message());
+                if (state == OPEN) {
+                    fail(CLOSE_OVERFLOW);
+                } else {
+                    if (stream) destruct(stream);
+                    close_event(CLOSE_OVERFLOW);
+                }
+                return;
+            }
+            if (!frame) break;
             if (state == CLOSED) return;
 
             if (extensions) foreach (extensions;; object e) {
@@ -1202,6 +1232,12 @@ class defragment {
             if (!fragment) {
                 con->fail();
                 WS_WERR(1, "Bad continuation.\n");
+                return 0;
+            }
+            if (sizeof(fragment->data) + sizeof(frame->data) >
+                con->max_message_size) {
+                con->fail(CLOSE_OVERFLOW);
+                WS_WERR(1, "Message too large.\n");
                 return 0;
             }
             fragment->data += frame->data;

@@ -845,6 +845,10 @@ o Protocols.WebSocket
     Protocols.WebSocket.Request()->websocket_accept() now throw an error
     for extra headers, or a protocol, with CR, LF or NUL.
 
+  - A frame or a message larger than
+    Protocols.WebSocket.Connection()->max_message_size, 16 MiB by
+    default, now fails the connection with CLOSE_OVERFLOW.
+
 
 New modules and functions
 -------------------------
