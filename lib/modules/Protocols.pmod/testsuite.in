@@ -1115,4 +1115,28 @@ test_equal([[
   }()
 ]], ({ "ab", "c", "d", 1000000 }))
 
+dnl Protocols.NNTP
+
+dnl Commands with CR, LF or NUL are refused, before anything is sent.
+test_any_equal([[
+  Stdio.File a = Stdio.File(), b = a->pipe(Stdio.PROP_BIDIRECTIONAL);
+  b->write("211 1 1 1 g\r\n" * 4);
+  object n = class {
+      inherit Protocols.NNTP.client;
+      protected void create() {}
+    }();
+  n->assign(a);
+  array res = ({});
+  foreach(({ "misc.test\r\nPOST", "misc.test\nPOST", "misc\0test",
+             "misc.test" }), string g)
+    res += ({ !!catch { n->go_to_group(g); } });
+  Stdio.File c = Stdio.File(), d = c->pipe(Stdio.PROP_BIDIRECTIONAL);
+  object an = Protocols.NNTP.asyncprotocol();
+  an->assign(c);
+  res += ({ !!catch { an->command("group a\r\nPOST"); } });
+  a->close("w");
+  c->close("w");
+  return res + ({ b->read(), d->read() });
+]], ({ 1, 1, 1, 0, 1, "group misc.test\r\n", "" }))
+
 END_MARKER
