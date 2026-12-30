@@ -17330,6 +17330,12 @@ ifefun(mktime,
   test_eq([[localtime(mktime(0,0,0,1,0,70))->sec]], 0)
   test_eq([[localtime(mktime(59,59,23,31,11,69))->sec]], 59)
 
+  // Fields that don't fit in an int.
+  test_eval_error([[return mktime(0, 0, 0, 1, 0, 1<<40);]])
+  test_eval_error([[return mktime(1<<40, 0, 0, 1, 0, 70);]])
+  test_eval_error([[return mktime(([ "sec": 0, "min": 0, "hour": 0,
+                                     "mday": 1, "mon": 0, "year": -1<<40 ]));]])
+
   test_any([[foreach(({1075550400,94691300,220921700,347152100,473382500,
 		       599612900,725843300,852073700,978304100,1104534500,
 		       1230764900,1356995300,1483225700,1609456100,1735686500,

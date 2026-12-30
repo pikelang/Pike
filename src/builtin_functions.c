@@ -6504,6 +6504,16 @@ static int get_tm(const char *fname, int args, struct tm *date)
   get_all_args(fname, args, "%i%i%i%i%i%i.%i%i",
 	       &sec, &min, &hour, &mday, &mon, &year, &isdst, &tz);
 
+  {
+    /* The fields of struct tm are int. */
+    INT_TYPE fields[] = { sec, min, hour, mday, mon, year };
+    int i;
+    for (i = 0; i < 6; i++) {
+      if ((fields[i] < MIN_INT32) || (fields[i] > MAX_INT32))
+        SIMPLE_ARG_ERROR(fname, i + 1, "Value out of range.");
+    }
+  }
+
   memset(date, 0, sizeof(*date));
   date->tm_sec = sec;
   date->tm_min = min;
