@@ -2464,4 +2464,19 @@ test_SCRAM_storedkey("p1234567890123456789012345678901234567890"
                      "88Sf1KL+utuAOV0RyYgI/A==",
                      "RWJnuMYZArW1MyWUYUmDzYyLt6F4iPufHxNEcB+jvUo=")
 
+dnl The SCRAM client should refuse an iteration count above
+dnl max_iterations from the server, which the client would have to
+dnl spend as much time on as the server.
+test_any([[
+  string res = "";
+  foreach (({ 4096, Crypto.Hash.SCRAM.max_iterations + 1 }), int i) {
+    Crypto.Hash.SCRAM c = Crypto.SHA256.SCRAM();
+    string first = c->client_1();
+    res += c->client_2("r=" + (first / "r=")[-1] + "srv,s=" +
+                       MIME.encode_base64("saltsalt") + ",i=" + i,
+                       "pencil") ? "answered " : "refused ";
+  }
+  return res;
+]], "answered refused ")
+
 END_MARKER

@@ -2009,6 +2009,9 @@ o Crypto & Nettle
     failed for passwords over 63 characters and changed non-ASCII
     ones.
 
+  - The Crypto.Hash.SCRAM client refuses iteration counts above
+    max_iterations (2^22) from the server.
+
 o Bz2 and Gz
 
   Bz2 handles streams with more than 2 GiB of output without overflowing
