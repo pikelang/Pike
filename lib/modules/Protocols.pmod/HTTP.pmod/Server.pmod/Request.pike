@@ -779,10 +779,16 @@ Stdio.Buffer low_make_response_header(mapping m, Stdio.Buffer res)
      radd("Content-Range: bytes ", m->start,"-", m->stop==-1 ? m->size-1 : m->stop,"/",m->size);
 
    radd("Content-Type: ",m->type);
-   if( m->transfer_encoding )
+
+   // RFC 9110 6.4.1: 1xx and 204 responses have no content, and
+   // neither Content-Length nor Transfer-Encoding.
+   int(0..1) no_length = intp(m->error) &&
+     (m->error >= 100 && m->error < 200 || m->error == 204);
+
+   if( m->transfer_encoding && !no_length )
      radd("Transfer-Encoding: ", m->transfer_encoding);
 
-   if( m->size >= 0 )
+   if( m->size >= 0 && !no_length )
       radd("Content-Length: ",(string)m->size);
 
    radd("Server: ", m->server || .http_serverid);
@@ -939,7 +945,12 @@ void response_and_finish(mapping m, function|void _log_cb)
 
    send_stop = sizeof(send_buf);
 
-   if (request_type=="HEAD")
+   // RFC 9110 6.4.1: Responses to HEAD and 1xx, 204 and 304 responses
+   // have no content.
+   if (request_type=="HEAD" ||
+       (intp(m->error) &&
+        (m->error >= 100 && m->error < 200 ||
+         m->error == 204 || m->error == 304)))
    {
       m->file=0;
       m->data=0;

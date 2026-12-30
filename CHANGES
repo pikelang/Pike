@@ -246,6 +246,9 @@ o Protocols.HTTP.Server
   differ. A Content-Length over max_request_size is answered with
   413 Request Entity Too Large.
 
+  response_and_finish() leaves out the data of 1xx, 204 and 304
+  responses.
+
 o Protocols.LDAP
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now

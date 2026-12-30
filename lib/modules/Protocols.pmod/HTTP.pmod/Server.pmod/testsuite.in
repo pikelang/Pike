@@ -82,11 +82,13 @@ clear_request_test()
 // on a new connection to a Request, with a pause between them, and
 // returns the responses as "status:body" and then the requests the
 // application was given as "method path:body", each list joined by
-// "|". A request that can't be framed safely gets an error response
+// "|". With head set, the requests are HEAD and the responses have
+// no bodies. A request that can't be framed safely gets an error response
 // and the connection is closed, so nothing after it is served as
 // another request.
 test_do([[
-  string http_case(array(string) data, void|program request_program)
+  string http_case(array(string) data, void|program request_program,
+                   void|int(0..1) head)
   {
     class FakePort {
       program request_program;
@@ -102,6 +104,10 @@ test_do([[
                  (r->body_raw || "") });
       mapping m = ([ "data": r->not_query + ":" + (r->body_raw || ""),
                      "type": "text/plain" ]);
+      if ((< "/204", "/304" >)[r->not_query])
+        // A whole response as data on a status that has no content.
+        m = ([ "error": (int)r->not_query[1..],
+               "data": "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nother" ]);
       r->response_and_finish(m);
     };
 
@@ -132,9 +138,11 @@ test_do([[
       int status = (int)((v[1] / " ") + ({ 0, 0 }))[1];
       int len = (int)v[2]["content-length"];
       // Responses that have no body, whatever their headers say.
-      if (status == 204 || status == 304) len = 0;
+      if (head || status == 204 || status == 304) len = 0;
       if (sizeof(v[0]) < len) break;
-      responses += ({ status + ":" + v[0][..len-1] });
+      responses += ({ status + ":" +
+                      (status == 204 && v[2]["content-length"] ?
+                       "Content-Length " : "") + v[0][..len-1] });
       received = v[0][len..];
     }
     if (received != "") responses += ({ "trailing " + received });
@@ -229,6 +237,13 @@ test_do( add_constant("LimitedRequest") )
 test_framing(({ "CONNECT a.example:443 HTTP/1.1\r\nHost: a.example:443\r\n\r\n",
                 GET("/next") }),
              "200:a.example:443: served CONNECT a.example:443:")
+
+// No content in responses to HEAD and in 204 and 304 responses.
+test_framing(({ GET("/204") }), "204: served GET /204:")
+test_framing(({ GET("/304") }), "304: served GET /304:")
+test_eq(http_case(({ replace(GET("/a"), "GET", "HEAD"),
+                     replace(GET("/a"), "GET", "HEAD") }), 0, 1),
+        "200:|200: served HEAD /a:|HEAD /a:")
 
 test_do( add_constant("GET") )
 test_do( add_constant("http_case") )
