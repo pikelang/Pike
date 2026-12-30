@@ -3086,7 +3086,11 @@ PMOD_EXPORT void push_random_string(unsigned len)
 #include <wincrypt.h>
 static HCRYPTPROV crypto_handle;
 #else
+#include <sys/stat.h>
 static int random_fd = -1;
+/* The file that random_fd was opened on. */
+static dev_t random_fd_dev, random_fd_rdev;
+static ino_t random_fd_ino;
 #endif
 
 /* Calls process_forked() in all RandomInterface objects. The calls can
@@ -3171,13 +3175,34 @@ PIKECLASS RandomSystem
       Pike_error("Failed to create random data.\n");
     }
 #else /* !__NT__ */
+    if (random_fd != -1) {
+      /* The program may have closed random_fd, and the number may
+       * have been reused for another file. Leave that file alone and
+       * open /dev/urandom again.
+       */
+      struct stat st;
+      if (fstat(random_fd, &st) ||
+          (st.st_dev != random_fd_dev) || (st.st_ino != random_fd_ino) ||
+          (st.st_rdev != random_fd_rdev)) {
+        random_fd = -1;
+      }
+    }
     while( random_fd == -1 )
     {
+      struct stat st;
       random_fd = open("/dev/urandom", O_RDONLY);
       if( random_fd==-1 ) {
 	if (errno == EINTR) continue;	/* Retry */
         Pike_error("Failed to open /dev/urandom.\n");
       }
+      if (fstat(random_fd, &st)) {
+        close(random_fd);
+        random_fd = -1;
+        Pike_error("Failed to stat /dev/urandom.\n");
+      }
+      random_fd_dev = st.st_dev;
+      random_fd_ino = st.st_ino;
+      random_fd_rdev = st.st_rdev;
     }
 
     ret = begin_shared_string(len);
@@ -3185,8 +3210,8 @@ PIKECLASS RandomSystem
     while( len )
     {
       int sz = read(random_fd, str, len);
-      if (sz < 0) {
-	if (errno == EINTR) continue;	/* Retry */
+      if (sz <= 0) {
+        if ((sz < 0) && (errno == EINTR)) continue;	/* Retry */
 
 	free_string(ret);
 

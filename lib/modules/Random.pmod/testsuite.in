@@ -263,4 +263,30 @@ dnl gives the same values in both processes, and Random.AES128_CTR_DRBG
 dnl gives different ones.
 run_sub_test(({ "SRCDIR/process_forked.pike" }))
 
+dnl Random.System doesn't read from another file that the program
+dnl has put on the number of its /dev/urandom fd.
+cond([[ file_stat("/proc/self/fd") ]], [[
+test_any([[
+  object rnd = Random.System();
+  rnd->random_string(1);
+  int fd = -1;
+  foreach (get_dir("/proc/self/fd"), string f) {
+    string l;
+    catch { l = readlink("/proc/self/fd/" + f); };
+    if (l == "/dev/urandom") fd = (int)f;
+  }
+  if (fd < 0) return 1;
+  string path = "random-fd-test.txt";
+  Stdio.write_file(path, "A" * 40);
+  Stdio.File k = Stdio.File(path, "r");
+  Stdio.Fd old = Stdio.Fd(fd, "r");
+  k->dup2(old);
+  string r = rnd->random_string(16);
+  old->close();
+  k->close();
+  rm(path);
+  return sizeof(r) == 16 && r != "A" * 16;
+]], 1)
+]])
+
 END_MARKER
