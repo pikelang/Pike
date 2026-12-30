@@ -8404,6 +8404,19 @@ test_any([[
   return r->exitcode ? sprintf("exit %d", r->exitcode) : r->stdout;
 ]], "ok")
 
+dnl kill() on a process object without a process doesn't signal
+dnl other processes.
+cond([[ all_constants()->kill ]], [[
+  test_any_equal([[
+    object p = class {
+        inherit Process.create_process;
+        protected void create() {}
+      }();
+    int r = p->kill(0);
+    return ({ r, errno() == System.ESRCH });
+  ]], ({ 0, 1 }))
+]])
+
 // multiset tests
 
 test_any([[multiset m=(<>);int e;

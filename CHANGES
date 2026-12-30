@@ -2015,6 +2015,9 @@ o Process.Process
   received exit status is preserved. Closure during a callback is deferred
   until buffered forkd packets have been processed.
 
+  kill() on a process object without a process now fails with ESRCH,
+  instead of signalling every process that the user may signal.
+
 o Protocols.HTTP.Query
 
   Fixed timeout calculation for asynchronous requests.

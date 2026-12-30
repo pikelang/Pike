@@ -5067,6 +5067,15 @@ static void f_pid_status_kill(INT32 args)
 
   get_all_args(NULL, args, "%+", &signum);
 
+  if (pid <= 0) {
+    /* No process has been started. kill(2) would signal a process
+     * group, or every process. */
+    pop_n_elems(args);
+    push_int(0);
+    errno = ESRCH;
+    return;
+  }
+
   PROC_FPRINTF("[%d] kill: pid=%d, signum=%"PRINTPIKEINT"d\n", getpid(), pid, signum);
 
   THREADS_ALLOW_UID();
