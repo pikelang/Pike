@@ -2001,6 +2001,12 @@ o Postgres
   "postgres://", which libpq would take as connection strings that
   can set the host and other connection parameters.
 
+o Process.locate_binary() and Process.search_path()
+
+  Only executable regular files are found, and ".", ".." and names
+  with a "/" are not looked for in the path. search_path() returns a
+  name with a "/" as it is, like an absolute path.
+
 o Process.Process
 
   Fixed forkd startup and request handoff races between concurrent callers.
