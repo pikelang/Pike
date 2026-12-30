@@ -679,6 +679,11 @@ o Protocols.Line limits the length of lines.
   than max_line_length, 1 MiB by default, and by default close the
   connection. The IMAP server says BYE first.
 
+o Protocols.HTTP.get_url_nice() and get_url_data() no longer send
+  credentials when a redirect leads to another host, port or scheme.
+  The new argument redirect_credentials sends them there anyway, for
+  trusted servers.
+
 o Protocols.LDAP verifies ldaps:// and StartTLS servers.
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
