@@ -90,6 +90,20 @@ final multiset(proxy) clients = set_weak_flag((<>), Pike.WEAK);
 
 mapping describenodata
  = (["datarowdesc":({}), "datarowtypes":({}), "datatypeoid":({})]);
+// Messages from the server are parsed from a buffer that holds just
+// the message, with this as its error mode: reading past the end of
+// the message throws a protocol error.
+private class msgerror {
+  inherit Error.Generic;
+  protected void create(void|string msg, void|object buf) {
+    ::create("Protocol error: malformed message from the server\n");
+  }
+}
+
+// Only these message types may be longer than MAXSHORTMSG bytes.
+#define LONGMSGTYPES	"DdTtVENA"
+#define MAXSHORTMSG	30000
+
 private multiset censoroptions = (<"use_ssl", "force_ssl",
  "cache_autoprepared_statements", "reconnect", "text_query", "is_superuser",
  "server_encoding", "server_version", "integer_datetimes",
@@ -1113,7 +1127,7 @@ class Result {
 #else
 #define INTVOID void
 #endif
-  final INTVOID _decodedata(int msglen, string cenc) {
+  final INTVOID _decodedata(int msglen, string cenc, Stdio.Buffer cr) {
     _storetiming(); _releasestatement();
     string serror;
     bytesreceived += msglen;
@@ -2263,7 +2277,7 @@ class proxy {
     int terminating = 0;
     err = catch {
     conxion ci = c;		// cache value
-    conxiin cr = ci->i;		// cache value
+    conxiin cin = ci->i;	// cache value
 #ifdef PG_DEBUG
     PD("Processloop\n");
 
@@ -2303,28 +2317,37 @@ class proxy {
 #ifdef PG_DEBUGMORE
         showportalstack("LOOPTOP");
 #endif
-        if (!sizeof(cr)) {			// Preliminary check, fast path
-          void|Thread.MutexKey lock = cr->fillreadmux->lock();
-          if (!sizeof(cr)) {			// Check for real
-            if (!cr->fillread) {
+        if (!sizeof(cin)) {			// Preliminary check, fast path
+          void|Thread.MutexKey lock = cin->fillreadmux->lock();
+          if (!sizeof(cin)) {			// Check for real
+            if (!cin->fillread) {
               lock = 0;
               throw(MAGICTERMINATE);	// Force proper termination
             }
-            cr->procmsg = 1;
+            cin->procmsg = 1;
             return;			// Terminate thread, wait for callback
           }
         }
-        int msgtype = cr->read_int8();
+        int msgtype = cin->read_int8();
         if (!portal) {
           portal = qportals->try_read();
 #ifdef PG_DEBUG
           showportal(msgtype);
 #endif
         }
-        int msglen = cr->read_int32();
+        int msglen = cin->read_int32();
         msgsreceived++;
         bytesreceived += 1 + msglen;
         int errtype = NOERROR;
+        Stdio.Buffer cr;			// This message
+        if (msgtype != -1) {
+          if (msglen < 4
+           || msglen > MAXSHORTMSG && !has_value(LONGMSGTYPES, msgtype))
+            error(a2nls(lastmessage += ({sprintf(
+              "Protocol error with database %s: message %c of %d bytes",
+              host_info(), msgtype, msglen)})));
+          cr = cin->read_buffer(msglen - 4)->set_error_mode(msgerror);
+        }
         PD("%d<", ci->socket->query_fd());
         switch (msgtype) {
           array getcols() {
@@ -2340,17 +2363,12 @@ class proxy {
 #endif		      // Discard column info, and make it line oriented
             return ({ ({(["name":"line"])}), ({bintext?BYTEAOID:TEXTOID}) });
           };
-          array(string) reads() {
-#ifdef PG_DEBUG
-            if (msglen < 1)
-              errtype = PROTOCOLERROR;
-#endif
-            array ret = ({}), aw = ({0});
-            do {
-              string w = cr->read_cstring();
-              msglen -= sizeof(w) + 1; aw[0] = w; ret += aw;
-            } while (msglen);
-            return ret;
+          array(string) reads() {	// The rest of the message
+            string w = cr->read(msglen);
+            if (!stringp(w) || !sizeof(w) || w[-1] || sizeof(cr))
+              throw(msgerror(0, 0));
+            msglen = 0;
+            return w[..<1] / "\0";
           };
           mapping(string:string) getresponse() {
             mapping(string:string) msgresponse = ([]);
@@ -2506,15 +2524,10 @@ class proxy {
             PD("ParameterStatus ");
             msglen -= 4;
             array(string) ts = reads();
-#ifdef PG_DEBUG
-            if (sizeof(ts) == 2) {
-#endif
-              runtimeparameter[ts[0]] = ts[1];
-#ifdef PG_DEBUG
-              PD("%O=%O\n", ts[0], ts[1]);
-            } else
-              errtype = PROTOCOLERROR;
-#endif
+            if (sizeof(ts) != 2)
+              throw(msgerror(0, 0));
+            runtimeparameter[ts[0]] = ts[1];
+            PD("%O=%O\n", ts[0], ts[1]);
             break;
           }
           case '3':
@@ -2695,7 +2708,7 @@ class proxy {
 #ifdef PG_DEBUG
             msglen=
 #endif
-            portal->_decodedata(msglen, runtimeparameter[CLIENT_ENCODING]);
+            portal->_decodedata(msglen, runtimeparameter[CLIENT_ENCODING], cr);
             break;
           case 's':
 #ifdef PG_DEBUG
@@ -2895,6 +2908,8 @@ class proxy {
         if (msglen)
           errtype = PROTOCOLERROR;
 #endif
+        if (cr && sizeof(cr))		// Not all of the message was read
+          errtype = PROTOCOLERROR;
         {
           string msg;
           switch (errtype) {
