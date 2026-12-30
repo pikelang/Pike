@@ -631,6 +631,11 @@ o Protocols.Ident.lookup() has a timeout and a size limit.
   seconds (or the new optional timeout argument) or is longer than
   1024 bytes, as Protocols.Ident.AsyncLookup does.
 
+o Protocols.IRC.Raw limits the length of lines from the server.
+
+  A line longer than max_line_length (16384 bytes by default) now
+  closes the connection.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the
