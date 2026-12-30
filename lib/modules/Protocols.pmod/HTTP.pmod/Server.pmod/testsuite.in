@@ -319,4 +319,70 @@ test_do( add_constant("CHUNKED") )
 test_do( add_constant("GET") )
 test_do( add_constant("chunked_case") )
 
+// Protocols.HTTP.Server.Proxy. proxy_case() sends request through a
+// proxy without a port of its own to a server on the loopback
+// interface, and returns the status of the response, and the request
+// line and header names that the server got, if any.
+test_do([[
+  string proxy_case(string path, string headers)
+  {
+    class Proxy {
+      inherit Protocols.HTTP.Server.Proxy;
+      // Don't open a port.
+      void create() { }
+    };
+    class FakePort {
+      program request_program = Protocols.HTTP.Server.Request;
+    };
+
+    string upstream_got;
+    Stdio.Port upstream = Stdio.Port();
+    upstream->bind(0, lambda() {
+      Stdio.File fd = upstream->accept();
+      string data = "";
+      fd->set_nonblocking(lambda(mixed id, string s) {
+        data += s;
+        array v = _Roxen.HeaderParser()->feed(data);
+        if (!v) return;
+        upstream_got = v[1] + " " + sort(indices(v[2]) - ({ "via" })) * ",";
+        fd->set_blocking();
+        fd->write("HTTP/1.0 200 OK\r\n\r\nok");
+        fd->close();
+      }, 0, 0);
+    }, "127.0.0.1");
+    string addr = "127.0.0.1:" + (upstream->query_address() / " ")[1];
+
+    Stdio.File client = Stdio.File();
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    string got = "";
+    client->set_nonblocking(lambda(mixed id, string s) { got += s; }, 0, 0);
+    Protocols.HTTP.Server.Request()->attach_fd(server, FakePort(),
+                                               Proxy()->Proxify);
+    client->write("GET http://" + addr + path + " HTTP/1.0\r\n" + headers +
+                  "\r\n");
+    System.Timer timer = System.Timer();
+    while (timer->peek() < 1.0 && !has_value(got, "\r\n\r\n"))
+      Pike.DefaultBackend(0.02);
+    timer = System.Timer();
+    while (timer->peek() < 0.2)
+      Pike.DefaultBackend(0.02);
+    client->set_blocking();
+    client->close();
+    upstream->close();
+    int status;
+    sscanf(got, "HTTP/%*s %d", status);
+    return status + " " + (upstream_got || "nothing upstream");
+  };
+  add_constant("proxy_case", proxy_case);
+]])
+
+test_eq(proxy_case("/a", "X-A: b\r\n"), [["200 GET /a HTTP/1.0 host,x-a"]])
+// Header names that a server could read differently are refused.
+test_eq(proxy_case("/space", "Transfer-Encoding : chunked\r\n"),
+        "400 nothing upstream")
+test_eq(proxy_case("/inside", "X A: b\r\n"), "400 nothing upstream")
+test_eq(proxy_case("/nul", "X\0: b\r\n"), "400 nothing upstream")
+
+test_do( add_constant("proxy_case") )
+
 END_MARKER
