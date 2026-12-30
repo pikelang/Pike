@@ -5120,6 +5120,9 @@ PIKECLASS BlockCipher16
 #define NO_CDATA	2	/* Disallow crypted data. */
 #define NO_IV		4	/* No iv has been set. */
 
+      /* The most data that crypt() takes for one iv: 2^32 - 2 blocks. */
+#define GCM_MAX_DATA_SIZE	((((UINT64)1) << 36) - 32)
+
       INIT
       {
 	THIS->mode = -1;
@@ -5429,6 +5432,13 @@ PIKECLASS BlockCipher16
 
 	if (THIS->dmode & NO_CDATA)
 	  Pike_error("More data not allowed before the iv is reset.\n");
+
+        /* At most 2^39 - 256 bits for one iv (NIST SP 800-38D 5.2.1.1),
+         * as the 32-bit block counter would wrap after that.
+         */
+        if ((UINT64)data->len >
+            GCM_MAX_DATA_SIZE - (UINT64)THIS->gcm_ctx.data_size)
+          Pike_error("Too much data for one iv.\n");
 
 	result = begin_shared_string(data->len);
 	SET_ONERROR (uwp, do_free_string, result);
