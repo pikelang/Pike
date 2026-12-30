@@ -134,6 +134,34 @@ cond([[master()->resolv("Pike.SelectBackend")]], [[
   ]], "xyz\n" * 100000)
 ]])
 
+dnl A source whose object stops the Shuffle when it is freed must be
+dnl freed once: it was freed again by stop(), which aborted the process
+dnl with a double free. In a child process.
+test_any([[
+  mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #{
+    Stdio.File f = Stdio.File(), f2 = f->pipe();
+    Shuffler.Shuffle sf = Shuffler.Shuffler()->shuffle(f);
+    int stopped;
+    class StopBuffer {
+      inherit Stdio.Buffer;
+      function(:void) on_destruct;
+      protected void _destruct() { on_destruct(); }
+    };
+    object|zero b = StopBuffer();
+    b->add("abc");	// Read as a part of b, not of a string
+    b->on_destruct = lambda() { stopped++; sf->stop(); };
+    sf->add_source(b);
+    b = 0;
+    sf->add_source("def");
+    sf->start();
+    for (int i = 0; i < 20 && sf->state() == Shuffler.RUNNING; i++)
+      Pike.DefaultBackend(0.05);
+    write("%d %s\n", stopped, f2->read(3));
+    return 0;
+  #} }));
+  return r->exitcode + " " + r->stdout;
+]], "0 1 abc\n")
+
 cond_end // Shuffler.Shuffle
 
 END_MARKER
