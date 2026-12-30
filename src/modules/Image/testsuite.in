@@ -3714,4 +3714,13 @@ test_any([[
   return sizeof(Image.WBF._decode(d)->ext_headers);
 ]], 150000)
 
+dnl An XCF file with many layers.
+test_any([[
+  string layer = sprintf("%4c%4c%4c%4c\0%4c%4c%4c%4c", 1, 1, 0, 1, 0, 0, 0, 0);
+  string data = "gimp xcf file\0" + sprintf("%4c%4c%4c%4c%4c", 4, 4, 0, 0, 0);
+  data += sprintf("%4c", sizeof(data) + 150001*4 + 4) * 150000 + "\0" * 8 +
+    layer;
+  return sizeof(Image.XCF.___decode(data)->layers);
+]], 150000)
+
 END_MARKER
