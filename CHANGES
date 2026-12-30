@@ -29,6 +29,10 @@ o Runtime
   variable-length integer that overflows and for a character above
   0x7fffffff.
 
+  string_filter_non_unicode() now always replaces the characters
+  outside the Unicode range. It could return its argument unchanged,
+  or repeated, instead.
+
 o Charset
 
   The UTF-7 and UTF-EBCDIC encoders treat negative characters as

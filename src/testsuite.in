@@ -12441,6 +12441,30 @@ test_true(stringp(strerror(0)))
 test_true(stringp(strerror(1)))
 test_true(stringp(strerror(-1)))
 
+// - string_filter_non_unicode
+test_eq(string_filter_non_unicode("abc\x3000"), "abc\x3000")
+test_eq(string_filter_non_unicode("a\xd800\x110000\Uffffffff"),
+        "a\xfffd\xfffd\xfffd")
+dnl Strings with only invalid characters, with their range known
+define(test_filter_non_unicode_invalid,[[
+  test_any([[
+    string s = (string)({ $1, $2 });
+    if (!arrayp(String.range(s))) return "huh?";
+    return string_filter_non_unicode(s);
+  ]], "\xfffd\xfffd")
+]])
+test_filter_non_unicode_invalid(-1, -2)
+test_filter_non_unicode_invalid(0xd800, 0xdc00)
+test_filter_non_unicode_invalid(0x1000000, 0x7fffffff)
+test_any([[
+  int n;
+  foreach (({ 1, 2, 3 }), int i) {
+    string s = string_filter_non_unicode((string)({ 0x110000 + i, 'a' }));
+    n += sizeof(s);
+  }
+  return n;
+]], 6)
+
 // - string_to_unicode, unicode_to_string
 test_eq(string_to_unicode(""), "")
 test_eq(string_to_unicode("foo"), "\0f\0o\0o")
