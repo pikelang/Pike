@@ -776,6 +776,48 @@ test_any_equal([[
 ]], ({ "ok", 1, 1, 1 }))
 ]])
 
+dnl Chunk size lines and trailers that don't end are not waited for.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  array(string) bodies = ({
+    "5;" + "x" * 100000,
+    "2\r\nok\r\n0\r\n" + "X-T: a\r\n" * 300,
+    "2\r\nok\r\n0\r\n" + "X-T: a\r\n" * 3 + "\r\n",
+  });
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      string req = s->read_request(f);
+      int i;
+      sscanf(req, "GET /%d ", i);
+      f->write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"
+               "Connection: close\r\n\r\n" + bodies[i]);
+      // Wait for the client to give up, or close after a while.
+      f->peek(1.0);
+    });
+  array res = ({});
+  foreach (bodies; int i;) {
+    Protocols.HTTP.Query q = Protocols.HTTP.Query();
+    q->max_header_size = 1000;
+    q = Protocols.HTTP.do_method("GET", srv->url("/" + i), 0, 0, q);
+    res += ({ q->data() || q->errno == System.EIO });
+  }
+  foreach (bodies; int i;) {
+    Protocols.HTTP.Query q = Protocols.HTTP.Query();
+    q->max_header_size = 1000;
+    q->set_callbacks(lambda(object q) {
+                       q->async_fetch(lambda(object q) {
+                                        res += ({ q->data() });
+                                      });
+                     },
+                     lambda(object q) { res += ({ q->errno == System.EIO }); });
+    Protocols.HTTP.do_async_method("GET", srv->url("/" + i), 0, 0, q);
+    for (int j = 0; j < 500 && sizeof(res) < 4 + i; j++)
+      Pike.DefaultBackend(0.01);
+  }
+  srv->stop();
+  return res;
+]], ({ 1, 1, "ok", 1, 1, "ok" }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER
