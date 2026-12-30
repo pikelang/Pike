@@ -249,6 +249,16 @@ test_equal(A.split_header("a=1,b=,c=\"\",d=\"a\",e=b,f=\",\""),
   (["a":"1","b":"","c":"","d":"a", "e":"b","f":","]))
 test_equal(A.split_header("realm=\"a@b.com\", qop=\"auth\",nonce=\"123\", algorithm=MD5"), ([ "realm":"a@b.com", "qop":"auth", "nonce":"123", "algorithm":"MD5" ]))
 test_equal(A.split_header("a=1,a=2"), ([ "a":"2" ]))
+test_any_equal([[
+  // Linear time in the number of parts.
+  array res = ({});
+  foreach (({ "a,", "b=1," }), string part) {
+    string hdr = part * 400000;
+    int t = gethrtime();
+    res += ({ A.split_header(hdr), gethrtime() - t < 2000000 });
+  }
+  return res;
+]], ({ ([]), 1, ([ "b": "1" ]), 1 }))
 
 dnl From RFC 2617 section 2
 test_any([[

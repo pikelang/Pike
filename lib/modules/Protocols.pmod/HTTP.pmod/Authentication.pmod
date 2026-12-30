@@ -46,35 +46,51 @@
 //! Split client generated Authorization header into its parts.
 mapping(string:string) split_header(string hdr) {
   mapping parts = ([]);
-  while( sizeof(hdr) ) {
-    hdr = String.trim(hdr);
+  // Positions in hdr are used, since copying the rest of it for each
+  // part would take quadratic time. The end is before any trailing
+  // white space.
+  int end = sizeof(String.trim("x" + hdr)) - 1;
+  int pos, eq = -2;
+  int skip_white(int pos) {
+    while (pos < end && String.trim(hdr[pos..pos]) == "") pos++;
+    return pos;
+  };
+  while( pos < end ) {
+    pos = skip_white(pos);
+    if (pos >= end)
+      break;
 
-    string name;
-    if( sscanf(hdr, "%s=%s", name, hdr)!=2 ) {
-
+    if (eq != -1 && eq < pos)
+      eq = search(hdr, "=", pos);
+    if (eq == -1) {
       // Ignore unknown tokens. (RFC 2617 3.2.1 auth-param)
-      if( sscanf(hdr, "%s,%s", name, hdr)==2 )
-        continue;
-
-      return parts;
+      int comma = search(hdr, ",", pos);
+      if (comma == -1 || comma >= end)
+        return parts;
+      pos = comma + 1;
+      continue;
     }
-    hdr = String.trim(hdr);
+    string name = hdr[pos..eq-1];
+    pos = skip_white(eq + 1);
 
     string value;
-    if( !sizeof(hdr) ) return parts;
-    if( hdr[0]=='\"' ) {
-      if( sscanf(hdr, "\"%s\"%s", value, hdr)!=2 )
+    if( pos >= end )
+      return parts;
+    if( hdr[pos]=='\"' ) {
+      int quote = search(hdr, "\"", pos + 1);
+      if (quote == -1 || quote >= end)
         return parts;
-      hdr = String.trim(hdr);
-      if( sizeof(hdr) && hdr[0]==',' )
-        hdr = hdr[1..];
+      value = hdr[pos+1..quote-1];
+      pos = skip_white(quote + 1);
+      if( pos < end && hdr[pos]==',' )
+        pos++;
     }
     else {
-      if( !sscanf(hdr, "%s,%s", value, hdr) ) {
-        value = hdr;
-        hdr = "";
-      }
-      value = String.trim(value);
+      int comma = search(hdr, ",", pos);
+      if (comma == -1 || comma >= end)
+        comma = end;
+      value = String.trim(hdr[pos..comma-1]);
+      pos = comma + 1;
     }
 
     // Warn on overwrite?
