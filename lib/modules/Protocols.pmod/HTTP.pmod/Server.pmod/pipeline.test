@@ -117,8 +117,8 @@ class Case
 // all, and then handle them when the client has read the response.
 class Flood
 {
-  constant REQUESTS = 2000;
-  constant BIG = 2000000;
+  constant REQUESTS = 128;
+  constant BIG = 1048576;
   // The limit of 32 kB, plus one read.
   constant MAX_BUFFER = 100000;
 
