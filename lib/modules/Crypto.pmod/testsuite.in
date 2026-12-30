@@ -1293,6 +1293,26 @@ test_equal([[
       PGP_RSA_SIG(PGP_RSA, hashalg, "hello", 0), PGP_RSA_PUB(PGP_RSA));
   });
 ]], ({ 0, 0, 0 }))
+test_any_equal([[
+  string pub(int type, array(Gmp.mpz) numbers) {
+    return Crypto.PGP.encode(0b100110, sprintf("%c%4c%c", 4, 1700000000, type) +
+                             map(numbers, PGP_MPI) * "");
+  };
+  Crypto.DSA.State dsa = Crypto.DSA()->generate_key(1024, 160);
+  Gmp.mpz p = dsa->get_p(), q = dsa->get_q(), g = dsa->get_g(), y = dsa->get_y();
+  Gmp.mpz n = PGP_RSA->get_n(), e = PGP_RSA->get_e();
+  Gmp.mpz big = Gmp.mpz(1) << 8192;
+  return map(({ pub(17, ({ p, q, g, y })),
+                pub(17, ({ big + 1, q, g, y })),
+                pub(17, ({ p, (Gmp.mpz(1) << 256) + 1, g, y })),
+                pub(1, ({ n, e })),
+                pub(1, ({ (big << 8192) + 1, e })),
+                pub(1, ({ big + 1, (Gmp.mpz(1) << 64) + 1 })),
+             }),
+             lambda(string s) {
+               return !!Crypto.PGP.decode(s)->public_key->key;
+             });
+]], ({ 1, 0, 0, 1, 0, 0 }))
 test_do( add_constant("PGP_RSA") )
 test_do( add_constant("PGP_RSA_SIG") )
 test_do( add_constant("PGP_RSA_PUB") )

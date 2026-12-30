@@ -18,6 +18,13 @@ protected Gmp.mpz read_number(Stdio.Buffer b)
 //     @member int validity
 //     @member object key
 //   @endmapping
+// The largest keys decode_public_key() accepts, as the defaults of
+// SSL.Context()->max_rsa_bits and max_dsa_bits. Verifying a signature
+// with a larger key could take a long time.
+protected constant max_rsa_bits = 16384;
+protected constant max_dsa_bits = 8192;
+protected constant max_dsa_q_bits = 256;
+
 protected mapping decode_public_key(Stdio.Buffer b)
 {
   mapping r = ([]);
@@ -34,7 +41,15 @@ protected mapping decode_public_key(Stdio.Buffer b)
     r->_type = "RSA (encrypt or sign)";
 
     // n and e
-    r->key = Crypto.RSA()->set_public_key(read_number(b), read_number(b));
+    Gmp.mpz n = read_number(b);
+    Gmp.mpz e = read_number(b);
+    // The same limit on the exponent as SSL.Context()->peer_key_size_ok().
+    if ((n->size() > max_rsa_bits) ||
+        ((n->size() > 3072) && (e->size() > 64))) {
+      r->_error = "Key too large.";
+      break;
+    }
+    r->key = Crypto.RSA()->set_public_key(n, e);
   }
     break;
   case 2:
@@ -54,8 +69,15 @@ protected mapping decode_public_key(Stdio.Buffer b)
     r->_type = "DSA";
 
     // p, q, g and y
-    r->key = Crypto.DSA()->set_public_key(read_number(b), read_number(b),
-                                          read_number(b), read_number(b));
+    Gmp.mpz p = read_number(b);
+    Gmp.mpz q = read_number(b);
+    Gmp.mpz g = read_number(b);
+    Gmp.mpz y = read_number(b);
+    if ((p->size() > max_dsa_bits) || (q->size() > max_dsa_q_bits)) {
+      r->_error = "Key too large.";
+      break;
+    }
+    r->key = Crypto.DSA()->set_public_key(p, q, g, y);
   }
     break;
   case 18:
