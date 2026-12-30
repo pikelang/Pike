@@ -47,6 +47,9 @@ o Charset
   invalid trail bytes and non-shortest forms. An invalid lead byte
   used to turn the rest of the input into NUL characters.
 
+  The UTF-EBCDIC decoder now refuses non-shortest forms, surrogates
+  and characters above U+10FFFF, like the UTF-8 decoder does.
+
 o Image.XPM
 
   The updated Pike module can again be loaded by older Pike 8.0

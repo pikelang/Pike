@@ -588,20 +588,19 @@ static ptrdiff_t feed_utf_ebcdic(struct pike_string *str,
 
       l -= cl;
 
-#if 0
-      /* FIXME: Detect non-shortest sequence. */
+      /* Single bytes give 0..0x9f, and each trail byte adds 5 bits. */
       switch (cl) {
-	case 1: if (ch >= (1 << 7)) break;
-	case 2: if (ch >= (1 << 11)) break;
-	case 3: if (ch >= (1 << 16)) break;
-	  transcoder_error (str, p - STR0(str) - cl - 1, 0,
-			    "Non-shortest form of character U+%04X.\n", ch);
+        case 1: if (ch >= 0xa0) break;     /* FALLTHRU */
+        case 2: if (ch >= (1 << 10)) break; /* FALLTHRU */
+        case 3: if (ch >= (1 << 14)) break; /* FALLTHRU */
+        case 4: if (ch >= (1 << 18)) break;
+          transcoder_error (str, p - STR0(str) - cl - 1, 0,
+                            "Non-shortest form of character U+%04X.\n", ch);
       }
 
       if ((ch >= 0xd800 && ch <= 0xdfff) || ch > 0x10ffff)
-	transcoder_error (str, p - STR0(str) - cl - 1, 0,
-			  "Character U+%04X is outside the valid range.\n", ch);
-#endif /* 0 */
+        transcoder_error (str, p - STR0(str) - cl - 1, 0,
+                          "Character U+%04X is outside the valid range.\n", ch);
     }
 
     string_builder_putchar(&s->strbuild, ch);

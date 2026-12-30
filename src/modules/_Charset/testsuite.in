@@ -116,6 +116,22 @@ test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\x3f")->drain())
 test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\x7f")->drain())
 test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\xff")->drain())
 
+// UTF-EBCDIC
+test_eq([[Charset.decoder("utf-ebcdic")->feed("\x4c\x80\x41\xee\x42\x73\x73\x73")->drain()]],
+        "<\xa0\U0010ffff")
+test_any([[
+  string s = "<\x9f\xa0\u03ff\u0400\u3fff\u4000\ud7ff\ue000\uffff";
+  return Charset.decoder("utf-ebcdic")->
+    feed(Charset.encoder("utf-ebcdic")->feed(s)->drain())->drain() == s;
+]], 1)
+dnl Non-shortest forms: "<" and U+009F in two bytes, U+03FF in three.
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\x75\x70")->drain())
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\x78\x73")->drain())
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\xb7\x73\x73")->drain())
+dnl Surrogates and characters above U+10FFFF.
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\xdd\x65\x41\x41")->drain())
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\xee\x43\x41\x41\x41")->drain())
+
 // UTF-7.5
 test_eq([[Charset.decoder("utf75")->feed("a\xa2\xc0\xaf\xff\xb0\xd0\xc0\xbf\xff\xff")->drain()]],
         "a\x80\u03ff\u0400\uffff")
