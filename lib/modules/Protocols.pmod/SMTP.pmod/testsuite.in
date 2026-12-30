@@ -375,6 +375,14 @@ test_any([[
     s->messages[0][3] + "|" + s->messages[0][0]->getdata();
 ]], [["Subject: s\r\n\r\n.dotline\r\n..\r\nx|.dotline\r\n..\r\nx"]])
 
+dnl The timeout reply ends with CR LF.
+test_any([[
+  object s = SMTPD(0);
+  s->conn->timeout();
+  s->wait(1);
+  return (s->replies / "\r\n")[1..] * "|";
+]], "421 Error: timeout exceeded after command HELO|")
+
 dnl Remove the helper constants.
 test_do([[
   add_constant("SMTPD");

@@ -960,7 +960,7 @@ class Connection {
    protected void handle_timeout(string cmd)
    {
      string errmsg = "421 Error: timeout exceeded after command " +
-       cmd || "unknown command!" + "\r\n";
+       (cmd || "unknown command!") + "\r\n";
      catch(fd->write(errmsg));
      log(errmsg);
      shutdown_fd();
