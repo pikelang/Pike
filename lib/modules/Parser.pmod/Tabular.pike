@@ -913,7 +913,60 @@ array|mapping compile(string|Stdio.File|Stdio.FILE input)
   return ret;
 }
 
+// Decode the escapes of a Pike string literal in s.
 private string parsecstring(string s)
 {
-  return compile_string("string s=\""+s+"\";")()->s;
+  String.Buffer res=String.Buffer(sizeof(s));
+  int i;
+  while(i<sizeof(s))
+  {
+    int c=s[i++];
+    if(c!='\\' || i>=sizeof(s))
+    {
+      res->putchar(c);
+      continue;
+    }
+    int base,digits,braces;
+    switch(c=s[i++])
+    {
+    case 'a':c='\a';break;
+    case 'b':c='\b';break;
+    case 'e':c=27;break;
+    case 'f':c='\f';break;
+    case 'n':c='\n';break;
+    case 'r':c='\r';break;
+    case 't':c='\t';break;
+    case 'v':c='\v';break;
+    case '0'..'7':i--;base=8;break;
+    case 'd':base=10;break;
+    case 'x':base=16;break;
+    case 'u':base=16;digits=4;break;
+    case 'U':base=16;digits=8;break;
+    }
+    if(base)
+    {
+      if(digits && i<sizeof(s) && s[i]=='{')
+        i++,digits=0,braces=1;
+      int start=i;
+      for(c=0;i<sizeof(s) && (!digits || i-start<digits);i++)
+      {
+        int d=s[i];
+        if(d>='0' && d<='9')
+          d-='0';
+        else if((d|0x20)>='a' && (d|0x20)<='f')
+          d=(d|0x20)-'a'+10;
+        else
+          break;
+        if(d>=base)
+          break;
+        c=c*base+d;
+      }
+      if(digits && i-start<digits)
+        error("Too few hex digits in \\%c escape.\n",s[start-1]);
+      if(braces && (i>=sizeof(s) || s[i++]!='}'))
+        error("Missing '}' in \\%c escape.\n",s[start-2]);
+    }
+    res->putchar(c);
+  }
+  return res->get();
 }
