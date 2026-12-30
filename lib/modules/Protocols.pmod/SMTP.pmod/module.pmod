@@ -856,8 +856,13 @@ class AsyncClient
 //! Class to store configuration variable for the SMTP server
 class Configuration {
 
-  //! Message max size
+  //! Message max size. A larger message is discarded as it arrives,
+  //! and refused.
   int maxsize = 100240000;
+
+  //! The longest command line accepted, without its CRLF. A longer
+  //! line is discarded and answered with 500.
+  int maxlinelength = 4096;
 
   //! Maximum number of recipients (default 1000)
   int maxrcpt = 1000;
@@ -921,8 +926,11 @@ class Connection {
   protected Stdio.File fd = Stdio.File();
   // the input buffer for read_cb
   protected string inputbuffer = "";
-  // the size of the old data string in read_cb
-  protected int sizeofpreviousdata = 0;
+  // the message so far in DATA mode, and its size
+  protected String.Buffer messagebuffer = String.Buffer();
+  protected int messagesize;
+  // set while a line or message that is too long is discarded
+  protected int(0..1) discarding;
   // the from address
   protected string mailfrom = "";
   // to the address(es)
@@ -1356,7 +1364,6 @@ class Connection {
    {
      remove_call_out(handle_timeout);
      call_out(handle_timeout, 310, "RSET");
-     inputbuffer = "";
      mailfrom = "";
      mailto = ({ });
      messageid = 0;
@@ -1410,53 +1417,70 @@ class Connection {
      }
    }
 
+   // Called for each CRLF terminated line in DATA mode.
+   protected void data_line(string line)
+   {
+     if (line == ".") {
+       string content = messagebuffer->get();
+       int(0..1) toolarge = discarding;
+       datamode = discarding = messagesize = 0;
+       if (toolarge)
+         outcode(552);
+       else
+         message(content[..<2]);
+       return;
+     }
+     if (discarding)
+       return;
+     messagesize += sizeof(line) + 2;
+     if (messagesize > cfg->maxsize) {
+       messagebuffer->clear();
+       discarding = 1;
+       return;
+     }
+     messagebuffer->add(line, "\r\n");
+   }
+
    protected void read_cb(mixed id, string data)
    {
-     string pattern;
-     int bufferposition;
      inputbuffer += data;
-     int sizeofdata = sizeof(data);
-     // optimization : don't search all the data, only the last one
-     int searchpos = sizeof(inputbuffer) - sizeofpreviousdata-sizeofdata;
-     sizeofpreviousdata = sizeofdata;
-     if(searchpos < 0)
-       searchpos = 0;
-     datamode ? (pattern = "\r\n.\r\n"):(pattern = "\r\n");
-     bufferposition = search(inputbuffer, pattern, searchpos);
-     while(bufferposition != -1)
-     {
-#ifdef SMTP_DEBUG
-       write("buffposition=%d, inputbuffer=%O\n", bufferposition, inputbuffer);
-#endif
-       bufferposition += sizeof(pattern);
-       int end = bufferposition-(1+sizeof(pattern));
-       if(!datamode)
-       {
-         launch_functions(inputbuffer[..end]);
-         if(lower_case(inputbuffer[..end]) == "quit")
-         {
-           destruct(this);
-           return;
+     while (fd) {
+       int i = search(inputbuffer, "\r\n");
+       if (i < 0) {
+         // No complete line: don't keep more than a line may hold. A
+         // CR at the end may be the start of the CRLF.
+         int max = datamode ? cfg->maxsize - messagesize : cfg->maxlinelength;
+         if (sizeof(inputbuffer) > max + 1) {
+           if (!discarding) {
+             discarding = 1;
+             if (datamode)
+               messagebuffer->clear();
+             else
+               outcode(500, "Line too long");
+           }
+           inputbuffer = has_suffix(inputbuffer, "\r") ? "\r" : "";
          }
-         pattern = "\r\n";
+         return;
        }
-       if(datamode)
-       {
-         if(pattern=="\r\n.\r\n")
-           message(inputbuffer[..end]);
-         pattern = "\r\n.\r\n";
+       string line = inputbuffer[..i - 1];
+       inputbuffer = inputbuffer[i + 2..];
+       if (datamode) {
+         data_line(line);
+         continue;
        }
-       // end of buffer detection
-       if(bufferposition + sizeof(pattern) >= sizeof(inputbuffer))
-       {
-#ifdef SMTP_DEBUG
-         write("breaking\n");
-#endif
-         inputbuffer = "";
-         break;
+       if (discarding) {		// The end of a line that was too long
+         discarding = 0;
+         continue;
        }
-       inputbuffer = inputbuffer[bufferposition..];
-       bufferposition = search(inputbuffer, pattern);
+       if (sizeof(line) > cfg->maxlinelength) {
+         outcode(500, "Line too long");
+         continue;
+       }
+       launch_functions(line);
+       if (lower_case(line) == "quit") {
+         destruct(this);
+         return;
+       }
      }
    }
 
