@@ -229,6 +229,12 @@ constant response_codes =
     Standards.URI target = Standards.URI(url);
     target->user = target->password = target->fragment = 0;
     string web_url = (string)target;
+    // The proxy passes the server's credentials on. Setting the host
+    // and port below drops them from the URL.
+    string|zero auth;
+    if (url->user || url->password)
+      auth = "Basic " + MIME.encode_base64(url->user + ":" +
+                                           (url->password || ""), 1);
 
     // Note: url object is wrecked here
     url->scheme = proxy->scheme;
@@ -240,6 +246,9 @@ constant response_codes =
     if (request_headers) {
       proxy_headers = request_headers + proxy_headers;
     }
+    if (auth &&
+        !has_value(lower_case(indices(proxy_headers)[*]), "authorization"))
+      proxy_headers->authorization = auth;
   } else if (url->scheme == "https") {
 #ifdef HTTP_QUERY_DEBUG
     werror("Proxied SSL request.\n");
@@ -621,6 +630,12 @@ void do_async_proxied_method(string|Standards.URI proxy,
     Standards.URI target = Standards.URI(url);
     target->user = target->password = target->fragment = 0;
     string web_url = (string)target;
+    // The proxy passes the server's credentials on. Setting the host
+    // and port below drops them from the URL.
+    string|zero auth;
+    if (url->user || url->password)
+      auth = "Basic " + MIME.encode_base64(url->user + ":" +
+                                           (url->password || ""), 1);
 
     // Note: url object is wrecked here
     url->scheme = proxy->scheme;
@@ -632,6 +647,9 @@ void do_async_proxied_method(string|Standards.URI proxy,
     if (request_headers) {
       proxy_headers = request_headers + proxy_headers;
     }
+    if (auth &&
+        !has_value(lower_case(indices(proxy_headers)[*]), "authorization"))
+      proxy_headers->authorization = auth;
   } else if(url->scheme == "https") {
 #ifdef HTTP_QUERY_DEBUG
     werror("Proxied SSL request.\n");

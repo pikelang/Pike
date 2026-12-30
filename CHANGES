@@ -721,6 +721,11 @@ o Sql.Connection()->promise_query() returns a typed Concurrent.Future.
   removed. The future carries a buffered Sql.Result. Record limits can
   be set through the new options mapping passed to promise_query().
 
+o Standards.URI drops the user and password when the server changes.
+
+  Setting host, port or authority clears the old user and password,
+  and setting user clears the old password.
+
 o Standards.XML.Wix now generates XML intended for Wix 3.x.
 
   Generation of XML for Wix 2.x is available in 8.0::Standards.XML.Wix.
