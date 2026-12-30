@@ -944,8 +944,8 @@ static int do_one(struct format_stack *fs,
   {
     if(f->width==SPRINTF_UNDECIDED)
       sprintf_error(fs, "Must have field width for column mode.\n");
-    e=f->width/(f->column_width+1);
-    if(!f->column_width || e<1) e=1;
+    e = (f->column_width > 0) ? f->width/((ptrdiff_t)f->column_width+1) : 1;
+    if(e<1) e=1;
 
     rest=f->b;
     for(d=0;INDEX_PCHARP(rest,d) && e;d++)
@@ -978,8 +978,8 @@ static int do_one(struct format_stack *fs,
     if(f->width==SPRINTF_UNDECIDED)
       sprintf_error(fs, "Must have field width for column mode.\n");
     mod=f->column_modulo;
-    col=f->width/(f->column_width+1);
-    if(!f->column_width || col<1) col=1;
+    col = (f->column_width > 0) ? f->width/((ptrdiff_t)f->column_width+1) : 1;
+    if(col<1) col=1;
     rest=f->b;
     end=ADD_PCHARP(rest,f->len);
 
@@ -1979,9 +1979,8 @@ cont_2:
       if(!f->column_width)
 	f->column_width=max_len;
       f->column_entries=nr;
-      columns=f->width/(f->column_width+1);
-
-      if(f->column_width<1 || columns<1)
+      columns = (f->column_width > 0) ? f->width/((ptrdiff_t)f->column_width+1) : 1;
+      if(columns<1)
 	columns=1;
       f->column_modulo=(nr+columns-1)/columns;
     }
