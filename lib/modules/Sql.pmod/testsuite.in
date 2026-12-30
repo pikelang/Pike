@@ -798,4 +798,43 @@ test_any([[
   return refused;
 ]], 3)
 
+dnl Sql.pgsql should end the connection with a protocol error when the
+dnl server sends a message whose length doesn't match its contents, or
+dnl an over-long short message, instead of reading on into the next
+dnl messages or buffering. A fake server on 127.0.0.1 keeps the
+dnl connection open for 5 s; the error must come before that.
+cond([[ all_constants()->thread_create ]], [[
+  test_any([[
+    string msg(int type, string body) {
+      return sprintf("%c%4c", type, sizeof(body) + 4) + body;
+    };
+    array(string) res = ({});
+    foreach (({ 8, 1 << 24 }), int pslen) {
+      Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+      int portno = (int)(port->query_address() / " ")[1];
+      Thread.Thread(lambda() {
+          Stdio.File c = port->accept();
+          string h = c->read(8);
+          sscanf(h, "%4c", int len);
+          c->read(len - 8);
+          c->write(msg('R', "\0\0\0\0") + sprintf("S%4c", pslen) +
+                   "server_version\0" "18.0\0" +
+                   msg('K', "\0\0\0\1\0\0\0\2") + msg('Z', "I"));
+          sleep(5);
+          c->close();
+        });
+      int t0 = time();
+      mixed err = catch {
+        object db = Sql.Sql("pgsql://u@127.0.0.1:" + portno + "/db");
+        db->query("SELECT 1");
+      };
+      res += ({ sprintf("%s %s", time() - t0 < 4 ? "quick" : "slow",
+                        err && has_value(describe_error(err),
+                                         "Protocol error") ?
+                        "protocol error" : "other") });
+    }
+    return res * ",";
+  ]], [["quick protocol error,quick protocol error"]])
+]])
+
 END_MARKER

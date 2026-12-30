@@ -98,6 +98,10 @@ o Sql
   - Sql.pgsql sends the user name and password as UTF-8 instead of
     converting them with Standards.IDNA.to_ascii().
 
+  - Sql.pgsql ends the connection with a protocol error when a message
+    from the server doesn't match its length, or is a short message
+    type over 30000 bytes.
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic
