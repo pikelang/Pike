@@ -931,6 +931,9 @@ class Connection {
   protected string ident = "";
   // these are obvious
   protected string remoteaddr, localaddr;
+  // the client's host name, from the reverse lookup of remoteaddr
+  protected string|zero remotehost;
+  protected object|zero remotehost_request;
   protected int localport;
   // my name
   protected string localhost = gethostname();
@@ -1016,16 +1019,33 @@ class Connection {
        logfunction(errmsg);
    }
 
+   //! Starts the reverse lookup of the client's address, which gives
+   //! the host name in the Received header. It runs in the background,
+   //! since a slow DNS server must not hold up the server, and calls
+   //! @[got_remotehost()] when done. A message that arrives before
+   //! that gets the address alone.
+   protected void lookup_remotehost()
+   {
+     catch {
+       remotehost_request =
+         Protocols.DNS.async_ip_to_host(remoteaddr, got_remotehost);
+     };
+   }
+
+   //! Called with the result of @[lookup_remotehost()].
+   protected void got_remotehost(string ip, string|zero host)
+   {
+     remotehost_request = 0;
+     remotehost = host;
+   }
+
    // make the received header
    protected string received()
    {
-     string remotehost =
-        Protocols.DNS.client()->gethostbyaddr(remoteaddr)[0]
-     	|| remoteaddr;
      string rec;
      rec=sprintf("from %s (%s [%s]) by %s (Pike "+protocol+
 		 " server) with "+protocol+" id %d ; %s",
-       ident, remotehost, remoteaddr,
+       ident, remotehost || remoteaddr, remoteaddr,
        gethostname(), messageid, Calendar.now()->format_smtp());
      return rec;
    }
@@ -1441,6 +1461,10 @@ class Connection {
    protected void shutdown_fd()
    {
      remove_call_out(handle_timeout);
+     if (remotehost_request) {
+       catch(remotehost_request->cancel());
+       remotehost_request = 0;
+     }
 #if constant(thread_create)
      object lock = Thread.Mutex()->lock();
 #endif
@@ -1492,6 +1516,7 @@ class Connection {
        return;
      }
      //log("connection from %s to %s:%d", remoteaddr, localaddr, localport);
+     lookup_remotehost();
      fd->set_nonblocking(read_cb, write_cb, close_cb);
      call_out(handle_timeout, 300, "'First connexion'");
    }

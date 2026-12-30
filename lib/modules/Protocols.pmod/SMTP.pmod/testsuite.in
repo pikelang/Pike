@@ -226,4 +226,95 @@ test_do([[
   add_constant("SMTP_PARSE");
 ]])
 
+dnl Server tests. SMTPD(ptr, settings) starts a Connection on one end
+dnl of a TCP connection on 127.0.0.1 and gives the other end: send()
+dnl writes to the server, wait(n) runs the backend until n more reply
+dnl lines have arrived (or 2 s), run(t) runs it for t seconds, replies
+dnl holds the replies, codes() their codes, and messages the calls of
+dnl cb_data. The reverse lookup of the client's address
+dnl answers ptr at once (no answer for 0), so no DNS is used. settings
+dnl are set in the Configuration.
+test_do([[
+  add_constant("SMTPD", class {
+    Stdio.File client = Stdio.File();
+    string replies = "";
+    array(array) messages = ({});
+    Protocols.SMTP.Configuration cfg;
+    object conn;
+    string|zero ptr;
+    class TestConn {
+      inherit Protocols.SMTP.Connection;
+      protected void lookup_remotehost()
+      {
+        if (ptr)
+          got_remotehost(remoteaddr, ptr);
+      }
+      int buffered() { return sizeof(inputbuffer); }
+      void timeout() { handle_timeout("HELO"); }
+    }
+    protected void create(string|zero ptr, void|mapping settings)
+    {
+      this::ptr = ptr;
+      cfg = Protocols.SMTP.Configuration(({ "example.com" }),
+        lambda(string from) { return 250; },
+        lambda(string to) { return 250; },
+        lambda(object mime, string from, array to, string raw) {
+          messages += ({ ({ mime, from, to, raw }) });
+          return 250;
+        });
+      foreach (settings || ([]); string k; mixed v) cfg[k] = v;
+      Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+      client->connect("127.0.0.1", (int)(port->query_address() / " ")[1]);
+      conn = TestConn(port->accept(), cfg);
+      conn->logfunction = lambda(string msg) {};
+      client->set_nonblocking(lambda(mixed id, string d) { replies += d; },
+                              0, 0);
+      wait(1);
+    }
+    void send(string s) { client->write(s); }
+    void run(float secs)
+    {
+      int t0 = gethrtime();
+      while (gethrtime() - t0 < secs * 1000000) Pike.DefaultBackend(0.01);
+    }
+    int wait(int n)
+    {
+      int want = sizeof(replies / "\r\n") - 1 + n;
+      int t0 = gethrtime();
+      while (sizeof(replies / "\r\n") - 1 < want &&
+             gethrtime() - t0 < 2000000)
+        Pike.DefaultBackend(0.01);
+      return sizeof(replies / "\r\n") - 1 >= want;
+    }
+    // The reply codes so far, the greeting's first.
+    array(string) codes()
+    {
+      return map((replies / "\r\n")[..<1], lambda(string l) {
+                                               return l[..2];
+                                             });
+    }
+  });
+]])
+
+dnl The client's host name in the Received header comes from a reverse
+dnl lookup that doesn't block the server; without an answer the
+dnl address is used.
+test_any([[
+  array(string) res = ({});
+  foreach (({ "client.example", 0 }), string|zero ptr) {
+    object s = SMTPD(ptr);
+    s->send("HELO a\r\nMAIL FROM:<a@example.net>\r\nRCPT TO:<b@example.com>\r\n"
+            "DATA\r\nSubject: s\r\n\r\nx\r\n.\r\n");
+    s->wait(5);
+    res += ({ sizeof(s->messages) ?
+              (s->messages[0][0]->headers->received / " by ")[0] : "none" });
+  }
+  return res * "|";
+]], [["from a (client.example [127.0.0.1])|from a (127.0.0.1 [127.0.0.1])"]])
+
+dnl Remove the helper constants.
+test_do([[
+  add_constant("SMTPD");
+]])
+
 END_MARKER

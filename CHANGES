@@ -102,6 +102,11 @@ o Sql
     from the server doesn't match its length, or is a short message
     type over 30000 bytes.
 
+o Protocols.SMTP
+
+  - The server looks up the client's host name in the background when
+    it connects, instead of with a blocking DNS query for each message.
+
 o SSL
 
   Load TLS and HTTP modules with older Nettle builds lacking elliptic
