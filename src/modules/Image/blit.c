@@ -453,7 +453,8 @@ void image_paste_alpha(INT32 args)
 void image_paste_mask(INT32 args)
 {
    struct image *img = NULL, *mask = NULL;
-   INT32 x1,y1,x,y,x2,y2,smod,dmod,mmod;
+   INT_TYPE x1,y1;
+   INT32 x,y,x2,y2,smod,dmod,mmod;
    rgb_group *s,*d,*m;
    double q;
 
@@ -483,6 +484,17 @@ CHRONO("image_paste_mask init");
       y1=sp[3-args].u.integer;
    }
    else x1=y1=0;
+
+   /* Nothing to do when the images don't overlap. This also keeps the
+    * offsets below in range. */
+   if (x1 >= THIS->xsize || y1 >= THIS->ysize ||
+       x1 <= -MINIMUM(img->xsize,mask->xsize) ||
+       y1 <= -MINIMUM(img->ysize,mask->ysize))
+   {
+      pop_n_elems(args);
+      ref_push_object(THISOBJ);
+      return;
+   }
 
    x2=MINIMUM(THIS->xsize-x1,MINIMUM(img->xsize,mask->xsize));
    y2=MINIMUM(THIS->ysize-y1,MINIMUM(img->ysize,mask->ysize));
@@ -558,7 +570,8 @@ CHRONO("image_paste_mask end");
 void image_paste_alpha_color(INT32 args)
 {
    struct image *mask = NULL;
-   INT32 x1,y1,x,y,x2,y2;
+   INT_TYPE x1,y1;
+   INT32 x,y,x2,y2;
    rgb_group rgb,*d,*m;
    INT32 mmod,dmod;
    double q;
@@ -585,7 +598,17 @@ void image_paste_alpha_color(INT32 args)
       y1=sp[1+arg-args].u.integer;
    }
    else x1=y1=0;
-   
+
+   /* Nothing to do when the images don't overlap. This also keeps the
+    * offsets below in range. */
+   if (x1 >= THIS->xsize || y1 >= THIS->ysize ||
+       x1 <= -mask->xsize || y1 <= -mask->ysize)
+   {
+      pop_n_elems(args);
+      ref_push_object(THISOBJ);
+      return;
+   }
+
    x2=MINIMUM(THIS->xsize-x1,mask->xsize);
    y2=MINIMUM(THIS->ysize-y1,mask->ysize);
 

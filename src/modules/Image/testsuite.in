@@ -1492,4 +1492,24 @@ test_any([[
   return i->ysize();
 ]], 3)
 
+dnl paste_mask() and paste_alpha_color() far outside the image.
+test_any([[
+  Image.Image i = Image.Image(10, 10, 1, 2, 3);
+  Image.Image m = Image.Image(10, 10, 255, 255, 255);
+  i->paste_mask(m, m, -0x80000000, 0);
+  i->paste_mask(m, m, 0, -0x80000000);
+  i->paste_mask(m, m, 0x80000000, 0);
+  i->paste_alpha_color(m, 0, -0x80000000);
+  i->paste_alpha_color(m, 9, 9, 9, -0x80000000, 0);
+  return equal(i->getpixel(0, 0), ({ 1, 2, 3 }));
+]], 1)
+test_equal(Image.Image(10, 10)->
+           paste_mask(Image.Image(10, 10, 4, 5, 6),
+                      Image.Image(10, 10, 255, 255, 255), 5, -5)->
+           getpixel(5, 4), ({ 4, 5, 6 }))
+test_equal(Image.Image(10, 10)->
+           paste_alpha_color(Image.Image(10, 10, 255, 255, 255),
+                             4, 5, 6, -5, 5)->
+           getpixel(4, 5), ({ 4, 5, 6 }))
+
 END_MARKER
