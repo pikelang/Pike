@@ -87,7 +87,14 @@ void handle_request(Protocols.HTTP.Server.Request request)
     string file = Protocols.HTTP.uri_decode(request->not_query);
     string rel_file = combine_path_unix("/", file)[1..];
     file = combine_path(cwd, rel_file);
-    Stdio.Stat s = file_stat( file );
+    // On NT, combine_path() also takes "\", drive letters and
+    // "\\server" as path syntax, which could lead out of cwd.
+    string root = combine_path(cwd, ".");
+    if (!has_suffix(root, "/"))
+      root += "/";
+    Stdio.Stat s;
+    if (has_prefix(file + "/", root))
+      s = file_stat( file );
     if( !s )
 	request->response_and_finish( (["data":
 					file_not_found(request->not_query),

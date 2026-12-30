@@ -139,6 +139,11 @@ o System.Memory
   segment, for example one that exists with a mode that doesn't allow
   it, instead of returning an object with an invalid address.
 
+o Tools.Standalone.httpserver
+
+  On Windows, requests with "\", drive letters or "\\server" in the
+  path are no longer served from outside the served directory.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in
