@@ -795,6 +795,13 @@ static ptrdiff_t feed_sjis(struct pike_string *str, struct std_cs_stor *s)
 	int lo;
 	if(l<2)
 	  return l;
+        if(*p < 0x40 || *p == 0x7f) {
+          /* Not a trail byte. Don't take an ASCII character with the
+           * invalid lead byte. */
+          string_builder_putchar(&s->strbuild, 0xfffd);
+          --l;
+          continue;
+        }
 	lo = *p++;
 	l -= 2;
 	if(ch > 0xa0)
@@ -840,7 +847,14 @@ static ptrdiff_t feed_euc(struct pike_string *str, struct std_cs_stor *s)
       int lo;
       if(l<2)
 	return l;
-      lo = (*p++)|0x80;
+      if(*p < 0x80) {
+        /* Not a trail byte. Don't take an ASCII character with the
+         * invalid lead byte. */
+        string_builder_putchar(&s->strbuild, 0xfffd);
+        --l;
+        continue;
+      }
+      lo = *p++;
       if(lo > 0xa0 && lo < 0xff)
 	ch = map[(ch-0xa1)*94+(lo-0xa1)];
       else
@@ -850,7 +864,12 @@ static ptrdiff_t feed_euc(struct pike_string *str, struct std_cs_stor *s)
     } else if(ch == 0x8e) {
       if(l<2)
 	return l;
-      ch = (*p++)|0x80;
+      if(*p < 0x80) {
+        string_builder_putchar(&s->strbuild, 0xfffd);
+        --l;
+        continue;
+      }
+      ch = *p++;
       if(map2 && (ch > 0xa0 && ch < 0xff))
 	ch = map2[ch-0xa1];
       else
@@ -859,10 +878,21 @@ static ptrdiff_t feed_euc(struct pike_string *str, struct std_cs_stor *s)
       l -= 2;
     } else if(ch == 0x8f) {
       int lo;
+      if(l >= 2 && p[0] < 0x80) {
+        string_builder_putchar(&s->strbuild, 0xfffd);
+        --l;
+        continue;
+      }
       if(l<3)
 	return l;
-      ch = (*p++)|0x80;
-      lo = (*p++)|0x80;
+      if(p[1] < 0x80) {
+        string_builder_putchar(&s->strbuild, 0xfffd);
+        p++;
+        l -= 2;
+        continue;
+      }
+      ch = *p++;
+      lo = *p++;
       if(map3 && (ch > 0xa0 && ch < 0xff && lo > 0xa0 && lo < 0xff))
 	ch = map3[(ch-0xa1)*94+(lo-0xa1)];
       else

@@ -39,6 +39,10 @@ o Charset
   unsupported: the replacement string or callback is used, or an
   error is thrown.
 
+  The EUC and Shift_JIS decoders no longer drop an ASCII character
+  that follows a lead byte but isn't a valid trail byte. The lead
+  byte becomes U+FFFD and the ASCII character is kept.
+
 o Image.XPM
 
   The updated Pike module can again be loaded by older Pike 8.0
