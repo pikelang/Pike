@@ -2031,6 +2031,10 @@ o Runtime
   - string_to_unicode() now throws an error for a negative character,
     as for other characters outside the Unicode range.
 
+  - utf8_to_string() with extended set to 3 no longer combines UTF-16
+    surrogate pairs. It used to, wrongly, in strings that also had
+    characters above 0xffff.
+
   - Fixed AMD64 machine-code array indexing with local operands, including
     crashes on invalid operand types, out-of-bounds reads with large
     negative indices, and leaked array references.

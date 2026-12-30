@@ -2715,8 +2715,11 @@ PMOD_EXPORT void f_utf8_to_string(INT32 args)
 	    unsigned int c2 = STR0(in)[i++] & 0x3f;
 	    c = (c << 6) | c2;
 	  }
-	  if ((extended & 2) && (c & 0xfc00) == 0xdc00) {
-	    /* Low surrogate */
+          if (((extended & 3) == 2) && (c >= 0xdc00) && (c <= 0xdfff)) {
+            /* Low surrogate. The first pass has checked that it follows
+             * a high surrogate, and counted the pair as one character.
+             * With extended & 1 surrogates are not combined.
+             */
 	    c &= 0x3ff;
 	    c |= ((out_str[--j] & 0x3ff)<<10) + 0x10000;
 	  }
