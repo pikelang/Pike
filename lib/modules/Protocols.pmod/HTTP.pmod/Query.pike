@@ -99,6 +99,32 @@ void remove_async_timeout()
 
 /****** internal stuff *********************************************/
 
+// The transfer codings of the response, in lower case and in the order
+// they were applied, or 0 if there are none.
+protected array(string) transfer_codings()
+{
+  string te = headers && headers["transfer-encoding"];
+  if (!te)
+    return 0;
+  array(string) codings =
+    map(lower_case(te) / ",", String.trim) - ({ "", "identity" });
+  return sizeof(codings) ? codings : 0;
+}
+
+// The body is chunked if chunked is the last transfer coding. With
+// other transfer codings it lasts until the connection is closed, and
+// in both cases any Content-Length is ignored.
+protected int(0..1) is_chunked()
+{
+  array(string) codings = transfer_codings();
+  return codings && codings[-1] == "chunked";
+}
+
+protected int(0..1) is_close_delimited()
+{
+  return transfer_codings() && !is_chunked();
+}
+
 //! Attempt to read the result header block from @[buf] and @[con].
 //!
 //! @returns
@@ -194,12 +220,12 @@ protected int ponder_answer( int|void start_position )
       case "last-modified":
       case "location":
       case "retry-after":
-      case "transfer-encoding":
         headers[n]=d;
         break;
 
       case "allow":
       case "cache-control":
+      case "transfer-encoding":
       case "vary":
         if( headers[n] )
           headers[n] += ", " +d;
@@ -523,7 +549,7 @@ void async_fetch_read(mixed dummy,string data)
    DBG("-> %d bytes of data\n",sizeof(data));
    buf+=data;
 
-   if (has_index(headers, "content-length") &&
+   if (!transfer_codings() && has_index(headers, "content-length") &&
        sizeof(buf)-datapos>=(int)headers["content-length"])
    {
       remove_async_timeout(); // Bug 4773
@@ -806,7 +832,8 @@ this_program sync_request(string server, int port, string query,
      this::host == server &&
      this::port == port &&
      headers && headers->connection &&
-     lower_case( headers->connection ) != "close")
+     lower_case( headers->connection ) != "close" &&
+     !is_close_delimited())
   {
     DBG("** Connection kept alive!\n");
     kept_alive = 1;
@@ -908,7 +935,8 @@ this_program async_request(string server,int port,string query,
 
    int keep_alive = con && con->is_open() && (this::host == server) &&
      (this::port == port) && this::headers &&
-     (lower_case(this::headers->connection||"close") != "close");
+     (lower_case(this::headers->connection||"close") != "close") &&
+     !is_close_delimited();
 
    // start open the connection
 
@@ -980,8 +1008,7 @@ string data(int|void max_length)
    }
 #endif
 
-   if (headers["transfer-encoding"] &&
-       lower_case(headers["transfer-encoding"])=="chunked")
+   if (is_chunked())
    {
       string rbuf=buf[datapos..];
       string lbuf="";
@@ -1081,7 +1108,8 @@ string data(int|void max_length)
       }
    }
 
-   int len=(int)headers["content-length"];
+   int len = (int)(is_close_delimited() ? UNDEFINED :
+                   headers["content-length"]);
    int l;
 // test if len is zero to get around zero_type bug (??!?) /Mirar
    if(!len && undefinedp( len ))
@@ -1389,13 +1417,8 @@ private int(0..1) body_is_fetched()
     return 1;
   }
 
-  // the length is given by chunked encoding if the following is true
-  // see section 4.4 of rfc 2616
-  int(0..1) ignore_length =
-          !(headers->connection == "close" || (protocol == "HTTP/1.0" && !headers->connection)) &&
-          headers["transfer-encoding"] && headers["transfer-encoding"] != "identity";
-
-  if (!ignore_length && has_index(headers, "content-length")) {
+  // The Content-Length is ignored when there are transfer codings.
+  if (!transfer_codings() && has_index(headers, "content-length")) {
       if (sizeof(buf)-datapos >= (int)headers["content-length"]) {
         return 1;
       }
@@ -1418,7 +1441,7 @@ void async_fetch(function callback,mixed ... extra)
    extra_args=extra;
    request_ok=callback;
    cpos = datapos;
-   if (lower_case(headers["transfer-encoding"]) != "chunked")
+   if (!is_chunked())
        con->set_nonblocking(async_fetch_read,0,async_fetch_close);
    else {
        con->set_nonblocking(async_fetch_read_chunked,0,async_fetch_close);

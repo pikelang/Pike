@@ -287,4 +287,108 @@ test_any_equal([[
        0 }))
 ]])
 
+dnl Responses from scripted servers. HCT(handler) listens on 127.0.0.1
+dnl and handles each connection in a thread with handler(f, server);
+dnl server->read_request(f) reads the next request head.
+cond([[ all_constants()->thread_create ]], [[
+test_do([[
+  class HCT {
+    Stdio.Port port = Stdio.Port();
+    int portno, connections, stopping;
+    array(string) requests = ({});
+    function(Stdio.File, object:void) handler;
+    Thread.Thread accepter;
+    protected void create(function(Stdio.File, object:void) h) {
+      handler = h;
+      if (!port->bind(0, 0, "127.0.0.1")) error("Failed to bind.\n");
+      portno = (int)(port->query_address() / " ")[1];
+      accepter = Thread.Thread(accept_loop);
+    }
+    protected void accept_loop() {
+      while (1) {
+        Stdio.File f = port->accept();
+        if (!f) break;
+        if (stopping) {
+          f->close();
+          break;
+        }
+        connections++;
+        Thread.Thread(serve, f);
+      }
+    }
+    protected void serve(Stdio.File f) {
+      mixed err = catch { handler(f, this); };
+      if (err) werror("HCT handler: %s", describe_backtrace(err));
+      catch { f->close(); };
+    }
+    string url(string path) {
+      return sprintf("http://127.0.0.1:%d%s", portno, path);
+    }
+    // The next request head, or 0 at EOF or after two idle seconds.
+    string read_request(Stdio.File f) {
+      string got = "";
+      while (!has_value(got, "\r\n\r\n")) {
+        if (!f->peek(2.0)) break;
+        string s = f->read(4096, 1);
+        if (!s || !sizeof(s)) break;
+        got += s;
+      }
+      if (!sizeof(got)) return 0;
+      requests += ({ got });
+      return got;
+    }
+    void stop() {
+      stopping = 1;
+      Stdio.File wake = Stdio.File();
+      wake->connect("127.0.0.1", portno);
+      accepter->wait();
+      port->close();
+    }
+  };
+  add_constant("HCT", HCT);
+]])
+]])
+
+dnl The final transfer coding decides how the body is framed, and a
+dnl Content-Length is ignored when there are transfer codings.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  string fake = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nPOISON";
+  string chunked = sprintf("%x\r\n%s\r\n0\r\n\r\n", sizeof(fake), fake);
+  string second = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n"
+    "Content-Length: 6\r\n\r\nsecond";
+  array res = ({});
+  foreach (({ "Transfer-Encoding: chunked \r\n",
+              "Transfer-Encoding: gzip, chunked\r\n",
+              "Transfer-Encoding: gzip\r\nTransfer-Encoding: Chunked\r\n",
+              "Transfer-Encoding: gzip\r\n" }), string te) {
+    object srv = HCT(lambda(Stdio.File f, object s) {
+        while (1) {
+          string req = s->read_request(f);
+          if (!req) break;
+          if (!has_prefix(req, "GET /1 ")) {
+            f->write(second);
+            continue;
+          }
+          f->write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n" + te +
+                   "Content-Length: 4\r\n\r\n" +
+                   (has_suffix(te, "gzip\r\n") ? fake : chunked));
+          if (has_suffix(te, "gzip\r\n")) break;
+        }
+      });
+    Protocols.HTTP.Query q = Protocols.HTTP.Query();
+    q = Protocols.HTTP.do_method("GET", srv->url("/1"), 0, 0, q);
+    string first = q->data();
+    q = Protocols.HTTP.do_method("GET", srv->url("/2"), 0, 0, q);
+    res += ({ ({ first == fake || first, q->data(), srv->connections }) });
+    q->close();
+    srv->stop();
+  }
+  return res;
+]], ({ ({ 1, "second", 1 }), ({ 1, "second", 1 }), ({ 1, "second", 1 }),
+       ({ 1, "second", 2 }) }))
+]])
+
+test_do(add_constant("HCT"))
+
 END_MARKER
