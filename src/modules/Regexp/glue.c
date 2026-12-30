@@ -135,25 +135,31 @@ static void regexp_match(INT32 args)
   else if(TYPEOF(Pike_sp[-args]) == T_ARRAY)
   {
     struct array *arr;
-    int i, n;
+    int i;
 
     arr = Pike_sp[-args].u.array;
 
-    for(i = n = 0; i < arr->size; i++)
+    for(i = 0; i < arr->size; i++)
     {
       struct svalue *sv = ITEM(arr) + i;
       
       if(TYPEOF(*sv) != T_STRING || sv->u.string->size_shift)
 	SIMPLE_BAD_ARG_ERROR("match", 1, "string(8bit)");
+    }
+
+    BEGIN_AGGREGATE_ARRAY(16) {
+    for(i = 0; i < arr->size; i++)
+    {
+      struct svalue *sv = ITEM(arr) + i;
 
       if(pike_regexec(regexp, (char *)STR0(sv->u.string)))
       {
 	ref_push_string(sv->u.string);
-	n++;
+        DO_AGGREGATE_ARRAY(120);
       }
     }
+    } END_AGGREGATE_ARRAY;
     
-    f_aggregate(n);
     stack_pop_n_elems_keep_top(args);
     return;
   }
