@@ -1552,6 +1552,13 @@ o Command-line options
 Bug fixes
 ---------
 
+o Cache
+
+  - Cache.Storage.MySQL compares keys exactly: keys that differed only
+    in case, accents or trailing spaces shared one row. New tables keep
+    the keys in a varbinary column, and set() refuses keys over 255
+    bytes, which were cut short.
+
 o predef::backtrace()
 
   Improved handling of frames whose arguments are not fully initialized.
