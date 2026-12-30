@@ -292,6 +292,10 @@ o Nettle
   CCM and CCM8 State crypt() now throws an error when the message
   gets longer than its nonce length allows.
 
+  GCM State crypt() now throws an error when the data for one iv
+  gets longer than 2^36 - 32 bytes, where the block counter would
+  wrap.
+
 o SSL
 
   - Invalid padding in CBC records now always gives a bad_record_mac
