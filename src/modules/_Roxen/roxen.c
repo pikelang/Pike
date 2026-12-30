@@ -35,6 +35,7 @@
 #include "backend.h"
 #include "threads.h"
 #include "operators.h"
+#include "bignum.h"
 
 
 /*! @module _Roxen
@@ -372,13 +373,21 @@ static int valid_header_value(struct pike_string *s)
   return 1;
 }
 
+/* Add len to *total, with an error if the sum doesn't fit. */
+static void add_length(size_t *total, size_t len)
+{
+  if (DO_SIZE_T_ADD_OVERFLOW(*total, len, total))
+    Pike_error("String is too large.\n");
+}
+
 static void f_make_http_headers( INT32 args )
 /*! @decl string @
  *!          make_http_headers(mapping(string:string|array(string)) headers, @
  *!                            int(0..1)|void no_terminator)
  */
 {
-  int total_len = 0, e;
+  size_t total_len = 0;
+  int e;
   unsigned char *pnt;
   struct mapping *m;
   struct keypair *k;
@@ -403,7 +412,10 @@ static void f_make_http_headers( INT32 args )
       Pike_error("Wrong argument type to make_http_headers("
             "mapping(string(8bit):string(8bit)|array(string(8bit))) heads)\n");
     if( TYPEOF(k->val) == PIKE_T_STRING && valid_header_value(k->val.u.string) )
-      total_len +=  k->val.u.string->len + 2 + k->ind.u.string->len + 2;
+    {
+      add_length(&total_len, k->val.u.string->len + 2);
+      add_length(&total_len, k->ind.u.string->len + 2);
+    }
     else if( TYPEOF(k->val) == PIKE_T_ARRAY )
     {
       struct array *a = k->val.u.array;
@@ -415,13 +427,16 @@ static void f_make_http_headers( INT32 args )
                 "mapping(string(8bit):string(8bit)|"
                 "array(string(8bit))) heads)\n");
         else
-          total_len += kl + a->item[i].u.string->len + 2;
+        {
+          add_length(&total_len, kl);
+          add_length(&total_len, a->item[i].u.string->len + 2);
+        }
     } else
       Pike_error("Wrong argument type to make_http_headers("
             "mapping(string(8bit):string(8bit)|"
             "array(string(8bit))) heads)\n");
   }
-  total_len += terminator;
+  add_length(&total_len, terminator);
 
   res = begin_shared_string( total_len );
   pnt = STR0(res);
@@ -600,7 +615,7 @@ static void f_html_encode_string( INT32 args )
  */
 {
   struct pike_string *str;
-  int newlen;
+  size_t newlen;
   INT32 min;
 
   if( args != 1 )
@@ -633,16 +648,16 @@ static void f_html_encode_string( INT32 args )
 
 #define COUNT(T) {							\
     T *s = (T *)str->str;						\
-    int i;								\
+    ptrdiff_t i;							\
     for( i = 0; i<str->len; i++ )					\
       switch( s[i] )							\
       {									\
 	case 0:   		   /* &#0; 	*/			\
 	case '<': 		   /* &lt; 	*/			\
-	case '>': newlen+=3; break;/* &gt; 	*/			\
+        case '>': add_length(&newlen, 3); break; /* &gt; */	\
 	case '&': 		   /* &amp;	*/			\
 	case '"': 		   /* &#34;	*/			\
-	case '\'': newlen+=4;break;/* &#39;	*/		  	\
+        case '\'': add_length(&newlen, 4); break; /* &#39; */	\
       }									\
     }
 
@@ -657,7 +672,7 @@ static void f_html_encode_string( INT32 args )
 #define REPLACE(T) {							\
     T *s = (T *)str->str;						\
     T *d = (T *)res->str;						\
-    int i;								\
+    ptrdiff_t i;							\
     for( i = 0; i<str->len; i++,s++,d++ )				\
       switch( *s )							\
       {									\
@@ -678,7 +693,7 @@ static void f_html_encode_string( INT32 args )
     case 2: COUNT(p_wchar2); break;
   }
 
-  if( newlen == str->len )
+  if( newlen == (size_t)str->len )
     return; /* Already on stack. */
 
   {
