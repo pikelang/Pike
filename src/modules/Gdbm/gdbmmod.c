@@ -809,17 +809,18 @@ static void gdbmmod_iter_value(INT32 UNUSED(args))
 static void gdbmmod_indices(INT32 UNUSED(args))
 {
   struct gdbm_glue *this=THIS;
-  struct svalue *start = Pike_sp;
-  /* Each key that gdbmmod_iter_next() finds stays on the stack. */
+  /* Each key that gdbmmod_iter_next() finds is added to the array. */
   gdbmmod_iter_first(0);
+  BEGIN_AGGREGATE_ARRAY(100) {
   while (1) {
     gdbmmod_iter_next(0);
     if (!this->iter) {
       pop_stack();
       break;
     }
+    DO_AGGREGATE_ARRAY(120);
   }
-  push_array(aggregate_array( Pike_sp-start ));
+  } END_AGGREGATE_ARRAY;
 }
 
 /*! @decl array(string(8bit)) _values()
@@ -833,8 +834,8 @@ static void gdbmmod_indices(INT32 UNUSED(args))
 static void gdbmmod_values(INT32 UNUSED(args))
 {
   struct gdbm_glue *this=THIS;
-  struct svalue *start = Pike_sp;
   gdbmmod_iter_first(0);
+  BEGIN_AGGREGATE_ARRAY(100) {
   while (1) {
     gdbmmod_iter_next(0);
     if (!this->iter) {
@@ -842,8 +843,9 @@ static void gdbmmod_values(INT32 UNUSED(args))
       break;
     }
     gdbmmod_fetch(1);
+    DO_AGGREGATE_ARRAY(120);
   }
-  push_array(aggregate_array( Pike_sp-start ));
+  } END_AGGREGATE_ARRAY;
 }
 
 static void gdbmmod_get_iterator(INT32 args)

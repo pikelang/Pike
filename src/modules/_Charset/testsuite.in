@@ -58,6 +58,18 @@ test_eval_error([[Charset.encoder("iso-2022-jp")->
 		feed("\x9ed8\x9ed5\x9ec9\x9ec3")->drain()]])
 test_eval_error([[Charset.encoder("iso-2022-jp")->
 		feed("\xff76\xff85")->drain()]])
+
+// Second-set designations without a table, and with a bad final byte.
+test_true([[stringp(Charset.decoder("iso-2022-jp")->feed("\e,!A")->drain())]])
+test_true([[stringp(Charset.decoder("iso-2022")->feed("\e$(!AB\xc1\xc2")->drain())]])
+test_true([[stringp(Charset.decoder("iso-2022")->feed("\e$-!AB\xc1\xc2")->drain())]])
+test_eq([[Charset.decoder("iso-2022")->feed("\e(!\xff\x41\x42")->drain()]],
+        [["\e(!\xff\x41\x42"]])
+// Characters above the reverse maps.
+test_eq([[Charset.encoder("iso-2022-jp", "?")->feed("a\U0010ffffb")->drain()]],
+        "a?b")
+test_eq([[Charset.encoder("iso-2022", "?")->feed("\U0002550e")->drain()]], "?")
+
 test_eval_error([[Charset.encoder("iso-2022-jp2")->
 		feed("\xff76\xff85")->drain()]])
 test_any([[
@@ -73,6 +85,14 @@ test_any([[
 test_eq([[Charset.decoder("utf-7")->
 	feed("foobar+-xy-+--z+AOUA5AD2!+ZeVnLA-X")->drain()]],
 	"foobar+xy-+-z\u00e5\u00e4\u00f6!\x65e5\x672cX")
+// Negative characters are not encodable.
+test_eq([[Charset.encoder("utf-7", "?")->feed((string)({ 'a', -1, 'b' }))->drain()]],
+        "a?b")
+test_eq([[Charset.encoder("utf-7", "?")->feed((string)({ 'a', -0x80000000, 'b' }))->drain()]],
+        "a?b")
+test_eval_error([[Charset.encoder("utf-7")->feed((string)({ 'a', -1, 'b' }))->drain()]])
+test_eq([[Charset.encoder("utf-ebcdic", "?")->feed((string)({ 'a', -1, -0x80000000, 'b' }))->drain()]],
+        [[Charset.encoder("utf-ebcdic")->feed("a??b")->drain()]])
 
 // Charset.UTF8
 test_eq([[Charset.decoder("utf-8")->feed("\u00c3\u00a5\u00c3\u00a4\u00c3\u00b6")->drain()]],"\u00e5\u00e4\u00f6")

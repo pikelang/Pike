@@ -216,8 +216,12 @@ void push_grent(struct group *ent)
   {
     char **cp = ent->gr_mem;
     int i=0;
-    while(cp && cp[i]) push_text(cp[i++]);
-    f_aggregate(i);
+    BEGIN_AGGREGATE_ARRAY(16) {
+      while(cp && cp[i]) {
+        push_text(cp[i++]);
+        DO_AGGREGATE_ARRAY(120);
+      }
+    } END_AGGREGATE_ARRAY;
   }
   f_aggregate(4);
 }

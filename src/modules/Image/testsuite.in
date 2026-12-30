@@ -479,6 +479,18 @@ test_do( img(10,10)->setcolor(255,17,48,80)->box(0,2,11,9) )
 
 test_do( (string)img() )
 test_do( (array)img() )
+test_equal( ((array)Image.Image(2, 1, 4, 5, 6))[0]->rgb(),
+            ({ ({ 4, 5, 6 }), ({ 4, 5, 6 }) }) )
+// More pixels in a row, and more rows, than fit on the evaluator stack
+test_any([[
+  array a = (array)Image.Image(150000, 1, 4, 5, 6);
+  return sizeof(a) == 1 && sizeof(a[0]) == 150000 &&
+    equal(a[0][-1]->rgb(), ({ 4, 5, 6 }));
+]], 1)
+test_any([[
+  array a = (array)Image.Image(1, 150000);
+  return sizeof(a) == 150000 && sizeof(a[-1]) == 1;
+]], 1)
 
 test_do( img()->change_color(255,255,255) )
 test_do( img()->change_color(1,2,3,10,20,30) )
@@ -1229,6 +1241,18 @@ test_blackwhite([[
  return (multiset)(array)Image.Colortable(
    ({Image.Color.white,Image.Color.black}))
 ]])
+test_blackwhite([[
+ return (multiset)values((mapping)Image.Colortable(
+   ({Image.Color.white,Image.Color.black})))
+]])
+test_any([[
+  // More colors than fit on the evaluator stack
+  object ct = Image.Colortable(54, 54, 54);
+  array a = (array)ct;
+  mapping m = (mapping)ct;
+  return sizeof(a) == 54*54*54 && sizeof(m) == 54*54*54 &&
+    equal(sort(values(m)->hex()), sort(a->hex()));
+]], 1)
 test_blackwhite([[
   object img=Image.Image(100,100)->test(43);
   object c=Image.Colortable(({Image.Color.white,Image.Color.black}));

@@ -2983,12 +2983,14 @@ PIKECLASS Buffer
       return;
     }
 
+    BEGIN_AGGREGATE_ARRAY(num) {
     for( i=0; i<num; i++ )
     {
       push_object(io_read_bignum( io, len, 1 ));
       reduce_stack_top_bignum();
+      DO_AGGREGATE_ARRAY(120);
     }
-    f_aggregate(num);
+    } END_AGGREGATE_ARRAY;
   }
 
 /*! @decl string(8bit) _encode()

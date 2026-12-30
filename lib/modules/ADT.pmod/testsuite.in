@@ -197,6 +197,17 @@ test_false(lst->is_empty())
 dnl _sizeof()
 test_eq(sizeof(lst), 10)
 dnl _sprintf()
+test_eq([[ sprintf("%O", ADT.List(1, 2)) ]],
+        [[ "ADT.List(/* 2 elements */\n    1,\n    2\n)" ]])
+test_any([[
+  // More elements than fit on the evaluator stack
+  ADT.List l = ADT.List();
+  for (int i = 0; i < 150000; i++) l->append(i);
+  string s = sprintf("%O", l);
+  return has_prefix(s, "ADT.List(/* 150000 elements */\n    0,\n    1,\n") &&
+    has_suffix(s, ",\n    149998,\n    149999\n)") &&
+    sizeof(s / "\n") == 150002;
+]], 1)
 dnl _reverse()
 dnl head()
 test_eq(lst->head(), "9")

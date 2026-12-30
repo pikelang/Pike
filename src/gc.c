@@ -6419,6 +6419,7 @@ void f_identify_cycle(INT32 args)
 {
   struct svalue *s;
   struct svalue *k;
+  struct svalue key;
 
   if (args != 1)
     SIMPLE_WRONG_NUM_ARGS_ERROR("identify_cycle", 1);
@@ -6505,33 +6506,35 @@ void f_identify_cycle(INT32 args)
    *     if eg lfun::`==() throws an error. We therefore instead
    *     use the raw pointers as indices instead.
    */
-  push_int((INT_TYPE)(ptrdiff_t)s->u.refs);
-  while ((k = low_mapping_lookup(identify_loop_reverse, Pike_sp-1))) {
+  SET_SVAL(key, PIKE_T_INT, NUMBER_NUMBER, integer,
+           (INT_TYPE)(ptrdiff_t)s->u.refs);
+  BEGIN_AGGREGATE_ARRAY(16) {
+  while ((k = low_mapping_lookup(identify_loop_reverse, &key))) {
     /* NB: Since we entered this loop, we know that there's a
      *     reference loop involving s, as s otherwise wouldn't
      *     have been in the mapping.
      */
-    pop_stack();
     push_svalue(k);
-    push_int((INT_TYPE)(ptrdiff_t)k->u.refs);
+    DO_AGGREGATE_ARRAY(120);
     if (k->u.refs == s->u.refs) {
       /* Found! */
-      pop_stack();
       break;
     }
+    key.u.integer = (INT_TYPE)(ptrdiff_t)k->u.refs;
   }
+  } END_AGGREGATE_ARRAY;
 
   free_mapping(identify_loop_reverse);
 
   stop_mc();
 
   if (!k) {
+    pop_stack();
     push_undefined();
   } else {
     /* NB: We push s an extra time last above, to simplify the
      *     reversing below.
      */
-    f_aggregate(Pike_sp - (s + 1));
     f_reverse(1);
   }
 }

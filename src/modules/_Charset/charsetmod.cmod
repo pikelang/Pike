@@ -1824,7 +1824,11 @@ static void feed_utf_ebcdice(struct std_cs_stor *cs, struct string_builder *sb,
     {
       p_wchar2 c, *p = STR2(str);
       while(l--) {
-	if((c=*p++)<=0x9f) {
+        if((c=*p++)<0) {
+          REPLACE_CHAR(c, feed_utf_ebcdice, cs, str, p - STR2(str) - 1);
+          continue;
+        }
+        if(c<=0x9f) {
 	  string_builder_putchar(sb, i8_to_utf_ebcdic_conv[c]);
 	  continue;
 	}
@@ -2043,7 +2047,7 @@ static void feed_utf7e(struct utf7_stor *u7, struct string_builder *sb,
 	} else if(c==43 && !shift) {
 	  string_builder_putchar(sb, '+');
 	  string_builder_putchar(sb, '-');
-	} else if(c>0x10ffff) {
+        } else if(c>0x10ffff || c<0) {
 	  u7->dat = dat;
 	  u7->shift = shift;
 	  u7->datbit = datbit;

@@ -3521,6 +3521,7 @@ PIKECLASS backtrace_frame
     INT_TYPE end = index;
     INT32 numargs = 3;
     INT32 i;
+    struct svalue *base = NULL;
 
     if (THIS->args)
       numargs += THIS->args->size;
@@ -3550,6 +3551,13 @@ PIKECLASS backtrace_frame
     apply_current(f_backtrace_frame_fill_in_file_and_line_fun_num, 0);
     pop_stack();
 
+    if (end_or_none && (index >= 0)) {
+      /* Collect the range into an array as we go. A negative index
+       * gives an error in the loop below.
+       */
+      AGGR_ARR_PROLOGUE(base, 1 + end - index);
+    }
+
     for (i = index; i <= end; i++) {
       switch(i) {
       case 0:	/* Filename */
@@ -3578,9 +3586,11 @@ PIKECLASS backtrace_frame
         }
         UNREACHABLE();
       }
+      if (base)
+        AGGR_ARR_CHECK(base, 120);
     }
-    if (end_or_none)
-      f_aggregate(1 + end - index);
+    if (base)
+      AGGR_ARR_EPILOGUE(base);
   }
 
   /*! @decl mixed `[]=(int index, mixed value)
@@ -3885,6 +3895,7 @@ PIKECLASS LiveBacktraceFrame
     INT_TYPE end = index;
     INT32 numargs = 3;
     INT32 i;
+    struct svalue *base = NULL;
     struct pike_frame *fp = THIS->fp;
     struct array *extra = NULL;
 
@@ -3929,6 +3940,13 @@ PIKECLASS LiveBacktraceFrame
     apply_current(f_LiveBacktraceFrame_fill_in_file_and_line_fun_num, 0);
     pop_stack();
 
+    if (end_or_none && (index >= 0)) {
+      /* Collect the range into an array as we go. A negative index
+       * gives an error in the loop below.
+       */
+      AGGR_ARR_PROLOGUE(base, 1 + end - index);
+    }
+
     for (i = index; i <= end; i++) {
       switch(i) {
       case 0:	/* Filename */
@@ -3965,9 +3983,11 @@ PIKECLASS LiveBacktraceFrame
         }
         UNREACHABLE();
       }
+      if (base)
+        AGGR_ARR_CHECK(base, 120);
     }
-    if (end_or_none)
-      f_aggregate(1 + end - index);
+    if (base)
+      AGGR_ARR_EPILOGUE(base);
   }
 
   PIKEFUN int(0..) `num_locals()
@@ -4557,6 +4577,7 @@ PIKECLASS multi_string_replace
   PIKEFUN void _decode(array(array(string)) encoded)
   {
     INT32 i;
+    check_stack(encoded->size);
     for (i=0; i < encoded->size; i++)
       push_svalue(encoded->item + i);
 
@@ -4756,6 +4777,7 @@ PIKECLASS single_string_replace
     if (TYPEOF(*encoded_) == PIKE_T_ARRAY) {
       struct array *encoded = encoded_->u.array;
 
+      check_stack(encoded->size);
       for (i=0; i < encoded->size; i++)
 	push_svalue(encoded->item + i);
     }
@@ -6311,6 +6333,7 @@ PIKECLASS List
       push_static_text("ADT.List(/* empty */)");
     } else if (c == 'O') {
       struct pike_list_node *node = THIS->head;
+      int n = 1;
       if (THIS->num_elems == 1) {
 	push_static_text("ADT.List(/* 1 element */\n");
       } else {
@@ -6326,10 +6349,14 @@ PIKECLASS List
 	}
 	push_svalue(&node->val);
 	f_sprintf(2);
+        if (++n > 32) {
+          f_add(n);
+          n = 1;
+        }
 	node = node->next;
       }
       push_static_text(")");
-      f_add(THIS->num_elems + 2);
+      f_add(n + 1);
     } else {
       if (THIS->num_elems == 1) {
 	push_static_text("ADT.List(/* 1 element */)");

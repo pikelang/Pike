@@ -4359,6 +4359,17 @@ test_any([[
   return foo(1,2,3,4)|foo(1);
 ]], 0)
 
+test_any([[
+  // A range of more arguments than fit on the evaluator stack
+  array foo(int live, int n, mixed ... b) {
+    b = allocate(n, 17);
+    return backtrace(live)[-1][4..];
+  };
+  array a = foo(0, 150000), l = foo(1, 150000);
+  return equal(foo(0, 2), ({ 2, 17, 17 })) && equal(foo(1, 2), ({ 2, 17, 17 })) &&
+    sizeof(a) == 150001 && a[-1] == 17 && sizeof(l) == 150001 && l[-1] == 17;
+]], 1)
+
 define(test_backtrace_line_charset, [[
 test_any([[
   program p=compile_string(
@@ -10849,6 +10860,20 @@ test_any_equal([[
   }
   return Pike.identify_cycle(foos[0])->counter;
 ]], ({ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }))
+test_any([[
+  // A cycle of more things than fit on the evaluator stack
+  array first = ({ 0 }), cur = first;
+  for (int i = 1; i < 150000; i++) {
+    array next = ({ 0 });
+    cur[0] = next;
+    cur = next;
+  }
+  cur[0] = first;
+  array c = Pike.identify_cycle(first);
+  int res = sizeof(c) == 150000 && c[0] == first && c[-1] == cur;
+  cur[0] = 0;
+  return res;
+]], 1)
 test_any([[
   // PIKE-106: Mutex not unlocked properly on error in identify_cycle().
   class Foo {
@@ -19738,6 +19763,16 @@ test_eq(find_call_out(call_out_info()[-1][2]), call_out_info()[-1][0])
 test_eq(find_call_out(a),-1)
 test_eq(zero_type(find_call_out(a)),1)
 test_true(zero_type(find_call_out(a)))
+test_any([[
+  // More call_outs to one function than fit on the evaluator stack
+  function f = lambda() {};
+  array ids = allocate(150000);
+  for (int i = 0; i < 150000; i++) ids[i] = call_out(f, 1000 + i);
+  int found = find_call_out(f);
+  int removed = remove_call_out(f);
+  foreach (ids, mixed id) remove_call_out(id);
+  return found >= 990 && removed >= 990 && find_call_out(f) == -1;
+]], 1)
 test_true(!sizeof(call_out_info()) || function_name(call_out_info()[-1][2])!="call_out_cb")
 test_do(remove_call_out(call_out_info()[-1][2]))
 test_do(add_constant("call_out_cb"))

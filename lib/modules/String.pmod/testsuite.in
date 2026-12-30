@@ -281,6 +281,14 @@ test_eq( String.Replace("bax"/1,"fox"/1)("bar"), "for" )
 test_eq( String.SingleReplace("","")(""), "" )
 test_eq( String.SingleReplace("a","b")("bar"), "bbr" )
 
+test_eq( decode_value(encode_value(String.Replace("bax"/1,"fox"/1)))("bar"),
+         "for" )
+test_eq( decode_value(encode_value(String.SingleReplace("a","b")))("bar"),
+         "bbr" )
+// _decode() of more values than fit on the evaluator stack
+test_eval_error( String.Replace()->_decode(allocate(150000, ({}))) )
+test_eval_error( String.SingleReplace()->_decode(allocate(150000, "")) )
+
 test_eq(String.int2char(0), "\0")
 test_eq(String.int2char(65), "A")
 test_eq(String.int2char(256), "\400")
