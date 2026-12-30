@@ -2554,6 +2554,9 @@ o Protocols.SMTP
   - The server answers commands with control characters, such as a
     bare LF, with 501.
 
+  - The server answers MAIL FROM without "@" with 553 instead of an
+    internal error.
+
 o Protocols.WebSocket
 
   When the TLS handshake of a wss:// connection fails, eg because the

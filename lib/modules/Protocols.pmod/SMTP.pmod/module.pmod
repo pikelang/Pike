@@ -999,8 +999,9 @@ class Connection {
    protected void outcode(int code, void|string internal_error)
    {
      string msg = (string) code + " ";
-     if(internal_error)
-       msg += internal_error;
+     if(internal_error)	// One line: error messages end with a LF
+       msg += String.trim(replace(internal_error, ({ "\r", "\n" }),
+                                  ({ " ", " " })));
      else
        msg += replycodes[code];
      msg += "\r\n";
@@ -1116,6 +1117,8 @@ class Connection {
       array parts = content / ":";
       if(lower_case(parts[0]) != what)
         return 500;
+      if(sizeof(parts) < 2)
+        return 501;
       string validating_mail;
       parts[1] = String.trim(parts[1]);
       if(!sscanf(parts[1], "<%s>", validating_mail))
@@ -1128,17 +1131,17 @@ class Connection {
       if(validating_mail == "")
         validating_mail = "MAILER-DAEMON@" + cfg->domains[0];
       array emailparts = validating_mail / "@";
-      array(string) hostparts = lower_case(emailparts[1]) / ".";
-      array(string) domains = ({});
-      for(int i = sizeof(hostparts); i >= 2; i--)
-      {
-        domains += ({ (hostparts[sizeof(hostparts) - i ..] * ".") });
-      }
-
       if(cfg->checkemail && sizeof(emailparts) != 2)
       {
         log("invalid mail address '%O', command=%O\n", emailparts, what);
         return 553;
+      }
+      array(string) hostparts =
+        sizeof(emailparts) > 1 ? lower_case(emailparts[1]) / "." : ({});
+      array(string) domains = ({});
+      for(int i = sizeof(hostparts); i >= 2; i--)
+      {
+        domains += ({ (hostparts[sizeof(hostparts) - i ..] * ".") });
       }
       if(cfg->checkdns)
       {
