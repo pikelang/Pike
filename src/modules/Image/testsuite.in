@@ -4088,6 +4088,17 @@ dnl Too large for an image, which is found before any data is read.
     mixed err = catch { Image.TIFF.decode(d); };
     return err && has_prefix(describe_error(err), "Image.TIFF: Image too large");
   }(tiff_rgb(16384, 43691, 6, 8)) )
+dnl Reference black and white values for more than three samples.
+  test_equal( Image.TIFF._decode(
+                tiff_file(({ ({ 256, 4, 1 }), ({ 257, 4, 1 }),
+                             ({ 258, 3, @({ 8 }) * 20 }), ({ 259, 3, 1 }),
+                             ({ 262, 3, 2 }), ({ 273, 4, 8 }),
+                             ({ 277, 3, 20 }), ({ 278, 4, 1 }),
+                             ({ 279, 4, 20 }),
+                             ({ 532, 5, 0, 1, 255, 1, 128, 1,
+                                255, 1, 128, 1, 255, 1 }) }),
+                          "\200" * 20))->reference_black_white,
+              ({ ({ 0.0, 255.0 }), ({ 128.0, 255.0 }), ({ 128.0, 255.0 }) }) )
 ]])
 dnl Image.PS runs Ghostscript with -dSAFER. The stand-in for gs writes an
 dnl image only when it gets that option.

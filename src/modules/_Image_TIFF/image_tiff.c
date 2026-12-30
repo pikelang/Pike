@@ -1233,6 +1233,8 @@ void low_image_tiff_decode( struct buffer *buf,
     if (TIFFGetField(tif, TIFFTAG_SAMPLESPERPIXEL, &tmp16) &&
         TIFFGetField(tif, TIFFTAG_REFERENCEBLACKWHITE, &ftmpp))
     {
+      /* libtiff has values for at most three samples. */
+      if (tmp16 > 3) tmp16 = 3;
       push_static_text("reference_black_white");
       for (i = 0; i < tmp16; i++)
       {
@@ -1392,7 +1394,7 @@ static void image_tiff_decode( INT32 args )
  *!     @member array(float) "primary_chromaticities"
  *!       The CIE x and y values of red, green and blue, in that order.
  *!     @member array(array(float)) "reference_black_white"
- *!       The values for black and white, for every channel.
+ *!       The values for black and white, for every channel up to three.
  *!   @endmapping
  *!
  *! @throws
