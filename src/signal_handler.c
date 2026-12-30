@@ -3229,9 +3229,12 @@ void f_create_process(INT32 args)
 	  (array_fix_type_field(cmd) & ~BIT_STRING) )
 	Pike_error("Bad argument 1 to Process().\n");
 
-      for(e=0;e<cmd->size;e++)
+      for(e=0;e<cmd->size;e++) {
 	if(ITEM(cmd)[e].u.string->size_shift)
 	  Pike_error("Argument is not an 8-bit string.\n");
+        if (string_has_null(ITEM(cmd)[e].u.string))
+          Pike_error("Argument contains a NUL character.\n");
+      }
   }
 
 
@@ -3709,7 +3712,10 @@ void f_create_process(INT32 args)
       }
 
       if ((tmp = simple_mapping_string_lookup( optional, "chroot" ))) {
-        if (TYPEOF(*tmp) == T_STRING && !tmp->u.string->size_shift) {
+        if (TYPEOF(*tmp) == T_STRING) {
+          if (tmp->u.string->size_shift ||
+              string_has_null(tmp->u.string))
+            Pike_error("Invalid chroot path.\n");
           mchroot = tmp->u.string->str;
         } else if (TYPEOF(*tmp) == T_OBJECT) {
           mchroot_fd = fd_from_object(tmp->u.object);
@@ -3717,7 +3723,10 @@ void f_create_process(INT32 args)
       }
 
       if ((tmp = simple_mapping_string_lookup( optional, "cwd" ))) {
-        if (TYPEOF(*tmp) == T_STRING && !tmp->u.string->size_shift) {
+        if (TYPEOF(*tmp) == T_STRING) {
+          if (tmp->u.string->size_shift ||
+              string_has_null(tmp->u.string))
+            Pike_error("Invalid cwd path.\n");
           tmp_cwd = tmp->u.string->str;
         } else if (TYPEOF(*tmp) == T_OBJECT) {
           tmp_cwd_fd = fd_from_object(tmp->u.object);
@@ -3869,6 +3878,19 @@ void f_create_process(INT32 args)
 	  struct mapping *m=tmp->u.mapping;
 	  struct array *i,*v;
 	  int ptr=0;
+          INT32 e;
+          struct keypair *k;
+          /* The strings are passed on as C strings. */
+          NEW_MAPPING_LOOP(m->data) {
+            if (TYPEOF(k->ind) == T_STRING && TYPEOF(k->val) == T_STRING) {
+              struct pike_string *ind = k->ind.u.string;
+              struct pike_string *val = k->val.u.string;
+              if (ind->size_shift || val->size_shift ||
+                  string_has_null(ind) || string_has_null(val) ||
+                  memchr(ind->str, '=', ind->len))
+                Pike_error("Invalid environment variable %q.\n", ind);
+            }
+          }
 	  i=mapping_indices(m);
 	  v=mapping_values(m);
 

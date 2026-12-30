@@ -2135,6 +2135,11 @@ o Process.Process
   The "timeout" no longer kills, or calls the timeout callback for, a
   process that has exited.
 
+  create_process() now throws an error for arguments, environment
+  strings, "cwd" and "chroot" with a NUL, for a wide environment
+  string, "cwd" or "chroot" (which were ignored), and for environment
+  variable names with "=".
+
 o Protocols.Bittorrent
 
   Torrent()->fix_targets() now throws an error for a name or file path
