@@ -397,6 +397,13 @@ class Request
 //! 	@[_destruct] is called when an object is destructed.
    protected void _destruct()
    {
+      // Destructors may run where the lock in return_connection()
+      // can't be taken, so it is called from the backend then.
+      if (con && Pike.signal_contextp()) {
+         call_out(return_connection, 0, url_requested, con);
+         con = 0;
+         return;
+      }
       destroy();
    }
 
