@@ -469,20 +469,34 @@ private void read_cb_chunked( mixed dummy, string data )
 	break;
 
       case READ_TRAILER:
-	// FIXME: Use Stdio.Buffer here.
-	trailers += buf;
-	buf = "";
-	if( has_value( trailers, "\r\n\r\n" ) || has_prefix( trailers, "\r\n" ) )
-	{
-	  chunked_state = FINISHED;
-	  if( !has_prefix( trailers, "\r\n" ) )
-	    sscanf( trailers, "%s\r\n\r\n%s", trailers, buf );
-	  else
-	  {
-	    content_buffer->read(2);
-	    trailers = "";
-	  }
-	}
+      {
+        // RFC 9112 7.1.2: trailer-section = *( field-line CRLF ) CRLF
+        // Anything after it is the next request.
+        int e = search( content_buffer, "\r\n" );
+        if( e < 0 )
+        {
+          if( sizeof( trailers ) + sizeof( content_buffer ) > MAX_HEADER_SIZE )
+            http_error(400);
+          return;
+        }
+        string line = content_buffer->read( e + 2 )[..<2];
+        if( line == "" )
+        {
+          chunked_state = FINISHED;
+          break;
+        }
+        string name, value;
+        if( sizeof( trailers ) + e > MAX_HEADER_SIZE ||
+            sscanf( line, "%[!#$%&'*+.^_`|~0-9A-Za-z-]:%s",
+                    name, value ) != 2 || name == "" ||
+            has_value( value, "\r" ) || has_value( value, "\n" ) ||
+            has_value( value, "\0" ) )
+        {
+          http_error(400);
+          return;
+        }
+        trailers += line + "\r\n";
+      }
 	break;
 
       case FINISHED:
