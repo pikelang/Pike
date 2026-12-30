@@ -141,7 +141,9 @@ static int is_header(const unsigned char *s, ptrdiff_t len, const char *name)
  * with a name without white space, followed by a colon and a value
  * without control characters other than tab. There can only be one
  * Host header, since the cache and the request object would not
- * necessarily use the same one.
+ * necessarily use the same one. Content-Length headers have to agree,
+ * since the first one is used, and Transfer-Encoding is not supported,
+ * so the end of the body would not be found.
  *
  * Returns zero if the request can be handled, and otherwise the status
  * code to refuse it with. */
@@ -151,6 +153,8 @@ int aap_check_head(struct args *req)
   /* The head ends with the first CR LF CR LF, so there is a CR at
    * end - 2, and the loops below stop at it at the latest. */
   ptrdiff_t i = 0, end = req->res.body_start;
+  const unsigned char *length = NULL;
+  ptrdiff_t length_len = 0;
   int hosts = 0;
 
   for(; s[i] != '\r'; i++)
@@ -170,6 +174,24 @@ int aap_check_head(struct args *req)
       return 400;
     if(is_header(s + name, i - name, "host") && ++hosts > 1)
       return 400;
+    if(is_header(s + name, i - name, "transfer-encoding"))
+      return 501;
+    if(is_header(s + name, i - name, "content-length"))
+    {
+      ptrdiff_t value = i + 1, value_end;
+      while(s[value] == ' ' || s[value] == '\t') value++;
+      for(value_end = value; s[value_end] != '\r'; value_end++);
+      while(value_end > value &&
+            (s[value_end-1] == ' ' || s[value_end-1] == '\t')) value_end--;
+      if(!length)
+      {
+        length = s + value;
+        length_len = value_end - value;
+      }
+      else if(length_len != value_end - value ||
+              memcmp(length, s + value, length_len))
+        return 400;
+    }
     for(i++; s[i] != '\r'; i++)
       if((s[i] < 32 && s[i] != '\t') || s[i] == 127)
         return 400;

@@ -15,6 +15,8 @@
 
 #define BAD_REQUEST ("HTTP/1.0 400 Bad Request\r\nContent-Type: text/html\r\n\r\nThe request is malformed.\r\n")
 
+#define NOT_IMPLEMENTED ("HTTP/1.0 501 Not Implemented\r\nContent-Type: text/html\r\n\r\nTransfer codings are not supported in requests.\r\n")
+
 #include "global.h"
 /*! @module HTTPAccept
  *!
@@ -148,12 +150,13 @@ static void failed(struct args *arg)
  */
 static int parse(struct args *arg)
 {
-  int s1=0, s2=0, i;
+  int s1=0, s2=0, i, status;
   struct cache_entry *ce ;
 
-  if(aap_check_head(arg))
+  if((status = aap_check_head(arg)))
   {
-    WRITE(arg->fd, BAD_REQUEST, strlen(BAD_REQUEST));
+    const char *reply = status == 501 ? NOT_IMPLEMENTED : BAD_REQUEST;
+    WRITE(arg->fd, (char *)reply, strlen(reply));
     free_args(arg);
     return 0;
   }
