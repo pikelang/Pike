@@ -19634,6 +19634,12 @@ test_eq(sprintf("%d%c%s%t%o%d%u%x%X%e%f%g%E%G%O%d", 4711,
 
 test_eq(sprintf("%[*]s %s",2,"a","b"),"b a")
 test_eq(sprintf("%[1]s %s %[2]s %s","b","a","r"),"a b r a")
+test_eval_error([[
+  // The format is not a constant, so that the compiler doesn't check it.
+  array(string) f = ({ "%[-1]s" });
+  return sprintf(f[0], "a", "b");
+]])
+test_eval_error([[mixed i = -1; return sprintf("%[*]s", i, "a");]])
 
 test_do(catch(sprintf("%d-" *101, @allocate(101))))
 
