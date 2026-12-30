@@ -149,4 +149,12 @@ test_eval_error([[
   return hp->feed( "GET / HTTP/1.0\r\nA\r\nblaha: foo\r\n\r\n" );
 ]])
 
+// More continuation lines than fit on the evaluator stack
+test_any([[
+  object hp = _Roxen.HeaderParser();
+  array r = hp->feed("GET / HTTP/1.0\r\nx: a" + "\n b" * 150000 +
+                     "\r\ny: c\r\n\r\n");
+  return r[2]->x == "a" + " b" * 150000 && r[2]->y == "c";
+]], 1)
+
 END_MARKER
