@@ -48,6 +48,16 @@ protected void create(Stdio.File|string|void fd_or_gitdir,
   }
 }
 
+// The fast-import stream has no quoting for most fields, so a newline
+// in one would end the command.
+protected string check_field(string val, string what)
+{
+  if (has_value(val, "\n") || has_value(val, "\0")) {
+    error("Invalid %s: %O.\n", what, val);
+  }
+  return val;
+}
+
 //! Send a raw command.
 void command(sprintf_format cmd, sprintf_args ... args)
 {
@@ -86,15 +96,15 @@ int done()
 //!   @[tag]
 void reset(string ref, string|void committish)
 {
-  command("reset %s\n", ref);
+  command("reset %s\n", check_field(ref, "ref"));
   if (committish) {
-    command("from %s\n", committish);
+    command("from %s\n", check_field(committish, "committish"));
   }
 }
 
 void mark(string marker)
 {
-  command("mark %s\n", marker);
+  command("mark %s\n", check_field(marker, "marker"));
 }
 
 void data(string data)
@@ -161,8 +171,9 @@ void progress(string message)
 //!   @endstring
 void feature(string feature, string|void arg)
 {
+  check_field(feature, "feature");
   if (arg) {
-    command("feature %s=%s\n", feature, arg);
+    command("feature %s=%s\n", feature, check_field(arg, "feature argument"));
   } else {
     command("feature %s\n", feature);
   }
@@ -172,7 +183,7 @@ void feature(string feature, string|void arg)
 //! Set backend options.
 void option(string option)
 {
-  command("option %s\n", option);
+  command("option %s\n", check_field(option, "option"));
 }
 
 //! Create an annotated tag referring to a specific commit.
@@ -198,7 +209,9 @@ void tag(string name, string committish, string tagger_info, string message)
   command("tag %s\n"
 	  "from %s\n"
 	  "tagger %s\n",
-	  name, committish, tagger_info);
+          check_field(name, "tag name"),
+          check_field(committish, "committish"),
+          check_field(tagger_info, "tagger"));
   data(message);
 }
 
@@ -235,6 +248,12 @@ void commit(string ref, string|void commit_marker,
 	    string|void author_info, string committer_info,
 	    string message, string|void ... parents)
 {
+  check_field(ref, "ref");
+  if (author_info) check_field(author_info, "author");
+  check_field(committer_info, "committer");
+  foreach(parents, string parent) {
+    if (parent) check_field(parent, "parent");
+  }
   command("commit %s\n", ref);
   if (commit_marker) {
     mark(commit_marker);
@@ -285,7 +304,7 @@ void filemodify(int mode, string path, string|void dataref)
     error("Invalid path.\n");
   }
   command("M %06o %s %q\n",
-	  mode, dataref || "inline", path);
+          mode, check_field(dataref || "inline", "dataref"), path);
 }
 
 //! Delete a file.
@@ -344,7 +363,8 @@ void notemodify(string commit, string|void dataref)
   if (!requested_features["notes"]) {
     error("The notes feature has not been requested.\n");
   }
-  command("N %s %s\n", dataref || "inline", commit);
+  command("N %s %s\n", check_field(dataref || "inline", "dataref"),
+          check_field(commit, "commit"));
 }
 
 //! Output a blob on the @expr{cat-blob-fd@}.
@@ -353,7 +373,7 @@ void notemodify(string commit, string|void dataref)
 //!   Reference to the blob to output.
 void cat_blob(string dataref)
 {
-  command("cat-blob %s\n", dataref);
+  command("cat-blob %s\n", check_field(dataref, "dataref"));
 }
 
 //! Output a file to the @expr{cat-blob-fd@}.
@@ -367,7 +387,8 @@ void cat_blob(string dataref)
 void ls(string path, string|void dataref)
 {
   if (dataref) {
-    command("ls %s %s\n", dataref, path);
+    command("ls %s %s\n", check_field(dataref, "dataref"),
+            check_field(path, "path"));
   } else {
     command("ls %q\n", path);
   }

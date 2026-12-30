@@ -198,6 +198,11 @@ o Protocols.DNS
   A message with the TC (truncated) bit set keeps the complete records
   before the end.
 
+o Git.Export
+
+  Git.Export now refuses newlines and NUL in refs, marks, author and
+  committer strings and the other fields that it writes unquoted.
+
 o Protocols.HTTP
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the

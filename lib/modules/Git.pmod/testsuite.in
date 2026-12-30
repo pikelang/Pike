@@ -1,0 +1,40 @@
+START_MARKER
+
+// Git.Export
+
+define(test_export,[[
+test_any([[
+  Stdio.File r = Stdio.File(), w = r->pipe();
+  Git.Export ex = Git.Export(w);
+  mixed err = catch { $1; };
+  w->close();
+  string res = r->read();
+  r->close();
+  return err ? "error" : res;
+]], $2)
+]])
+
+test_export([[
+  ex->commit("refs/heads/x", ":1", "A <a@example.com> 0 +0000",
+             "C <c@example.com> 0 +0000", "msg", ":0");
+  ex->filemodify(Git.MODE_FILE, "a b", ":2");
+]], "commit refs/heads/x\nmark :1\nauthor A <a@example.com> 0 +0000\n"
+  "committer C <c@example.com> 0 +0000\ndata 3\nmsg\nfrom :0\n"
+  "M 100644 :2 \"a b\"\n")
+
+dnl A newline would end the command and start another.
+test_export([[
+  ex->commit("refs/heads/x", 0,
+             "A <a@example.com> 0 +0000\nM 100644 inline x\ndata 0\n",
+             "C <c@example.com> 0 +0000", "msg");
+]], "error")
+test_export([[ ex->commit("refs/heads/x\nreset y", 0, 0, "C <c> 0 +0000", ""); ]],
+  "error")
+test_export([[ ex->reset("refs/heads/x", "y\nreset z"); ]], "error")
+test_export([[ ex->mark(":1\nreset z"); ]], "error")
+test_export([[ ex->tag("t", "x", "T <t> 0 +0000\nreset z", ""); ]], "error")
+test_export([[ ex->filemodify(Git.MODE_FILE, "a", ":1\nreset z"); ]], "error")
+test_export([[ ex->option("quiet\nreset z"); ]], "error")
+test_export([[ ex->reset("refs/heads/x", "y"); ]], "reset refs/heads/x\nfrom y\n")
+
+END_MARKER
