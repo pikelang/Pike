@@ -963,8 +963,16 @@ protected mapping parse_tag(TIFF file, mapping tags, mapping exif_info,
   }
 
   int pos=file->tell();
-  if(tag_len>4)
-    file->exif_seek(file->read_long());
+  if(tag_len>4) {
+    int offset = file->read_long();
+    // The values are parts of the data, so unless they overlap they
+    // can't together be larger than it. A maker note is parsed as tags.
+    if (tag_format != "TAGS" && !file->count_value(offset, tag_len)) {
+      file->seek(pos+4);
+      return tags;
+    }
+    file->exif_seek(offset);
+  }
 
   switch(tag_type)
   {
@@ -1110,6 +1118,19 @@ protected class TIFF
   // The positions of the maker notes that have been parsed.
   multiset(int) maker_notes = (<>);
 
+  // The size of the data, if known, and the number of bytes of tag
+  // values in it so far.
+  protected int size, value_bytes;
+
+  // Counts the bytes of a tag value at offset that are in the data.
+  // Returns 0 if the values together are larger than the data.
+  int(0..1) count_value(int offset, int len)
+  {
+    if (!size) return 1;
+    value_bytes += max(min(len, size - start - offset), 0);
+    return value_bytes <= size;
+  }
+
   protected int read_number(int size)
   {
     string data = file->read(size);
@@ -1129,6 +1150,8 @@ protected class TIFF
   {
     file = f;
     start = f->tell();
+    Stdio.Stat st = f->stat && f->stat();
+    if (st) size = st->size;
     string o = f->read(2);
 
     switch(o)

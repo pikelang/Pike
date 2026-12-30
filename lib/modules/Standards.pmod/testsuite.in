@@ -215,6 +215,16 @@ test_equal(Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(
   "MM\0*\0\0\0\10\0\2\1\17\0\2\0\0\0\4Cnn\0"
   "\x87\x69\0\4\0\0\0\1\0\0\0\10\0\0\0\0"))),
   ([ "Make": "Cnn" ]))
+// Many tags with values in the same part of the data.
+test_any([[
+  int n = 100;
+  string tiff = "MM\0*\0\0\0\10" + sprintf("%2c", n) +
+    sprintf("%{%2c\0\7\x7f\xff\xff\xff\0\0\4\xbe%}",
+            enumerate(n, 1, 0x1000)) +
+    "\0\0\0\0" + "x" * 2000;
+  mapping m = Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(tiff)));
+  return `+(0, @map(values(m), sizeof)) <= sizeof(tiff);
+]], 1)
 test_do([[ add_constant("exif_test_jpeg"); ]])
 
 
