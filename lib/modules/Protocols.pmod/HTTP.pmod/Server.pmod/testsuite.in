@@ -69,6 +69,27 @@ test_eq( R->raw, req )
 test_do( add_constant("req") )
 clear_request_test()
 
+// A head that is too large before the request line has ended gets a
+// 431 response.
+test_any([[
+  class FD {
+    inherit Stdio.FakeFile;
+    string written = "";
+    int(-1..) write(string|array(string) str, mixed ... extra) {
+      if (arrayp(str)) str *= "";
+      written += str;
+      return sizeof(str);
+    }
+    void add(string s) {
+      read_cb(0, s);
+    }
+  };
+  FD fd = FD("");
+  Protocols.HTTP.Server.Request()->attach_fd(fd, 0, lambda(object x) {});
+  fd->add("GET /" + "x" * 20000);
+  return fd->written;
+]], "HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n")
+
 cond([[ all_constants()->thread_create && Stdio["__HAVE_CONCURRENT_CLOSE__"] ]], [[
   test_any([[
     class R {

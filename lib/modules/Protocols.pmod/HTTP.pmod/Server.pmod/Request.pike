@@ -313,7 +313,9 @@ protected void read_cb(mixed dummy,string s)
    {
      if (sizeof(raw_buffer) > MAX_HEADER_SIZE)
      {
-       my_fd->write(protocol+" 431 Request Header Fields Too Large\r\n\r\n");
+       // protocol is not known yet, since the request line was not read.
+       my_fd->write((protocol || "HTTP/1.1") +
+                    " 431 Request Header Fields Too Large\r\n\r\n");
        finish(0);
        return;
      }
