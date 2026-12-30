@@ -5,6 +5,7 @@
 */
 
 #include "module.h"
+#include "module_support.h"
 #include "config.h"
 
 #include "pike_macros.h"
@@ -37,9 +38,14 @@ extern struct program *image_program;
 
 /*! @module XFace
  *!
+ *! X-Face is a format for small pictures, usually of the sender, in the
+ *! @expr{"X-Face"@} header of mails and news articles. The images are
+ *! always 48x48 pixels in black and white, compressed and written as
+ *! printable ASCII characters.
  *!
  *! @note
- *!   This module uses @tt{libgmp@}.
+ *!   Nearly any short text can be decoded as an X-Face image, so
+ *!   decoding can't be used to find out if some data is in this format.
  */
 
 
@@ -277,20 +283,43 @@ static void comp(mpz_t val, unsigned char *face, int s, int l)
   }
 }
 
-static void decodeface(char *data, INT32 len, rgb_group *out)
+/* The most bits an image can need. All 576 blocks of 2x2 pixels use at
+ * most 8 bits each. */
+#define MAX_BITS (576*8)
+
+/* Returns 0 if the data can't be an image. */
+static int decodeface(const char *data, ptrdiff_t len, rgb_group *out)
 {
   unsigned char face[48][48];
-  int i, j;
+  int i, j, found = 0;
   mpz_t val;
+
+  /* Skip the name of the mail header, if it's included. */
+  while(len && (*data==' ' || *data=='\t' || *data=='\r' || *data=='\n')) {
+    data++;
+    len--;
+  }
+  if(len>=7 && !strncasecmp(data, "X-Face:", 7)) {
+    data += 7;
+    len -= 7;
+  }
 
   mpz_init(val);
   mpz_set_ui(val, 0);
-  while(len--)
+  for(; len>0; len--, data++)
     if(*data>='!' && *data<='~') {
+      found = 1;
       mpz_mul_ui(val, val, 94);
-      mpz_add_ui(val, val, *data++-'!');
-    } else
-      data++;
+      mpz_add_ui(val, val, *data-'!');
+      if(mpz_sizeinbase(val, 2) > MAX_BITS) {
+        found = 0;
+        break;
+      }
+    }
+  if(!found) {
+    mpz_clear(val);
+    return 0;
+  }
   memset(face, 0, sizeof(face));
   for(i=0; i<3; i++)
     for(j=0; j<3; j++)
@@ -306,6 +335,7 @@ static void decodeface(char *data, INT32 len, rgb_group *out)
 	out->r = out->g = out->b = 0xff;
       out++;
     }
+  return 1;
 }
 
 static struct pike_string *encodeface(rgb_group *in)
@@ -347,22 +377,37 @@ static struct pike_string *encodeface(rgb_group *in)
 }
 
 
-/*! @decl object decode(string data)
- *! @decl object decode(string data, mapping options)
+/*! @decl Image.Image decode(string data)
+ *! @decl Image.Image decode(string data, mapping options)
  *!
  *! Decodes an X-Face image.
  *!
- *! The @tt{options@} argument may be a mapping
- *! containing zero options.
+ *! @param data
+ *!   The value of an X-Face header. The name of the header,
+ *!   @expr{"X-Face:"@}, may be included. Whitespace and other
+ *!   characters that aren't used by the format are ignored.
+ *!
+ *! @param options
+ *!   Not used.
+ *!
+ *! @returns
+ *!   A black and white image of 48x48 pixels.
+ *!
+ *! @throws
+ *!   Throws an error if @[data] is empty, too long to be an X-Face
+ *!   image, or contains characters wider than 8 bits.
+ *!
+ *! @seealso
+ *!   @[encode()]
  */
 
 static void image_xface_decode(INT32 args)
 {
   struct object *o;
   struct image *img;
+  struct pike_string *data;
 
-  if(args<1 || TYPEOF(sp[-args]) != T_STRING)
-    Pike_error("Illegal arguments\n");
+  get_all_args("decode", args, "%n", &data);
 
   o=clone_object(image_program,0);
   img=get_storage(o,image_program);
@@ -374,22 +419,45 @@ static void image_xface_decode(INT32 args)
   }
   img->xsize=48;
   img->ysize=48;
-  decodeface(sp[-args].u.string->str, sp[-args].u.string->len, img->img);
+  if (!decodeface(data->str, data->len, img->img)) {
+    free_object(o);
+    Pike_error("Not an X-Face image.\n");
+  }
   pop_n_elems(args);
   push_object(o);
 }
 
 
-/*! @decl string encode(object img)
- *! @decl string encode(object img, mapping options)
+/*! @decl string encode(Image.Image img)
+ *! @decl string encode(Image.Image img, mapping options)
  *!
  *! Encodes an X-Face image.
  *!
- *! The @tt{img@} argument must be an image of the dimensions
- *! 48 by 48 pixels.  All non-black pixels will be considered white.
+ *! @param img
+ *!   The image, which must be 48x48 pixels. All pixels that aren't
+ *!   completely black become white, so images with colors or shades of
+ *!   grey should be converted to black and white first.
  *!
- *! The @tt{options@} argument may be a mapping
- *! containing zero options.
+ *! @param options
+ *!   Not used.
+ *!
+ *! @returns
+ *!   The image as a single line of printable ASCII characters. Neither
+ *!   the name of the header nor any line breaks are included, so the
+ *!   line has to be folded before it's used in a mail.
+ *!
+ *! @throws
+ *!   Throws an error if @[img] has the wrong size.
+ *!
+ *! @example
+ *!   // Scale an image and convert it to black and white.
+ *!   Image.Colortable bw =
+ *!     Image.Colortable(({ Image.Color.black, Image.Color.white }));
+ *!   bw->floyd_steinberg();
+ *!   string face = Image.XFace.encode(bw->map(img->scale(48, 48)));
+ *!
+ *! @seealso
+ *!   @[decode()]
  */
 
 static void image_xface_encode(INT32 args)
@@ -412,33 +480,28 @@ static void image_xface_encode(INT32 args)
   res = encodeface(img->img);
 
   pop_n_elems(args);
-  if (res == NULL)
-    push_int(0);
-  else {
-    push_string(res);
-    f_reverse(1);
-  }
+  push_string(res);
+  f_reverse(1);
 }
 
-/*! @decl object decode_header(string data)
- *! @decl object decode_header(string data, mapping options)
+/*! @decl mapping(string:string|int) decode_header(string data)
+ *! @decl mapping(string:string|int) decode_header(string data, @
+ *!                                                mapping options)
  *!
- *! Decodes an X-Face image header.
+ *! Returns the size and type of an X-Face image. These are the same for
+ *! all X-Face images, so @[data] is not examined.
  *!
- *! @pre{
- *!     "xsize":int
- *!     "ysize":int
- *!         size of image
- *!     "type":"image/x-xface"
- *!         file type information
- *! @}
+ *! @param options
+ *!   Not used.
  *!
- *! The @tt{options@} argument may be a mapping
- *! containing zero options.
- *!
- *! @note
- *!   There aint no such thing as a X-Face image header.
- *!   This stuff tells the characteristics of an X-Face image.
+ *! @returns
+ *!   @mapping
+ *!     @member string "type"
+ *!       The MIME type, @expr{"image/x-xface"@}.
+ *!     @member int "xsize"
+ *!     @member int "ysize"
+ *!       Size in pixels, always 48.
+ *!   @endmapping
  */
 
 static void image_xface_decode_header(INT32 args)
@@ -482,9 +545,9 @@ PIKE_MODULE_INIT
       /* function(string,void|mapping(string:int):object) */
   ADD_FUNCTION("decode",image_xface_decode,tFunc(tStr tOr(tVoid,tMap(tStr,tInt)),tObj),0);
       /* function(string,void|mapping(string:int):object) */
-  ADD_FUNCTION("decode_header",image_xface_decode_header,tFunc(tStr tOr(tVoid,tMap(tStr,tInt)),tObj),0);
+  ADD_FUNCTION("decode_header",image_xface_decode_header,tFunc(tStr tOr(tVoid,tMap(tStr,tInt)),tMapping),0);
       /* function(object,void|mapping(string:int):string) */
-  ADD_FUNCTION("encode",image_xface_encode,tFunc(tObj tOr(tVoid,tMap(tStr,tInt)),tOr(tStr, tZero)),0);
+  ADD_FUNCTION("encode",image_xface_encode,tFunc(tObj tOr(tVoid,tMap(tStr,tInt)),tStr),0);
    }
 }
 
