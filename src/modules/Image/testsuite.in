@@ -2898,6 +2898,48 @@ cond( (master()->resolv("Image.XFace")||([]))->encode,[[
     img=c*img;
     return Image.XFace.decode(Image.XFace.encode(img))==img;
   ]],1)
+
+  dnl An image encoded by FFmpeg.
+  test_do([[
+    add_constant("xface", String.hex2string("362e2c22373c5868387e2d5855326e6d4c544e32632e4826562e22797b69"
+                                            "3f5074466673522d2c5d40684a38494e5e43275443434454615f3469776b"
+                                            "6247587c25453a252b51247d776d7b635a2c3e7d603f4d2e327857396155"
+                                            "52"));
+    Image.Image i = Image.Image(48, 48, 255, 255, 255)
+      ->box(4, 6, 19, 10, 0, 0, 0)->box(30, 3, 32, 44, 0, 0, 0)
+      ->box(0, 41, 0, 47, 0, 0, 0);
+    for (int n; n < 48; n++) {
+      i->setpixel(n, n, 0, 0, 0);
+      if (!(n%3)) i->setpixel(n, 47, 0, 0, 0);
+      if (n&1) i->setpixel(47, n, 0, 0, 0);
+    }
+    add_constant("xface_image", i);
+  ]])
+  test_true( Image.XFace.decode(xface) == xface_image )
+  test_eq( Image.XFace.encode(xface_image), xface )
+  test_true([[
+    Image.XFace.decode(" " + (xface/60.0)*"\n ") == xface_image ]])
+  test_true( Image.XFace.decode("X-Face: " + xface + "\n") == xface_image )
+  test_true( Image.XFace.decode("\nx-face:" + xface) == xface_image )
+  test_do([[
+    add_constant("xface");
+    add_constant("xface_image");
+  ]])
+  test_any([[
+    Image.Image i = Image.Image(48, 48, 255, 255, 255);
+    return Image.XFace.decode(Image.XFace.encode(i)) == i;
+  ]], 1)
+  test_any([[
+    Image.Image i = Image.Image(48, 48);
+    return Image.XFace.decode(Image.XFace.encode(i)) == i;
+  ]], 1)
+  test_eval_error( Image.XFace.decode("") )
+  test_eval_error( Image.XFace.decode("X-Face: \n") )
+  test_eval_error( Image.XFace.decode("abc\x1234") )
+  test_eval_error( Image.XFace.decode("a"*705) )
+  test_eval_error( Image.XFace.encode(Image.Image(48, 47)) )
+  test_equal([[ Image.XFace.decode_header("!") ]],
+             [[ ([ "type":"image/x-xface", "xsize":48, "ysize":48 ]) ]])
 ]])
 
 cond_resolv(Image.XCF.decode, [[
