@@ -233,12 +233,19 @@ class Socket {
     private int lastacked = -1;
     int insync = 1;
 
+    private int(0..1) pongqueued;
+
     final int write(array v) {
       switch (v[0]) {
         case MESSAGE:
         case CLOSE:
           bytesize += PACKETLEN(v);
           return ::write(v);
+        case PONG:
+          // One pending pong answers every ping until it is sent.
+          if (pongqueued)
+            return size();
+          pongqueued = 1;
       }
       return priority.write(v);
     }
@@ -249,8 +256,11 @@ class Socket {
 
     final array try_read() {
       array v = priority.try_read();
-      if (v)
+      if (v) {
+        if (v[0] == PONG)
+          pongqueued = 0;
         return v;
+      }
       if (insync && unacked.size() < ACKRANGE / 2 - 1 && (v = ::try_read()))
         if (options->EIO > 3) {
           unacked.write(v);
