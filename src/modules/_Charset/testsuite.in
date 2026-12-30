@@ -137,6 +137,13 @@ test_any([[
   return Charset.decoder("utf-ebcdic")->
     feed(Charset.encoder("utf-ebcdic")->feed(s)->drain())->drain() == s;
 ]], 1)
+test_eq([[Charset.encoder("utf-ebcdic")->feed("\U00010000\U0003ffff\U00040000\U0010ffff")->drain()]],
+        "\xde\x41\x41\x41\xec\x73\x73\x73\xed\x49\x41\x41\x41\xee\x42\x73\x73\x73")
+test_any([[
+  string s = "a\U00010000\U0003ffff\U00040000\U0010ffff\uffff";
+  return Charset.decoder("utf-ebcdic")->
+    feed(Charset.encoder("utf-ebcdic")->feed(s)->drain())->drain() == s;
+]], 1)
 dnl Non-shortest forms: "<" and U+009F in two bytes, U+03FF in three.
 test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\x75\x70")->drain())
 test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\x78\x73")->drain())
