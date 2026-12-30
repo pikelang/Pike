@@ -1771,6 +1771,13 @@ class Message {
       } else
 	transfer_encoding = lower_case(arr[0]);
     }
+    if (boundary == "" && type == "multipart") {
+      // There must be at least one character (RFC 2046 5.1.1), or
+      // every line starting with "--" would be a delimiter.
+      if (!guess)
+        error("empty multipart boundary\n");
+      boundary = 0;
+    }
     if (boundary && type=="multipart" && !body_parts &&
        (encoded_data || decoded_data)) {
 
