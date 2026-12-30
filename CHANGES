@@ -191,6 +191,10 @@ o Gmp.mpz
   This includes Gmp.mpf objects with these values, which used to be
   treated as zero.
 
+  Without MPFR, Gmp.mpf strings with an exponent above 2**56 now cause
+  an error. They used to give a value that crashed when formatted, or
+  abort with a huge allocation.
+
 o Locale.Gettext
 
   gettext() now respects the category also when the domain is zero. The

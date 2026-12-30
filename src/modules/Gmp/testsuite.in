@@ -607,6 +607,14 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_eval_error(Gmp.mpf("--1"))
   test_eval_error(Gmp.mpf("1\0"))
   test_eval_error(Gmp.mpf("8", 64, 8))
+  cond([[ catch(Gmp.mpf(Math.inf)) ]], [[
+    dnl Without MPFR, exponents GMP can't handle are refused.
+    test_eval_error(Gmp.mpf("1e9999999999999999999"))
+    test_eval_error(Gmp.mpf("1e-9999999999999999999"))
+    test_eval_error(Gmp.mpf("1@1000000000000000", 64, 16))
+    test_eq((string)Gmp.mpf("1e1000000000"), "1.e1000000000")
+    test_eq((string)Gmp.mpf("-1.5e-1000000000"), "-1.5e-1000000000")
+  ]])
 
   // Large native integers
   test_eq((int)Gmp.mpf(0x123456789abcdef, 64), 0x123456789abcdef)
