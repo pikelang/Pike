@@ -639,6 +639,11 @@ o Protocols.DNS
     again over TCP. Servers that answer large replies should use
     dual_server.
 
+o Protocols.IMAP.types.imap_set()->expand()
+
+  - Each number is now given once, in increasing order, without the
+    duplicates that overlapping ranges gave.
+
 
 New modules and functions
 -------------------------

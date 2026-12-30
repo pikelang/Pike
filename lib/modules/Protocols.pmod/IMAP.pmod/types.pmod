@@ -227,12 +227,42 @@ class imap_set
       return (i > largest) ? ({ }) : ({ i });
     }
 
-  /* Return a plain array of integers. LARGEST is the number to be
-   * substituted for "*". Handles empty intervals, and cuts away
-   * elements larger than LARGEST. Does not attempt to handle
-   * overlapping intervals intelligently. */
+  /* Return a plain array of integers, in increasing order and
+   * without duplicates. LARGEST is the number to be substituted for
+   * "*". Handles empty intervals, and cuts away elements larger than
+   * LARGEST. */
   array(int) expand(int largest)
     {
-      return `+( ({}), @Array.map(items, expand_item, largest));
+      // Merge the ranges first, so that each number is in the result
+      // once, however the ranges overlap.
+      array(array(int)) ranges =
+        map(items, lambda(int|string|array item) {
+            int start, end;
+            if (arrayp(item)) {
+              if (largest < 1)
+                // No messages.
+                return 0;
+              start = replace_number(item[0], largest);
+              end = replace_number(item[1], largest);
+              if (end < start)
+                [start, end] = ({ end, start });
+            } else
+              start = end = replace_number(item, largest);
+            if (end > largest)
+              end = largest;
+            return (start <= end) && ({ start, end });
+          }) - ({ 0 });
+      sort(ranges[*][0], ranges);
+
+      array(array(int)) res = allocate(sizeof(ranges));
+      int n, next;
+      foreach(ranges, [int start, int end]) {
+        start = max(start, next);
+        if (start <= end) {
+          res[n++] = enumerate(end - start + 1, 1, start);
+          next = end + 1;
+        }
+      }
+      return `+( ({}), @res[..n-1]);
     }
 }

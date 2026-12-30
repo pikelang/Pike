@@ -961,6 +961,12 @@ test_equal([[
 
 dnl Sets with ranges given either way, and * first.
 test_equal(Protocols.IMAP.types.imap_set()->init("*:5,2:1")->expand(7),
-           ({ 5, 6, 7, 1, 2 }))
+           ({ 1, 2, 5, 6, 7 }))
+
+dnl Overlapping ranges give each number once.
+test_equal(Protocols.IMAP.types.imap_set()->init("3:*,1:*,4,9,2:5")->expand(6),
+           ({ 1, 2, 3, 4, 5, 6 }))
+test_eq(sizeof(Protocols.IMAP.types.imap_set()->init("1:*," * 100 + "1")
+               ->expand(10000)), 10000)
 
 END_MARKER
