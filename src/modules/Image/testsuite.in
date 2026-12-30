@@ -2417,6 +2417,51 @@ test_encoding(XBM,[[
   img=c*img;
 ]],)
 
+dnl test_xbm(data), where the image is 10x2.
+define(test_xbm,[[
+  test_equal([[ (array)Image.XBM.decode($1)->tobitmap() ]],
+             [[ ({ 1, 2, 64, 1 }) ]])
+]])
+test_xbm([["#define a_width 10\n#define a_height 2\n"
+           "static char a_bits[] = {\n0x01, 0x02, 0X40, 0x01};\n"]])
+dnl Comments, tabs, a hotspot, and other names and orders.
+test_xbm([["/* #define { 0x1 */\n#define\ta-b.xbm_width\t10\n"
+           "#define a-b.xbm_height  2\n#define a_x_hot 1\n#define a_y_hot 3\n"
+           "static unsigned char short-a_bits[] = {0x01,0x02,0x40,0x01,}"]])
+test_xbm([["#define a_height 2\r\n#define a_width 10\r\n"
+           "static char a_bits[] = {1,2,64/* 0x5 */,1}"]])
+test_xbm([["#define a 10\n#define b 2\nchar c[]={0x01,0x02,0x40,0x01}"]])
+test_xbm([["#define a_width 10\n#define a_height 2\n"
+           "static char a_bits[] = {\n'\\x01','\\x02','\\x40','\\x01'};\n"]])
+dnl X10, with 16 bit values.
+test_xbm([["#define a_width 10\n#define a_height 2\n"
+           "static unsigned short a_bits[] = { 0x0201, 0xfd40 };"]])
+dnl Broken files.
+test_eval_error([[ Image.XBM.decode("") ]])
+test_eval_error([[ Image.XBM.decode("#define a_width 8\n#define a_height 1\n") ]])
+test_eval_error([[ Image.XBM.decode("#define a_width 8\n#define a_height 2\nchar a[] = { 0x01 };") ]])
+test_eval_error([[ Image.XBM.decode("#define a_width 8\n#define a_height 2\nchar a[] = { 0x01, zz };") ]])
+test_eval_error([[ Image.XBM.decode("#define a_width 255\n#define a_height 1073741824\nchar a[] = {") ]])
+test_eval_error([[ Image.XBM.decode("#define a_width 4294967304\n#define a_height 1\nchar a[] = { 0x01 };") ]])
+
+dnl test_xbm_colors(options, image). One set and one clear pixel.
+define(test_xbm_colors,[[
+  test_any_equal([[
+    mapping m = Image.XBM._decode("#define a_width 2\n#define a_height 1\n"
+                                  "static char a[] = { 0x01 };", $1);
+    return ({ (array)(string)m->image, (array)(string)m->alpha });
+  ]], [[ ({ $2, ({ 255, 255, 255, 0, 0, 0 }) }) ]])
+]])
+test_xbm_colors([[ ([]) ]], [[ ({ 255, 255, 255, 0, 0, 0 }) ]])
+test_xbm_colors([[ ([ "invert":1 ]) ]], [[ ({ 0, 0, 0, 255, 255, 255 }) ]])
+test_xbm_colors([[ ([ "fg":({1,2,3}) ]) ]], [[ ({ 1, 2, 3, 255, 255, 255 }) ]])
+test_xbm_colors([[ ([ "bg":({4,5,6}) ]) ]], [[ ({ 0, 0, 0, 4, 5, 6 }) ]])
+test_xbm_colors([[ ([ "fg":({1,2,3}), "bg":({4,5,6}) ]) ]],
+                [[ ({ 1, 2, 3, 4, 5, 6 }) ]])
+test_xbm_colors([[ ([ "fg":({1,2,3}), "bg":({4,5,6}), "invert":1 ]) ]],
+                [[ ({ 4, 5, 6, 1, 2, 3 }) ]])
+test_eval_error( Image.XBM._decode("", ([ "fg":({1,2,256}) ])) )
+
 cond_resolv( Image.PNG.decode_header, [[
   test_equal( Image.PNG.decode_header(Image.PNG.encode(Image.Image(20,20))),
   (["bpp":8, "type":2, "xsize":20, "ysize":20 ]) )
