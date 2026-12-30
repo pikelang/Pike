@@ -16093,6 +16093,25 @@ test_any([[
   class X (string s) {};
   return equal (({X ("foo")}), ({X ("foo")}));
 ]], 1)
+test_any([[
+  // _equal() dropping the last reference to the array being compared.
+  class C {
+    array outer;
+    array keep = ({});
+    class X {
+      protected int _equal(mixed o) {
+        outer[0] = 0;
+        for (int i = 0; i < 50; i++) keep += ({ allocate(6, "ZZZ") });
+        return 1;
+      }
+    }
+    int run() {
+      outer = ({ ({ X(), "a", "b", "c", "d", "e" }) });
+      return equal(outer, ({ ({ X(), "a", "b", "c", "d", "e" }) }));
+    }
+  };
+  return C()->run();
+]], 1)
 
 // - errno
 
