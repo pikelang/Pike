@@ -746,23 +746,17 @@ Query give_me_connection(Standards.URI url)
       old_q = v[0]->use(); // removes itself
    }
 
-   q = SessionQuery();
-   q->hostname_cache=hostname_cache;
    if (old_q) {
-      // Transfer connection from the old Query object to the new.
-      foreach(({ "con", "host", "port",
-#if constant(SSL.Cipher)
-		 "https", "context", "ssl_session",
-#endif
-	      }), string field) {
-         q[field] = old_q[field];
-      }
-      q->n_used = old_q->n_used+1;
-      old_q->con = 0;
-      destruct(old_q);
+      // Use the kept Query again: it knows the state of its
+      // connection (the last response), which the Query decides
+      // from whether the connection can take another request.
+      q = old_q;
+      q->n_used++;
    }
    else
    {
+      q = SessionQuery();
+      q->hostname_cache=hostname_cache;
       if (connections_kept_n+connections_inuse_n+1
 	  >= maximum_total_connections &&
 	  sizeof(connection_cache))
