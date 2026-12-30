@@ -3723,4 +3723,12 @@ test_any([[
   return sizeof(Image.XCF.___decode(data)->layers);
 ]], 150000)
 
+dnl A PSD file with many resources.
+test_any([[
+  string res = "8BIM\0\1\0\0\0\0\0\0" * 200000;
+  string data = "8BPS\0\1" + "\0"*6 + sprintf("%2c%4c%4c%2c%2c", 3, 1, 1, 8, 3) +
+    sprintf("%4c%4c", 0, sizeof(res)) + res + "\0" * 9;
+  return Image.PSD.__decode(data)->resources[1];
+]], "")
+
 END_MARKER
