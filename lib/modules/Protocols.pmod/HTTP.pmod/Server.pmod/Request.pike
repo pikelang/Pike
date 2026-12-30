@@ -696,8 +696,11 @@ function log_cb;
 // after a 2xx response is for the tunnel and is not HTTP.
 protected int(0..1) client_keep_alive()
 {
+  // A malformed value such as "close foo" is split at the space too,
+  // so that a close in it isn't missed.
   array(string) tokens =
-    map(lower_case(request_headers->connection||"")/",", String.trim_whites);
+    replace(lower_case(request_headers->connection||""),
+            ({ " ", "\t" }), ({ ",", "," }))/",";
   return request_type != "CONNECT" && !has_value(tokens, "close") &&
     (protocol == "HTTP/1.1" || has_value(tokens, "keep-alive"));
 }
