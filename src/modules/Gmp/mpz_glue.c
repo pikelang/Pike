@@ -2252,13 +2252,28 @@ static void mpzmod_sqrtrem(INT32 args)
   f_aggregate(2);
 }
 
+/* GMP raises SIGFPE when an mpz would need more limbs than this. */
+#define MAX_MPZ_LIMBS ((unsigned long)INT_MAX < ULONG_MAX / GMP_NUMB_BITS ? \
+                       (unsigned long)INT_MAX : ULONG_MAX / GMP_NUMB_BITS)
+
+/* Returns 1 if x shifted count bits to the left is too large for GMP. */
+static int lsh_too_large(MP_INT *x, unsigned long count)
+{
+  unsigned long size = mpz_size(x);
+  if (!size)
+    return 0;
+  return size + 1 >= MAX_MPZ_LIMBS ||
+    count / GMP_NUMB_BITS > MAX_MPZ_LIMBS - size - 1;
+}
+
 /*! @decl protected Gmp.mpz `<<(int|float|Gmp.mpz|Gmp.mpq|Gmp.mpf x)
  *!
  *! Shift this value @[x] bits to the left.
  *!
  *! @throws
- *!   An error is thrown if @[x] is negative, or if it doesn't fit in an
- *!   unsigned C @tt{long@} and this value isn't zero.
+ *!   An error is thrown if @[x] is negative, or if this value isn't zero
+ *!   and the result would be too large for GMP (on 64-bit systems about
+ *!   @expr{2**37@} bits).
  */
 static void mpzmod_lsh(INT32 args)
 {
@@ -2278,6 +2293,8 @@ static void mpzmod_lsh(INT32 args)
     if (!FITS_ULONG (sp[-1].u.integer) && mpz_sgn (THIS))
       SIMPLE_ARG_ERROR ("`<<", 1, "Shift count too large.");
 #endif
+    if (lsh_too_large(THIS, sp[-1].u.integer))
+      SIMPLE_ARG_ERROR ("`<<", 1, "Shift count too large.");
     res = fast_clone_object(THIS_PROGRAM);
     mpz_mul_2exp(OBTOMPZ(res), THIS, sp[-1].u.integer);
   } else {
@@ -2294,6 +2311,8 @@ static void mpzmod_lsh(INT32 args)
 	  mpz_set_si(OBTOMPZ(res), 0);
        }
     } else {
+       if (lsh_too_large(THIS, mpz_get_ui (mi)))
+         SIMPLE_ARG_ERROR ("`<<", 1, "Shift count too large.");
        res = fast_clone_object(THIS_PROGRAM);
        mpz_mul_2exp(OBTOMPZ(res), THIS, mpz_get_ui (mi));
     }
@@ -2363,8 +2382,9 @@ static void mpzmod_rsh(INT32 args)
  *! Shift @[x] to the left by the number of bits given by this value.
  *!
  *! @throws
- *!   An error is thrown if this value is negative, or if it doesn't fit in
- *!   an unsigned C @tt{long@} and @[x] isn't zero.
+ *!   An error is thrown if this value is negative, or if @[x] isn't zero
+ *!   and the result would be too large for GMP (on 64-bit systems about
+ *!   @expr{2**37@} bits).
  */
 static void mpzmod_rlsh(INT32 args)
 {
@@ -2379,8 +2399,7 @@ static void mpzmod_rlsh(INT32 args)
 
   mi = get_mpz(sp-1, 1, "``<<", 1, 1);
 
-  /* Cut off at 1MB ie 0x800000 bits. */
-  if(!mpz_fits_ulong_p(THIS)) {
+  if(!mpz_fits_ulong_p(THIS) || lsh_too_large(mi, mpz_get_ui(THIS))) {
     if(mpz_sgn(mi))
       Pike_error ("Gmp.mpz->``<<(): Shift count too large.\n");
     else {

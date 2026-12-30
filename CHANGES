@@ -195,6 +195,10 @@ o Gmp.mpz
   an error. They used to give a value that crashed when formatted, or
   abort with a huge allocation.
 
+  Left shifts with a result too large for GMP (about 2**37 bits on
+  64-bit systems) now cause an error instead of a crash, e.g.
+  1 << (1 << 62).
+
 o Locale.Gettext
 
   gettext() now respects the category also when the domain is zero. The
