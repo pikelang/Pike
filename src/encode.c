@@ -700,10 +700,19 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
   INT32 i;
   struct svalue *tmp;
   struct svalue entry_id;
+  struct svalue val_copy;
 
 #ifdef ENCODE_DEBUG
   data->depth += 2;
 #endif
+
+  /* val often points into a container, and the Pike code that may run
+   * while it is encoded (lfuns, the codec) may drop the references to
+   * it. Keep a copy, and a reference to it on the stack until done.
+   */
+  push_svalue(val);
+  val_copy = *val;
+  val = &val_copy;
 
   ETRACE({
       ENCODE_FLUSH();
@@ -779,7 +788,8 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
       ETRACE({
 	  ENCODE_WERR("# Encoding to tag #%ld", (long)entry_id.u.integer);
 	});
-      if( (TYPEOF(*val) < MIN_REF_TYPE) || (val->u.dummy->refs > 1) ||
+      /* One of the references is the one on the stack. */
+      if( (TYPEOF(*val) < MIN_REF_TYPE) || (val->u.dummy->refs > 2) ||
           ((TYPEOF(*val) == T_OBJECT) &&
            (QUICK_FIND_LFUN(val->u.object->prog, LFUN___HASH) != -1))) {
           mapping_insert(data->encoded, val, &entry_id);
@@ -2122,6 +2132,7 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
   }
 
 encode_done:;
+  pop_stack();
 
 #ifdef ENCODE_DEBUG
   data->depth -= 2;

@@ -16071,6 +16071,27 @@ test_do(add_constant("PROG"))
 // Tested in lib
 
 // - encode_value
+test_any([[
+  // __hash() dropping the last reference to the array being encoded.
+  class C {
+    array outer;
+    array keep = ({});
+    class H {
+      protected int __hash() {
+        outer[0] = 0;
+        for (int i = 0; i < 50; i++) keep += ({ allocate(7, "ZZZ") });
+        return 17;
+      }
+    }
+    int run() {
+      outer = ({ ({ H(), "a", "b", "c", "d", ({ 1, 2 }), "e" }) });
+      mixed err = catch { string s = encode_value(outer); };
+      return !err || !has_value(describe_error(err), "ZZZ");
+    }
+  };
+  return C()->run();
+]], 1)
+
 // - encode_value_canonic
 // - endgrent
 // - endpwent
