@@ -448,6 +448,9 @@ class _Tar
   //! hard links, in the place of a file entry is replaced instead of
   //! written to.
   //!
+  //! The mode, time and owner of @[dest_dir] itself are not changed,
+  //! even if the archive has an entry for it, such as @expr{"./"@}.
+  //!
   //! @throws
   //! I/O errors are thrown.
   {
@@ -608,8 +611,11 @@ class _Tar
 		  error ("Failed to create directory %q: %s\n",
 			 destpath, strerror (errno()));
 
-		// Set bits etc afterwards on dirs.
-		if (do_extract_bits)
+                // Set bits etc afterwards on dirs, but not on dest_dir
+                // itself (an entry "./").
+                if (do_extract_bits &&
+                    combine_path_unix(destpath, ".") !=
+                    combine_path_unix(dest_dir + "/", "."))
 		  restore_bits[destpath] = r;
 	      }
 

@@ -78,6 +78,8 @@ o Filesystem.Tar
   links. An entry whose path goes through a link that leads out of the
   destination is now an error, and a link or a file with other hard
   links in the place of a file entry is replaced instead of written to.
+  An entry "./" no longer changes the mode, time and owner of the
+  destination directory itself.
 
 o Protocols.HTTP
 
