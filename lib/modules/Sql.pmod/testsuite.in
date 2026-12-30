@@ -619,4 +619,29 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
   ]], [["32767,error,error,-2147483648,error,error,error,4294967295,error,4294967295"]])
 ]])
 
+dnl Sql.pgsql should store numeric parameters given as ints, Gmp
+dnl objects and floats as the same number, and refuse those that a
+dnl numeric can't hold. Needs PIKE_TEST_PGSQL_URL.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any([[
+    object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    array(string) res = ({});
+    foreach (({ Gmp.mpq(1, 4), Gmp.mpq(-3, 8), 0.99, 19.99, -0.5,
+                0, 10000, 123450000, Gmp.mpz(10)->pow(20) + 1,
+                Gmp.mpq(1, 10000), Gmp.mpq(-123456789, 1000),
+                Gmp.mpq(1, 1024), Gmp.mpq(1, 3), Gmp.mpz(10)->pow(131072),
+                Gmp.mpq(1, 1 << 16384) }),
+             mixed val) {
+      mixed err = catch {
+        res += ({ db->query("SELECT :v::numeric::text AS t",
+                            ([ ":v": val ]))[0]->t });
+      };
+      if (err) res += ({ "error" });
+    }
+    return res * ",";
+  ]], [["0.25,-0.375,0.99,19.99,-0.5,0,10000,123450000,"
+      "100000000000000000001,0.0001,-123456.789,0.0009765625,"
+      "error,error,error"]])
+]])
+
 END_MARKER
