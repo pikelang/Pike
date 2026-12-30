@@ -1586,6 +1586,40 @@ class client
     }
   }
 
+  protected string ascii_lower_case(string s)
+  {
+    return replace(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"/1,
+                   "abcdefghijklmnopqrstuvwxyz"/1);
+  }
+
+  //! Decode @[reply] if it is a response to @[query].
+  //!
+  //! @returns
+  //!   Returns the decoded response, or @expr{0@} (zero) if @[reply]
+  //!   doesn't decode, isn't a response, has another ID than @[query]
+  //!   or another question (name, type and class; names are compared
+  //!   without regard to case). A response without a question is
+  //!   accepted if it has the TC bit or an error code set.
+  protected mapping decode_response(string query, string reply)
+  {
+    mapping q, r;
+    if (catch {
+        q = decode_res(query);
+        r = decode_res(reply);
+      })
+      return 0;
+    if (!r->qr || (r->id != q->id)) return 0;
+    if (!r->qdcount && (r->tc || r->rcode)) return r;
+    if (sizeof(r->qd) != sizeof(q->qd)) return 0;
+    foreach(q->qd; int i; mapping qq) {
+      mapping rq = r->qd[i];
+      if ((rq->type != qq->type) || (rq->cl != qq->cl) ||
+          (ascii_lower_case(rq->name) != ascii_lower_case(qq->name)))
+        return 0;
+    }
+    return r;
+  }
+
   //! Perform a synchronous DNS query.
   //!
   //! @param s
@@ -1629,11 +1663,12 @@ class client
       // udp->read() can throw an error on connection refused.
       catch {
 	m = udp->read();
+        mapping res;
 	if (m && (m->port == 53) &&
-	    (m->data[0..1] == s[0..1]) &&
-	    has_value(nameservers, m->ip)) {
+            has_value(nameservers, m->ip) &&
+            (res = decode_response(s, m->data))) {
 	  // Success.
-	  return decode_res(m->data);
+          return res;
 	}
       };
       // Restore blocking state for udp->send() on retry.
@@ -2015,18 +2050,23 @@ class async_client
     if (err = catch {
       if(m->port != 53 || !has_value(nameservers, m->ip)) return;
       sscanf(m->data,"%2c",int id);
-      r = requests[id];
-      if(!r) {
+      mixed entry = requests[id];
+      if (!objectp(entry)) {
 	// Invalid request id. Spoofed answer?
 	// FIXME: Consider black- or greylisting the answer.
 	return;
       }
+      // A packet that doesn't decode or answers another question is
+      // ignored, and the request goes on waiting for its response.
+      res = decode_response(entry->req, m->data);
+      if (!res) return;
+      r = entry;
       m_delete(requests,id);
-      res = decode_res(m->data);
     }) {
       werror("DNS: Failed to read UDP packet. Connection refused?\n%s\n",
 	     describe_backtrace(err));
     }
+    if (!r) return;
     // NB: The callback may have gone away during our processing.
     //     Don't complain if that is the case.
     if (r->callback && (err = catch {
@@ -2194,7 +2234,8 @@ class tcp_client
       {
         tcp->write("%2H",s);
 	sscanf(tcp->read(2),"%2c",int len);
-	return decode_res(tcp->read(len));
+        if (mapping res = decode_response(s, tcp->read(len)))
+          return res;
       }
     }
     // Failure.
@@ -2245,9 +2286,12 @@ class async_tcp_client
       readbuf+=data;
       if (sscanf(readbuf,"%2H",string ret))
       {
-        if (callback) callback(domain, decode_res(ret), @args);
+        function reply = callback;
         callback=0;
         close();
+        if (reply) {
+          reply(domain, decode_response(req, ret), @args);
+        }
       }
     }
 
