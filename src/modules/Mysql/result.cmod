@@ -804,10 +804,6 @@ static void json_escape(struct string_builder *res,
       string_build_mkspace(res, len-i, 0);
     }
     switch (str[i]) {
-      case 0:
- 	string_builder_putchar(res, '\\');
- 	string_builder_putchar(res, '0');
-	break;
       case '\"':
  	string_builder_putchar(res, '\\');
  	string_builder_putchar(res, '\"');
@@ -854,6 +850,14 @@ static void json_escape(struct string_builder *res,
 	}
 	/* FALLTHRU */
       default:
+        if (str[i] < 0x20) {
+          /* JSON has no other escapes for control characters. */
+          static const char hex[] = "0123456789abcdef";
+          string_builder_strcat(res, "\\u00");
+          string_builder_putchar(res, hex[str[i] >> 4]);
+          string_builder_putchar(res, hex[str[i] & 0xf]);
+          break;
+        }
 	string_builder_putchar(res, str[i]);
 	break;
     }
