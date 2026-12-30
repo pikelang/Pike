@@ -664,17 +664,17 @@ static void gdbmmod_iter_value(INT32 UNUSED(args))
  */
 static void gdbmmod_indices(INT32 UNUSED(args))
 {
-  struct gdbm_glue *this=THIS;
-  struct svalue *start = Pike_sp;
-  gdbmmod_iter_first(0);
-  pop_stack();
-  while( this->iter )
-  {
-    ref_push_string( this->iter );
-    gdbmmod_iter_next(0);
+  BEGIN_AGGREGATE_ARRAY(100) {
+    gdbmmod_firstkey(0);
+    while (TYPEOF(Pike_sp[-1]) == PIKE_T_STRING) {
+      /* The key stays in the result, and a copy goes to nextkey(). */
+      struct pike_string *key = Pike_sp[-1].u.string;
+      DO_AGGREGATE_ARRAY(120);
+      ref_push_string(key);
+      gdbmmod_nextkey(1);
+    }
     pop_stack();
-  }
-  push_array(aggregate_array( Pike_sp-start ));
+  } END_AGGREGATE_ARRAY;
 }
 
 /*! @decl array(string(8bit)) _values()
@@ -687,19 +687,19 @@ static void gdbmmod_indices(INT32 UNUSED(args))
  */
 static void gdbmmod_values(INT32 UNUSED(args))
 {
-  struct gdbm_glue *this=THIS;
-  struct svalue *start = Pike_sp;
-  gdbmmod_iter_first(0);
-  pop_stack();
+  struct array *keys;
+  INT32 i;
 
-  while( this->iter )
-  {
-    ref_push_string( this->iter );
-    gdbmmod_fetch(1);
-    gdbmmod_iter_next(0);
-    pop_stack();
-  }
-  push_array(aggregate_array( Pike_sp-start ));
+  gdbmmod_indices(0);
+  keys = Pike_sp[-1].u.array;
+  BEGIN_AGGREGATE_ARRAY(keys->size) {
+    for (i = 0; i < keys->size; i++) {
+      ref_push_string(ITEM(keys)[i].u.string);
+      gdbmmod_fetch(1);
+      DO_AGGREGATE_ARRAY(120);
+    }
+  } END_AGGREGATE_ARRAY;
+  stack_pop_keep_top();
 }
 
 static void gdbmmod_get_iterator(INT32 UNUSED(args))

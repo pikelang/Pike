@@ -51,6 +51,35 @@ cond_begin([[ master()->resolv("Gdbm") ]])
   test_do(rm("test.gdbm"))
   test_do(add_constant("GDBMBASE"))
 
+  dnl More keys than fit on the evaluator stack.
+  test_any([[
+    string path = "gdbm_many_keys.gdbm";
+    rm(path);
+    object db = Gdbm.gdbm(path, "rwcf");
+    for (int i = 0; i < 150000; i++) db[(string)i] = "v";
+    array keys, vals;
+    mixed err = catch { keys = indices(db); vals = values(db); };
+    db->close();
+    rm(path);
+    if (err) return describe_error(err);
+    return equal(sort((array(int))keys), indices(allocate(150000))) &&
+      equal(vals, allocate(150000, "v"));
+  ]], 1)
+
+  dnl indices() and values() list each key and value once.
+  test_any_equal([[
+    string path = "gdbm_indices.gdbm";
+    rm(path);
+    object db = Gdbm.gdbm(path, "rwc");
+    db->store("a", "1");
+    db->store("b", "2");
+    mixed res;
+    mixed err = catch { res = ({ sort(indices(db)), sort(values(db)) }); };
+    db->close();
+    rm(path);
+    return err ? describe_error(err) : res;
+  ]], ({ ({ "a", "b" }), ({ "1", "2" }) }))
+
 cond_end // Gdbm
 
 END_MARKER
