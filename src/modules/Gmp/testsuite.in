@@ -37,6 +37,12 @@ START_MARKER
   test_eq(Gmp.mpz("0-",-256),11568)
   test_eval_error(Gmp.mpz("1\u1234"))
   test_eval_error(Gmp.mpz("1\U12345678"))
+  dnl Bases that don't fit in a C int aren't truncated.
+  test_eval_error([[ int b = 1 << 40; return Gmp.mpz("123", b); ]])
+  test_eval_error([[ int b = (1 << 40) + 10; return Gmp.mpz("123", b); ]])
+  test_eval_error([[ int b = (1 << 40) + 10; return Gmp.mpz(17)->digits(b); ]])
+  test_eval_error([[ int b = (1 << 40) + 10; return Gmp.mpz(17)->size(b); ]])
+  test_eval_error([[ int b = (1 << 40) + 10; return Gmp.mpq("123", b); ]])
 
   // digits
   test_eval_error(Gmp.mpz(-17)->digits(256))
@@ -630,6 +636,7 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
   test_eval_error(Gmp.mpf("--1"))
   test_eval_error(Gmp.mpf("1\0"))
   test_eval_error(Gmp.mpf("8", 64, 8))
+  test_eval_error([[ int b = (1 << 40) + 10; return Gmp.mpf("8", 64, b); ]])
   cond([[ catch(Gmp.mpf(Math.inf)) ]], [[
     dnl Without MPFR, exponents GMP can't handle are refused.
     test_eval_error(Gmp.mpf("1e9999999999999999999"))

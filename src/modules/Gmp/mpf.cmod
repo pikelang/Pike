@@ -281,9 +281,10 @@ PIKECLASS mpf
     switch(args)
     {
       case 3:
+        if(sp[2-args].u.integer<2 || sp[2-args].u.integer>36)
+          Pike_error("Bad argument 3 to Gmp.mpf, must be 2 <= base <= 36, "
+                     "not %"PRINTPIKEINT"d.\n", sp[2-args].u.integer);
 	base=sp[2-args].u.integer;
-	if(base<2 || base>36)
-	  Pike_error("Bad argument 3 to Gmp.mpf, must be 2 <= base <= 36, not %d.\n",base);
 	if(TYPEOF(sp[-args]) != T_STRING)
 	  Pike_error("First argument to Gmp.mpf must be a string when specifying a base.\n");
 	/* FALLTHRU */
