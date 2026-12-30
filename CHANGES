@@ -262,6 +262,9 @@ o Crypto & Nettle
     digest shorter than 20 bytes, such as MD5, for which it used to
     return 0 for about 3 in 16 counters.
 
+  - Crypto.PGP.verify_signature() now verifies RSA signatures made
+    with SHA-1 and SHA-2 hashes, not only those made with MD5.
+
 
 Incompatible changes
 --------------------
