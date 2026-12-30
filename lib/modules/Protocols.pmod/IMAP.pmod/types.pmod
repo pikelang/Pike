@@ -2,6 +2,8 @@
 
 #pike __REAL_VERSION__
 
+#include "debug.h"
+
 string imap_format(mixed x)
 {
   if (!x)
@@ -77,7 +79,7 @@ class imap_atom_options
 
   string format()
     {
-      werror(sprintf("options:%O\n", options));
+      IMAP_DWRITE("options:%O\n", options);
       return upper_case(name + "[" + Array.map(options, imap_format)*" " + "]")
 	// NOTE: Only the start index is sent
 	+ (range ? sprintf("<%d>", range[0]) : "");

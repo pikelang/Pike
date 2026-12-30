@@ -2,6 +2,8 @@
 
 #pike __REAL_VERSION__
 
+#include "debug.h"
+
 object line; /* Current line */
 
 // FIXME: Propagete 0:s (errors) through the continuation functions
@@ -240,7 +242,7 @@ mapping|zero get_any(int max_depth, int eol, int accept_options, function c)
 
   mapping t = line->get_token(eol, accept_options);
 
-  werror(sprintf("get_token(%O, %O): => %O\n", eol, accept_options, t));
+  IMAP_DWRITE("get_token(%O, %O): => %O\n", eol, accept_options, t);
 
   if (!t)
     return c(t);
