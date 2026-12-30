@@ -82,21 +82,21 @@ string|object|zero get_string()
   {
   case '"':
   {
-    int i = 0;
-    while(1)
-    {
-      i = search(buffer, "\"", i+1);
-      if (i<0)
-	return 0;
-      if (buffer[i-1] != '\\')
-      {
-	string res = replace(buffer[1..i-1],
-			     ({ "\\\"", "\\\\" }),
-			     ({ "\"", "\\" }) );
-	buffer = buffer[i+1..];
-	return res;
+    // Scan from the start, so that an escaped backslash before the
+    // closing quote isn't taken to escape the quote.
+    String.Buffer res = String.Buffer();
+    for (int i = 1; i < sizeof(buffer); i++) {
+      int c = buffer[i];
+      if (c == '"') {
+        buffer = buffer[i+1..];
+        return res->get();
       }
+      if (c == '\\' && i + 1 < sizeof(buffer) &&
+          (buffer[i+1] == '"' || buffer[i+1] == '\\'))
+        c = buffer[++i];
+      res->putchar(c);
     }
+    return 0;
   }
   case '{':
   {

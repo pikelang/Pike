@@ -949,4 +949,14 @@ test_any([[
   return out;
 ]], "")
 
+dnl Quoted strings, with escaped quotes and backslashes.
+test_equal([[
+  lambda(string s) {
+    object l = Protocols.IMAP.parse_line(s);
+    array res = ({});
+    while (string|object v = l->get_string()) res += ({ v });
+    return res + ({ l->buffer });
+  }("\"a\\\\\" \"b\" \"c\\\"d\" \"e\\f\" \"g")
+]], ({ "a\\", "b", "c\"d", "e\\f", "\"g" }))
+
 END_MARKER
