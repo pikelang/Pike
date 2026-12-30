@@ -40,4 +40,29 @@ test_any([[
 
 cond_end
 
+cond_resolv(HTTPAccept.Loop, [[
+  test_any_equal([[
+    Stdio.Port po = Stdio.Port();
+    if (!po->bind(0, 0, "127.0.0.1")) return "bind failed";
+    int port = (int)(po->query_address() / " ")[1];
+    array(string) seen = ({});
+    class R { inherit HTTPAccept.RequestProgram; };
+    object loop = HTTPAccept.Loop(po, R, lambda(object r, mixed arg) {
+        seen += ({ r->not_query });
+        r->reply("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n");
+      }, 0, 0, 0, 10);
+    foreach (({ "/second", "/a%36", "/x%20y?q=1" }); int n; string url) {
+      Stdio.File f = Stdio.File();
+      if (!f->connect("127.0.0.1", port)) return "connect failed";
+      f->write("GET " + url + " HTTP/1.0\r\n\r\n");
+      for (int i = 0; i < 100 && sizeof(seen) <= n; i++)
+        Pike.DefaultBackend(0.05);
+      f->close();
+    }
+    destruct(loop);
+    po->close();
+    return seen;
+  ]], ({ "/second", "/a6", "/x y" }))
+]])
+
 END_MARKER
