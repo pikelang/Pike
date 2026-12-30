@@ -2,6 +2,8 @@
 
 #pike __REAL_VERSION__
 
+#include "debug.h"
+
 import .types;
 
 // FIXME: Pass the current request's tag when returning a "bad" action.
@@ -312,7 +314,7 @@ class status
 
   mapping easy_process(string mailbox, array(string) list)
   {
-    werror(sprintf("status->easy_process(%O, %O)\n", mailbox, list));
+    IMAP_DWRITE("status->easy_process(%O, %O)\n", mailbox, list);
 
     if (mailbox == "") {
       return bad("No mailbox specified!");
@@ -463,7 +465,7 @@ class store
   mapping easy_process(object message_set, string data_item,
 		       array(string) list)
   {
-    werror(sprintf("store->easy_process(X, %O, %O)\n", data_item, list));
+    IMAP_DWRITE("store->easy_process(X, %O, %O)\n", data_item, list);
 
     if (!sizeof(data_item)) {
       return bad("Message data item name is empty!");
@@ -514,7 +516,7 @@ class fetch
 
   mapping easy_process(object message_set, mapping request)
   {
-    werror(sprintf("fetch->easy_process(X, %O)\n", request));
+    IMAP_DWRITE("fetch->easy_process(X, %O)\n", request);
 
     if (state) {
       // UID mode.
@@ -629,7 +631,7 @@ class fetch
 
   mapping|zero process_fetch_attr(mapping atom)
   {
-    werror("fetch->process_fetch_attr(%O)\n", atom);
+    IMAP_DWRITE("fetch->process_fetch_attr(%O)\n", atom);
 
     if (atom->type != "atom")
       return 0;
@@ -641,7 +643,7 @@ class fetch
 
     res->raw_wanted = atom->raw || atom->atom;
 
-    werror("Options specified. "
+    IMAP_DWRITE("Options specified. "
 	   "wanted: %O, section:%O, atom: %O, raw: %O\n",
 	   wanted, section, atom, res->raw_wanted);
 
@@ -662,14 +664,14 @@ class fetch
       /* Fall through */
     case "body.peek":
       if (!atom->options) {
-	werror("No options\n");
+        IMAP_DWRITE("No options\n");
 	return 0;
       }
 
       if (sizeof(atom->options)
 	  && ( (atom->options[0]->type != "atom")
 	       || (atom->options[0]->options)))	{	// FIXME: ?????
-	werror("Insane options?\n");
+        IMAP_DWRITE("Insane options?\n");
 	return 0;
       }
 

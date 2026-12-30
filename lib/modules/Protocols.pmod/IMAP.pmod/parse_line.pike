@@ -2,6 +2,8 @@
 
 #pike __REAL_VERSION__
 
+#include "debug.h"
+
 class partial_literal
 {
   int length;
@@ -55,7 +57,7 @@ string get_atom(int|void with_options)
 {
   string atom;
 
-  werror("get_atom: buffer = '%s'\n", buffer);
+  IMAP_DWRITE("get_atom: buffer = '%s'\n", buffer);
 
   sscanf(buffer,
 	 (with_options
@@ -63,13 +65,13 @@ string get_atom(int|void with_options)
 	  : "%*[ \t]%[^(){ \0-\037\177%\"]%s"),
 	 atom, buffer);
 
-  werror("=> atom: %O\n", atom);
+  IMAP_DWRITE("=> atom: %O\n", atom);
   return sizeof(atom) && atom;
 }
 
 string|object|zero get_string()
 {
-  werror("get_string: buffer = '%s'\n", buffer);
+  IMAP_DWRITE("get_string: buffer = '%s'\n", buffer);
 
   skip_whitespace();
 
@@ -116,7 +118,7 @@ string|object|zero get_string()
 
 string|object|zero get_astring()
 {
-  werror("get_astring: buffer = '%s'\n", buffer);
+  IMAP_DWRITE("get_astring: buffer = '%s'\n", buffer);
 
   skip_whitespace();
   if (!sizeof(buffer))
@@ -264,7 +266,7 @@ mapping|zero get_simple_list(int max_depth)
       return a && ([ "type": "list",
 		     "list": a ]);
     } else {
-      werror("get_simple_list(): Too deep recursion.\n");
+      IMAP_DWRITE("get_simple_list(): Too deep recursion.\n");
       return 0;
     }
   }
@@ -276,7 +278,7 @@ array|zero do_parse_simple_list(int max_depth, int terminator)
 {
   array a = ({ });
 
-  werror("do_parse_simple_list(%d, '%c')\n", max_depth, terminator);
+  IMAP_DWRITE("do_parse_simple_list(%d, '%c')\n", max_depth, terminator);
 
   buffer = buffer[1..];
 
@@ -302,7 +304,7 @@ array|zero do_parse_simple_list(int max_depth, int terminator)
 
     mapping m = get_simple_list(max_depth);
     if (!m) {
-      werror("get_simple_list(%d) failed\n", max_depth);
+      IMAP_DWRITE("get_simple_list(%d) failed\n", max_depth);
     } else {
       a += ({ m });
     }
@@ -338,7 +340,7 @@ mapping|zero get_atom_options(int max_depth)
   array options = do_parse_simple_list(max_depth - 1, ']');
 
   if (!options) {
-    werror("get_atom_options(): No options.\n");
+    IMAP_DWRITE("get_atom_options(): No options.\n");
     res->raw = atom + "[]";
     res->options = ({ ([ "type":"atom", "atom":"" ]) });
     return res;

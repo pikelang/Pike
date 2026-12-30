@@ -930,4 +930,23 @@ test_any_equal([[
   return res;
 ]], ({ ({}), ({ 33 }), ({ 33, 33, 33 }) }))
 
+dnl Protocols.IMAP
+
+dnl The parser writes nothing to stderr.
+test_any([[
+  Stdio.File saved = Stdio.stderr->dup();
+  Stdio.File r = Stdio.File(), w = r->pipe();
+  w->dup2(Stdio.stderr);
+  mixed err = catch {
+      object l = Protocols.IMAP.parse_line("a1 LOGIN user \"secret\"");
+      array res = ({ l->get_atom(), l->get_atom(), l->get_astring(),
+                     l->get_astring() });
+    };
+  saved->dup2(Stdio.stderr);
+  w->close();
+  string out = r->read();
+  if (err) throw(err);
+  return out;
+]], "")
+
 END_MARKER
