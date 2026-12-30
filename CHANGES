@@ -1861,6 +1861,10 @@ o Crypto & Nettle
     64 bits), and DSA keys with a prime larger than 8192 bits or a
     subprime larger than 256 bits.
 
+  - Crypto.PGP.verify_signature() now returns 0 for signatures other
+    than those of a binary or text document, such as key
+    certifications and revocations.
+
   - Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
     validates its parameters, to avoid killing the process with SIGFPE.
 
