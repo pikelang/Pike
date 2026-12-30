@@ -939,6 +939,14 @@ class Connection {
 class Request(function(array(string), Request:void) cb) {
     inherit Protocols.HTTP.Server.Request;
 
+    // The lower-cased tokens of a header that holds a list, which may
+    // be given in more than one header line.
+    protected array(string) header_tokens(string name) {
+        string|array(string) v = request_headers[name] || "";
+        if (arrayp(v)) v *= ",";
+        return map(lower_case(v) / ",", String.trim);
+    }
+
     protected int parse_variables() {
         WS_WERR(2, "parse_variables: headers: %O\n", request_headers);
         WS_WERR(2, "parse_variables: query: %O\n", query);
@@ -959,8 +967,7 @@ class Request(function(array(string), Request:void) cb) {
 	//   The request MUST contain an |Upgrade| header field whose value
         //   MUST include the "websocket" keyword.
 
-	if (!has_value(lower_case(request_headers["upgrade"] || ""),
-		       "websocket")) {
+        if (!has_value(header_tokens("upgrade"), "websocket")) {
 	  WS_WERR(1, "parse_variables: Not a websocket request (5).\n");
 	  return ::parse_variables();
 	}
@@ -969,8 +976,7 @@ class Request(function(array(string), Request:void) cb) {
 	//   The request MUST contain a |Connection| header field whose value
         //   MUST include the "Upgrade" token.
 
-	if (!has_value(lower_case(request_headers["connection"] || ""),
-		       "upgrade")) {
+        if (!has_value(header_tokens("connection"), "upgrade")) {
 	  WS_WERR(1, "parse_variables: Not a websocket request (6).\n");
 	  return ::parse_variables();
 	}
@@ -1004,7 +1010,8 @@ class Request(function(array(string), Request:void) cb) {
 	if (query!="")
 	    .HTTP.Server.http_decode_urlencoded_query(query,variables);
 	flatten_headers();
-	string proto = request_headers["sec-websocket-protocol"];
+        string|array(string) proto = request_headers["sec-websocket-protocol"];
+        if (arrayp(proto)) proto *= ", ";
 	array(string) protocols =  proto ? proto / ", " : ({});
 	WS_WERR(1, "websocket request: %O\n", protocols);
 	if (cb) {
