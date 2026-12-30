@@ -285,4 +285,13 @@ test_equal([[map(MIME.Message("Content-Type: multipart/mixed; boundary=\"b\"\r\n
 test_eval_error([[MIME.Message("Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n"
                                "--b\r\n\r\none\r\n--bX\r\n\r\nx\r\n--b--\r\n")]])
 
+dnl An empty boundary doesn't split the body.
+test_equal([[ lambda() {
+  object m = MIME.Message("Content-Type: multipart/mixed; boundary=\"\"\r\n\r\n"
+                          "--\r\n\r\na\r\n-- a dash line\r\n----\r\n", 0, 0, 1);
+  return ({ m->boundary, m->body_parts, m->getdata() });
+}() ]], ({ 0, 0, "--\r\n\r\na\r\n-- a dash line\r\n----\r\n" }))
+test_eval_error([[MIME.Message("Content-Type: multipart/mixed; boundary=\"\"\r\n\r\n"
+                               "--\r\n\r\na\r\n----\r\n")]])
+
 END_MARKER
