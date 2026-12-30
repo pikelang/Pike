@@ -246,6 +246,10 @@ o Operator functions
   -4. It used to be rounded toward zero, except in constant expressions
   and when `/() was called as a function.
 
+o Filesystem.Tar
+
+  A GNU long name now ends at its first NUL.
+
 
 Incompatible changes
 --------------------
