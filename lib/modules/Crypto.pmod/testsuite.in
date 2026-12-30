@@ -1258,6 +1258,46 @@ test_do( add_constant("DSB") )
 test_do( add_constant("DSA") )
 ]])
 
+// Crypto.PGP.verify_signature with RSA keys and v3 signatures made here.
+test_do([[
+  add_constant("PGP_MPI", lambda(Gmp.mpz n) {
+    return sprintf("%2c%s", n->size(2), n->digits(256));
+  });
+]])
+test_do([[
+  add_constant("PGP_RSA_PUB", lambda(Crypto.RSA.State k) {
+    return Crypto.PGP.encode(0b100110, sprintf("%c%4c%c", 4, 1700000000, 1) +
+                             PGP_MPI(k->get_n()) + PGP_MPI(k->get_e()));
+  });
+  add_constant("PGP_RSA_SIG", lambda(Crypto.RSA.State k, int hashalg,
+                                     string text, int type) {
+    Crypto.Hash h = ([ 1: Crypto.MD5, 2: Crypto.SHA1,
+                       8: Crypto.SHA256 ])[hashalg];
+    string data = text + sprintf("%c%4c", type, 1700000000);
+    return Crypto.PGP.encode(0b100010,
+      sprintf("%1c%1c%1c%4c%8s%1c%1c%2s", 3, 5, type, 1700000000,
+              "\0" * 8, 1, hashalg, h->hash(data)[..1]) +
+      PGP_MPI(k->raw_sign(Standards.PKCS.Signature.build_digestinfo(data, h))));
+  });
+  add_constant("PGP_RSA", Crypto.RSA()->generate_key(1024));
+]])
+test_equal([[
+  map(({ 1, 2, 8 }), lambda(int hashalg) {
+    return Crypto.PGP.verify_signature("hello",
+      PGP_RSA_SIG(PGP_RSA, hashalg, "hello", 0), PGP_RSA_PUB(PGP_RSA));
+  });
+]], ({ 1, 1, 1 }))
+test_equal([[
+  map(({ 1, 2, 8 }), lambda(int hashalg) {
+    return Crypto.PGP.verify_signature("hellO",
+      PGP_RSA_SIG(PGP_RSA, hashalg, "hello", 0), PGP_RSA_PUB(PGP_RSA));
+  });
+]], ({ 0, 0, 0 }))
+test_do( add_constant("PGP_RSA") )
+test_do( add_constant("PGP_RSA_SIG") )
+test_do( add_constant("PGP_RSA_PUB") )
+test_do( add_constant("PGP_MPI") )
+
 // Crypto.ECC
 
 // Curve, ASN.1-id, JSON-crv
