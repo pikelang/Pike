@@ -17,6 +17,14 @@ class protocolhelper
     return this->rest;
   }
 
+  //! The longest reply line accepted from the server, in bytes, or
+  //! @expr{0@} for no limit. A longer line is an error.
+  int max_line_length = 4096;
+
+  //! The most lines accepted in one reply from the server, or
+  //! @expr{0@} for no limit. More lines are an error.
+  int max_reply_lines = 1000;
+
   //! Throws an error if @[cmd] contains CR, LF or NUL, which would
   //! end the command line early or let the server cut it.
   protected void check_command(string cmd)
@@ -38,17 +46,42 @@ class protocol
   string user;
   string pass;
 
+  // Reads a line, without its LF, of at most max_line_length bytes.
+  // Returns what there is at the end of the input, and 0 if there
+  // is nothing.
+  protected string|zero read_reply_line()
+  {
+    String.Buffer line = String.Buffer();
+    while (1) {
+      string c = sock::read(1);
+      if (!c || !sizeof(c))
+        return sizeof(line) ? (string)line : 0;
+      if (c == "\n")
+        return (string)line;
+      if (max_line_length && (sizeof(line) >= max_line_length))
+        error("Server reply line longer than %d bytes.\n", max_line_length);
+      line->add(c);
+    }
+  }
+
   //! reads the server result code for last request
   //!  used internally by command().
+  //! @throws
+  //!   Throws an error for a reply line longer than
+  //!   @[max_line_length] or a reply of more than @[max_reply_lines]
+  //!   lines.
   int readreturncode()
   {
     int space, code;
     string r;
+    int lines;
     rest=0;
 
     do {
       space=' ';
-      string tmp=sock::gets();
+      if (max_reply_lines && (++lines > max_reply_lines))
+        error("Server reply longer than %d lines.\n", max_reply_lines);
+      string tmp=read_reply_line();
       if(!tmp) return 0;
       sscanf(tmp,"%d%c%s",code,space,r);
       rest+=r;

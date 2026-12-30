@@ -458,6 +458,25 @@ test_any([[
   return sizeof(out / "\n" - ({ "" }));
 ]], 1)
 
+dnl Reply lines longer than max_line_length and replies longer than
+dnl max_reply_lines are errors.
+test_any_equal([[
+  array res = ({});
+  foreach(({ "250-a\r\n250 b\r\n", "220 " + "x" * 5000,
+             "220 " + "x" * 5000 + "\r\n", "250-x\r\n" * 1000 + "250 y\r\n",
+             "250-x\r\n" * 999 + "250 y\r\n" }), string reply) {
+    Stdio.File a = Stdio.File(), b = a->pipe(Stdio.PROP_BIDIRECTIONAL);
+    b->write(reply);
+    b->close();
+    object n = Protocols.NNTP.protocol();
+    n->assign(a);
+    int code;
+    mixed err = catch { code = n->readreturncode(); };
+    res += ({ err ? "error" : code });
+  }
+  return res;
+]], ({ 250, "error", "error", "error", 250 }))
+
 dnl Protocols.IRC
 
 dnl Request parameters with CR, LF or NUL are refused.
