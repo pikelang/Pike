@@ -317,6 +317,35 @@ void do_tests()
   test_connection("HTTP/1.0", "keep-alive\r\nConnection: TE\r\n"
                   "Connection: close", "close");
 
+  // Sends a request and returns the Request object that the request
+  // callback got, or the response if the callback wasn't called.
+  object|string send(string data)
+  {
+    object fd = FDWrapper();
+    Request r = Request();
+    r->_attach_fd(fd->FD(data));
+    return sizeof(r->_requests) ? r->_requests[0] : fd->response;
+  };
+
+  // The Cookie header is a list of name=value pairs separated by ";".
+  void test_cookies(string header, mapping expected)
+  {
+    Test() {
+      object|string r = send("GET / HTTP/1.1\r\nHost: h\r\n"
+                              "Cookie: " + header + "\r\n\r\n");
+      test_eq(({ header, objectp(r) && r->cookies }), ({ header, expected }));
+    };
+  };
+  test_cookies("a=b; c=d", ([ "a": "b", "c": "d" ]));
+  test_cookies(" a = \"q v\" ;b=;c;=d; e=f=g",
+               ([ "a": "q v", "b": "", "e": "f=g" ]));
+  test_cookies("\"__Host-sid\"=x", ([ "\"__Host-sid\"": "x" ]));
+  test_cookies("x]__Host-sid=x", ([ "x]__Host-sid": "x" ]));
+  test_cookies("a=b,__Host-sid=x", ([ "a": "b,__Host-sid=x" ]));
+  test_cookies("s=abc/def", ([ "s": "abc/def" ]));
+  test_cookies("pref=\"; session=s", ([ "pref": "\"", "session": "s" ]));
+  test_cookies("pref=(; session=s", ([ "pref": "(", "session": "s" ]));
+
   //
   // --- End tests
   //

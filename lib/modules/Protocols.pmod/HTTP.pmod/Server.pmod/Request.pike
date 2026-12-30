@@ -711,6 +711,27 @@ protected void parse_post()
   }
 }
 
+//! Parse a Cookie header into @[cookies]: name=value pairs separated
+//! by ";" (RFC 6265 4.2.1). The name ends at the first "=", and
+//! surrounding white space and double quotes around the value are
+//! removed. Pairs without a "=" or with an empty name are ignored.
+protected void parse_cookies(string header)
+{
+  foreach (header/";", string pair)
+  {
+    string name, value;
+    if (sscanf(pair, "%s=%s", name, value) != 2)
+      continue;
+    name = String.trim(name);
+    if (name == "")
+      continue;
+    value = String.trim(value);
+    if (sizeof(value) > 1 && value[0] == '"' && value[-1] == '"')
+      value = value[1..<1];
+    cookies[name] = value;
+  }
+}
+
 //! Parse the remainder of the request and call the
 //! @[request_callback], or the @[error_callback] (if set) if the body
 //! can't be parsed. Without an @[error_callback] such requests are
@@ -731,11 +752,7 @@ protected void finalize()
   else
   {
     if (request_headers->cookie)
-      foreach (MIME.decode_headerfield_params(request_headers->cookie); ;
-               ADT.OrderedMapping(<string, string>) m)
-	foreach (m; string key; string value)
-          if (value)
-            cookies[key] = value;
+      parse_cookies(request_headers->cookie);
     request_callback(this);
   }
 }

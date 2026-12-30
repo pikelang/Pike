@@ -2393,6 +2393,11 @@ o Protocols.HTTP.Server
   response_and_finish() leaves out the data of 1xx, 204 and 304
   responses, and in Shuffler mode of responses to HEAD too.
 
+  The Cookie header is parsed as name=value pairs separated by ";",
+  as in Pike 8.0, with double quotes around a value removed. It was
+  parsed as MIME parameters, which split some names and values into
+  other cookies.
+
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
 
