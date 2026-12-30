@@ -59,6 +59,35 @@ cond_resolv(Odbc.odbc, [[
   ]], 1)
 ]])
 
+dnl The password shouldn't be in the backtrace of a failed connect.
+test_do([[
+  Stdio.Port p = Stdio.Port(0, 0, "127.0.0.1");
+  int port = (int)(p->query_address() / " ")[1];
+  destruct(p);
+  add_constant("closed_sql_port", port);
+]])
+define(test_no_password_in_backtrace, [[
+  cond_resolv($1, [[
+    test_any([[
+      mixed err = catch {
+        Sql.Sql("$2://user:Pw-0123456789@127.0.0.1:" + closed_sql_port + "/db");
+      };
+      return err && !has_value(describe_backtrace(err), "Pw-0123456789");
+    ]], 1)
+  ]])
+]])
+test_no_password_in_backtrace(Sql.tds, tds)
+test_no_password_in_backtrace(Mysql.mysql, mysql)
+cond_resolv(Odbc.odbc, [[
+  test_any([[
+    mixed err = catch {
+      Sql.dsn("NoSuchDSN", "db", "user", "Pw-0123456789");
+    };
+    return err && !has_value(describe_backtrace(err), "Pw-0123456789");
+  ]], 1)
+]])
+test_do(add_constant("closed_sql_port"))
+
 test_do([[
   add_constant("tds_binding_test", class {
     inherit Sql.tds;
