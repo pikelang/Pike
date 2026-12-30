@@ -1007,6 +1007,14 @@ class Request(function(array(string), Request:void) cb) {
 	  return ::parse_variables();
 	}
 
+        // The opening handshake has no body. Handle a request with one
+        // as an ordinary HTTP request, so that the body is read as such.
+        if (request_headers["transfer-encoding"] ||
+            ((request_headers["content-length"] || "0") != "0")) {
+          WS_WERR(1, "parse_variables: Not a websocket request (body).\n");
+          return ::parse_variables();
+        }
+
 	if (query!="")
 	    .HTTP.Server.http_decode_urlencoded_query(query,variables);
 	flatten_headers();
