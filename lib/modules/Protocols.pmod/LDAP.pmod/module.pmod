@@ -1342,7 +1342,7 @@ mapping(string:mixed) parse_ldap_url (string ldap_url)
 	extype = _Roxen.http_decode_string (extype);
 	if (has_prefix (extype, "!")) {
 	  extype = extype[1..];
-	  if (!supported_extensions[extype[1..]])
+          if (!supported_extensions[extype])
 	    ERROR ("Critical extension %s is not supported.\n", extype);
 	}
 	if (extype == "")
