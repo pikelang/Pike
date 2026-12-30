@@ -47,6 +47,9 @@ DECLARATIONS
    above, so that their sizes fit in an int (avail_out). */
 #define MAX_BUF_FACTOR 2048
 
+/* The input lengths that fit in avail_in. */
+#define TOO_LARGE(LEN) ((size_t)(LEN) > (size_t)(unsigned INT32)~0u)
+
 
 /* Why use double prefixes? */
 #ifdef HAVE_BZ2_BZCOMPRESSINIT
@@ -232,6 +235,9 @@ PIKECLASS Deflate
     bz_stream *s;
     char* tmp = NULL;
 
+    if (TOO_LARGE(data->len))
+      Pike_error("Input too large for Bz2.Deflate->feed().\n");
+
     s = &THIS->strm;
     s->next_in = data->str;
     s->avail_in = data->len;
@@ -273,6 +279,9 @@ PIKECLASS Deflate
     int i = 1;
 
     bz_stream *s = &THIS->strm;
+
+    if (TOO_LARGE(data->len))
+      Pike_error("Input too large for Bz2.Deflate.\n");
 
     s->next_in = data->str;
     s->avail_in = data->len;
@@ -599,6 +608,9 @@ PIKECLASS Inflate
     bz_stream *s = &THIS->strm;
 
     /*the incoming string has to be appended to the input buffer*/
+
+    if (TOO_LARGE(s->avail_in + (size_t)data->len))
+      Pike_error("Input too large for Bz2.Inflate->inflate().\n");
 
     if (s->avail_in > 0){
       tmp_internbuf = xalloc(s->avail_in);
@@ -974,7 +986,11 @@ PIKECLASS File
    */
 
   PIKEFUN int write(string data){
-    int len =  data->len;
+    int len;
+
+    if ((size_t)data->len > (size_t)INT_MAX)
+      Pike_error("Input too large for Bz2.File()->write().\n");
+    len = data->len;
 
     bzWrite(&THIS->bzerror, THIS->file, data->str,len);
     switch(THIS->bzerror){

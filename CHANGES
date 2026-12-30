@@ -329,6 +329,11 @@ o Crypto & Nettle
   - The openssl_pbkdf() method of hashes now throws an error for rounds
     below 1, as pbkdf1() does, instead of using 1.
 
+o Bz2
+
+  Deflate and Inflate now throw an error for input of 4 GiB or more,
+  and File()->write() for 2 GiB or more.
+
 
 Incompatible changes
 --------------------
