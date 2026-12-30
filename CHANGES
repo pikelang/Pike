@@ -2035,6 +2035,11 @@ o Runtime
     surrogate pairs. It used to, wrongly, in strings that also had
     characters above 0xffff.
 
+  - String.Bootstring()->decode(), and so
+    Standards.IDNA.Punycode.decode(), now throws an error for a
+    variable-length integer that overflows and for a character above
+    0x7fffffff.
+
   - Fixed AMD64 machine-code array indexing with local operands, including
     crashes on invalid operand types, out-of-bounds reads with large
     negative indices, and leaked array references.
