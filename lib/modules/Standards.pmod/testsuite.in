@@ -786,6 +786,31 @@ test_true(decode_value(encode_value(Standards.URI("a://b:c@d:1/e?f=g&h#i")))==
 test_true(Standards.URI(Standards.URI("a://b:c@d:1/e?f=g&h#i"))==
 	  Standards.URI("a://b:c@d:1/e?f=g&h#i"))
 
+dnl A new host, port or authority drops the old user and password,
+dnl and a new user drops the old password.
+test_any_equal([[
+  array res = ({});
+  foreach (({ ({ "host", "evil.example" }), ({ "port", 8080 }),
+              ({ "authority", "evil.example" }),
+              ({ "authority", "bob@evil.example" }),
+              ({ "user", "bob" }), ({ "user", 0 }),
+              ({ "host", "GOOD.example" }), ({ "port", 80 }),
+              ({ "user", "alice" }) }), [string field, mixed val]) {
+    Standards.URI u = Standards.URI("http://alice:secret@good.example/p");
+    u[field] = val;
+    res += ({ ({ u->user, u->password, (string)u }) });
+  }
+  return res;
+]], ({ ({ 0, 0, "http://evil.example/p" }),
+       ({ 0, 0, "http://good.example:8080/p" }),
+       ({ 0, 0, "http://evil.example/p" }),
+       ({ "bob", 0, "http://bob@evil.example/p" }),
+       ({ "bob", 0, "http://bob@good.example/p" }),
+       ({ 0, 0, "http://good.example/p" }),
+       ({ "alice", "secret", "http://alice:secret@GOOD.example/p" }),
+       ({ "alice", "secret", "http://alice:secret@good.example/p" }),
+       ({ "alice", "secret", "http://alice:secret@good.example/p" }) }))
+
 test_eval_error(Standards.URI(""))
 test_eval_error(Standards.URI("#foo"))
 test_eval_error(Standards.URI("/foo"))

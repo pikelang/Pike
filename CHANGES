@@ -717,6 +717,11 @@ o Protocols.Ident
     60 seconds (or the new optional timeout argument) or is longer than
     1024 bytes, as AsyncLookup does.
 
+o Standards.URI drops the user and password when the server changes.
+
+  Setting host, port or authority clears the old user and password,
+  and setting user clears the old password.
+
 
 New modules and functions
 -------------------------
