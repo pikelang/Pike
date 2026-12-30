@@ -259,6 +259,11 @@ o Protocols.HTTP.Authentication
   DigestServer() refuses responses without qop (RFC 2069). It never
   completed the authentication of such responses.
 
+o Protocols.HTTP.Server
+
+  Chunked request bodies with malformed chunk sizes or trailer lines
+  are answered with 400 Bad Request.
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't
