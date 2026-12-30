@@ -1023,6 +1023,32 @@ class server_base
     return s;
   }
 
+  //! Format a reply to send over UDP.
+  //!
+  //!   Like @[low_send_reply()], but a reply larger than 512 bytes
+  //!   is replaced by one with only the header and the question, with
+  //!   the TC (truncated) bit set, so that the client can ask again
+  //!   over TCP.
+  //!
+  //! @seealso
+  //!   @[low_send_reply()]
+  protected string low_send_udp_reply(mapping r, mapping q, mapping m)
+  {
+    string rpl = low_send_reply(r, q, m);
+    if (sizeof(rpl) > 512) {
+      // "dnscache strategy": the answers are left out.
+      mapping t = ([ "tc": 1 ]);
+      foreach(({ "rcode", "aa", "ra", "ad", "cd", "qd" }), string f)
+        t[f] = r[f];
+      rpl = low_send_reply(t, q, m);
+      if (sizeof(rpl) > 512) {
+        // Truncate after the header.
+        rpl = sprintf("%s%8c", rpl[..3], 0);
+      }
+    }
+    return rpl;
+  }
+
   //! Reply to a query (stub).
   //!
   //! @param query
@@ -1207,8 +1233,11 @@ class server
   //inherit Stdio.UDP : udp;
 
   //! Send a reply synchronously via UDP.
+  //!
+  //! A reply larger than 512 bytes is truncated, see
+  //! @[low_send_udp_reply()].
   protected void send_reply(mapping r, mapping q, mapping m, Stdio.UDP udp) {
-    udp->send(m->ip, m->port, low_send_reply(r, q, m));
+    udp->send(m->ip, m->port, low_send_udp_reply(r, q, m));
   }
 
   //! @decl void create()
@@ -1430,18 +1459,10 @@ class dual_server {
   //! Send a reply synchronously over both TCP and UDP.
   protected void send_reply(mapping r, mapping q, mapping m,
 			    Connection|Stdio.UDP con) {
-    string rpl = low_send_reply(r, q, m);
-
-    if (!con->tcp_connection) {
-      if (sizeof(rpl) > 512) {
-	rpl = sprintf("%s%8c", rpl[..3], 0); // Truncate after header and
-					     // send empty response
-					     // ("dnscache strategy")
-	rpl[2] |= 2; // Set TC bit
-      }
-      con->send(m->ip, m->port, rpl);
-    } else
-      con->send(rpl);
+    if (!con->tcp_connection)
+      con->send(m->ip, m->port, low_send_udp_reply(r, q, m));
+    else
+      con->send(low_send_reply(r, q, m));
   }
 
   protected void create(int|string|void arg1, string|int ... args)

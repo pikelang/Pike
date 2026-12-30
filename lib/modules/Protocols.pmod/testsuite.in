@@ -360,6 +360,55 @@ test_any_equal([[
 
 test_do( add_constant("FAKEDNS"); )
 
+dnl UDP replies over 512 bytes are truncated to the header and the
+dnl question, with TC set, by server and dual_server.
+test_any_equal([[
+  class Big {
+    inherit Protocols.DNS.server;
+    array udp_ports() { return ports; }
+    protected mapping reply_query(mapping q, mapping m, function cb) {
+      int n = q->qd[0]->name == "big.example" ? 40 : 1;
+      return ([ "an": map(enumerate(n), lambda(int i) {
+                    return ([ "name": q->qd[0]->name, "type": 16, "cl": 1,
+                              "ttl": 60, "txt": "x" * 100 ]);
+                  }) ]);
+    }
+  };
+  class BigDual {
+    inherit Protocols.DNS.dual_server;
+    // The UDP port (the TCP one has another number).
+    array udp_ports() { return UDP::ports; }
+    protected mapping reply_query(mapping q, mapping m, function cb) {
+      int n = q->qd[0]->name == "big.example" ? 40 : 1;
+      return ([ "an": map(enumerate(n), lambda(int i) {
+                    return ([ "name": q->qd[0]->name, "type": 16, "cl": 1,
+                              "ttl": 60, "txt": "x" * 100 ]);
+                  }) ]);
+    }
+  };
+  array res = ({});
+  foreach(({ Big, BigDual }), program p) {
+    object s = p("127.0.0.1", 0);
+    int port = (int)(s->udp_ports()[0]->query_address() / " ")[1];
+    Stdio.UDP c = Stdio.UDP()->bind(0, "127.0.0.1");
+    foreach(({ "small.example", "big.example" }), string name) {
+      c->send("127.0.0.1", port,
+              Protocols.DNS.protocol()->mkquery(name, 1, 16));
+      mapping got;
+      for (int i = 0; i < 20 && !got; i++) {
+        Pike.DefaultBackend(0.05);
+        got = c->wait(0) && c->read();
+      }
+      mapping d = got && Protocols.DNS.protocol()->decode_res(got->data);
+      res += ({ d && ({ sizeof(got->data) <= 512, d->tc,
+                        sizeof(d->qd) && d->qd[0]->name,
+                        sizeof(d->an) }) });
+    }
+    destruct(s);
+  }
+  return res;
+]], ({ ({ 1, 0, "small.example", 1 }), ({ 1, 1, "big.example", 0 }) }) * 2)
+
 dnl Protocols.WebSocket
 
 dnl cf WebSocket.test

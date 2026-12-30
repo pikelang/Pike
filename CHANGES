@@ -580,6 +580,13 @@ o Protocols.DNS refuses empty labels and long names when encoding.
   as they were. Both now throw an error. The root ("" or ".") and a
   name that ends with a single "." are accepted as before.
 
+o Protocols.DNS.server truncates large UDP replies.
+
+  Replies over 512 bytes are now replaced by the header and the
+  question with the TC bit set, as dual_server already did (it left
+  out the question), so the client can ask again over TCP. Servers
+  that answer large replies should use dual_server.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the
