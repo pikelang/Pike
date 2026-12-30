@@ -122,7 +122,19 @@ cond_resolv( SQLite.SQLite, [[
                 "backup4", "backup5", "backup6",
                 "backup7", "backup8", "backup9" }))
 
+  test_any([[
+    Stdio.Buffer b = Stdio.Buffer();
+    b->add("0123456789abcdef");
+    object res = db->big_query("INSERT INTO test (aa,dd) VALUES (:1,:2)",
+                               ([ 1:17, 2:b ]));
+    // The statement runs at the first fetch_row().
+    for (int i = 0; i < sizeof(b); i++) b[i] = 'X';
+    res->fetch_row();
+    return db->big_query("SELECT dd FROM test WHERE aa=17")->fetch_row()[0];
+  ]], "0123456789abcdef")
+
   test_do( add_constant("db"); )
   test_do( rm("testdb"); )
 ]])
+
 END_MARKER
