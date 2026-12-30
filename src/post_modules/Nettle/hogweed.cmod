@@ -32,8 +32,15 @@ DECLARATIONS
 
 static void random_func_wrapper(void *f, pike_nettle_size_t num, uint8_t *out)
 {
+  /* If the random function destructs the object whose method called
+   * Nettle, its key or parameters are freed, and Nettle must not go
+   * on using them.
+   */
+  struct object *o = Pike_fp->current_object;
   push_int(num);
   apply_svalue((struct svalue *)f, 1);
+  if (!o->prog)
+    Pike_error("Object destructed by the random function.\n");
   if(TYPEOF(Pike_sp[-1])!=T_STRING)
     Pike_error("Random function did not return string value.\n");
   if((unsigned)Pike_sp[-1].u.string->len != (unsigned)num ||
