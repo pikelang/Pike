@@ -83,6 +83,12 @@ o Crypto.DH
   Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
   validates its parameters, to avoid killing the process with SIGFPE.
 
+o Bz2.File
+
+  open(), read_open() and write_open() now fail for a file name with a
+  NUL, instead of using the part before it, and throw an error for a
+  wide string.
+
 o Stdio.Port and Stdio.File
 
   bind_unix() and connect_unix() now fail with ENOENT for a path with

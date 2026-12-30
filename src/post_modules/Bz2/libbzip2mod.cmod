@@ -816,6 +816,13 @@ PIKECLASS File
   PIKEFUN int read_open(string file_name){
     FILE *tmp = NULL;
     
+    if (file_name->size_shift)
+      SIMPLE_ARG_TYPE_ERROR("read_open", 1, "string(8bit)");
+    if (string_has_null(file_name)) {
+      /* Filenames with NUL are not supported. */
+      RETURN(0);
+    }
+
     if( THIS->mode == NO_FILE_MODE){
       tmp = fopen(file_name->str,"rb");
     }
@@ -862,6 +869,13 @@ PIKECLASS File
     int compression_rate = DEFAULT_COMPRESSION_RATE;
     FILE *tmp = NULL;
     
+    if (file_name->size_shift)
+      SIMPLE_ARG_TYPE_ERROR("write_open", 1, "string(8bit)");
+    if (string_has_null(file_name)) {
+      /* Filenames with NUL are not supported. */
+      RETURN(0);
+    }
+
     if(compression)
     {
 	compression_rate = compression->u.integer;
