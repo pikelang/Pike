@@ -201,6 +201,7 @@ protected int keep_alive=0;
 // The request was framed in a way that makes it unsafe to read another
 // request on the connection.
 protected int(0..1) close_after_response;
+protected int(0..1) body_unread;
 
 protected int flatten_headers()
 {
@@ -589,6 +590,7 @@ protected int parse_variables()
   else if (request_type == "PUT" )
   {
     body_raw = buf;
+    body_unread = 1;
     return 1; // do not read body when method is PUT
   }
 
@@ -812,8 +814,9 @@ Stdio.Buffer low_make_response_header(mapping m, Stdio.Buffer res)
    string cc = lower_case(request_headers["connection"]||"");
 
    // Not after CONNECT: what the client sends after a 2xx response is
-   // for the tunnel and is not HTTP.
-   if( !close_after_response && request_type != "CONNECT" &&
+   // for the tunnel and is not HTTP. Not when the rest of a PUT body
+   // hasn't been read either.
+   if( !close_after_response && request_type != "CONNECT" && !body_unread &&
        ((protocol=="HTTP/1.1" && !has_value(cc,"close")) || cc=="keep-alive") )
    {
        radd("Connection: keep-alive");

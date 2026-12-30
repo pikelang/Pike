@@ -238,6 +238,15 @@ test_framing(({ "CONNECT a.example:443 HTTP/1.1\r\nHost: a.example:443\r\n\r\n",
                 GET("/next") }),
              "200:a.example:443: served CONNECT a.example:443:")
 
+// The rest of a PUT body that didn't come with the head is not read
+// by the server, and is not parsed as requests either.
+test_framing(({ "PUT /a HTTP/1.1\r\nHost: x\r\nContent-Length: " +
+                sizeof(GET("/next")) + "\r\n\r\n", GET("/next") }),
+             "200:/a: served PUT /a:")
+test_framing(({ "PUT /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabc",
+                GET("/next") }),
+             "200:/a:abc|200:/next: served PUT /a:abc|GET /next:")
+
 // No content in responses to HEAD and in 204 and 304 responses.
 test_framing(({ GET("/204") }), "204: served GET /204:")
 test_framing(({ GET("/304") }), "304: served GET /304:")
