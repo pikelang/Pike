@@ -2387,7 +2387,8 @@ o Protocols.HTTP.Server
   Requests with a bare CR, a NUL or a folded line in the headers, or
   with CR LF header lines not ended by CR LF CR LF, are answered
   with 400 Bad Request. So are requests with a Content-Length that
-  isn't only digits.
+  isn't only digits. A Content-Length over max_request_size is
+  answered with 413 Request Entity Too Large.
 
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
