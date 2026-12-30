@@ -301,6 +301,8 @@ void do_tests()
   test_connection("HTTP/1.1", "TE , close", "close");
   test_connection("HTTP/1.1", "disclose", "keep-alive");
   test_connection("HTTP/1.1", "keep-alive, close", "close");
+  test_connection("HTTP/1.1", "close foo", "close");
+  test_connection("HTTP/1.1", "foo\tclose", "close");
   test_connection("HTTP/1.0", 0, "close");
   test_connection("HTTP/1.0", "Keep-Alive", "keep-alive");
   test_connection("HTTP/1.0", "keep-alive, TE", "keep-alive");
