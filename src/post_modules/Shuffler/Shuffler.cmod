@@ -268,13 +268,20 @@ PIKECLASS Shuffle
   }
 
   static void _free_all_sources( struct Shuffle_struct *t, int dataref ) {
-    struct source *sp = t->current_source;
-    while (sp && (!dataref || (sp->eof && (sp->dataref == dataref)))) {
-      struct source *n = sp->next;
+    struct source *sp;
+    /* Freeing a source may run Pike code (the _destruct() of its
+     * object), which may stop this Shuffle and so get here again: unlink
+     * each source before it is freed. */
+    while ((sp = t->current_source) &&
+           (!dataref || (sp->eof && (sp->dataref == dataref)))) {
+      t->current_source = sp->next;
       free_source( sp );
-      sp = n;
     }
-    t->current_source = sp;
+  }
+
+  /* True if the Shuffle was stopped or destructed while Pike code ran. */
+  static int shuffle_ended( struct Shuffle_struct *t ) {
+    return t->state != RUNNING || !t->self->prog;
   }
 
   INIT
@@ -556,7 +563,8 @@ PIKECLASS Shuffle
     return res;
   }
 
-  static void __send_more_callback( struct Shuffle_struct *t, ptrdiff_t amount )
+  static void ___send_more_callback( struct Shuffle_struct *t,
+                                    ptrdiff_t amount )
   {
     struct source *cursource = t->current_source;
     int reason = -2;
@@ -731,9 +739,14 @@ PIKECLASS Shuffle
               break;
             }
             _free_all_sources(t, ++i);
+            if (shuffle_ended(t))
+              return;
           }
-          if (!iov[i].iov_len)
+          if (!iov[i].iov_len) {
             _free_all_sources(t, ++i);
+            if (shuffle_ended(t))
+              return;
+          }
           memmove(iov, iov + i, (t->iovfilled - i) * sizeof(*iov));
           t->iovfilled -= i;
           {
@@ -750,6 +763,15 @@ PIKECLASS Shuffle
       _give_back( t, amount );
     if (reason >= 0)
       _all_done( t, reason );
+  }
+
+  static void __send_more_callback( struct Shuffle_struct *t, ptrdiff_t amount )
+  {
+    /* Keep the storage while the sources may run Pike code. */
+    struct object *self = t->self;
+    add_ref(self);
+    ___send_more_callback(t, amount);
+    free_object(self);
   }
 
   /* internal use.. */
