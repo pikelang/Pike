@@ -1088,10 +1088,15 @@ void image_clone(INT32 args)
    if( x<0 ) x = 1;
    if( y<0 ) y = 1;
 
+   if (image_size_check(x,y))
+      Pike_error("clone: image too small or large (>2Gpixels)\n");
+
    o=clone_object(image_program,0);
    SET_ONERROR(err, my_free_object, o);
    img=(struct image*)(o->storage);
    *img=*THIS;
+   /* Not THIS's buffer, which an error below would free. */
+   img->img=NULL;
 
    getrgb(img,2,args,args,"clone");
 
