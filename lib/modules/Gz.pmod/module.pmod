@@ -27,6 +27,15 @@ string(8bit)|zero
     return n <= 0 || f && n == buf->input_from(f, n);
   };
 
+  // Skips a zero terminated field. f is read in growing pieces until
+  // the zero is in buf, so that a long field takes linear time.
+  int skip_zstring() {
+    for (int chunk = 4096; !buf->read_cstring(); chunk *= 2)
+      if (!f || buf->input_from(f, chunk) <= 0)
+        return 0;
+    return 1;
+  };
+
   if (!buf_read(4))
     return 0;
 
@@ -48,17 +57,11 @@ string(8bit)|zero
     buf->consume(len);
   }
 
-  if (flags & 8)
-    do
-      if (!buf_read(1))
-        return 0;
-    while (buf->read_int8());
+  if (flags & 8 && !skip_zstring())
+    return 0;
 
-  if (flags & 16)
-    do
-      if (!buf_read(1))
-        return 0;
-    while (buf->read_int8());
+  if (flags & 16 && !skip_zstring())
+    return 0;
 
   if (flags & 2) {
     if (!buf_read(2))

@@ -33,6 +33,22 @@ define(dotest,[[
     g->close();
     return readback;
   ]], "ab")
+
+  dnl The name and comment fields of the header used to be read a byte
+  dnl per read() call.
+  test_any([[
+    class Counting {
+      inherit Stdio.FakeFile;
+      int reads;
+      string read(mixed ... args) { reads++; return ::read(@args); }
+    };
+    string gz = "\x1f\x8b\x08\x18\0\0\0\0\0\3" + "n" * 100000 + "\0" +
+      "c" * 100000 + "\0" + Gz.deflate(-6)->deflate("hello", Gz.FINISH) +
+      sprintf("%-4c%-4c", Gz.crc32("hello"), 5);
+    Counting f = Counting(gz, "rb");
+    string res = Gz.File(f, "rb")->read();
+    return f->reads < 100 && res;
+  ]], "hello")
   test_any([[
     string orig = ((string) Array.enumerate(256)) * 1024;
     object f = Gz.File("gz_test.gz", "wb");
