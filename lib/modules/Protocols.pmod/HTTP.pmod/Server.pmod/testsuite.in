@@ -564,4 +564,16 @@ test_eq(proxy_case("/nul", "X\0: b\r\n"), "400 nothing upstream")
 
 test_do( add_constant("proxy_case") )
 
+// A file in a multipart/form-data body.
+setup_request_test()
+
+test_do( add_constant("req", "POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 105\r\nContent-Type: multipart/form-data; boundary=b\r\n\r\n--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--b--\r\n") )
+test_do( FD->add(req) )
+
+test_equal( R->variables, ([ "f":"abc", "f.filename":"a.txt",
+                             "f.mimetype":"text/plain" ]) )
+
+test_do( add_constant("req") )
+clear_request_test()
+
 END_MARKER
