@@ -12,6 +12,11 @@
 //     @member int validity
 //     @member object key
 //   @endmapping
+// The largest RSA key decode_public_key() accepts, as the default of
+// SSL.Context()->max_rsa_bits. Verifying a signature with a larger
+// key could take a long time.
+protected constant max_rsa_bits = 16384;
+
 protected mapping decode_public_key(string s) {
 
   mapping r = ([]);
@@ -35,6 +40,12 @@ protected mapping decode_public_key(string s) {
     sscanf(key[l..], "%2c%s", l, key);
     l = (l+7)>>3;
     e = Gmp.mpz(key[..l-1],256);
+    // The same limit on the exponent as SSL.Context()->peer_key_size_ok().
+    if ((n->size() > max_rsa_bits) ||
+        ((n->size() > 3072) && (e->size() > 64))) {
+      r->_error = "Key too large.";
+      break;
+    }
     r->key = Crypto.RSA()->set_public_key(n, e);
   }
     break;

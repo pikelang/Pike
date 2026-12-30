@@ -125,6 +125,10 @@ o Crypto.PGP
   Crypto.PGP.verify_signature() now verifies RSA signatures made with
   SHA-1 and SHA-2 hashes, not only those made with MD5.
 
+  Crypto.PGP no longer accepts RSA keys with a modulus larger than
+  16384 bits, or larger than 3072 bits with an exponent larger than 64
+  bits.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in
