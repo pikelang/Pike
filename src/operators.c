@@ -3617,12 +3617,17 @@ PMOD_EXPORT void o_multiply(void)
       {
 	struct array *ret;
 	struct svalue *pos;
-	INT32 e;
-	if(Pike_sp[-1].u.integer < 0)
+        INT_TYPE e, count = Pike_sp[-1].u.integer;
+        size_t size = Pike_sp[-2].u.array->size;
+        if(count < 0)
 	  SIMPLE_ARG_TYPE_ERROR("`*", 2, "int(0..)");
-	ret=allocate_array(Pike_sp[-2].u.array->size * Pike_sp[-1].u.integer);
+        /* An empty result needs no copying, however large the count. */
+        if (!size) count = 0;
+        if ((unsigned INT_TYPE)count > ((size_t)-1) / (size ? size : 1))
+          Pike_error("Too large array.\n");
+        ret=allocate_array(size * count);
 	pos=ret->item;
-	for(e=0;e<Pike_sp[-1].u.integer;e++,pos+=Pike_sp[-2].u.array->size)
+        for(e=0;e<count;e++,pos+=Pike_sp[-2].u.array->size)
 	  assign_svalues_no_free(pos,
 				 Pike_sp[-2].u.array->item,
 				 Pike_sp[-2].u.array->size,
@@ -3718,15 +3723,20 @@ PMOD_EXPORT void o_multiply(void)
       {
 	struct pike_string *ret;
 	char *pos;
-	INT_TYPE e;
+        INT_TYPE e, count = Pike_sp[-1].u.integer;
 	ptrdiff_t len;
-	if(Pike_sp[-1].u.integer < 0)
+        size_t size = Pike_sp[-2].u.string->len;
+        if(count < 0)
 	  SIMPLE_ARG_TYPE_ERROR("`*", 2, "int(0..)");
-	ret=begin_wide_shared_string(Pike_sp[-2].u.string->len * Pike_sp[-1].u.integer,
+        /* An empty result needs no copying, however large the count. */
+        if (!size) count = 0;
+        if ((unsigned INT_TYPE)count > ((size_t)-1) / (size ? size : 1))
+          Pike_error("String is too large.\n");
+        ret=begin_wide_shared_string(size * count,
 				     Pike_sp[-2].u.string->size_shift);
 	pos=ret->str;
 	len=Pike_sp[-2].u.string->len << Pike_sp[-2].u.string->size_shift;
-	for(e=0;e<Pike_sp[-1].u.integer;e++,pos+=len)
+        for(e=0;e<count;e++,pos+=len)
 	  memcpy(pos,Pike_sp[-2].u.string->str,len);
 	pop_n_elems(2);
 	push_string(low_end_shared_string(ret));
