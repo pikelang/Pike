@@ -2925,6 +2925,7 @@ PIKECLASS backtrace_frame
     INT_TYPE end = index;
     INT32 numargs = 3;
     INT32 i;
+    struct svalue *base = NULL;
 
     if (THIS->args)
       numargs += THIS->args->size;
@@ -2949,6 +2950,13 @@ PIKECLASS backtrace_frame
 
       if (end >= numargs)
 	end = numargs-1;
+    }
+
+    if (end_or_none && (index >= 0)) {
+      /* Collect the range into an array as we go. A negative index
+       * gives an error in the loop below.
+       */
+      AGGR_ARR_PROLOGUE(base, 1 + end - index);
     }
 
     for (i = index; i <= end; i++) {
@@ -2982,9 +2990,11 @@ PIKECLASS backtrace_frame
         /* NOT_REACHED */
         break;
       }
+      if (base)
+        AGGR_ARR_CHECK(base, 120);
     }
-    if (end_or_none)
-      f_aggregate(1 + end - index);
+    if (base)
+      AGGR_ARR_EPILOGUE(base);
   }
 
   /*! @decl mixed `[]=(int index, mixed value)
