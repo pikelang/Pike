@@ -2665,6 +2665,26 @@ test_any_equal([[
 ]])
 
 cond_resolv( Nettle.AES, [[
+dnl A padding length byte of 0 is invalid padding in the modes where
+dnl the length counts itself; PAD_SSL and PAD_TLS count it separately.
+test_any_equal([[
+  array res = ({});
+  foreach(({ Crypto.PAD_PKCS7, Crypto.PAD_ANSI_X923, Crypto.PAD_ISO_10126,
+             Crypto.PAD_SSL, Crypto.PAD_TLS }), int m) {
+    foreach(({ "0123456789abcde\0", "0123456789abcde\1" }), string data) {
+      object e = Crypto.AES.CBC.Buffer();
+      e->set_encrypt_key("k" * 16);
+      e->set_iv("i" * 16);
+      object d = Crypto.AES.CBC.Buffer();
+      d->set_decrypt_key("k" * 16);
+      d->set_iv("i" * 16);
+      res += ({ d->unpad(e->crypt(data), m) });
+    }
+  }
+  return res;
+]], ({ 0, "0123456789abcde", 0, "0123456789abcde",
+       0, "0123456789abcde", "0123456789abcde", "0123456789abcd",
+       "0123456789abcde", 0 }))
 dnl unpad() of empty data, with no data buffered by crypt(), is invalid
 dnl padding in every mode. Data that is not whole blocks is an error,
 dnl and data buffered by crypt() counts as part of the blocks.

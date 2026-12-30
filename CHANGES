@@ -1933,6 +1933,10 @@ o Crypto & Nettle
     gets longer than 2^36 - 32 bytes, where the block counter would
     wrap.
 
+  - The unpad() method of cipher Buffer states now returns 0 for a
+    padding length byte of 0 with PAD_PKCS7, PAD_ANSI_X923 and
+    PAD_ISO_10126.
+
   - Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
     validates its parameters, to avoid killing the process with SIGFPE.
 
