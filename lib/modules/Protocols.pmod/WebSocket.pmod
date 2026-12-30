@@ -820,6 +820,9 @@ class Connection {
     // The data of the latest ping that came while output was pending.
     protected string(8bit)|zero pending_pong;
 
+    // Set when the stream is to be closed once the output is written.
+    protected int(0..1) close_when_written;
+
     //! Write callback
     protected void websocket_write() {
         if (!buffer_mode && sizeof(out)) {
@@ -837,6 +840,7 @@ class Connection {
             pending_pong = 0;
             send(Frame(FRAME_PONG, data));
         }
+        if (!sizeof(out) && close_when_written && stream) destruct(stream);
     }
 
     //! Read callback in non-buffer mode.
@@ -852,6 +856,12 @@ class Connection {
         // without a read callback pike does not trigger the
         // close event.
 
+        // After the closing handshake, nothing more is read.
+        if (state == CLOSED) {
+            in->clear();
+            return;
+        }
+
         FRAMES: while (1) {
             Frame frame;
             if (mixed err = catch { frame = parse(this, in); }) {
@@ -866,7 +876,10 @@ class Connection {
                 return;
             }
             if (!frame) break;
-            if (state == CLOSED) return;
+            if (state == CLOSED) {
+                in->clear();
+                return;
+            }
 
             if (extensions) foreach (extensions;; object e) {
                 if (e->receive) {
@@ -910,6 +923,14 @@ class Connection {
                     // sending packets. i think this makes more sense than what the
                     // websocket api specification proposes.
                     close_event(frame->reason);
+                    // The closing handshake is done: close the connection
+                    // once the answering close frame is written.
+                    in->clear();
+                    if (!stream) return;
+                    if (sizeof(out))
+                        close_when_written = 1;
+                    else
+                        destruct(stream);
                 } else if (state == CLOSING) {
                     destruct(stream);
                     // we dont use frame->reason here, since that is not guaranteed
