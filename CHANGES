@@ -1615,6 +1615,10 @@ o Charset
   - The UTF-EBCDIC decoder now refuses non-shortest forms, surrogates
     and characters above U+10FFFF, like the UTF-8 decoder does.
 
+  - The UTF-16 decoders now decode a surrogate pair that is split
+    between two calls to feed() as one character, instead of as two
+    lone surrogates.
+
 o Compiler
 
   - Incomplete type syntax and imports at end of source now report

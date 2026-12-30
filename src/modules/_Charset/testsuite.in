@@ -170,6 +170,30 @@ test_eq([[Charset.decoder("utf-16BE")->feed("\0h\0e\0j")->drain()]],"hej")
 test_eq([[Charset.encoder("utf-16BE")->feed("hej")->drain()]],"\0h\0e\0j")
 test_eq([[Charset.decoder("utf-16LE")->feed("h\0e\0j\0")->drain()]],"hej")
 test_eq([[Charset.encoder("utf-16LE")->feed("hej")->drain()]],"h\0e\0j\0")
+dnl A surrogate pair split between feeds is decoded as one character.
+test_any([[
+  object d = Charset.decoder("utf16");
+  string res = d->feed("\xd8\x3d")->drain();
+  return res + d->feed("\xde\0\0b")->drain();
+]], "\U0001f600b")
+test_any([[
+  object d = Charset.decoder("utf16le");
+  string res = d->feed("a\0=\xd8")->drain();
+  return res + d->feed("\0\xde")->drain();
+]], "a\U0001f600")
+test_any([[
+  object d = Charset.decoder("utf16");
+  string res = d->feed("\xff\xfe=")->drain();
+  res += d->feed("\xd8")->drain();
+  return res + d->feed("\0\xde")->drain();
+]], "\U0001f600")
+test_any([[
+  object d = Charset.decoder("utf16");
+  string res = "";
+  foreach ("\0a\xd8\x3d\xde\0\0b" / "", string c)
+    res += d->feed(c)->drain();
+  return res;
+]], "a\U0001f600b")
 
 // Multichar
 test_eq([[Charset.decoder("gbk")->feed("hej\x81\x40")->drain()]],"hej\x4e02")
