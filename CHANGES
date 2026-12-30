@@ -272,6 +272,12 @@ o Protocols.HTTP.Server
   answered with 400 Bad Request, unless an error callback was given
   to attach_fd().
 
+o Charset
+
+  - The UTF-7 and UTF-EBCDIC encoders treat negative characters as
+    unsupported: the replacement string or callback is used, or an
+    error is thrown.
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't
