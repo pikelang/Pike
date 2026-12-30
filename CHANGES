@@ -110,6 +110,11 @@ o Stdio.Port and Stdio.File
   open_socket(), bind() and the Stdio.UDP functions, instead of using
   the part before it.
 
+o System.chroot()
+
+  chroot() now fails with ENOENT for a path with a NUL, instead of
+  using the part before it, and throws an error for a wide string.
+
 o Stdio.File
 
   Fixed a fatal error when interrupting or killing a thread blocked in

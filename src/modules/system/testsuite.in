@@ -313,4 +313,14 @@ test_equal(map("%d%D%e%G%g%H%I%M%m%p%r%R%T%u%U%V%w"/2,
 test_eq(stringp((string)System.TM(1513871300)), 1)
 test_eq((int)System.TM(1513871300), 1513871300)
 
+dnl chroot() doesn't cut paths at a NUL, nor take wide strings as
+dnl raw memory. Not as root: chroot("/") would work.
+cond([[ System.chroot && System.getuid && System.getuid() ]], [[
+  test_any_equal([[
+    int r = System.chroot("/\0x");
+    return ({ r, errno() == System.ENOENT });
+  ]], ({ 0, 1 }))
+  test_eval_error( System.chroot("/\x2000") )
+]])
+
 END_MARKER
