@@ -1350,6 +1350,13 @@ test_eq(Protocols.LDAP.make_filter("(cn:DN:=x)")->get_der(),
 test_eq(Protocols.LDAP.make_filter("(cn:Dn:1.2.3:=x)")->get_der(),
         Protocols.LDAP.make_filter("(cn:dn:1.2.3:=x)")->get_der())
 
+dnl A critical extension in an LDAP URL must be one that is supported.
+test_equal(Protocols.LDAP.parse_ldap_url(
+             "ldap://127.0.0.1/dc=example????!bindname=cn=u1")->ext,
+           ([ "bindname": "cn=u1" ]))
+test_eval_error(Protocols.LDAP.parse_ldap_url(
+                  "ldap://127.0.0.1/dc=example????!xbindname=cn=u1"))
+
 dnl Answers are matched to the request by message ID: a late answer
 dnl to an earlier request, an answer with another message ID and an
 dnl unsolicited notification are skipped, and a Notice of
