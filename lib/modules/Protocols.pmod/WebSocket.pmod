@@ -467,7 +467,13 @@ class Connection {
     }
 
     //! Constructor for server mode
-    protected void create(Stdio.File|SSL.File f, void|int|array(object) extensions) {
+    //!
+    //! @param data
+    //!   Data that has already been read from @[f], after the opening
+    //!   handshake. It is handled as received data once the backend
+    //!   runs, after the caller has set the callbacks.
+    protected void create(Stdio.File|SSL.File f, void|int|array(object) extensions,
+                          void|string(8bit) data) {
         if (arrayp(extensions)) this_program::extensions = extensions;
         stream = f;
         if (f->set_buffer_mode) {
@@ -479,6 +485,13 @@ class Connection {
         state = OPEN;
         if (onopen) onopen(id || this);
         WS_WERR(2, "opened\n");
+
+        if (data && sizeof(data)) {
+            in->add(data);
+            Pike.Backend backend =
+                f->query_backend && f->query_backend() || Pike.DefaultBackend;
+            backend->call_out(websocket_in, 0, 0, in);
+        }
     }
 
     //! Constructor for client mode connections
@@ -1082,7 +1095,9 @@ class Request(function(array(string), Request:void) cb) {
         [mapping heads, array _extensions] =
 	    low_websocket_accept(protocol, extensions, extra_headers);
 
-        Connection ws = Connection(my_fd, _extensions);
+        // Frames the client sent right after its request may have been
+        // read with it.
+        Connection ws = Connection(my_fd, _extensions, buf);
         WS_WERR(2, "Using extensions: %O\n", _extensions);
         my_fd = 0;
 
