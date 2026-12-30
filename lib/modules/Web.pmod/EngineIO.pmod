@@ -850,9 +850,8 @@ class Socket {
   protected void create(Protocols.WebSocket.Request req,
    void|mapping options) {
     request = req;
-    this::options = .EngineIO.options;
-    if (options && sizeof(options))
-      this::options += options;
+    // The module's defaults; plain options would be the argument.
+    this::options = global::options + (options || ([]));
     switch (req.variables->transport) {
       default:
         req.response_and_finish((["data":"Unsupported transport",
@@ -861,7 +860,7 @@ class Socket {
       case "websocket":
         conn = WebSocket(req, recv,
           req.websocket_accept(0,
-           ({ Protocols.WebSocket.permessagedeflate(options) })));
+           ({ Protocols.WebSocket.permessagedeflate(this::options) })));
         break;
       case "polling":
         conn = (req.variables.j ? JSONP : XHR)(req, recv);

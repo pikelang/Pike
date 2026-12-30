@@ -861,4 +861,123 @@ test_any_equal([[
   return res;
 ]], ({ ([ "sub": "alice" ]), 0, 0, 0 }))
 
+dnl Web.EngineIO and Web.SocketIO
+
+dnl A server on 127.0.0.1 that sends /engine.io/ to Web.EngineIO.farm()
+dnl and /socket.io/ to a Web.SocketIO.Universe, and raw HTTP client
+dnl helpers, all in one thread: run() drives the backend.
+test_do([[
+  add_constant("EIOT", class {
+    Protocols.WebSocket.Port port;
+    int portno;
+    array events = ({});
+    mapping|zero eio_opts, sio_opts;
+    object universe = Web.SocketIO.Universe();
+    object last;
+
+    class Sock {
+      inherit Web.EngineIO.Socket;
+      void got(string|Stdio.Buffer msg) {
+        events += ({ "message " + (string)msg });
+      }
+      void closed() {
+        events += ({ "closed" });
+      }
+    }
+
+    void http_cb(object req) {
+      if (has_prefix(req->not_query, "/socket.io/"))
+        last = universe->farm(Web.SocketIO.Client, req, sio_opts);
+      else if (object s = Web.EngineIO.farm(Sock, req, eio_opts)) {
+        s->open(s->got, s->closed);
+        last = s;
+      }
+    }
+
+    protected void create() {
+      port = Protocols.WebSocket.Port(http_cb, lambda(array p, object req) {
+                                                 http_cb(req);
+                                               }, 0, "127.0.0.1");
+      portno = (int)(port->port->query_address() / " ")[1];
+    }
+
+    void close() {
+      port->close();
+    }
+
+    int run(function(:mixed) cond, void|int|float timeout) {
+      System.Timer t = System.Timer();
+      while (!cond() && t->peek() < (timeout || 5)) Pike.DefaultBackend(0.01);
+      return !!cond();
+    }
+
+    // Send a raw HTTP request and return the response, or what came
+    // within timeout seconds.
+    string request(string raw, void|int|float timeout) {
+      Stdio.File f = Stdio.File();
+      if (!f->connect("127.0.0.1", portno)) error("Connect failed.\n");
+      f->set_nonblocking();
+      while (sizeof(raw)) {
+        int n = f->write(raw);
+        if (n < 0) error("Write failed.\n");
+        raw = raw[n..];
+        if (sizeof(raw)) Pike.DefaultBackend(0.01);
+      }
+      string got = "";
+      int closed;
+      run(lambda() {
+            string s = f->read(65536, 1);
+            if (s && !sizeof(s)) closed = 1;
+            else if (s) got += s;
+            return closed;
+          }, timeout || 3);
+      f->close();
+      return got;
+    }
+
+    string get(string path, string query, void|string extra,
+               void|int|float timeout) {
+      return request("GET " + path + "?" + query + " HTTP/1.1\r\nHost: x\r\n"
+                     "Connection: close\r\n" + (extra || "") + "\r\n", timeout);
+    }
+
+    string post(string path, string query, string body,
+                void|int|float timeout) {
+      return request(sprintf("POST %s?%s HTTP/1.1\r\nHost: x\r\n"
+                             "Content-Length: %d\r\nConnection: close\r\n"
+                             "\r\n%s", path, query, sizeof(body), body),
+                     timeout);
+    }
+
+    // A polling handshake; returns the sid.
+    string|zero handshake(string path, void|string extra) {
+      string r = get(path, "EIO=3&transport=polling", extra);
+      string sid;
+      sscanf(r, "%*s\"sid\":\"%s\"", sid);
+      return sid;
+    }
+
+    string status(string r) {
+      return (r / "\r\n")[0];
+    }
+
+    string body(string r) {
+      return (r / "\r\n\r\n")[1..] * "\r\n\r\n";
+    }
+  });
+]])
+
+dnl farm() without options.
+test_any_equal([[
+  object t = EIOT();
+  array res = ({
+    t->status(t->get("/engine.io/", "EIO=3&transport=polling")),
+    t->status(t->get("/socket.io/", "EIO=3&transport=polling")),
+  });
+  t->close();
+  return res;
+]], ({ "HTTP/1.1 200 OK", "HTTP/1.1 200 OK" }))
+
+test_do(add_constant("EIOT"))
+
 END_MARKER
