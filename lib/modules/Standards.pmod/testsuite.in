@@ -785,6 +785,11 @@ test_eq([[Standards.IDNA.Punycode.decode("b1abfaaepdrnnbgefbaDotcwatmq2g4l")]],
           "\x43D\x435\x433\x43E\x432\x43E\x440\x44F\x442\x43F\x43E"
           "\x440\x443\x441\x441\x43A\x438"]]) // I
 
+// Overflowing variable-length integers and characters
+test_eval_error([[Standards.IDNA.Punycode.decode("a"*40 + "-" + "9"*18 + "a")]])
+test_eval_error([[Standards.IDNA.Punycode.decode("9"*13 + "a")]])
+test_eval_error([[Standards.IDNA.Punycode.decode("\0a")]])
+
 // - UUID
 test_eq(Standards.UUID.make_dns("www.widgets.com")->str(),
         "3d813cbb-47fb-32ba-91df-831e1593ac29")

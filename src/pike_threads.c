@@ -1699,13 +1699,7 @@ union pike_hrtime {
 };
 #endif
 
-#ifdef HAVE_NANOSLEEP
-#define NSUNUSED(x) x
-#else
-#define NSUNUSED(x) UNUSED(x)
-#endif
-
-static void low_thread_yield(int NSUNUSED(handover));
+static void low_thread_yield(int handover);
 
 static void check_threads(struct callback *UNUSED(cb), void *UNUSED(arg), void *UNUSED(arg2))
 {
@@ -1978,7 +1972,7 @@ static void check_threads(struct callback *UNUSED(cb), void *UNUSED(arg), void *
  * without the interpreter_lock_wanted handshake, and nearly never got
  * it in the moment that a yield leaves it free, so it could wait for
  * tens of seconds while this thread ran. */
-static void low_thread_yield(int NSUNUSED(handover))
+static void low_thread_yield(int handover)
 {
   DEBUG_CHECK_THREAD();
 
@@ -1989,12 +1983,14 @@ static void low_thread_yield(int NSUNUSED(handover))
    * poorly defined. It might not really yield we need it to. It might
    * make us yield to another process instead of just another thread.
    * It might even make us sleep for a short while. */
-#ifdef HAVE_NANOSLEEP
   if (handover) {
+#ifdef HAVE_NANOSLEEP
     struct timespec t = { 0, 50000 };
     nanosleep(&t, NULL);
-  } else
+#else
+    th_yield();
 #endif
+  } else
     th_yield();
   THREADS_DISALLOW();
 

@@ -171,6 +171,12 @@ PMOD_EXPORT int STRCASECMP(const char *a,const char *b);
 #  define STRCASECMP(A,B) strcasecmp(A,B)
 #endif
 
+#ifndef HAVE_STRNCASECMP
+PMOD_EXPORT int STRNCASECMP(const char *a, const char *b, size_t n);
+#else
+#  define STRNCASECMP(A,B,N) strncasecmp(A,B,N)
+#endif
+
 /* NB: snprintf is in C99 and SUSv2 and POSIX.1-2001.
  *     All relevant platforms have snprintf (or _snprintf).
  */

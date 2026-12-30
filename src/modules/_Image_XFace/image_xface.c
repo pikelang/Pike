@@ -299,7 +299,7 @@ static int decodeface(const char *data, ptrdiff_t len, rgb_group *out)
     data++;
     len--;
   }
-  if(len>=7 && !strncasecmp(data, "X-Face:", 7)) {
+  if(len >= 7 && !STRNCASECMP(data, "X-Face:", 7)) {
     data += 7;
     len -= 7;
   }

@@ -4922,6 +4922,7 @@ AC_CHECK_FUNCS( \
  sigaction \
  sigvec \
  strcasecmp \
+ strncasecmp \
  times \
  truncate64 \
  tzset \
