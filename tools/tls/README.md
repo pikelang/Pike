@@ -1,9 +1,9 @@
 # TLS tools
 
-Standalone applications for testing the SSL module by hand. They are
-kept here, and not in `lib/modules/SSL.pmod`, so that they don't become
-part of the module: files there are installed, can be indexed as
-`SSL.<name>`, and are precompiled with the module. If one file can't be
+Standalone applications for testing the SSL and Standards modules by
+hand. They are kept here, and not in `lib/modules`, so that they don't
+become part of the modules: files there are installed, can be indexed as
+e.g. `SSL.<name>`, and are precompiled with the module. If one file can't be
 precompiled, the installer discards the precompiled files of the whole
 module.
 
@@ -20,6 +20,17 @@ algorithm that both sides support, and tests client certificates.
 
 `--help` lists the options. OpenSSL 3.5 or later is needed for the
 post-quantum groups. Exits with 0 if all tests passed.
+
+## asn1_interop.pike
+
+Tests the interoperability of `Standards.ASN1`, `Standards.PKCS` and
+`Standards.X509` with OpenSSL: ASN.1 encodings, keys, signatures,
+certificate requests and certificates, written by one side and read by
+the other.
+
+    bin/pike tools/tls/asn1_interop.pike --openssl=/path/to/openssl
+
+OpenSSL 3.0 or later is needed. Exits with 0 if all tests passed.
 
 ## https.pike
 
