@@ -13,7 +13,8 @@ protected string find_in_path( string file )
 }
 
 //! Decodes the postscript @[data] into an image object
-//! using Ghostscript.
+//! using Ghostscript. Ghostscript is run with @tt{-dSAFER@}, so the
+//! PostScript can't read or write files other than the input.
 //! @param options
 //!   Optional decoding parameters.
 //!   @mapping
@@ -137,6 +138,7 @@ object decode( string data, mapping|void options )
     "-quiet",
     "-sDEVICE="+(options->device||"ppmraw"),
     "-r"+(options->dpi||100),
+    "-dSAFER",
     "-dBATCH",
     "-dNOPAUSE"});
 

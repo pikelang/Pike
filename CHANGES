@@ -1876,6 +1876,11 @@ o Image.JPEG
 
   Fixed a remaining 64-bit portability issue in image transformations.
 
+o Image.PS
+
+  Ghostscript is run with -dSAFER, which versions before 9.50 don't
+  use by default, so PostScript can't access other files.
+
 o Mappings
 
   Destruct callbacks triggered by m_clear() now see an empty mapping
