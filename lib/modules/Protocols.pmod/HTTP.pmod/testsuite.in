@@ -1012,4 +1012,19 @@ test_any_equal([[
 
 test_do(add_constant("HCT"))
 
+dnl A cookie's path matches the same path and those below it.
+test_any_equal([[
+  Protocols.HTTP.Session sess = Protocols.HTTP.Session();
+  sess->set_http_cookie("a=1; Path=/any", Standards.URI("http://h.example/any/x"));
+  sess->set_http_cookie("b=2; Path=/dir/", Standards.URI("http://h.example/dir/x"));
+  sess->set_http_cookie("c=3; Path=/", Standards.URI("http://h.example/"));
+  array res = ({});
+  foreach (({ "/any", "/any/", "/any/x", "/anybad/", "/anybad", "/dir",
+              "/dir/", "/dir/y", "/dirx" }), string path)
+    res += ({ sort(sess->get_cookies(Standards.URI("http://h.example" + path))) });
+  return res;
+]], ({ ({ "a=1", "c=3" }), ({ "a=1", "c=3" }), ({ "a=1", "c=3" }),
+       ({ "c=3" }), ({ "c=3" }), ({ "c=3" }),
+       ({ "b=2", "c=3" }), ({ "b=2", "c=3" }), ({ "c=3" }) }))
+
 END_MARKER
