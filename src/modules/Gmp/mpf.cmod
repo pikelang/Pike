@@ -50,6 +50,46 @@ DECLARATIONS
 #define MPF_IS_NAN(X)           0
 /* GMP raises SIGFPE for these values. */
 #define UNSUPPORTED_FLOAT(X)    (PIKE_ISNAN(X) || PIKE_ISINF(X))
+
+/* GMP doesn't check its exponent arithmetic for overflow. Exponents
+ * near LONG_MAX made mpf_set_str() abort on a huge allocation, or gave
+ * a value that crashed mpf_get_str(), so larger exponents than this
+ * are refused. */
+#define MAX_STR_EXPONENT        ((unsigned INT64)1 << 56)
+
+/* Returns 1 if the exponent in str, a number in base base (0 for 10)
+ * for mpf_set_str(), is larger than MAX_STR_EXPONENT. */
+static int str_exponent_too_large(const char *str, int base)
+{
+  const char *e = strchr(str, '@');
+  unsigned INT64 exp = 0;
+
+  if (!base)
+    base = 10;
+  if (!e && base <= 10)
+    e = strpbrk(str, "eE");
+  if (!e)
+    return 0;
+  e++;
+  if (*e == '-' || *e == '+')
+    e++;
+  for (; *e; e++) {
+    int c = *e, d;
+    if (c >= '0' && c <= '9')
+      d = c - '0';
+    else if (c >= 'a' && c <= 'z')
+      d = c - 'a' + 10;
+    else if (c >= 'A' && c <= 'Z')
+      d = c - 'A' + 10;
+    else break;
+    if (d >= base)
+      break;
+    exp = exp * base + d;
+    if (exp > MAX_STR_EXPONENT)
+      return 1;
+  }
+  return 0;
+}
 #endif
 
 /*! @module Gmp
@@ -225,7 +265,8 @@ PIKECLASS mpf
    *!   if @[base] isn't in the range 2 to 36, if a base is given and @[x]
    *!   isn't a string, or if @[x] is a string that is wide or isn't a
    *!   valid number. Without MPFR, an error
-   *!   is also thrown if @[x] is a @expr{float@} that is NaN or infinite.
+   *!   is also thrown if @[x] is a @expr{float@} that is NaN or infinite,
+   *!   or a string with an exponent larger than @expr{2**56@}.
    *!
    *! @seealso
    *!   @[set_precision()], @[get_string()]
@@ -273,8 +314,13 @@ PIKECLASS mpf
 
             /* GMP doesn't support a leading plus. */
             if (str[0] == '+' && str[1] != '-' && str[1] != '+') str++;
-            if ((strlen(x->u.string->str) != (size_t)x->u.string->len) ||
-                mpf_set_str(THISMPF, str, base))
+            if (strlen(x->u.string->str) != (size_t)x->u.string->len)
+              Pike_error("Invalid number, cannot convert to Gmp.mpf.\n");
+#ifndef USE_MPFR
+            if (str_exponent_too_large(str, base))
+              Pike_error("Exponent too large, cannot convert to Gmp.mpf.\n");
+#endif
+            if (mpf_set_str(THISMPF, str, base))
               Pike_error("Invalid number, cannot convert to Gmp.mpf.\n");
           }
 	}else{
