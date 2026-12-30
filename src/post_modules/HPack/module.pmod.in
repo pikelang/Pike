@@ -528,6 +528,10 @@ class Context
   {
     array(array(string(8bit))) res = ({});
     while (sizeof(buf)) {
+      if (sizeof(res) && ((buf[0] & 0xe0) == 0x20)) {
+        // 4.2: A dynamic table size update must come first in a block.
+        error("Dynamic table size update after a header field.\n");
+      }
       array(string(8bit)|HPackFlags) header = decode_header(buf);
       if (header) {
         res += ({ header });

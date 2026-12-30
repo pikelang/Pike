@@ -280,6 +280,12 @@ dnl So are EOS and 30 bits of padding inside the string.
 test_eval_error(Standards.HPack.huffman_decode("\xff\xff\xff\xff" + Standards.HPack.huffman_encode("a" * 20)))
 test_eval_error(Standards.HPack.huffman_decode(Standards.HPack.huffman_encode("a" * 20) + "\xff" * 6 + Standards.HPack.huffman_encode("b" * 20)))
 
+dnl A dynamic table size update must come before the header fields.
+test_equal(Standards.HPack.Context(256)->decode(H("20 3f e1 01 82")),
+           ({ ({ ":method", "GET" }) }))
+test_eval_error(Standards.HPack.Context(256)->decode(H("82 20 82")))
+test_eval_error(Standards.HPack.Context(256)->decode(H("82 3f e1 01")))
+
 test_do(add_constant("F"))
 test_do(add_constant("E"))
 test_do(add_constant("D"))
