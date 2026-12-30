@@ -238,6 +238,23 @@ void run_tests()
   test("malformed heads not logged",
        lambda() { return strict->wait_for_log(1); }, 1);
 
+  // Bodies whose end can't be found are refused as well.
+  foreach(({ ({ "Content-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n"
+                "23\r\n", "501" }),
+             ({ "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n", "501" }),
+             ({ "Content-Length: 3\r\nContent-Length: 4\r\n\r\nabcd", "400" }),
+             ({ "Content-Length: 3\r\nContent-Length:  3 \r\n\r\nabc",
+                "200" }) });
+          int i; [string rest, string code])
+    test("framing " + i, lambda() {
+        Stdio.File f = strict->connect();
+        f->write("POST /framing HTTP/1.0\r\n" + rest);
+        string res = f->read();
+        f->close();
+        return res[9..11];
+      }, code);
+  test("conflict-free framing", strict_seen->read, "/framing");
+
   // Request variables.
   Server s = Server(Request, lambda(object r) {
       mapping res = ([]);

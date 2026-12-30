@@ -596,7 +596,9 @@ o HTTPAccept refuses malformed requests.
   HTTPAccept.Loop now answers 400 Bad Request, and closes the
   connection, when the request line has control characters in it, a
   line doesn't end with CR LF, a header line has no name and colon or
-  is folded, or there is more than one Host header.
+  is folded, there is more than one Host header, or Content-Length
+  headers differ. Requests with Transfer-Encoding get 501 Not
+  Implemented.
 
 o Protocols.HTTP.Server.Proxy()
 
