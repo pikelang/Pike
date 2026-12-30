@@ -326,6 +326,18 @@ cond_resolv(Random.Deterministic, [[
   test_eval_error(1<<Gmp.mpz("100000000000000000000"))
   test_eval_error(-1<<Gmp.mpz("100000000000000000000"))
   test_eq(0<<Gmp.mpz("100000000000000000000"), 0)
+  dnl Shift counts that fit in a long but give too large a result.
+  test_eval_error([[ int c = (int)"4611686018427387904"; return 1 << c; ]])
+  test_eval_error([[ int c = (int)"4611686018427387904"; return (1<<70) << c; ]])
+  test_eval_error([[ int c = (int)"4611686018427387904";
+                     return Gmp.mpz(3) << Gmp.mpz(c); ]])
+  test_eval_error([[ int c = (int)"4611686018427387904";
+                     return 3 << Gmp.mpz(c); ]])
+  test_any([[ int c = (int)"4611686018427387904"; return Gmp.mpz(0) << c; ]], 0)
+  test_any([[ int c = (int)"4611686018427387904";
+              return Gmp.mpz(0) << Gmp.mpz(c); ]], 0)
+  test_any([[ int c = 1 << 20; return (3 << c) >> (c - 1); ]], 6)
+  test_any([[ int c = 1 << 20; return (3 << Gmp.mpz(c)) >> (c - 1); ]], 6)
 
   test_eq([[`+(1,1,1,Gmp.mpz(1),1,1)]],6)
   test_eq(Gmp.mpz(2)/Gmp.mpf(2.0), Gmp.mpf(1.0))
