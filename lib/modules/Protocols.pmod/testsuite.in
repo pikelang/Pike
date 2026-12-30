@@ -1039,4 +1039,26 @@ test_equal([[
 
 test_do(add_constant("IMAPT"))
 
+dnl Protocols.Line
+
+dnl Lines split over reads, with the separator split too, and a long
+dnl line in many reads. A Line.simple fed by calls to read_callback().
+test_equal([[
+  lambda() {
+    Stdio.File f = Stdio.File(), other = f->pipe();
+    object l = class {
+        inherit Protocols.Line.simple;
+        array(string) lines = ({});
+        void handle_command(string line) { lines += ({ line }); }
+        void feed(string data) { read_callback(0, data); }
+      }(f);
+    foreach (({ "a", "b\r", "\nc\r\nd", "\r", "\n" }) +
+             ({ "x" * 1000 }) * 1000 + ({ "\r\n" }), string data)
+      l->feed(data);
+    f->close();
+    other->close();
+    return l->lines[..2] + ({ sizeof(l->lines[3]) });
+  }()
+]], ({ "ab", "c", "d", 1000000 }))
+
 END_MARKER

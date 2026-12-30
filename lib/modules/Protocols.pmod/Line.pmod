@@ -132,6 +132,11 @@ class simple
 
   protected string read_buffer = "";
 
+  // The number of bytes at the start of read_buffer that read_line()
+  // has searched without finding the start of a line separator.
+  // Code that removes data from the start of read_buffer must reset it.
+  protected int read_buffer_searched;
+
   //! Read a line from the input.
   //!
   //! @returns
@@ -146,13 +151,16 @@ class simple
   //!
   protected string|zero read_line()
   {
-    // FIXME: Should probably keep track of where the search ended last time.
-    int i = search(read_buffer, line_separator);
+    int i = search(read_buffer, line_separator, read_buffer_searched);
     if (i == -1) {
+      // A separator may start in the last bytes.
+      read_buffer_searched =
+        max(sizeof(read_buffer) - sizeof(line_separator) + 1, 0);
       return 0;
     }
     string data = read_buffer[..i-1];		// Not the line separator.
     read_buffer = read_buffer[i+sizeof(line_separator)..];
+    read_buffer_searched = 0;
 
     return data;
   }
@@ -393,6 +401,7 @@ class imap_style
 	  return;
 	string literal = read_buffer[..literal_length - 1];
 	read_buffer = read_buffer[literal_length..];
+        read_buffer_searched = 0;
 
 	function handler = handle_literal;
 	handle_literal = 0;
