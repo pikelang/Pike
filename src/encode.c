@@ -805,6 +805,8 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
   data->depth += 2;
 #endif
 
+  check_c_stack(1024);
+
   /* val often points into a container, and the Pike code that may run
    * while it is encoded (lfuns, the codec) may drop the references to
    * it. Keep a copy, and a reference to it on the stack until done.
