@@ -4,10 +4,11 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! class Image
-*/
+/*! @module Image
+ */
+
+/*! @class Image
+ */
 
 #include "global.h"
 
@@ -513,37 +514,40 @@ void image_turbulence(INT32 args)
    push_object(o);
 }
 
-/*
-**! method object random()
-**! method object random(int seed)
-**! method object random(function(int:string) random)
-**! method object randomgrey()
-**! method object randomgrey(int seed)
-**! method object randomgrey(function(int:string) random)
-**! 	Gives a randomized image;<br>
-**!	<table><tr valign=center>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->random()</illustration></td>
-**!	<td><illustration> return lena()->random(17)</illustration></td>
-**!	<td><illustration> return lena()->random(17)->grey()</illustration></td>
-**!	<td><illustration> return lena()->random(17)->color(255,0,0)</illustration></td>
-**!	<td><illustration> return lena()->random(17)->color(255,0,0)->grey(1,0,0)</illustration></td>
-**!	</tr><tr>
-**!	<td>original</td>
-**!	<td>->random()</td>
-**!	<td>->random(17)</td>
-**!	<td>greyed<br>(same again)</td>
-**!	<td>color(red)<br>(same again)</td>
-**!	<td>...red channel<br></td>
-**!	</tr></table>
-**!
-**!	Use with -><ref>grey</ref>() or -><ref>color</ref>()
-**!	for one-color-results.
-**!
-**! returns a new image
-**!
-**! see also test, noise
-*/
+/*! @decl object random()
+ *! @decl object random(int seed)
+ *! @decl object random(function(int:string) random)
+ *! @decl object randomgrey()
+ *! @decl object randomgrey(int seed)
+ *! @decl object randomgrey(function(int:string) random)
+ *!
+ *! Gives a randomized image;
+ *!
+ *! @xml{<table><tr valign='center'>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random()@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random(17)@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random(17)->grey()@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random(17)->color(255,0,0)@}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->random(17)->color(255,0,0)->grey(1,0,0)@}@xml{</td>@}
+ *! @xml{</tr><tr>@}
+ *! @xml{<td>@}original@xml{</td>@}
+ *! @xml{<td>@}->random()@xml{</td>@}
+ *! @xml{<td>@}->random(17)@xml{</td>@}
+ *! @xml{<td>@}greyed@xml{<br/>@}(same again)@xml{</td>@}
+ *! @xml{<td>@}color(red)@xml{<br/>@}(same again)@xml{</td>@}
+ *! @xml{<td>@}...red channel@xml{<br/>@}@xml{</td>@}
+ *! @xml{</tr></table>@}
+ *!
+ *! Use with ->@[grey]() or ->@[color]()
+ *! for one-color-results.
+ *!
+ *! @returns
+ *!   a new image
+ *!
+ *! @seealso
+ *!   @[test], @[noise]
+ */
 
 static void select_random_string(INT32 args)
 {
@@ -634,3 +638,9 @@ void image_randomgrey(INT32 args)
 
    push_object(o);
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

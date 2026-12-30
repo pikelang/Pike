@@ -4,20 +4,23 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! submodule BMP
-**!
-**!	This submodule keeps the BMP (Windows Bitmap)
-**!	encode/decode capabilities of the <ref>Image</ref> module.
-**!
-**!	BMP is common in the Windows environment.
-**!
-**!	Simple encoding:<br>
-**!	<ref>encode</ref>
-**!
-**! see also: Image, Image.Image, Image.Colortable
-*/
+/*! @module Image
+ */
+
+/*! @module BMP
+ *!
+ *! This submodule keeps the BMP (Windows Bitmap)
+ *! encode/decode capabilities of the @[Image] module.
+ *!
+ *! BMP is common in the Windows environment.
+ *!
+ *! Simple encoding:
+ *!
+ *! @[encode]
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Image], @[Image.Colortable]
+ */
 #include "global.h"
 
 #include <math.h>
@@ -141,38 +144,38 @@ static int parameter(struct svalue *map,struct pike_string *what,struct svalue *
    return 1;
 }
 
-/*
-**! method string encode(object image)
-**! method string encode(object image,mapping options)
-**! method string encode(object image,object colortable)
-**! method string encode(object image,int bpp)
-**!	Make a BMP. It default to a 24 bpp BMP file,
-**!	but if a colortable is given, it will be 8bpp
-**!	with a palette entry.
-**!
-**!	<tt>option</tt> is a mapping that may contain:
-**!	<pre>
-**!	"colortable": Image.Colortable   - palette
-**!	"bpp":        1|4|8|24           - force this many bits per pixel
-** 	"windows":    0|1                - windows mode (default is 1)
-**!	"rle":        0|1                - run-length encode (default is 0)
-**!
-**      wizard options:
-** 	"fuji":       0|1                - fuji-jpeg mode (default is 0)
-**!	</pre>
-**!
-**! arg object image
-**!	Source image.
-**! arg object colortable
-**!	Colortable object, shortcut for "colortable" in options.
-**!
-**! see also: decode
-**!
-**! returns the encoded image as a string
-**!
-**! bugs
-**!	Doesn't support old BMP mode, only "windows" mode.
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode(object image,mapping options)
+ *! @decl string encode(object image,object colortable)
+ *! @decl string encode(object image,int bpp)
+ *!
+ *! Make a BMP. It default to a 24 bpp BMP file,
+ *! but if a colortable is given, it will be 8bpp
+ *! with a palette entry.
+ *!
+ *! @tt{option@} is a mapping that may contain:
+ *! @pre{
+ *! "colortable": Image.Colortable   - palette
+ *! "bpp":        1|4|8|24           - force this many bits per pixel
+ *! "rle":        0|1                - run-length encode (default is 0)
+ *!
+ *! @}
+ *!
+ *! @param image
+ *!   Source image.
+ *!
+ *! @param colortable
+ *!   Colortable object, shortcut for "colortable" in options.
+ *!
+ *! @returns
+ *!   the encoded image as a string
+ *!
+ *! @bugs
+ *!   Doesn't support old BMP mode, only "windows" mode.
+ *!
+ *! @seealso
+ *!   @[decode]
+ */
 
 void img_bmp_encode(INT32 args)
 {
@@ -1149,3 +1152,9 @@ void exit_image_bmp(void)
    free_string(bpp_string);
    free_string(colortable_string);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

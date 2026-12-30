@@ -4,23 +4,27 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! submodule XWD
-**!
-**!	This submodule keeps the XWD (X Windows Dump)
-**!     decode capabilities of the <ref>Image</ref> module.
-**!
-**!	XWD is the output format for the xwd program.
-**!
-**!	Simple decoding:<br>
-**!	<ref>decode</ref>
-**!
-**!	Advanced decoding:<br>
-**!	<ref>_decode</ref>
-**!
-**! see also: Image, Image.Image, Image.PNM, Image.X
-*/
+/*! @module Image
+ */
+
+/*! @module XWD
+ *!
+ *! This submodule keeps the XWD (X Windows Dump)
+ *! decode capabilities of the @[Image] module.
+ *!
+ *! XWD is the output format for the xwd program.
+ *!
+ *! Simple decoding:
+ *!
+ *! @[decode]
+ *!
+ *! Advanced decoding:
+ *!
+ *! @[_decode]
+ *!
+ *! @seealso
+ *!   @[Image], @[Image.Image], @[Image.PNM], @[Image.X]
+ */
 #include "global.h"
 #include "image_machine.h"
 
@@ -528,10 +532,10 @@ void image_xwd_decode_header(INT32 args)
    img_xwd__decode(args,1,0);
 }
 
-/*
-**! method object decode(string data)
-**!	Simple decodes a XWD image file.
-*/
+/*! @decl object decode(string data)
+ *!
+ *! Simple decodes a XWD image file.
+ */
 
 static void image_xwd_decode(INT32 args)
 {
@@ -653,3 +657,9 @@ void init_image_xwd(void)
 void exit_image_xwd(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

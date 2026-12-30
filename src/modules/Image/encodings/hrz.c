@@ -125,3 +125,9 @@ void init_image_hrz(void)
 void exit_image_hrz(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

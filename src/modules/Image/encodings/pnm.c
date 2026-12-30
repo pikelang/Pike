@@ -452,40 +452,41 @@ void img_pnm__decode(INT32 args)
    stack_pop_n_elems_keep_top(args);
 }
 
-/*
-**! method string encode(object image)
-**! method string encode_binary(object image)
-**! method string encode_ascii(object image)
-**! method string encode_P1(object image)
-**! method string encode_P2(object image)
-**! method string encode_P3(object image)
-**! method string encode_P4(object image)
-**! method string encode_P5(object image)
-**! method string encode_P6(object image)
-**  method string encode_P7(object image)
-**!	Make a complete PNM file from an image.
-**!
-**!	<ref>encode_binary</ref>() and <ref>encode_ascii</ref>()
-**!	uses the most optimized encoding for this image (bitmap, grey
-**!	or truecolor) - P4, P5 or P6 respective P1, P2 or P3.
-**!
-**!	<ref>encode_P1</ref>/<ref>encode_P4</ref>
-**!	assumes the image is black and white. Use
-**!	<ref>Image.Image->threshold</ref>() or something like
-**!	<tt><ref>Image.Colortable</ref>( ({({0,0,0}),({255,255,255})}) )<wbr>->floyd_steinberg()<wbr>->map(my_image)</tt>
-**!	to get a black and white image.
-**!
-**!	<ref>encode_P2</ref>/<ref>encode_P5</ref> assumes the image is greyscale. Use
-**!	<ref>Image.Image->grey</ref>() to get a greyscale image.
-**!
-**! see also: decode
-**!
-**! returns the encoded image as a string
-**!
-**! note
-**!	<ref>encode</ref>() is equal to <ref>encode_binary</ref>(),
-**!	but may change in a future release.
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode_binary(object image)
+ *! @decl string encode_ascii(object image)
+ *! @decl string encode_P1(object image)
+ *! @decl string encode_P2(object image)
+ *! @decl string encode_P3(object image)
+ *! @decl string encode_P4(object image)
+ *! @decl string encode_P5(object image)
+ *! @decl string encode_P6(object image)
+ *!
+ *! Make a complete PNM file from an image.
+ *!
+ *! @[encode_binary]() and @[encode_ascii]()
+ *! uses the most optimized encoding for this image (bitmap, grey
+ *! or truecolor) - P4, P5 or P6 respective P1, P2 or P3.
+ *!
+ *! @[encode_P1]/@[encode_P4]
+ *! assumes the image is black and white. Use
+ *! @[Image.Image->threshold]() or something like
+ *! @tt{@[Image.Colortable]( ({({0,0,0}),({255,255,255})}) )->floyd_steinberg()->map(my_image)@}
+ *! to get a black and white image.
+ *!
+ *! @[encode_P2]/@[encode_P5] assumes the image is greyscale. Use
+ *! @[Image.Image->grey]() to get a greyscale image.
+ *!
+ *! @returns
+ *!   the encoded image as a string
+ *!
+ *! @note
+ *!   @[encode]() is equal to @[encode_binary](),
+ *!   but may change in a future release.
+ *!
+ *! @seealso
+ *!   @[decode]
+ */
 
 void img_pnm_encode_P1(INT32 args) /* ascii PBM */
 {
@@ -827,3 +828,9 @@ void init_image_pnm(void)
 void exit_image_pnm(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

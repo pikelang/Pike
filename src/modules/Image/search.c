@@ -4,10 +4,11 @@
 || for more information.
 */
 
-/*
-**! module Image
-**! class Image
-*/
+/*! @module Image
+ */
+
+/*! @class Image
+ */
 #include "global.h"
 
 #include <math.h>
@@ -61,57 +62,59 @@ static void chrono(char *x)
 #define CHRONO(X)
 #endif
 
-/*
-**! method object phaseh()
-**! method object phasev()
-**! method object phasevh()
-**! method object phasehv()
-**!	Draws images describing the phase
-**!     of the current image. phaseh gives the
-**!     horizontal phase and phasev the vertical
-**!     phase.
-**!
-**!	<tt>phaseh</tt> gives an image
-**!	where
-**!     <pre>
-**!            max  falling   min  rising
-**!     value=  0     64      128   192
-**!     </pre>
-**!
-**!     0 is set if there is no way to determine
-**!     if it is rising or falling. This is done
-**!     for the every red, green and blue part of
-**!     the image.
-**!
-**!     Phase images can be used to create ugly
-**!     effects or to find meta-information
-**!     in the orginal image.
-**!
-**!	<table border=0>
-**!	<tr>
-**!	<td><illustration> return lena(); </illustration></td>
-**!	<td><illustration> return lena()->phaseh(); </illustration></td>
-**!	<td><illustration> return lena()->phasev(); </illustration></td>
-**!	<td><illustration> return lena()->phasevh(); </illustration></td>
-**!	<td><illustration> return lena()->phasehv(); </illustration></td>
-**!	</tr>
-**!	<tr>
-**!	<td>original </td>
-**!	<td>phaseh() </td>
-**!	<td>phasev() </td>
-**!	<td>phasevh()</td>
-**!	<td>phasehv()</td>
-**!	</tr>
-**!	</table>
-**!
-**! returns the new image object
-**  see also: match_phase
-**! bugs
-**!	0 should not be set as explained above.
-**! note
-**!	<b>experimental status</b>; may not be exact the same
-**!	output in later versions
-*/
+/*! @decl object phaseh()
+ *! @decl object phasev()
+ *! @decl object phasevh()
+ *! @decl object phasehv()
+ *!
+ *! Draws images describing the phase
+ *! of the current image. phaseh gives the
+ *! horizontal phase and phasev the vertical
+ *! phase.
+ *!
+ *! @tt{phaseh@} gives an image
+ *! where
+ *! @pre{
+ *!        max  falling   min  rising
+ *! value=  0     64      128   192
+ *! @}
+ *!
+ *! 0 is set if there is no way to determine
+ *! if it is rising or falling. This is done
+ *! for the every red, green and blue part of
+ *! the image.
+ *!
+ *! Phase images can be used to create ugly
+ *! effects or to find meta-information
+ *! in the orginal image.
+ *!
+ *! @xml{<table border='0'>@}
+ *! @xml{<tr>@}
+ *! @xml{<td>@}@illustration{ return lena(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->phaseh(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->phasev(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->phasevh(); @}@xml{</td>@}
+ *! @xml{<td>@}@illustration{ return lena()->phasehv(); @}@xml{</td>@}
+ *! @xml{</tr>@}
+ *! @xml{<tr>@}
+ *! @xml{<td>@}original @xml{</td>@}
+ *! @xml{<td>@}phaseh() @xml{</td>@}
+ *! @xml{<td>@}phasev() @xml{</td>@}
+ *! @xml{<td>@}phasevh()@xml{</td>@}
+ *! @xml{<td>@}phasehv()@xml{</td>@}
+ *! @xml{</tr>@}
+ *! @xml{</table>@}
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @note
+ *!   @b{experimental status@}; may not be exact the same
+ *!   output in later versions
+ *!
+ *! @bugs
+ *!   0 should not be set as explained above.
+ */
 static inline int my_abs(int a) { return (a<0)?-a:a; }
 
 /* phase-image creating functions */
@@ -263,25 +266,31 @@ static inline int my_abs(int a) { return (a<0)?-a:a; }
 #undef SUMCHECK
 
 
-/*
-**! method string make_ascii(object orient1,object orient2,object orient3,object orient4,int|void tlevel,int|void xsize,int|void ysize)
-**!
-**!     This method creates a string that looks like
-**!     the image. Example:
-**!     <pre>
-**!        //Stina is an image with a cat.
-**!        array(object) Stina4=Stina->orient4();
-**!        Stina4[1]*=215;
-**!        Stina4[3]*=215;
-**!        string foo=Stina->make_ascii(@Stina4,40,4,8);
-**!     </pre>
-**!
-**! returns some nice ASCII art.
-**! see also: orient, orient4
-**! note
-**!	<b>experimental status</b>; may not be exact the same
-**!	output in later versions
-*/
+/*! @decl string make_ascii(object orient1,object orient2,object orient3,object orient4,int|void tlevel,int|void xsize,int|void ysize)
+ *!
+ *! This method creates a string that looks like
+ *! the image. Example:
+ *! @pre{
+ *!    //Stina is an image with a cat.
+ *!    array(object) Stina4=Stina->orient4();
+ *!    Stina4[1]*=215;
+ *!    Stina4[3]*=215;
+ *!    string foo=Stina->make_ascii(@@Stina4,40,4,8);
+ *! @}
+ *!
+ *! @returns
+ *!   some nice ASCII art.
+ *!
+ *! @note
+ *!   @b{experimental status@}; may not be exact the same
+ *!   output in later versions
+ *!   @pre{      |      /    -    \
+ *!        hue=  0     64   128  192  (=red in an hsv image)
+ *!      @}
+ *!
+ *! @seealso
+ *!   @[orient], @[orient4]
+ */
 
 /* FIXME: This functions does not depend on the actual image object
    and should be removed from the object or reworked. */
@@ -420,9 +429,9 @@ void image_make_ascii(INT32 args)
 
   /*fix last position*/
   /*
-**!     <pre>      |      /    -    \
-**!          hue=  0     64   128  192  (=red in an hsv image)
-**!	</pre>
+**      <pre>      |      /    -    \
+**           hue=  0     64   128  192  (=red in an hsv image)
+** 	</pre>
   */
 
   IMAGE_THREADS_DISALLOW();
@@ -435,30 +444,34 @@ void image_make_ascii(INT32 args)
 
 
 
-/*
-**! method object apply_max(array(array(int|array(int))) matrix)
-**! method object apply_max(array(array(int|array(int))) matrix,int r,int g,int b)
-**! method object apply_max(array(array(int|array(int))) matrix,int r,int g,int b,int|float div)
-**!     This is the same as apply_matrix, but it uses the maximum
-**!     instead.
-**!
-**!	This function is not very fast.
-**!
-**! returns the new image object
-**!
-**! arg array(array(int|array(int)))
-**!     the matrix; innermost is a value or an array with red, green, blue
-**!     values for red, green, blue separation.
-**! arg int r
-**! arg int g
-**! arg int b
-**!	base level of result, default is zero
-**! arg int|float div
-**!	division factor, default is 1.0.
-**! note
-**!	<b>experimental status</b>; may not be exact the same
-**!	output in later versions
-*/
+/*! @decl object apply_max(array(array(int|array(int))) matrix)
+ *! @decl object apply_max(array(array(int|array(int))) matrix,int r,int g,int b)
+ *! @decl object apply_max(array(array(int|array(int))) matrix,int r,int g,int b,int|float div)
+ *!
+ *! This is the same as apply_matrix, but it uses the maximum
+ *! instead.
+ *!
+ *! This function is not very fast.
+ *!
+ *! @param matrix
+ *!   the matrix; innermost is a value or an array with red, green, blue
+ *!   values for red, green, blue separation.
+ *!
+ *! @param r
+ *! @param g
+ *! @param b
+ *!   base level of result, default is zero
+ *!
+ *! @param div
+ *!   division factor, default is 1.0.
+ *!
+ *! @returns
+ *!   the new image object
+ *!
+ *! @note
+ *!   @b{experimental status@}; may not be exact the same
+ *!   output in later versions
+ */
 
 
 
@@ -748,3 +761,9 @@ void image_apply_max(INT32 args)
    pop_n_elems(args);
    push_object(o);
 }
+
+/*! @endclass
+ */
+
+/*! @endmodule
+ */

@@ -29,16 +29,17 @@
 
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule TIM
-**!
-**! 	Handle decoding of TIM images.
-**!
-**! 	TIM is the framebuffer format of the PSX game system.
-**! 	It is a simple, uncompressed, truecolor or CLUT format
-**!     with a one bit alpha channel.
-*/
+/*! @module Image
+ */
+
+/*! @module TIM
+ *!
+ *! Handle decoding of TIM images.
+ *!
+ *! TIM is the framebuffer format of the PSX game system.
+ *! It is a simple, uncompressed, truecolor or CLUT format
+ *! with a one bit alpha channel.
+ */
 
 /* See also "The TIM file format explained":
  *   https://www.psxdev.net/forum/viewtopic.php?t=109
@@ -554,3 +555,9 @@ void init_image_tim(void)
 void exit_image_tim(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

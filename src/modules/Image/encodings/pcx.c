@@ -28,20 +28,21 @@
 extern struct program *image_colortable_program;
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule PCX
-**!
-**! PCX, standing for Personal Computer Exchange, is an image file
-**! format developed by the now-defunct ZSoft Corporation of Marietta,
-**! Georgia. It was the native file format for PC Paintbrush and
-**! became one of the first widely accepted DOS imaging standards,
-**! although it has since been succeeded by more sophisticated image
-**! formats, such as BMP, JPEG, and PNG. PCX files commonly stored
-**! palette-indexed images ranging from 2 or 4 colors to 16 and 256
-**! colors, although the format has been extended to record true-color
-**! (24-bit) images as well.
-*/
+/*! @module Image
+ */
+
+/*! @module PCX
+ *!
+ *! PCX, standing for Personal Computer Exchange, is an image file
+ *! format developed by the now-defunct ZSoft Corporation of Marietta,
+ *! Georgia. It was the native file format for PC Paintbrush and
+ *! became one of the first widely accepted DOS imaging standards,
+ *! although it has since been succeeded by more sophisticated image
+ *! formats, such as BMP, JPEG, and PNG. PCX files commonly stored
+ *! palette-indexed images ranging from 2 or 4 colors to 16 and 256
+ *! colors, although the format has been extended to record true-color
+ *! (24-bit) images as well.
+ */
 
 struct buffer
 {
@@ -793,3 +794,9 @@ void exit_image_pcx(void)
    free_string(opt_colortable);
    free_string(opt_yoffset);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

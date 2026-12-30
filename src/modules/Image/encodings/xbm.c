@@ -27,17 +27,18 @@
 extern struct program *image_colortable_program;
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule XBM
-**!
-**! Decode and encode X BitMap images.
-**!
-**! This is a monochrome format historically used in the X Window
-**! System. It is a plain text image format, mainly used for storing
-**! cursor and icon bitmaps used in the X GUI. The XBM format was
-**! officially deprecated in 1989, replaced with the XPM format.
-*/
+/*! @module Image
+ */
+
+/*! @module XBM
+ *!
+ *! Decode and encode X BitMap images.
+ *!
+ *! This is a monochrome format historically used in the X Window
+ *! System. It is a plain text image format, mainly used for storing
+ *! cursor and icon bitmaps used in the X GUI. The XBM format was
+ *! officially deprecated in 1989, replaced with the XPM format.
+ */
 
 
 struct buffer
@@ -435,20 +436,20 @@ static void image_xbm__decode( INT32 args )
 
 
 
-/*
-**! method string encode(object image)
-**! method string encode(object image, mapping options)
-**! 	Encodes a XBM image.
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero or more encoding options.
-**!
-**!	<pre>
-**!	normal options:
-**!	    "name":"xbm_image_name"
-**!		The name of the XBM. Defaults to 'image'
-**!	</pre>
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode(object image, mapping options)
+ *!
+ *! Encodes a XBM image.
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero or more encoding options.
+ *!
+ *! @pre{
+ *!    normal options:
+ *!        "name":"xbm_image_name"
+ *!            The name of the XBM. Defaults to 'image'
+ *!    @}
+ */
 
 static struct pike_string *param_name;
 void image_xbm_encode( INT32 args )
@@ -509,3 +510,9 @@ void exit_image_xbm(void)
    free_string(param_bg);
    free_string(param_invert);
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

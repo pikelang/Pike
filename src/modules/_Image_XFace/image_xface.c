@@ -550,3 +550,9 @@ PIKE_MODULE_INIT
   ADD_FUNCTION("encode",image_xface_encode,tFunc(tObj tOr(tVoid,tMap(tStr,tInt)),tStr),0);
    }
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

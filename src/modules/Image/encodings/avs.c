@@ -177,3 +177,9 @@ void init_image_avs(void)
 void exit_image_avs(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

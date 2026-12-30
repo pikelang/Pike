@@ -32,15 +32,15 @@
 extern struct program *image_colortable_program;
 extern struct program *image_program;
 
-/*
-**! module Image
-**! submodule _XCF
-**!
-**!   XCF is short for the eXperimental Computing Facility, and is
-**!   the native image file format for the GNU Image Manipulation
-**!   Program (aka the GIMP).
-**!
-*/
+/*! @module Image
+ */
+
+/*! @module _XCF
+ *!
+ *! XCF is short for the eXperimental Computing Facility, and is
+ *! the native image file format for the GNU Image Manipulation
+ *! Program (aka the GIMP).
+ */
 
 #define TILE_WIDTH 64
 #define TILE_HEIGHT 64
@@ -1279,7 +1279,7 @@ static void unpack_tile( const unsigned char *s, size_t len,
  *!   The tiles from @[___decode], or strings.
  *!
  *! @param compression
- *!   Either @[COMPRESS_NONE] or @[COMPRESS_RLE]. Tiles that are
+ *!   Either @tt{COMPRESS_NONE@} or @tt{COMPRESS_RLE@}. Tiles that are
  *!   compressed in another way must be uncompressed first.
  *!
  *! @param bpp
@@ -2151,3 +2151,9 @@ void exit_image_xcf(void)
 #undef STRING
   free_program( substring_program );
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

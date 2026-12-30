@@ -1296,3 +1296,9 @@ void init_image_pvr(void)
 void exit_image_pvr(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */

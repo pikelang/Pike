@@ -75,17 +75,19 @@ struct rasterfile {
 
 /** decoding *****************************************/
 
-/*
-**! method object decode(string data)
-**!	Decodes RAS data and creates an image object.
-**!
-**! see also: encode
-**!
-**! note
-**!	This function may throw errors upon illegal RAS data.
-**!
-**! returns the decoded image as an image object
-*/
+/*! @decl object decode(string data)
+ *!
+ *! Decodes RAS data and creates an image object.
+ *!
+ *! @returns
+ *!   the decoded image as an image object
+ *!
+ *! @note
+ *!   This function may throw errors upon illegal RAS data.
+ *!
+ *! @seealso
+ *!   @[encode]
+ */
 
 static void decode_ras_header(struct rasterfile *rs, unsigned char *p)
 {
@@ -300,22 +302,22 @@ void img_ras_decode(INT32 args)
 
 /** encoding *****************************************/
 
-/*
-**! method string encode(object image)
-**! method string encode(object image, mapping options)
-**! 	Encodes a RAS image.
-**!
-**!     The <tt>options</tt> argument may be a mapping
-**!	containing zero or more encoding options:
-**!
-**!	<pre>
-**!	normal options:
-**!
-**!	    "palette":colortable object
-**!		Use this as palette for pseudocolor encoding
-**!
-**!	</pre>
-*/
+/*! @decl string encode(object image)
+ *! @decl string encode(object image, mapping options)
+ *!
+ *! Encodes a RAS image.
+ *!
+ *! The @tt{options@} argument may be a mapping
+ *! containing zero or more encoding options:
+ *!
+ *! @pre{
+ *!    normal options:
+ *!
+ *!        "palette":colortable object
+ *!            Use this as palette for pseudocolor encoding
+ *!
+ *!    @}
+ */
 
 static void encode_ras_header(struct rasterfile *rs, unsigned char *p)
 {
@@ -539,3 +541,9 @@ void init_image_ras(void)
 void exit_image_ras(void)
 {
 }
+
+/*! @endmodule
+ */
+
+/*! @endmodule
+ */
