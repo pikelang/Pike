@@ -4571,6 +4571,7 @@ PIKECLASS multi_string_replace
   PIKEFUN void _decode(array(array(string)) encoded)
   {
     INT32 i;
+    check_stack(encoded->size);
     for (i=0; i < encoded->size; i++)
       push_svalue(encoded->item + i);
 
@@ -4770,6 +4771,7 @@ PIKECLASS single_string_replace
     if (TYPEOF(*encoded_) == PIKE_T_ARRAY) {
       struct array *encoded = encoded_->u.array;
 
+      check_stack(encoded->size);
       for (i=0; i < encoded->size; i++)
 	push_svalue(encoded->item + i);
     }
