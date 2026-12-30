@@ -143,6 +143,17 @@ int main()
       ([ "host": addr, "content-length": "3" ]), "foo" }) }));
   };
 
+  // Header names that a server could read differently.
+  void test_bad_name(string name, string path, string header)
+  {
+    Case(name, GET(path, header + "\r\n")) {
+      check(name, __ARGS__, ({ 400, 0 }));
+    };
+  };
+  test_bad_name("Space before colon", "/space", "Transfer-Encoding : chunked");
+  test_bad_name("Space in name", "/inside", "X A: b");
+  test_bad_name("NUL in name", "/nul", "X\0: b");
+
   Case("Body", "POST http://" + addr + "/body HTTP/1.0\r\n"
        "Content-Length: 11\r\n\r\nfoo\r\n\r\nbar!") {
     check("Body", __ARGS__, ({ 200, ({ "POST /body HTTP/1.0",
