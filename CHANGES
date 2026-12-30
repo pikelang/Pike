@@ -242,6 +242,12 @@ o Stdio.convert_modestring2int()
   The setuid, setgid and sticky bits are now converted correctly, so
   Stdio.cp() keeps them.
 
+o Stdio.cp()
+
+  Symbolic links in a copied directory are now copied as links, instead
+  of as copies of what they point to. Named pipes, devices and sockets
+  make cp() fail, instead of being opened and read.
+
 
 Incompatible changes
 --------------------

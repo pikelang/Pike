@@ -3220,43 +3220,38 @@ int convert_modestring2int(string(7bit) mode_string)
   return result;
 }
 
-int cp(string from, string to)
-//! Copies the file @[from] to the new position @[to]. If there is
-//! no system function for cp, a new file will be created and the
-//! old one copied manually in chunks of @[DATA_CHUNK_SIZE] bytes.
-//!
-//! This function can also copy directories recursively.
-//!
-//! @returns
-//!  0 on error, 1 on success
-//!
-//! @note
-//!   This function keeps file and directory mode bits, unlike in Pike
-//!   7.6 and earlier.
+protected int low_cp(string from, string to, Stat stat)
 {
-  Stat stat = file_stat(from, 1);
-  if( !stat )
-     return 0;
-
   if(stat->isdir)
   {
-    // recursive copying of directories
-    if (has_prefix(combine_path(to, "./"), combine_path(from, "./"))) {
-      // to is a subdirectory of from.
-      //
-      // This is NOT a good idea, as it often will trigger an infinite loop.
-      return 0;
-    }
     if(!mkdir(to))
       return 0;
     array(string) sub_files = get_dir(from);
+    if (!sub_files)
+      return 0;
     foreach(sub_files, string sub_file)
     {
-      if(!cp(combine_path(from, sub_file), combine_path(to, sub_file)))
+      string sub_from = combine_path(from, sub_file);
+      Stat sub_stat = file_stat(sub_from, 1);
+      if (!sub_stat ||
+          !low_cp(sub_from, combine_path(to, sub_file), sub_stat))
         return 0;
     }
   }
-  else
+  else if (stat->islnk)
+  {
+    // Copy the symbolic link itself.
+#if constant(readlink) && constant(symlink)
+    string dest;
+    if (catch { dest = readlink(from); } || !dest ||
+        catch { symlink(dest, to); })
+      return 0;
+    return 1;
+#else
+    return 0;
+#endif
+  }
+  else if (stat->isreg)
   {
 #if constant(_system.cp)
     if (!System.cp (from, to))
@@ -3264,6 +3259,13 @@ int cp(string from, string to)
 #else
     File f=File(), t;
     if(!f->open(from,"r")) return 0;
+    // Check that this is still the file that was examined above.
+    Stat f_stat = f->stat();
+    if (!f_stat || !f_stat->isreg ||
+        (f_stat->dev != stat->dev) || (f_stat->ino != stat->ino)) {
+      f->close();
+      return 0;
+    }
     function(int,int|void:string) r=f->read;
     t=File();
     if(!t->open(to,"wct")) {
@@ -3283,9 +3285,53 @@ int cp(string from, string to)
     t->close();
 #endif
   }
+  else
+  {
+    // Named pipes, devices and sockets are not copied.
+    return 0;
+  }
 
   chmod(to, convert_modestring2int([string]stat->mode_string));
   return 1;
+}
+
+int cp(string from, string to)
+//! Copies the file @[from] to the new position @[to]. If there is
+//! no system function for cp, a new file will be created and the
+//! old one copied manually in chunks of @[DATA_CHUNK_SIZE] bytes.
+//!
+//! This function can also copy directories recursively. Symbolic
+//! links in a copied directory are copied as symbolic links. Named
+//! pipes, devices and sockets are not copied; @[cp()] fails if it
+//! finds one.
+//!
+//! @returns
+//!  0 on error, 1 on success
+//!
+//! @note
+//!   This function keeps file and directory mode bits, unlike in Pike
+//!   7.6 and earlier.
+//!
+//! @note
+//!   If @[from] is a symbolic link, the file or directory it refers
+//!   to is copied.
+{
+  Stat stat = file_stat(from);
+  if( !stat )
+     return 0;
+
+  if(stat->isdir)
+  {
+    // recursive copying of directories
+    if (has_prefix(combine_path(to, "./"), combine_path(from, "./"))) {
+      // to is a subdirectory of from.
+      //
+      // This is NOT a good idea, as it often will trigger an infinite loop.
+      return 0;
+    }
+  }
+
+  return low_cp(from, to, stat);
 }
 
 int file_equal (string file_1, string file_2)

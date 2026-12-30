@@ -505,6 +505,51 @@ cond_begin([[ all_constants()->getuid ]])
   test_eq( file_stat(BASE + "/modes2/sgid")->mode & 07777, 02750 )
   test_eq( file_stat(BASE + "/modes2/tmp")->mode & 07777, 01777 )
 
+  cond([[ all_constants()->symlink ]], [[
+    dnl Links in a copied directory are copied as links, and a link
+    dnl given as the source is followed.
+    test_do([[
+      mkdir(BASE + "/outside");
+      Stdio.write_file(BASE + "/outside/private", "secret");
+      chmod(BASE + "/outside/private", 0600);
+      mkdir(BASE + "/src");
+      Stdio.write_file(BASE + "/src/f", "F");
+      symlink("../outside/private", BASE + "/src/link");
+    ]])
+    test_true( Stdio.cp(BASE + "/src", BASE + "/dst") )
+    test_eq( Stdio.read_file(BASE + "/dst/f"), "F" )
+    test_true( file_stat(BASE + "/dst/link", 1)->islnk )
+    test_eq( readlink(BASE + "/dst/link"), "../outside/private" )
+    test_true( Stdio.cp(BASE + "/src/link", BASE + "/copy") )
+    test_false( file_stat(BASE + "/copy", 1)->islnk )
+    test_eq( Stdio.read_file(BASE + "/copy"), "secret" )
+    test_eq( file_stat(BASE + "/copy")->mode & 0777, 0600 )
+  ]])
+
+  dnl A named pipe is not opened.
+  cond([[ Process.search_path("mkfifo") ]], [[
+    cond_resolv(Thread.Thread, [[
+      test_any([[
+        mkdir(BASE + "/fsrc");
+        Stdio.write_file(BASE + "/fsrc/a", "A");
+        Process.run(({ "mkfifo", BASE + "/fsrc/fifo" }));
+        Thread.Thread t = Thread.Thread(Stdio.cp, BASE + "/fsrc",
+                                        BASE + "/fdst");
+        for (int i = 0; i < 100; i++) {
+          if (t->status() != Thread.THREAD_RUNNING) break;
+          sleep(0.05);
+        }
+        if (t->status() == Thread.THREAD_RUNNING) {
+          // Let it go on.
+          Stdio.File(BASE + "/fsrc/fifo", "w")->close();
+          t->wait();
+          return "blocked";
+        }
+        return t->wait();
+      ]], 0)
+    ]])
+  ]])
+
   test_do( Stdio.recursive_rm(BASE) )
   test_false( Stdio.exist(BASE) )
   test_do( add_constant("BASE") )
