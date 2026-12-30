@@ -8506,6 +8506,11 @@ test_equal( ({1,2,3})*1.5, ({1,2,3,1,2}))
 test_equal( ({1,2,3})*1.4, ({1,2,3,1}))
 test_equal( ({1,2,3})*0.0, ({}))
 test_equal( ({})*3.0, ({}))
+test_eval_error([[
+  // The sizes add up to 2^32 + 4.
+  array big = allocate(1 << 18, 1);
+  return `+(@(({ big }) * (1 << 14)), ({ 1, 2, 3, 4 }));
+]])
 
 
 
