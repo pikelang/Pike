@@ -2108,12 +2108,18 @@ PIKECLASS ScaledFont
                                                   &s.glyphs, &s.num_glyphs,
                                                   &s.clusters, &s.num_clusters,
                                                   &s.cluster_flags));
-    for (i=0; i<s.num_glyphs; i++)
-      push_object(glyph_to_obj(&s.glyphs[i]));
-    f_aggregate(s.num_glyphs);
-    for (i=0; i<s.num_clusters; i++)
-      push_object(text_cluster_to_obj(&s.clusters[i]));
-    f_aggregate(s.num_clusters);
+    BEGIN_AGGREGATE_ARRAY(s.num_glyphs) {
+      for (i=0; i<s.num_glyphs; i++) {
+        push_object(glyph_to_obj(&s.glyphs[i]));
+        DO_AGGREGATE_ARRAY(120);
+      }
+    } END_AGGREGATE_ARRAY;
+    BEGIN_AGGREGATE_ARRAY(s.num_clusters) {
+      for (i=0; i<s.num_clusters; i++) {
+        push_object(text_cluster_to_obj(&s.clusters[i]));
+        DO_AGGREGATE_ARRAY(120);
+      }
+    } END_AGGREGATE_ARRAY;
     push_int(s.cluster_flags);
     CALL_AND_UNSET_ONERROR(onerror);
     f_aggregate(3);
@@ -6943,10 +6949,13 @@ PIKECLASS Context
     cairo_get_dash(cr, dashes, &offset);
     if (dashes) {
       int i;
-      for (i=0; i<count; i++)
-        push_float(dashes[i]);
+      BEGIN_AGGREGATE_ARRAY(count) {
+        for (i=0; i<count; i++) {
+          push_float(dashes[i]);
+          DO_AGGREGATE_ARRAY(120);
+        }
+      } END_AGGREGATE_ARRAY;
       free(dashes);
-      f_aggregate(count);
     } else
       f_aggregate(0);
     push_float(offset);

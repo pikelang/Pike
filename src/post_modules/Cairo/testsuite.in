@@ -8,5 +8,22 @@ test_any([[
   return v;
 ]], Cairo.cairo_version())
 
+test_any([[
+  // More dashes than fit on the evaluator stack
+  object ctx = Cairo.Context(Cairo.ImageSurface(Cairo.FORMAT_ARGB32, 1, 1));
+  ctx->set_dash(allocate(150000, 1.0), 0.5);
+  array d = ctx->get_dash();
+  return sizeof(d[0]) == 150000 && d[0][-1] == 1.0 && d[1] == 0.5;
+]], 1)
+test_any([[
+  // More glyphs than fit on the evaluator stack
+  object face = Cairo.ToyFontFace("sans", Cairo.FONT_SLANT_NORMAL,
+                                  Cairo.FONT_WEIGHT_NORMAL);
+  object sf = Cairo.ScaledFont(face, Cairo.Matrix(), Cairo.Matrix(),
+                               Cairo.FontOptions());
+  array r = sf->text_to_glyphs(0, 0, "a" * 150000);
+  return sizeof(r[0]) == 150000 && sizeof(r[1]) == 150000;
+]], 1)
+
 cond_end // Cairo.cairo_version
 END_MARKER
