@@ -6124,17 +6124,34 @@ static void exit_file_locking(void)
 /*! @endclass
  */
 
+/* Called without the interpreter lock, so it returns 0 instead of
+ * throwing an error when it runs out of memory.
+ */
+static int add_active_fd(int **fdv, int *fds, int *size, int fd)
+{
+  if (*fds == *size) {
+    int new_size = *size ? *size * 2 : 256;
+    int *n = realloc(*fdv, new_size * sizeof(int));
+    if (!n) return 0;
+    *fdv = n;
+    *size = new_size;
+  }
+  (*fdv)[(*fds)++] = fd;
+  return 1;
+}
+
 /*! @decl array(int) get_all_active_fd()
  *! Returns the id of all the active file descriptors.
  */
 static void f_get_all_active_fd(INT32 args)
 {
-  int i,fds=0;
+  int i,fds=0,size=0,oom=0;
+  int *fdv = NULL;
   PIKE_STAT_T foo;
-  struct svalue *sp;
+  struct array *a;
+  ONERROR err;
 
   pop_n_elems(args);
-  sp = Pike_sp;
   {
 #ifndef __NT__
     DIR *tmp;
@@ -6174,9 +6191,10 @@ static void f_get_all_active_fd(INT32 args)
 #endif
 	    )
         {
-          SET_SVAL_TYPE_SUBTYPE(*sp,PIKE_T_INT,0);
-          sp++->u.integer = fd;
-          fds++;
+          if (!add_active_fd(&fdv, &fds, &size, fd)) {
+            oom = 1;
+            break;
+          }
         }
       }
       closedir(tmp);
@@ -6200,16 +6218,23 @@ static void f_get_all_active_fd(INT32 args)
         q = fd_fstat(i,&foo);
         if(!q)
         {
-          SET_SVAL_TYPE_SUBTYPE(*sp,PIKE_T_INT,0);
-          sp++->u.integer = i;
-          fds++;
+          if (!add_active_fd(&fdv, &fds, &size, i)) {
+            oom = 1;
+            break;
+          }
         }
       }
     }
     THREADS_DISALLOW();
-    Pike_sp = sp;
   }
-  f_aggregate(fds);
+  SET_ONERROR(err, free, fdv);
+  if (oom)
+    SIMPLE_OUT_OF_MEMORY_ERROR("get_all_active_fd", 0);
+  a = allocate_array(fds);
+  for (i = 0; i < fds; i++)
+    ITEM(a)[i].u.integer = fdv[i];
+  CALL_AND_UNSET_ONERROR(err);
+  push_array(a);
 }
 
 /*! @decl constant NOTE_ATTRIB = 8
