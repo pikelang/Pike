@@ -224,6 +224,10 @@ class Socket {
 
     final int bytesize;
 
+    // The bytes sent and not yet acknowledged. Only clients that send
+    // ACK packets (EIO above 3) acknowledge.
+    final int inflight;
+
     private Thread.Queue priority = Thread.Queue();
     private Thread.Queue unacked = Thread.Queue();
     private int lastacked = -1;
@@ -248,7 +252,15 @@ class Socket {
       if (v)
         return v;
       if (insync && unacked.size() < ACKRANGE / 2 - 1 && (v = ::try_read()))
-        unacked.write(v);
+        if (options->EIO > 3) {
+          unacked.write(v);
+          inflight += PACKETLEN(v);
+        } else {
+          // No acknowledgement will come: the packet is done once sent.
+          bytesize -= PACKETLEN(v);
+          if (lowmark_cb && zero_type(find_call_out(lowmark_cb)))
+            call_out(lowmark_cb, 0);
+        }
       return v;
     }
 
@@ -256,12 +268,17 @@ class Socket {
       array v;				// Accept half the range in flight
       while ((packetno - lastacked & ACKRANGE - 1) < ACKRANGE / 2) {
         lastacked = (lastacked + 1) & ACKRANGE - 1;
-        if (v = unacked.try_read())
+        if (v = unacked.try_read()) {
           bytesize -= PACKETLEN(v);
+          inflight -= PACKETLEN(v);
+        }
       }
       PD("Gotack %s %d left %d\n", sid, packetno, bytesize);
       if (!insync) {
-        ::write(@(unacked.try_read_array() + ::try_read_array()));
+        array resend = unacked.try_read_array();
+        foreach (resend;; v)
+          inflight -= PACKETLEN(v);
+        ::write(@(resend + ::try_read_array()));
         insync = 1;
       }
       if (lowmark_cb)
@@ -481,7 +498,7 @@ class Socket {
         if (myreq)
           wrapfinish(myreq,
            sprintf("%d:%c%s", 1+sizeof(msg), type, msg), opts);
-      } else if (req && sendq.size() && sendq.bytesize < opts->server_inflight
+      } else if (req && sendq.size() && sendq.inflight < opts->server_inflight
        && (lock = getreq.trylock())) {
         array tosend;
         flushack(1);
@@ -491,7 +508,7 @@ class Socket {
           tosend = emptyarray;
           do
             tosend += ({m});
-          while (sendq.bytesize < opts->server_inflight
+          while (sendq.inflight < opts->server_inflight
            && (m = sendq.try_read()));
           lock = 0;
           int anybinary = 0;
@@ -619,9 +636,9 @@ class Socket {
         sendit();
       else {
         array m;
-        if (sendq.size() && sendq.bytesize < opts->server_inflight)
+        if (sendq.size() && sendq.inflight < opts->server_inflight)
           flushack(1);
-        while (sendq.bytesize < opts->server_inflight
+        while (sendq.inflight < opts->server_inflight
          && (m = sendq.try_read())) {
           opts = options;
           type = m[0];
@@ -839,7 +856,8 @@ class Socket {
         conn.read_cb = 0;
         conn.shutdown();
         conn = upgtransport;
-        sendq.insync = 0;
+        if (options->EIO > 3)		// Resend what wasn't acknowledged
+          sendq.insync = 0;
         sendack();
         flush();
         if (state == PAUSED)

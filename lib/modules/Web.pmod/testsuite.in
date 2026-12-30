@@ -1033,6 +1033,29 @@ test_any_equal([[
   return res;
 ]], ({ 64000, 65536, 4096, UNDEFINED, 5000, 65536, 4096, UNDEFINED, 1 }))
 
+dnl Messages to a client that sends no ACK packets keep coming after
+dnl the send window's worth.
+test_any_equal([[
+  object t = EIOT();
+  string sid = t->handshake("/engine.io/");
+  string q = "EIO=3&transport=polling&sid=" + Protocols.HTTP.uri_encode(sid);
+  object s = t->last;
+  int got;
+  for (int i = 0; i < 80; i++) {
+    s->write(0, "m" * 1024);
+    if (has_value(t->body(t->get("/engine.io/", q, 0, 2)), "m" * 1024)) got++;
+  }
+  sid = t->handshake("/engine.io/");
+  q = "EIO=3&transport=polling&sid=" + Protocols.HTTP.uri_encode(sid);
+  s = t->last;
+  for (int i = 0; i < 100; i++) s->write(0, "m" * 1024);
+  int bytes;
+  for (int i = 0; i < 10 && s->sendqbytesize(); i++)
+    bytes += sizeof(t->body(t->get("/engine.io/", q, 0, 2)) / ("m" * 1024)) - 1;
+  t->close();
+  return ({ got, bytes, s->sendqbytesize() });
+]], ({ 80, 100, 0 }))
+
 test_do(add_constant("EIOT"))
 
 END_MARKER
