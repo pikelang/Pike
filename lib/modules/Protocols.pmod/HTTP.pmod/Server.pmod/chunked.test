@@ -50,10 +50,15 @@ class Case
     seen += ({ r->request_type + " " + r->not_query + ":" +
                (r->body_raw || "") });
     // The value of an X-T trailer (or header), if any, after a "|".
-    string t = r->request_headers["x-t"];
+    string|array(string) t = r->request_headers["x-t"];
     mapping m = ([ "data": r->not_query + ":" + (r->body_raw || "") +
                    (t ? "|" + (arrayp(t) ? t * "," : t) : ""),
                    "type": "text/plain" ]);
+    // The fields that trailers must not set or change.
+    foreach (({ "authorization", "cookie", "content-type", "connection",
+                "if-none-match" }), string h)
+      if (r->request_headers[h])
+        m->data += "|" + h + "=" + r->request_headers[h];
     r->response_and_finish(m);
   }
 
@@ -149,6 +154,13 @@ int main()
   Case("Trailers in parts",
        ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r", "\nX-T: 1\r", "\nX-U: 2\r\n",
           "\r", "\n" + GET("/b") }),
+       ({ "200:/a:foo|1", "200:/b:" }), ({ "POST /a:foo", "GET /b:" }));
+  // Trailers don't set authentication, cookies, connection options or
+  // other fields about the request or its body.
+  Case("Trailers that are ignored",
+       ({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nAuthorization: Basic eDp5\r\n"
+          "Cookie: s=1\r\nContent-Type: text/html\r\nConnection: close\r\n"
+          "If-None-Match: *\r\nX-T: 1\r\n\r\n" + GET("/b") }),
        ({ "200:/a:foo|1", "200:/b:" }), ({ "POST /a:foo", "GET /b:" }));
   // A trailer line ended by LF alone doesn't end the trailers, so the
   // next request's headers are not taken as trailers.
