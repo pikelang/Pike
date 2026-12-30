@@ -2068,6 +2068,14 @@ o Signals
   are reaped and reported in interpreter context instead of passing
   through a bounded pipe that could lose them and leave wait() stalled.
 
+o Sql
+
+  - Sql.dsn now refuses user names, passwords, data source names,
+    databases and option values that contain ";" unless they are
+    enclosed in braces, and option names with ";", "=", "{" or "}",
+    instead of putting them into the ODBC connection string as they
+    are, where they could add other attributes.
+
 o SSL
 
   Improved session reuse and handling of session tickets, key exchange
