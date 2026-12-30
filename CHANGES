@@ -599,6 +599,12 @@ o HTTPAccept refuses malformed requests.
   headers differ. Requests with Transfer-Encoding get 501 Not
   Implemented.
 
+o Protocols.NNTP refuses commands with CR, LF or NUL.
+
+  command() in Protocols.NNTP.protocol and asyncprotocol, and so the
+  client's methods, now throw an error for such a command instead of
+  sending it.
+
 o Protocols.HTTP verifies HTTPS servers by default.
 
   HTTPS requests made with Protocols.HTTP.Query, and so with the
