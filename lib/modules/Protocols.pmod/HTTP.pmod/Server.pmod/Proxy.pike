@@ -17,6 +17,13 @@ void create(void|int portno,
    ::create(Proxify,portno,interface);
 }
 
+// Headers that only concern the connection to the proxy, or that are
+// replaced by it.
+protected constant drop_headers = (<
+   "connection", "expect", "host", "keep-alive", "proxy-authorization",
+   "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
+>);
+
 class Proxify
 {
    class Query
@@ -121,10 +128,9 @@ class Proxify
       string path=url->path;
       if(path=="") path="/";
 
-      array v=rid->raw/"\r\n\r\n"+({"",""});
-      v[0]=(v[0]/"\r\n")[1..]*"\r\n"; // not first line
-
-      if (search(v[0],ourvia)!=-1)
+      mapping(string:string|array(string)) headers=rid->request_headers;
+      string via=ourvia[sizeof("Via: ")..];
+      if (headers->via && has_value(Array.arrayify(headers->via)*",",via))
       {
 	 rid->response_and_finish( (["error":"500",
 				     "type":"text/html",
@@ -132,17 +138,24 @@ class Proxify
 				     "proxy is recursing"]) );
 	 return;
       }
-      if (v[0]!="") v[0]+="\r\n";
-      v[0]+=ourvia+"\r\n";
-      if (search(v[0],"Host:")==-1)
-	 v[0]+="Host: "+url->host+":"+url->port+"\r\n";
 
-//       werror("%O\n",v);
+      // NB: The Host header must match the URL that is used, and not
+      //     what the client sent.
+      string host=has_value(url->host,":")?"["+url->host+"]":url->host;
+      if (url->port!=80)
+        host+=":"+url->port;
+      String.Buffer out=String.Buffer();
+      out->add("Host: ",host,"\r\n");
+      foreach (headers; string name; string|array(string) values)
+         if (!drop_headers[name])
+            foreach (Array.arrayify(values), string value)
+               out->add(name,": ",replace(value,({"\r","\n"})," "),"\r\n");
+      out->add(ourvia,"\r\n");
 
       q->async_request(url->host,url->port,
 		       rid->request_type+" "+path+
 		       ((rid->query!="")?("?"+rid->query):"")+" "+
 		       "HTTP/1.0",
-		       v[0],v[1]);
+                       out->get(),rid->body_raw);
    }
 }
