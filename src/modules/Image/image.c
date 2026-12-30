@@ -4563,16 +4563,20 @@ void image_cast(INT32 args)
     int i,j;
     rgb_group *s=THIS->img;
 
+    BEGIN_AGGREGATE_ARRAY(THIS->ysize) {
     for (i=0; i<THIS->ysize; i++)
     {
+      BEGIN_AGGREGATE_ARRAY(THIS->xsize) {
       for (j=0; j<THIS->xsize; j++)
       {
         _image_make_rgb_color(s->r,s->g,s->b);
         s++;
+        DO_AGGREGATE_ARRAY(120);
       }
-      f_aggregate(THIS->xsize);
+      } END_AGGREGATE_ARRAY;
+      DO_AGGREGATE_ARRAY(120);
     }
-    f_aggregate(THIS->ysize);
+    } END_AGGREGATE_ARRAY;
    }
    else if (type == literal_string_string)
    {
