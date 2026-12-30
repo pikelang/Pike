@@ -243,7 +243,7 @@ class DigestServer
 
     // A more sophisticated implementation would do this check after
     // user lookup and have the server respond with stale="true".
-    if( hmac && resp->opaque && make_mac(nonce) != resp->opaque )
+    if( hmac && (!resp->opaque || make_mac(nonce) != resp->opaque) )
       return Concurrent.reject("Wrong nonce used.");
 
     Concurrent.Promise p = Concurrent.Promise();

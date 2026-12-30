@@ -251,6 +251,11 @@ o System.TM
 
   - strptime() now supports %z.
 
+o Protocols.HTTP.Authentication
+
+  DigestServer() refuses responses without the opaque value when it
+  was created with a key.
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't
