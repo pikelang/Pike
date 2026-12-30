@@ -285,6 +285,8 @@ static INT32 parse_esc(unsigned char *src, ptrdiff_t srclen,
     if (l >= srclen) return 0;
     second = 4;
     final = src[l++];
+    if (final < 0x30 || final > 0x7e)
+      return -1;
   }
   mode = MODE_94;
   if(grp>=4) {
@@ -296,7 +298,7 @@ static INT32 parse_esc(unsigned char *src, ptrdiff_t srclen,
   g = &s->g[grp];
   g->mode = mode;
   g->index = final-0x30;
-  if(final<0x40 || (wide && final>=0x60))
+  if(final<0x40 || (wide && final>=0x60) || !transltab[mode + second])
     g->transl = NULL;
   else
     g->transl = transltab[mode + second][final-0x40];
