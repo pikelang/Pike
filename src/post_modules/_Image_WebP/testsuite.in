@@ -8,15 +8,20 @@ test_any([[
   // every component.
   add_constant("WebP_alpha", Image.Image(100, 60, 10, 200, 90)->
                setpixel(1, 0, 0, 0, 0)->setpixel(2, 0, 255, 255, 255));
-  // A lossless animation with two 1x1 frames.
-  string frame = Image.WebP.encode(Image.Image(1, 1, 255, 0, 0),
-                                   ([ "lossless": 1 ]))[12..];
-  string anmf = "ANMF" + sprintf("%-4c", 16 + sizeof(frame)) +
-    "\0" * 12 + "\144\0\0\0" + frame;
-  string data = "WEBPVP8X\12\0\0\0\2\0\0\0\0\0\0\0\0\0" +
-    "ANIM\6\0\0\0\0\0\0\0\0\0" + anmf * 2;
-  add_constant("WebP_animation",
-               "RIFF" + sprintf("%-4c", sizeof(data)) + data);
+  // Makes an animation from an array with ({ x, y, WebP file }).
+  add_constant("WebP_animation", lambda(int w, int h, array frames) {
+    string data = "WEBPVP8X\12\0\0\0\2\0\0\0" +
+      sprintf("%-3c%-3c", w - 1, h - 1) + "ANIM\6\0\0\0\0\0\0\0\0\0";
+    foreach (frames, [int x, int y, string file]) {
+      mapping m = Image.WebP.decode_header(file);
+      // Remove the headers.
+      file = file[(has_prefix(file[12..], "VP8X") ? 30 : 12)..];
+      data += "ANMF" + sprintf("%-4c%-3c%-3c%-3c%-3c%-3c\0", 16 + sizeof(file),
+                               x / 2, y / 2, m->xsize - 1, m->ysize - 1, 100) +
+        file;
+    }
+    return "RIFF" + sprintf("%-4c", sizeof(data)) + data;
+  });
   return 0;
 ]], 0)
 
@@ -34,7 +39,10 @@ test_equal([[Image.WebP.decode_header(
         "has_animation": 0 ]) ]])
 test_equal([[Image.ANY.decode_header(Image.WebP.encode(WebP_img))]],
            [[Image.WebP.decode_header(Image.WebP.encode(WebP_img))]])
-test_eq(Image.WebP.decode_header(WebP_animation)->has_animation, 1)
+test_equal([[Image.WebP.decode_header(WebP_animation(100, 60, ({
+             ({ 0, 0, Image.WebP.encode(WebP_img) }) })))]],
+  [[ ([ "type": "image/webp", "xsize": 100, "ysize": 60, "has_alpha": 0,
+        "has_animation": 1 ]) ]])
 test_eval_error(Image.WebP.decode_header(""))
 test_eval_error(Image.WebP.decode_header("Hello world"))
 test_eval_error(Image.WebP.decode_header("\x1234" * 100))
@@ -50,8 +58,44 @@ test_eval_error(Image.WebP.decode(""))
 test_eval_error(Image.WebP.decode("Hello world"))
 test_eval_error(Image.WebP._decode("\x1234" * 100))
 test_eval_error(Image.WebP.decode(Image.WebP.encode(WebP_img)[..99]))
-test_eval_error(Image.WebP.decode(WebP_animation))
 test_eq(Image.ANY._decode(Image.WebP.encode(WebP_img))->type, "image/webp")
+
+dnl The first frame of an animation, for all kinds of frames.
+test_any_equal([[
+  array res = ({});
+  foreach (({ ([]), ([ "lossless": 1 ]), ([ "alpha": WebP_alpha ]),
+              ([ "alpha": WebP_alpha, "lossless": 1 ]) }), mapping opts) {
+    string file = Image.WebP.encode(WebP_img, opts);
+    string other = Image.WebP.encode(Image.Image(100, 60, 1, 2, 3));
+    mapping m = Image.WebP._decode(WebP_animation(102, 64, ({
+      ({ 2, 4, file }), ({ 0, 0, other }) })));
+    mapping n = Image.WebP._decode(file);
+    Image.Image alpha = n->alpha || Image.Image(100, 60, 255, 255, 255);
+    res += ({ m->image == Image.Image(102, 64)->paste(n->image, 2, 4) &&
+              m->alpha == Image.Image(102, 64)->paste(alpha, 2, 4) });
+  }
+  return res;
+]], [[ ({ 1, 1, 1, 1 }) ]])
+dnl No alpha if the frame covers the image.
+test_any_equal([[
+  mapping m = Image.WebP._decode(WebP_animation(100, 60, ({
+    ({ 0, 0, Image.WebP.encode(WebP_img, ([ "lossless": 1 ])) }) })));
+  return ({ m->image == WebP_img, m->alpha });
+]], [[ ({ 1, 0 }) ]])
+dnl No frames, a frame outside of the image and incomplete data.
+test_eval_error(Image.WebP.decode(WebP_animation(100, 60, ({}))))
+test_eval_error([[
+  Image.WebP.decode(WebP_animation(100, 60, ({
+    ({ 2, 0, Image.WebP.encode(WebP_img) }) })));
+]])
+test_any([[
+  string data = WebP_animation(4, 4, ({
+    ({ 0, 0, Image.WebP.encode(Image.Image(4, 4),
+                               ([ "alpha": Image.Image(4, 4) ])) }) }));
+  for (int i = 0; i < sizeof(data) - 1; i++)
+    if (!catch(Image.WebP.decode(data[..i]))) return i;
+  return -1;
+]], -1)
 
 dnl All three kinds of files are recognized by Image._decode().
 test_any_equal([[

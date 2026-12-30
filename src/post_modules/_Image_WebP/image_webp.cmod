@@ -221,11 +221,76 @@ static size_t Encode(const uint8_t* rgba, int width, int height, int stride,
  *! 16383 pixels in each direction.
  *!
  *! @note
- *!   Animated images can't be decoded.
+ *!   Only the first frame of an animation is decoded.
  *!
  *! @seealso
  *!   @[Image.ANY]
  */
+
+#if WEBP_DECODER_ABI_VERSION >= 0x0203
+static uint32_t get_le24( const uint8_t *p )
+{
+  return p[0] | (p[1]<<8) | ((uint32_t)p[2]<<16);
+}
+
+static uint32_t get_le32( const uint8_t *p )
+{
+  return get_le24( p ) | ((uint32_t)p[3]<<24);
+}
+
+/* Returns the first frame of an animation as a separate WebP file, or NULL
+ * if there isn't one. The result should be freed with free().
+ */
+static uint8_t *first_frame( const uint8_t *data, size_t len,
+                             uint32_t *x, uint32_t *y, size_t *res_len )
+{
+  size_t pos = 12;      /* Skip "RIFF", size and "WEBP". */
+
+  while( len >= 8 && pos <= len - 8 )
+  {
+    const uint8_t *chunk = data + pos + 8;
+    size_t left = len - pos - 8;
+    size_t size = get_le32( data + pos + 4 );
+
+    if( !memcmp( data + pos, "ANMF", 4 ) )
+    {
+      uint8_t *res;
+      size_t header = 12;
+
+      if( size > left ) size = left;
+      if( size < 16 + 8 ) return NULL;
+
+      *x = get_le24( chunk ) * 2;
+      *y = get_le24( chunk + 3 ) * 2;
+
+      res = xalloc( 12 + 18 + size - 16 );
+      memcpy( res, "RIFF\0\0\0\0WEBP", 12 );
+      if( !memcmp( chunk + 16, "ALPH", 4 ) )
+      {
+        /* A separate alpha channel is only allowed in the extended format.
+         * The size of the frame is stored in the same way in both chunks.
+         */
+        memcpy( res + 12, "VP8X\12\0\0\0\20\0\0\0", 12 );
+        memcpy( res + 24, chunk + 6, 6 );
+        header += 18;
+      }
+      memcpy( res + header, chunk + 16, size - 16 );
+      *res_len = header + size - 16;
+      size = *res_len - 8;
+      res[4] = size & 255;
+      res[5] = (size >> 8) & 255;
+      res[6] = (size >> 16) & 255;
+      res[7] = (size >> 24) & 255;
+      return res;
+    }
+
+    size += size & 1;
+    if( size > left ) return NULL;
+    pos += 8 + size;
+  }
+  return NULL;
+}
+#endif
 
 /*! @decl mapping(string:mixed) decode_header(string(8bit) data)
  *!
@@ -242,7 +307,7 @@ static size_t Encode(const uint8_t* rgba, int width, int height, int stride,
  *!     @member int(0..1) "has_alpha"
  *!       @expr{1@} if the image has an alpha channel.
  *!     @member int(0..1) "has_animation"
- *!       @expr{1@} if the image is animated. Such images can't be decoded.
+ *!       @expr{1@} if the image is animated.
  *!   @endmapping
  *!
  *! @throws
@@ -279,6 +344,9 @@ PIKEFUN mapping(string:int|string) decode_header( string(0..255) data )
  *!
  *! Decodes a WebP image, including the alpha channel.
  *!
+ *! For an animation, the first frame is returned. If it doesn't cover the
+ *! whole image, the rest is transparent.
+ *!
  *! @returns
  *!   @mapping
  *!     @member Image.Image "image"
@@ -306,7 +374,7 @@ PIKEFUN mapping(string:int|string) decode_header( string(0..255) data )
 /*! @decl Image.Image decode(string(8bit) data)
  *!
  *! Decodes a WebP image. An alpha channel is ignored. Use @[_decode()] to
- *! get it.
+ *! get it. For an animation, the first frame is returned.
  *!
  *! @throws
  *!   Throws an error if the image can't be decoded.
@@ -317,48 +385,79 @@ PIKEFUN mapping(string:int|string) decode_header( string(0..255) data )
 
 PIKEFUN mapping(string:object(Image.Image)|string|int) _decode( string(0..255) data )
 {
-  int width, height, npix;
-  uint8_t *ip, *rp, *ap;
-  object *i = NULL, *a = NULL;
+  int width, height, x, y;
+  uint32_t left = 0, top = 0;   /* Position of the frame in the image. */
+  int frame_width, frame_height;
+  uint8_t *rp, *res = NULL;
+  rgb_group *ip, *ap = NULL;
+  object *i, *a = NULL;
   WebPBitstreamFeatures features;
-  uint8_t *res;
+  ONERROR err;
 
   if( data->size_shift )
     Pike_error("The data contains wide characters.\n");
   if( WebPGetFeatures( (uint8_t*)data->str, data->len, &features ) !=
-      VP8_STATUS_OK ||
-      !(res = WebPDecodeRGBA( (uint8_t*)data->str, data->len,
-                              &width, &height )) )
+      VP8_STATUS_OK )
     Pike_error("Failed to decode image\n");
 
-  ip = ap = NULL;
-  rp = res;
-  npix = width * height;
-
-  if( features.has_alpha )
+#if WEBP_DECODER_ABI_VERSION >= 0x0203
+  if( features.has_animation )
   {
-    a = allocate_image( width, height );
-    ap = image_ptr( a );
-  }
-  i = allocate_image( width, height );
-  ip = image_ptr( i );
-
-  while( npix-- )
-  {
-    uint8_t av;
-    *(ip++) = *(rp++); // R
-    *(ip++) = *(rp++); // G
-    *(ip++) = *(rp++); // B
-    av = *(rp++);
-
-    if( ap )
+    size_t len;
+    uint8_t *frame = first_frame( (uint8_t*)data->str, data->len,
+                                  &left, &top, &len );
+    if( frame )
     {
-      *(ap++) = av; // A
-      *(ap++) = av;
-      *(ap++) = av;
+      res = WebPDecodeRGBA( frame, len, &frame_width, &frame_height );
+      free( frame );
+    }
+    width = features.width;
+    height = features.height;
+    if( res && (width > 16384 || height > 16384 ||
+                left + frame_width > (uint32_t)width ||
+                top + frame_height > (uint32_t)height) )
+    {
+      WebPFree( res );
+      res = NULL;
     }
   }
-  WebPFree( res );
+  else
+#endif
+  {
+    res = WebPDecodeRGBA( (uint8_t*)data->str, data->len,
+                          &frame_width, &frame_height );
+    width = frame_width;
+    height = frame_height;
+  }
+
+  if( !res )
+    Pike_error("Failed to decode image\n");
+
+  SET_ONERROR( err, WebPFree, res );
+
+  /* The parts of an animation outside of the frame are transparent. */
+  if( features.has_alpha || frame_width != width || frame_height != height )
+  {
+    a = allocate_image( width, height );
+    ap = (rgb_group *)image_ptr( a );
+  }
+  i = allocate_image( width, height );
+  ip = (rgb_group *)image_ptr( i );
+
+  rp = res;
+  for( y = 0; y < frame_height; y++ )
+  {
+    size_t pos = (size_t)(top + y) * width + left;
+    for( x = 0; x < frame_width; x++, pos++, rp += 4 )
+    {
+      ip[pos].r = rp[0];
+      ip[pos].g = rp[1];
+      ip[pos].b = rp[2];
+      if( ap )
+        ap[pos].r = ap[pos].g = ap[pos].b = rp[3];
+    }
+  }
+  CALL_AND_UNSET_ONERROR( err );
 
   pop_n_elems(args);
 
