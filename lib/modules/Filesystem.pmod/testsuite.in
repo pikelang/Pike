@@ -2,4 +2,98 @@ START_MARKER
 test_do( Filesystem.System() )
 test_do( Filesystem.Base() )
 test_do( Filesystem.Traversion(".") )
+
+dnl Filesystem.Tar extract()
+
+test_do([[
+  string base = combine_path(getcwd(), "tar_extract_test_" + getpid());
+  Stdio.recursive_rm(base);
+  Stdio.mkdirhier(base + "/outside");
+  chmod(base + "/outside", 0755);
+  add_constant("BASE", base);
+  // Makes a tar file of members ({ name, data, type, linkname, mode }).
+  function tar = lambda(array(array) members) {
+    function fld = lambda(string s, int n) { return (s + "\0" * n)[..n-1]; };
+    string res = "";
+    foreach (members, array m) {
+      [string name, string data, int type, string link, int mode] =
+        m + ({ 0, 0, 0 })[sizeof(m) - 2..];
+      data = data || "";
+      string h = fld(name, 100) + fld(sprintf("%07o", mode || (type == '5' ? 0755 : 0644)), 8) +
+        fld("0000000", 8) * 2 + fld(sprintf("%011o", sizeof(data)), 12) +
+        fld("00000000000", 12) + " " * 8 + sprintf("%c", type || '0') +
+        fld(link || "", 100) + "ustar  \0";
+      h = fld(h, 512);
+      h = h[..147] + sprintf("%06o\0 ", `+(@(array(int))h)) + h[156..];
+      res += h + fld(data, (sizeof(data) + 511) & ~511);
+    }
+    return res + "\0" * 1024;
+  };
+  // Extracts a tar file of members into BASE/dest, which is made empty
+  // first unless keep is set.
+  add_constant("EXTRACT", lambda(array(array) members, int|void keep) {
+    if (!keep) {
+      Stdio.recursive_rm(base + "/dest");
+      mkdir(base + "/dest");
+    }
+    Filesystem.Tar("t.tar", UNDEFINED, Stdio.FakeFile(tar(members)))->
+      tar->extract("/", base + "/dest");
+  });
+]])
+
+test_do( EXTRACT(({ ({ "a/b.txt", "B" }) })) )
+test_eq( Stdio.read_file(BASE + "/dest/a/b.txt"), "B" )
+
+cond([[ all_constants()->symlink ]], [[
+  dnl Nothing is written outside the destination through links.
+  test_do( Stdio.write_file(BASE + "/outside/victim", "V") )
+  test_eval_error( EXTRACT(({ ({ "lnk", 0, '2', "../outside" }),
+                              ({ "lnk/x.txt", "X" }) })) )
+  test_false( Stdio.exist(BASE + "/outside/x.txt") )
+  test_eval_error( EXTRACT(({ ({ "lnk", 0, '2', "../outside" }),
+                              ({ "lnk", 0, '5', 0, 0701 }),
+                              ({ "lnk/x.txt", "X" }) })) )
+  test_eq( file_stat(BASE + "/outside")->mode & 0777, 0755 )
+  test_do( EXTRACT(({ ({ "f", 0, '2', "../outside/victim" }),
+                      ({ "f", "F", 0, 0, 0606 }) })) )
+  test_eq( Stdio.read_file(BASE + "/outside/victim"), "V" )
+  test_eq( Stdio.read_file(BASE + "/dest/f"), "F" )
+  test_false( file_stat(BASE + "/dest/f", 1)->islnk )
+  test_do([[
+    Stdio.recursive_rm(BASE + "/dest");
+    mkdir(BASE + "/dest");
+    symlink("../outside", BASE + "/dest/sub");
+    symlink("../outside/victim", BASE + "/dest/f.txt");
+  ]])
+  test_eval_error( EXTRACT(({ ({ "sub/x.txt", "X" }) }), 1) )
+  test_false( Stdio.exist(BASE + "/outside/x.txt") )
+  test_do( EXTRACT(({ ({ "f.txt", "F" }) }), 1) )
+  test_eq( Stdio.read_file(BASE + "/outside/victim"), "V" )
+  test_eq( Stdio.read_file(BASE + "/dest/f.txt"), "F" )
+
+  dnl Links that stay inside are followed.
+  test_do( EXTRACT(({ ({ "real/", 0, '5' }),
+                      ({ "alias", 0, '2', "real" }),
+                      ({ "alias/x.txt", "X" }) })) )
+  test_eq( Stdio.read_file(BASE + "/dest/real/x.txt"), "X" )
+]])
+
+cond([[ all_constants()->hardlink ]], [[
+  test_do([[
+    Stdio.recursive_rm(BASE + "/dest");
+    mkdir(BASE + "/dest");
+    Stdio.write_file(BASE + "/outside/victim2", "V");
+    hardlink(BASE + "/outside/victim2", BASE + "/dest/h.txt");
+  ]])
+  test_do( EXTRACT(({ ({ "h.txt", "H" }) }), 1) )
+  test_eq( Stdio.read_file(BASE + "/outside/victim2"), "V" )
+  test_eq( Stdio.read_file(BASE + "/dest/h.txt"), "H" )
+]])
+
+test_do([[
+  Stdio.recursive_rm(BASE);
+  add_constant("BASE");
+  add_constant("EXTRACT");
+]])
+
 END_MARKER

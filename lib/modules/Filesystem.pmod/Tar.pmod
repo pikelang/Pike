@@ -442,6 +442,12 @@ class _Tar
   //! symlinks are supported whereever @[symlink] exists. Other record
   //! types are currently not supported.
   //!
+  //! Nothing is written outside @[dest_dir] through a symbolic link:
+  //! an entry whose path goes through a link that leads out of it is
+  //! an error, and an existing symbolic link, or a file with other
+  //! hard links, in the place of a file entry is replaced instead of
+  //! written to.
+  //!
   //! @throws
   //! I/O errors are thrown.
   {
@@ -540,6 +546,48 @@ class _Tar
       return Stdio.is_dir(path + pathname) && access(path + pathname, "rwx");
     };
 
+    // Throws if a directory on the way from dest_dir to destpath, or
+    // destpath itself if it is to be a directory, is a symbolic link
+    // that leads outside dest_dir, so that nothing is written outside
+    // it through one.
+    string real_dest;
+    void check_inside(string destpath, int(0..1) is_dir)
+    {
+      array(string) segments = (destpath[sizeof(dest_dir)..]/"/") - ({ "" });
+      if (!is_dir) segments = segments[..<1];
+      string p = dest_dir;
+      foreach (segments, string segment) {
+        p += "/" + segment;
+        Stdio.Stat st = file_stat(p, 1);
+        if (!st) break;
+        if (st->islnk) {
+          string real;
+#if constant (System.resolvepath)
+          catch {
+            if (!real_dest) {
+              real_dest = System.resolvepath(sizeof(dest_dir) ? dest_dir : "/");
+              if (!has_suffix(real_dest, "/")) real_dest += "/";
+            }
+            real = System.resolvepath(p);
+          };
+#endif
+          if (!real || !has_prefix(real + "/", real_dest))
+            error ("Failed to extract %q: %q is a symbolic link "
+                   "that leads outside %q.\n", destpath, p, dest_dir);
+        }
+      }
+    };
+
+    // Removes a symbolic link, or a file with other hard links, in the
+    // place of a file entry, so that it isn't written through.
+    void unlink_shared(string destpath)
+    {
+      Stdio.Stat st = file_stat(destpath, 1);
+      if (st && (st->islnk || (st->isreg && st->nlink > 1)) &&
+          !rm(destpath))
+        error ("Failed to remove %q: %s\n", destpath, strerror(errno()));
+    };
+
     mixed err = catch {
 	foreach (entries, Record r) {
 	  string fullpath = r->fullpath;
@@ -552,6 +600,8 @@ class _Tar
 		 (filter_res = filter (subpath, r)))) {
 	      string destpath = dest_dir +
 		(stringp (filter_res) ? filter_res : subpath);
+
+              check_inside(destpath, r->isdir);
 
 	      if (r->isdir) {
 		if (!mkdirhier(destpath))
@@ -570,6 +620,7 @@ class _Tar
 			 destpath, strerror (errno()));
 
 		if (r->isreg) {
+                  unlink_shared(destpath);
 		  Stdio.File o = Stdio.File();
 		  if (!o->open (destpath, "wct")) {
 		    // Could be because the file exists, but
