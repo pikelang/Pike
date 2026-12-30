@@ -487,6 +487,10 @@ o Sql.pgsql
   CancelRequest over TLS when the connection uses TLS. It was sent
   unencrypted.
 
+  Integer parameters for int2, int4 and oid columns that are out of
+  range for the type now throw an error. They were sent modulo 2^16 or
+  2^32.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------

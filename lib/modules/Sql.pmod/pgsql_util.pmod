@@ -1360,11 +1360,19 @@ class sql_result {
               break;
             case OIDOID:
             case INT4OID:
-              plugbuffer->add_int32(4)->add_int32((int)value);
+            case INT2OID: {
+              int w = dtoid[i] == INT2OID ? 2 : 4;
+              int min = -1 << w * 8 - 1, max = (1 << w * 8 - 1) - 1;
+              if (dtoid[i] == OIDOID)
+                max = 0xffffffff;	// oid is unsigned, takes -1 as well
+              value = (int)value;
+              if (value < min || value > max)
+                SUSERERROR("Value %d out of range for type %s\n", value,
+                 ([INT2OID:"smallint", INT4OID:"integer",
+                   OIDOID:"oid"])[dtoid[i]]);
+              plugbuffer->add_int32(w)->add_int(value, w);
               break;
-            case INT2OID:
-              plugbuffer->add_int32(2)->add_int16((int)value);
-              break;
+            }
           }
       }
       if (!datarowtypes) {
