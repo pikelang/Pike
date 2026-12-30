@@ -1,4 +1,23 @@
 START_MARKER
+
+dnl Filesystem.Tar
+
+dnl A negative size is taken as 0. It used to be kept and moved the
+dnl read position back, which could read the same headers over and over.
+test_any_equal([[
+  string fld(string s, int n) { return (s + "\0" * n)[..n-1]; };
+  string hdr(string name, string size) {
+    string h = fld(fld(name, 100) + fld("0000644", 8) + fld("0000000", 8) * 2 +
+                   fld(size, 12) + fld("00000000000", 12) + " " * 8 + "0" +
+                   fld("", 100) + "ustar  \0", 512);
+    return h[..147] + sprintf("%06o\0 ", `+(@(array(int))h)) + h[156..];
+  };
+  string tar = hdr("a.txt", "00000000001") + fld("A", 512) +
+    hdr("b.txt", "-0000004000") + "\0" * 1024;
+  return Filesystem.Tar("t.tar", UNDEFINED, Stdio.FakeFile(tar))->tar->
+    entries->size;
+]], ({ 1, 0 }))
+
 test_do( Filesystem.System() )
 test_do( Filesystem.Base() )
 test_do( Filesystem.Traversion(".") )

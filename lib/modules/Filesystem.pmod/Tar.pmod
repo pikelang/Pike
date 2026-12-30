@@ -200,6 +200,8 @@ class _Tar
       sscanf(a[2], "%o", uid);
       sscanf(a[3], "%o", gid);
       sscanf(a[4], "%o", size);
+      // A negative size would move the position back.
+      if (size < 0) size = 0;
       sscanf(a[5], "%o", mtime);
       sscanf(a[6], "%o", chksum);
       linkflag = a[7];

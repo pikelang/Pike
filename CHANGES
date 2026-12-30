@@ -152,6 +152,10 @@ o Filesystem.Tar
   An entry "./" no longer changes the mode, time and owner of the
   destination directory itself.
 
+  A negative size in a header is now taken as 0. It moved the read
+  position back, so the same headers could be read over and over until
+  memory ran out.
+
 o Parser.XML.DOM
 
   DOMParser()->get_external_entity() now returns 0, like the one in
