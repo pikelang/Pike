@@ -220,6 +220,10 @@ o Protocols.HTTP
   thread_request() now sends the server name for HTTPS, and requests
   through a proxy send the server's name instead of the proxy's.
 
+  - Protocols.HTTP.Query fails a response with Content-Length values
+    that differ, with errno set to System.EIO, unless its body has a
+    transfer coding.
+
 o Protocols.LDAP
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
