@@ -204,6 +204,73 @@ PMOD_EXPORT void check_string_range( struct pike_string *str,
   if( max ) *max = s_max;
 }
 
+/* The cached range of a checked string is stored in min and max
+ * scaled by its width, as above. These convert between that and the
+ * character range, so that strings of different widths can be
+ * combined.
+ */
+static void decode_string_range( enum size_shift shift,
+                                 unsigned char min, unsigned char max,
+                                 INT32 *s_min, INT32 *s_max )
+{
+  switch (shift) {
+  case eightbit:
+    *s_min = min;
+    *s_max = max;
+    break;
+  case sixteenbit:
+    *s_min = min * 256;
+    *s_max = max * 256 + 255;
+    break;
+  case thirtytwobit:
+    *s_min = (INT32)((unsigned INT32)min << 24);
+    *s_max = (INT32)(((unsigned INT32)max << 24) + (1 << 24) - 1);
+    break;
+  }
+}
+
+static void encode_range( enum size_shift shift, INT32 s_min, INT32 s_max,
+                          unsigned char *min, unsigned char *max )
+{
+  switch (shift) {
+  case eightbit:
+    *min = s_min;
+    *max = s_max;
+    break;
+  case sixteenbit:
+    *min = s_min / 256;
+    *max = s_max / 256;
+    break;
+  case thirtytwobit:
+    *min = (unsigned INT32)s_min / (1 << 24);
+    *max = (unsigned INT32)s_max / (1 << 24);
+    break;
+  }
+}
+
+static void encode_string_range( struct pike_string *str,
+                                 INT32 s_min, INT32 s_max )
+{
+  encode_range( str->size_shift, s_min, s_max, &str->min, &str->max );
+}
+
+/* Sets the cached range of str from min and max of a string of width
+ * shift.
+ */
+static void copy_string_range( struct pike_string *str,
+                               enum size_shift shift,
+                               unsigned char min, unsigned char max )
+{
+  INT32 s_min, s_max;
+  if (str->size_shift == shift) {
+    str->min = min;
+    str->max = max;
+    return;
+  }
+  decode_string_range( shift, min, max, &s_min, &s_max );
+  encode_string_range( str, s_min, s_max );
+}
+
 static INLINE int find_magnitude1(const p_wchar1 *s, ptrdiff_t len)
 {
   const p_wchar1 *e=s+len;
@@ -1698,8 +1765,7 @@ struct pike_string *new_realloc_shared_string(struct pike_string *a, INT32 size,
   r=begin_wide_shared_string(size,shift);
   pike_string_cpy(MKPCHARP_STR(r),a);
   r->flags |= (a->flags & STRING_CHECKED_MASK);
-  r->min = a->min;
-  r->max = a->max;
+  copy_string_range( r, a->size_shift, a->min, a->max );
   free_string(a);
   return r;
 }
@@ -1863,6 +1929,9 @@ struct pike_string *modify_shared_string(struct pike_string *a,
   }
 }
 
+/* amin and amax are the cached range of the first string, scaled for
+ * the width of ret.
+ */
 PMOD_EXPORT void set_flags_for_add( struct pike_string *ret,
                                     unsigned char aflags,
                                     unsigned char amin,
@@ -1877,8 +1946,11 @@ PMOD_EXPORT void set_flags_for_add( struct pike_string *ret,
   }
   if( aflags & b->flags & STRING_CONTENT_CHECKED )
   {
-    ret->min = MINIMUM( amin, b->min );
-    ret->max = MAXIMUM( amax, b->max );
+    INT32 a_min, a_max, b_min, b_max;
+    decode_string_range( ret->size_shift, amin, amax, &a_min, &a_max );
+    decode_string_range( b->size_shift, b->min, b->max, &b_min, &b_max );
+    encode_string_range( ret, MINIMUM( a_min, b_min ),
+                         MAXIMUM( a_max, b_max ) );
     ret->flags |= STRING_CONTENT_CHECKED;
   }
   else
@@ -1896,11 +1968,13 @@ PMOD_EXPORT void update_flags_for_add( struct pike_string *a, struct pike_string
     if(b->flags & STRING_CONTENT_CHECKED)
     {
       if (a->len) {
-	if( b->min < a->min ) a->min = b->min;
-	if( b->max > a->max ) a->max = b->max;
+        INT32 amin, amax, bmin, bmax;
+        decode_string_range( a->size_shift, a->min, a->max, &amin, &amax );
+        decode_string_range( b->size_shift, b->min, b->max, &bmin, &bmax );
+        encode_string_range( a, MINIMUM( amin, bmin ),
+                             MAXIMUM( amax, bmax ) );
       } else {
-	a->min = b->min;
-	a->max = b->max;
+        copy_string_range( a, b->size_shift, b->min, b->max );
       }
     }
     else
@@ -1923,7 +1997,14 @@ PMOD_EXPORT struct pike_string *add_shared_strings(struct pike_string *a,
   pike_string_cpy(tmp,a);
   INC_PCHARP(tmp,a->len);
   pike_string_cpy(tmp,b);
-  set_flags_for_add( ret, a->flags, a->min, a->max, b );
+  {
+    /* The range of a, scaled for the width of ret. */
+    INT32 s_min, s_max;
+    unsigned char amin, amax;
+    decode_string_range( a->size_shift, a->min, a->max, &s_min, &s_max );
+    encode_range( ret->size_shift, s_min, s_max, &amin, &amax );
+    set_flags_for_add( ret, a->flags, amin, amax, b );
+  }
   return low_end_shared_string(ret);
 }
 

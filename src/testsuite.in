@@ -407,6 +407,25 @@ test_string_range((1<<29)+1);
 test_string_range((1<<31)-1);
 test_string_range(-(1<<31));
 
+dnl The cached ranges of strings of different widths, combined by `+
+define(test_string_range_add,[[
+  test_any([[
+    string a = (string) ({ $1, $1 }), b = (string) ({ $2, $2 });
+    if (!arrayp(String.range(a)) || !arrayp(String.range(b))) return "huh?";
+    string s1 = a + b, s2 = b + a, s3 = a;
+    s3 += b;
+    return search(s1, a) + search(s2, a) + search(s3, a) +
+      search(s1, b) + search(s2, b) + search(s3, b);
+  ]], 6)
+]])
+
+test_string_range_add('<', 0x41f);
+test_string_range_add('.', 0x10000);
+test_string_range_add(0x41f, 0x10000);
+test_string_range_add('a', -1);
+test_string_range_add(0x41f, -1);
+test_string_range_add(0x10000, -1);
+
 dnl number of variables/scope, number of scopes, expect_compiler_error
 define(test_scopes,[[
   test_any([[
