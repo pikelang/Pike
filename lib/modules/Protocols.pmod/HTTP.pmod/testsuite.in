@@ -988,6 +988,28 @@ test_any_equal([[
        "GET /a%20b?x%20HTTP/1.1%09X-Injected:%201 HTTP/1.0" }))
 ]])
 
+dnl Session reads the response after a 100 Continue, and fails when
+dnl there is none.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      string req = s->read_request(f);
+      f->write("HTTP/1.1 100 Continue\r\n\r\n");
+      if (has_prefix(req, "GET /ok "))
+        f->write("HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\n"
+                 "Content-Length: 2\r\nConnection: close\r\n\r\nok");
+    });
+  Protocols.HTTP.Session sess = Protocols.HTTP.Session();
+  array res = ({});
+  object r = sess->get_url(srv->url("/ok"));
+  res += ({ r && r->status(), r && r->data(),
+            sess->get_cookies(Standards.URI(srv->url("/"))) });
+  res += ({ sess->get_url(srv->url("/none")) });
+  srv->stop();
+  return res;
+]], ({ 200, "ok", ({ "a=1" }), 0 }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER

@@ -164,9 +164,10 @@ class Request
 	 con->sync_request(@args);
 	 if (con->ok)
 	 {
+            // A 100 Continue is followed by the response.
+            while (con->status == 100)
+               if (con->read_next_response() != 1) return 0;
 	    check_for_cookies();
-	    while( con->status == 100 )
-	       con->ponder_answer( con->datapos );
 	    if (con->status>=300 && con->status<400 &&
 		con->headers->location && follow_redirects)
 	    {
@@ -1116,4 +1117,16 @@ class SessionQuery
 
    int n_used=1;
    constant is_sessionquery=1;
+
+   //! Read the head of the response that follows the one read last
+   //! (an interim response such as 100 Continue).
+   //!
+   //! @returns
+   //!   @expr{1@} on success. Otherwise the request has failed.
+   int read_next_response()
+   {
+      int res = ponder_answer(datapos);
+      if (res != 1) ok = 0;
+      return res;
+   }
 }
