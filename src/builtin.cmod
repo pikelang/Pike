@@ -4034,7 +4034,7 @@ PIKECLASS bootstring
 
   static INT_TYPE bootstring_cp_to_digit(p_wchar2 ch)
   {
-    ptrdiff_t digit = THIS->digits->len;
+    ptrdiff_t digit = THIS->digits->len - 1;
     PCHARP digits = MKPCHARP_STR( THIS->digits );
     while (digit>=0)
       if (INDEX_PCHARP( digits, digit ) == ch)
@@ -4101,7 +4101,12 @@ PIKECLASS bootstring
 	}
 	INC_PCHARP( input, 1 );
 	--input_left;
-	i += digit * w;	/* fail on overflow... */
+        /* Overflow checks from RFC 3492 section 6.2. */
+        if (digit > (MAX_INT_TYPE - i) / w) {
+          free_string_builder( &output );
+          Pike_error( "Invalid variable-length integer.\n" );
+        }
+        i += digit * w;
 	if (k <= bias + bs->tmin)
 	  t = bs->tmin;
 	else if (k >= bias + bs->tmax)
@@ -4109,9 +4114,17 @@ PIKECLASS bootstring
 	else
 	  t = k - bias;
 	if (digit < t) break;
+        if (w > MAX_INT_TYPE / (bs->base - t)) {
+          free_string_builder( &output );
+          Pike_error( "Invalid variable-length integer.\n" );
+        }
 	w *= (bs->base - t);
       }
       bias = bootstring_adapt( i - oldi, output.s->len+1, !oldi );
+      if (n > MAX_INT32 - i / (output.s->len+1)) {
+        free_string_builder( &output );
+        Pike_error( "Decoded character out of range.\n" );
+      }
       n += i / (output.s->len+1);
       i %= output.s->len+1;
       string_builder_putchar( &output, n );
