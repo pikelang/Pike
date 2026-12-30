@@ -254,6 +254,20 @@ test_eq(buf->read_int8(), 0xbf)
 test_do(add_constant("buf"))
 test_do(add_constant("G"))
 
+dnl An integer may have at most five continuation bytes.
+test_any([[
+  mixed err = catch { Standards.HPack.Context()->decode("\xff" + "\xff" * 6 + "\0"); };
+  return err && (describe_error(err) / "\n")[0];
+]], "HPack integer too large.")
+test_any([[
+  mixed err = catch {
+    Standards.HPack.Context()->decode("\x3f" + "\xff" * 5000 + "\x7f");
+  };
+  return err && (describe_error(err) / "\n")[0];
+]], "HPack integer too large.")
+test_equal(Standards.HPack.Context(256)->decode("\x3f\xe1\x01\x3f\x80\x80\x80\x00\x82"),
+           ({ ({ ":method", "GET" }) }))
+
 test_do(add_constant("F"))
 test_do(add_constant("E"))
 test_do(add_constant("D"))

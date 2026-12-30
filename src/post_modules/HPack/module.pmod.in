@@ -352,6 +352,10 @@ class Context
       if (!sizeof(buf)) {
         error("Truncated HPack integer.\n");
       }
+      if (shift >= 35) {
+        // No field in a header block needs more than 32 bits.
+        error("HPack integer too large.\n");
+      }
       c = buf->read_int(1);
       res |= (c & 0x7f)<<shift;
       shift += 7;
