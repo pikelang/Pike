@@ -167,6 +167,16 @@ test_equal([[decode_test_iim(({ ({ 80, "\0\0\0A" }) }), "\e%/A")["by-line"]]],
 test_equal([[decode_test_iim(({ ({ 80, "G\xc3\xb6ran" }) }), "\e%/G")["by-line"]]],
 [[({ "G\xf6ran" })]])
 
+// IPTC data in the Photoshop section of an EPS file.
+test_equal(Standards.IIM.get_information(Stdio.FakeFile(
+  "%!PS-Adobe-3.0 EPSF-3.0\n%BeginPhotoshop: 22\n% " +
+  String.string2hex("8BIM\4\4\0\0\0\0\0\12\x1c\2\5\0\5Title") +
+  "\n%EndPhotoshop\n"))["object name"], ({ "Title" }))
+test_equal(Standards.IIM.get_information(Stdio.FakeFile(
+  "%!PS\n%BeginPhotoshop: 22\n% " +
+  String.string2hex("8BIM\4\4\0\0\0\0\0\12\x1c\2\5\0\5Title") +
+  "\n%EndPhotoshop\n"))["object name"], ({ "Title" }))
+
 test_do([[ add_constant("decode_test_iim"); ]])
 
 

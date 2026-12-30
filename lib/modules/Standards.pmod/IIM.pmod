@@ -316,10 +316,12 @@ mapping(string(7bit):array(string)) get_information(Stdio.InputStream fd)
       if (bytes < 0) sscanf(line, "%%BeginPhotoshop:%*[ ]%d", bytes);
       else if (has_prefix(line, "%EndPhotoshop")) {
         break;
+      } else {
+        // The data is in the lines after %BeginPhotoshop.
+        // Let hex2string swallow "%" and possible " ".
+        photoshop_data += String.hex2string(line);
+        if (sizeof(photoshop_data) >= bytes) break;
       }
-      // Let hex2string swallow "%" and possible " ".
-      photoshop_data += String.hex2string(line);
-      if (sizeof(photoshop_data) >= bytes) break;
     }
   } else if (marker == "\xff\xd8") {
     do {
