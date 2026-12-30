@@ -16458,6 +16458,16 @@ test_any([[
   return equal (copy_value (x), x);
 ]], 1)
 test_any([[
+  // Deeply nested data gives an error (or works), not a crash.
+  mixed a = ({});
+  for (int i = 0; i < 1000000; i++) a = ({ a, ([ "x": ({ i }) ]) });
+  catch { copy_value(a); };
+  mapping m = ([ "x": a ]);
+  catch { copy_value(m); };
+  m->y = 1;
+  return sizeof(m);
+]], 2)
+test_any([[
    array a=({0,0,0});
    array b=copy_value(a); b[0]=17; b[1]=42; b[2]=128;
    return equal( ({0,0,0}), a) && equal( ({17,42,128}), b);
