@@ -264,6 +264,11 @@ o EFUNs
 
   - Improved support for time beyond 2038-01-19 in mktime().
 
+o Image.NEO
+
+  Added encode(), which writes a 320x200, 640x200 or 640x400 image as a
+  NEOchrome file, and the constants SIZE, WIDTH and HEIGHT.
+
 o Mysql.SqlTable
 
   Avoid explicit use of db_conn->master_sql.
