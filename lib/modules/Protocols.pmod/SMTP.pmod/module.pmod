@@ -1330,6 +1330,13 @@ class Connection {
    
    protected int launch_functions(string line)
    {
+     // Commands are split at CRLF only: a bare CR or LF, or another
+     // control character, in an argument such as the HELO name would
+     // reach the headers of the message.
+     if (array_sscanf(line, "%*[^\0-\x1f\x7f]%n")[0] != sizeof(line)) {
+       outcode(501);
+       return 0;
+     }
      array(string) command = line / " ";
      // success
      if(sizeof(command) > 0)

@@ -521,6 +521,9 @@ o Protocols.SMTP
   The server only puts a valid host name from DNS in the Received
   header.
 
+  The server answers commands with control characters, such as a bare
+  LF, with 501.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
