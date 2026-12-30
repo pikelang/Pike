@@ -79,6 +79,21 @@ test_any_equal([[
   return err ? describe_error(err) : res;
 ]], ({ ({ "a", "b" }), ({ "1", "2" }) }))
 
+dnl More keys than fit on the evaluator stack.
+test_any([[
+  string path = "gdbm_many_keys.gdbm";
+  rm(path);
+  object db = Gdbm.DB(path, "rwcf");
+  for (int i = 0; i < 150000; i++) db[(string)i] = "v";
+  array keys, vals;
+  mixed err = catch { keys = indices(db); vals = values(db); };
+  db->close();
+  rm(path);
+  if (err) return describe_error(err);
+  return equal(sort((array(int))keys), indices(allocate(150000))) &&
+    equal(vals, allocate(150000, "v"));
+]], 1)
+
 dnl The order of the mode letters shouldn't matter: "cr" used to open
 dnl the database read only.
 test_any([[
