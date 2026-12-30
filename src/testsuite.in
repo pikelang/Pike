@@ -10521,6 +10521,20 @@ test_any_equal([[
   return Pike.identify_cycle(foos[0])->counter;
 ]], ({ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }))
 test_any([[
+  // A cycle of more things than fit on the evaluator stack
+  array first = ({ 0 }), cur = first;
+  for (int i = 1; i < 150000; i++) {
+    array next = ({ 0 });
+    cur[0] = next;
+    cur = next;
+  }
+  cur[0] = first;
+  array c = Pike.identify_cycle(first);
+  int res = sizeof(c) == 150000 && c[0] == first && c[-1] == cur;
+  cur[0] = 0;
+  return res;
+]], 1)
+test_any([[
   // PIKE-106: Mutex not unlocked properly on error in identify_cycle().
   class Foo {
     int cnt;
