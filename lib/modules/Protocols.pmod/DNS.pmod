@@ -2779,9 +2779,22 @@ class tcp_client
       if (tcp->connect(nameservers[i % sizeof(nameservers)], 53))
       {
         tcp->write("%2H",s);
-	sscanf(tcp->read(2),"%2c",int len);
-        if (mapping res = decode_response(s, tcp->read(len)))
-          return res;
+        // Wait at most RETRY_DELAY for the response.
+        int deadline = gethrtime() + RETRY_DELAY * 1000000;
+        int left;
+        string buf = "";
+        while (((left = deadline - gethrtime()) > 0) &&
+               (tcp->peek(left / 1000000.0) > 0)) {
+          string data = tcp->read(65536, 1);
+          if (!data || !sizeof(data)) break;
+          buf += data;
+          if (sscanf(buf, "%2H", string res)) {
+            if (mapping m = decode_response(s, res))
+              return m;
+            break;
+          }
+        }
+        tcp->close();
       }
     }
     // Failure.

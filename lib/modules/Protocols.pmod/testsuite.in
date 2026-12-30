@@ -288,6 +288,17 @@ test_any_equal([[
   return ({ m1, m2 && m2->an[0]->a });
 ]], ({ 0, "192.0.2.1" }))
 
+dnl The TCP client doesn't wait for ever for a silent server.
+test_any_equal([[
+  object f = FAKEDNS();
+  object c = f->dns->tcp_client("127.0.0.1");
+  mapping m;
+  mixed err = catch {
+    m = c->do_sync_query(c->mkquery("www.example.com", 1, 1));
+  };
+  return ({ err && describe_error(err), m });
+]], ({ 0, 0 }))
+
 test_do( add_constant("FAKEDNS"); )
 
 dnl Protocols.WebSocket
