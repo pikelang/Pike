@@ -1929,6 +1929,10 @@ o Crypto & Nettle
   - CCM and CCM8 State crypt() now throws an error when the message
     gets longer than its nonce length allows.
 
+  - GCM State crypt() now throws an error when the data for one iv
+    gets longer than 2^36 - 32 bytes, where the block counter would
+    wrap.
+
   - Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
     validates its parameters, to avoid killing the process with SIGFPE.
 
