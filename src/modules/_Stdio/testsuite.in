@@ -430,6 +430,23 @@ test_equal( sizeof(Stdio.Buffer("hej")), sizeof("hej"))
 test_equal( sizeof(Stdio.Buffer("ej")->add("alpha")), 7)
 test_equal( sizeof(Stdio.Buffer()->sprintf("%4H","hej")), 7)
 
+dnl add() of the buffer itself, which add() grows. (read after free)
+test_any([[
+  foreach (({ 1000, 4096, 10000 }), int n) {
+    for (int k = 0; k < 3; k++) {
+      string s = (string)map(enumerate(n), lambda(int i) { return 'a' + i % 26; });
+      Stdio.Buffer b = Stdio.Buffer(), c = Stdio.Buffer(s + "");
+      b->add(s);
+      // Keep the buffer from growing in place.
+      array blockers = allocate(20, s + "x");
+      b->add(b);
+      c->add(c);
+      if ((string)b != s + s || (string)c != s + s) return 0;
+    }
+  }
+  return 1;
+]], 1)
+
 dnl create(int)
 test_any([[
     Stdio.Buffer b = Stdio.Buffer(1024*1024);
