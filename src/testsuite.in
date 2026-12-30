@@ -7269,6 +7269,114 @@ class Test
 ]],1);
 
 
+// Test that a program works in the same way after encode + decode.
+//
+// $1 is Pike code that defines a function test(), and
+// $2 is the expected result.
+define(test_program_recode, [[
+  test_any_equal([[
+    class Codec
+    {
+      mixed find(string name) { return all_constants()[name]; }
+      function objectof = find;
+      function functionof = find;
+      function programof = find;
+
+      string nameof(mixed what)
+      {
+        return search(all_constants(), what) || UNDEFINED;
+      }
+
+      mixed encode_object(object o) {}
+      void decode_object(object o, mixed d) {}
+    };
+
+    program p = compile_string(#"$1");
+    mixed expected = $2;
+    mixed res = p()->test();
+    if (!equal(res, expected))
+      error("Unexpected result before encoding: %O\n", res);
+    p = decode_value(encode_value(p, Codec()), Codec());
+    return p()->test();
+  ]], $2)
+]])
+
+// Overloading a function that is local in a later inherit
+// gives two references to the same function.
+test_program_recode([[
+  class A { int f() { return 1; } int a() { return f(); } }
+  class B { local int f() { return 2; } int b() { return f(); } }
+  class C { inherit A; inherit B; int f() { return 3; } }
+  array test() { object c = C(); return ({ c->f(), c->a(), c->b() }); }
+]], ({ 3, 3, 2 }))
+
+// Later identifiers, and references to the inherited functions.
+test_program_recode([[
+  class A { int f() { return 1; } int a() { return f(); } }
+  class B { local int f() { return 2; } int b() { return f(); } }
+  class C {
+    inherit A;
+    inherit B;
+    int f() { return 3; }
+    int g() { return f()*100 + A::f()*10 + B::f(); }
+    constant k = 7;
+    int v = 8;
+  }
+  array test() {
+    object c = C();
+    return ({ c->f(), c->a(), c->b(), c->g(), c->k, c->v });
+  }
+]], ({ 3, 3, 2, 312, 7, 8 }))
+
+// Inherits both before and after the local function.
+test_program_recode([[
+  class A { int f() { return 1; } int a() { return f(); } }
+  class B { local int f() { return 2; } int b() { return f(); } }
+  class C { int f() { return 3; } int c() { return f(); } }
+  class D {
+    inherit A;
+    inherit B;
+    inherit C;
+    int f() { return 4; }
+    int g() { return 5; }
+  }
+  array test() {
+    object d = D();
+    return ({ d->f(), d->a(), d->b(), d->c(), d->g() });
+  }
+]], ({ 4, 4, 2, 4, 5 }))
+
+// lfuns.
+test_program_recode([[
+  class A { int _sizeof() { return 1; } }
+  class B { local int _sizeof() { return 2; } }
+  class C {
+    inherit A;
+    inherit B;
+    int _sizeof() { return 3; }
+    int size() { return sizeof(this); }
+  }
+  array test() { object c = C(); return ({ sizeof(c), c->size() }); }
+]], ({ 3, 3 }))
+
+// The implicit create() of a class with parameters is local. This is
+// what Codec in the master looks like, and kept master.pike.o from
+// being loaded.
+test_program_recode([[
+  class A { int x; protected void create(int a) { x = a; } }
+  class B(int y) { }
+  class C {
+    inherit A;
+    inherit B;
+    protected void create(int a) { A::create(a); }
+    int z = 7;
+  }
+  array test() { object c = C(5); return ({ c->x, c->y, c->z }); }
+]], ({ 5, 0, 7 }))
+
+undefine([[test_program_recode]])
+
+
 test_any([[mixed s="foo"; return s++;]],"foo")
 test_any([[mixed s="foo"; s++; return s;]],"foo1")
 test_any([[mixed s="foo"; return ++s;]],"foo1")
