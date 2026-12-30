@@ -739,6 +739,43 @@ test_any_equal([[
 ]], ({ 1, 1, "ok", "ok", 1 }))
 ]])
 
+dnl The size of the response header block is limited.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      string req = s->read_request(f);
+      int size;
+      sscanf(req, "GET /%d ", size);
+      catch {
+        f->write("HTTP/1.1 200 OK\r\nConnection: close\r\n");
+        for (int i = 0; i < size / 1000; i++)
+          f->write("X-Filler: %s\r\n", "x" * 988);
+        f->write("Content-Length: 2\r\n\r\nok");
+      };
+    });
+  array res = ({});
+  foreach (({ ({ 500, 1000 }), ({ 2000, 1000 }), ({ 2000000, 0 }) }),
+           [int size, int limit]) {
+    Protocols.HTTP.Query q = Protocols.HTTP.Query();
+    if (limit) q->max_header_size = limit;
+    mixed err = catch {
+        res += ({ Protocols.HTTP.do_method("GET", srv->url("/" + size), 0, 0,
+                                           q)->data() });
+      };
+    if (err) res += ({ has_prefix(err[0], "I/O error") || err[0] });
+  }
+  object q = Protocols.HTTP.Query();
+  q->max_header_size = 1000;
+  q->set_callbacks(lambda(object q) { res += ({ "ok" }); },
+                   lambda(object q) { res += ({ q->errno == System.EIO }); });
+  Protocols.HTTP.do_async_method("GET", srv->url("/2000"), 0, 0, q);
+  for (int j = 0; j < 500 && sizeof(res) < 4; j++)
+    Pike.DefaultBackend(0.01);
+  srv->stop();
+  return res;
+]], ({ "ok", 1, 1, 1 }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER

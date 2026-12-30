@@ -601,7 +601,9 @@ o Protocols.HTTP verifies HTTPS servers by default.
 o Protocols.HTTP.Query fails some malformed responses.
 
   A response with Content-Length values that differ now fails, with
-  errno set to System.EIO, unless its body has a transfer coding.
+  errno set to System.EIO, unless its body has a transfer coding. So
+  does a response whose header block is larger than the new variable
+  Protocols.HTTP.Query()->max_header_size, 1 MiB by default.
 
 o Protocols.LDAP verifies ldaps:// and StartTLS servers.
 
