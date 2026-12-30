@@ -90,6 +90,10 @@ test_do([[
 ]])
 test_eq(S(SHA256->openssl_pbkdf("aaaa","bbbb",64,16)),
         "098c455f22f5a62b1047982b4dd2481c")
+test_eq(S(SHA256->openssl_pbkdf("aaaa","bbbb",1,16)),
+        S(SHA256->hash("aaaabbbb")[..15]))
+test_eval_error(SHA256->openssl_pbkdf("aaaa","bbbb",0,16))
+test_eval_error(SHA256->openssl_pbkdf("aaaa","bbbb",-5,16))
 test_eq(S(SHA256->P_hash("aaaa","bbbb",64,16)),
         "82aa3c312a3571bdd3f2b347b9b780ac")
 
