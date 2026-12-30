@@ -20028,6 +20028,14 @@ test_eq([[sprintf("%#10;*s", -1, "ab\ncd\nef")]],
         [[sprintf("%#10;*s", -2, "ab\ncd\nef")]])
 test_eq([[sprintf("%$10;*s", -1, "ab\ncd\nef")]],
         [[sprintf("%$10;*s", -2, "ab\ncd\nef")]])
+test_any([[
+  // Column mode is linear in the number of lines: this took
+  // about a minute when every row scanned the text again.
+  string s = "x\n" * 400000;
+  int t = gethrtime();
+  string r = sprintf("%#*s", 80, s);
+  return (sizeof(r) > sizeof(s)/2) && (gethrtime() - t < 10000000);
+]], 1)
 
 test_do(catch(sprintf("%d-" *101, @allocate(101))))
 

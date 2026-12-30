@@ -423,6 +423,7 @@ struct format_info
   char pos_pad;		/* Positive padding (handled by fix_field) */
   int column_width;
   ptrdiff_t column_modulo;
+  PCHARP *column_pos;	/* Next entry of each column (handled by do_one) */
 };
 
 struct format_stack
@@ -983,33 +984,59 @@ static int do_one(struct format_stack *fs,
     rest=f->b;
     end=ADD_PCHARP(rest,f->len);
 
-    for(d=0;rest.ptr && d<col;d++)
-    {
-
-      /* Find end of entry */
-      for(e=0;COMPARE_PCHARP(ADD_PCHARP(rest, e),<,end) &&
-	    INDEX_PCHARP(rest,e)!='\n';e++);
-
-      fix_field(r,rest,e,f->flags,f->column_width,
-		f->pad_string,f->pad_length,f->pos_pad);
-
+    if ((f->column_entries <= 0) && !(f->flags & REPEAT)) {
+      /* All entries have been output: an empty entry. */
+      fix_field(r,rest,0,f->flags,f->column_width,
+                f->pad_string,f->pad_length,f->pos_pad);
       f->column_entries--;
+    } else {
+      if (!f->column_pos) {
+        /* First row: find the first entry of each column, mod lines
+         * apart. Each row then moves them on by one line, so that
+         * the text is only scanned once. The list ends with a NULL.
+         */
+        if (col > f->column_entries) col = f->column_entries;
+        f->column_pos = (PCHARP *)sa_alloc(&fs->a, (col + 1) * sizeof(PCHARP));
+        for(d=0;d<col && rest.ptr;d++)
+        {
+          f->column_pos[d] = rest;
+          for(e=0;e<mod;e++)
+          {
+            PCHARP s=MEMCHR_PCHARP(rest,'\n',SUBTRACT_PCHARP(end,rest));
+            if(s.ptr)
+            {
+              rest=ADD_PCHARP(s,1);
+            }else{
+              rest.ptr=0;
+              break;
+            }
+          }
+        }
+        f->column_pos[d].ptr = 0;
+      }
 
-      /* Advance to after entry */
-      INC_PCHARP(rest,e);
-      if(!COMPARE_PCHARP(rest,<,end)) break;
-      INC_PCHARP(rest,1);
-
-      for(e=1;e<mod;e++)
+      for(d=0;f->column_pos[d].ptr;d++)
       {
-	PCHARP s=MEMCHR_PCHARP(rest,'\n',SUBTRACT_PCHARP(end,rest));
-	if(s.ptr)
-	{
-	  rest=ADD_PCHARP(s,1);
-	}else{
-	  rest.ptr=0;
-	  break;
-	}
+        rest = f->column_pos[d];
+
+        /* Find end of entry */
+        for(e=0;COMPARE_PCHARP(ADD_PCHARP(rest, e),<,end) &&
+              INDEX_PCHARP(rest,e)!='\n';e++);
+
+        fix_field(r,rest,e,f->flags,f->column_width,
+                  f->pad_string,f->pad_length,f->pos_pad);
+
+        f->column_entries--;
+
+        /* REPEAT outputs the first row every time. */
+        if (f->flags & REPEAT) continue;
+
+        /* Advance to the entry on the next row */
+        INC_PCHARP(rest,e);
+        if(COMPARE_PCHARP(rest,<,end))
+          f->column_pos[d] = ADD_PCHARP(rest,1);
+        else
+          f->column_pos[d].ptr = 0;
       }
     }
     if(f->column_entries>0)
@@ -1146,6 +1173,7 @@ static void low_pike_sprintf(struct format_stack *fs,
     fsp->fi_free_string=0;
     fsp->to_free_string=0;
     fsp->column_width=0;
+    fsp->column_pos=NULL;
     fsp->pos_pad = 0;
     fsp->flags = 0;
     fsp->width=fsp->precision=SPRINTF_UNDECIDED;
@@ -1216,6 +1244,7 @@ static void low_pike_sprintf(struct format_stack *fs,
           fsp->pad_string=MKPCHARP(" ",0);
           fsp->pad_length=1;
           fsp->column_width=0;
+          fsp->column_pos=NULL;
           fsp->pos_pad=0;
           fsp->flags=0;
           fsp->width=fsp->precision=SPRINTF_UNDECIDED;
