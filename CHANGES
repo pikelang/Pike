@@ -445,6 +445,11 @@ o Math.Angle
     that it never shows 60 seconds. An angle just below a full turn may
     be shown as 0 degrees.
 
+o Protocols.HTTP.Query fails some malformed responses.
+
+  A response with Content-Length values that differ now fails, with
+  errno set to System.EIO, unless its body has a transfer coding.
+
 o Protocols.HTTP.Server.Proxy()
 
   - The first argument is now the hosts that clients may connect to, as
