@@ -1195,15 +1195,9 @@ class Result {
                 if (sign)
                   value = -value;
                 if (magnitude > 0)
-                  do
-                    value *= NUMERIC_MAGSTEP;
-                  while (--magnitude);
-                else if (magnitude < 0) {
-                  for (sign = NUMERIC_MAGSTEP;
-                       ++magnitude;
-                       sign *= NUMERIC_MAGSTEP);
-                  value = Gmp.mpq(value, sign);
-                }
+                  value *= pow(NUMERIC_MAGSTEP, magnitude);
+                else if (magnitude < 0)
+                  value = Gmp.mpq(value, pow(NUMERIC_MAGSTEP, -magnitude));
               } else
                 value = 0;
               if (alltext)

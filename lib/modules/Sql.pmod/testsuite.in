@@ -644,4 +644,22 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
       "error,error,error"]])
 ]])
 
+dnl Sql.pgsql should decode binary numeric values with a large weight
+dnl in reasonable time: 20 of 1e131068 took 3.5 s, now milliseconds.
+dnl Needs PIKE_TEST_PGSQL_URL.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any([[
+    object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    int t0 = gethrtime();
+    array r = db->typed_query("SELECT '1e131068'::numeric AS a, "
+                              "'-12.5'::numeric AS b, '0.0001'::numeric AS c "
+                              "FROM generate_series(1, 20)");
+    int ms = (gethrtime() - t0) / 1000;
+    if (sizeof(r) != 20 || r[0]->a != Gmp.mpz(10)->pow(131068) ||
+        r[0]->b != Gmp.mpq(-25, 2) || r[0]->c != Gmp.mpq(1, 10000))
+      return sprintf("wrong values: %O %O", r[0]->b, r[0]->c);
+    return ms > 1000 && sprintf("took %d ms", ms);
+  ]], 0)
+]])
+
 END_MARKER
