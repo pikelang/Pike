@@ -281,11 +281,11 @@ static void port_bind(INT32 args)
       Pike_sp[-args].u.string->size_shift))
     SIMPLE_BAD_ARG_ERROR("bind", 1, "int|string(8bit)");
 
-  addr_len = get_inet_addr(&addr,
+  addr_len = get_inet_addr_str(&addr,
                            (args > 2 && TYPEOF(Pike_sp[2-args])==PIKE_T_STRING?
-                            Pike_sp[2-args].u.string->str : NULL),
+                            Pike_sp[2-args].u.string : NULL),
                            (TYPEOF(Pike_sp[-args]) == PIKE_T_STRING?
-                            Pike_sp[-args].u.string->str : NULL),
+                            Pike_sp[-args].u.string : NULL),
 			   (TYPEOF(Pike_sp[-args]) == PIKE_T_INT?
 			    Pike_sp[-args].u.integer : -1), 0);
   INVALIDATE_CURRENT_TIME();

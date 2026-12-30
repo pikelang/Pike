@@ -2214,6 +2214,21 @@ int get_inet_addr(PIKE_SOCKADDR *addr,char *name,char *service, INT_TYPE port,
   return (SOCKADDR_FAMILY(*addr) == AF_INET? sizeof(addr->ipv4):sizeof(*addr));
 }
 
+/* get_inet_addr() for a name and service in Pike strings, which the C
+ * library would see only up to the first NUL.
+ * This is also used from modules/_Stdio */
+int get_inet_addr_str(PIKE_SOCKADDR *addr, struct pike_string *name,
+                      struct pike_string *service, INT_TYPE port,
+                      int inet_flags)
+{
+  if (name && (name->size_shift || string_has_null(name)))
+    Pike_error("Invalid address.\n");
+  if (service && (service->size_shift || string_has_null(service)))
+    Pike_error("Invalid service.\n");
+  return get_inet_addr(addr, name ? name->str : NULL,
+                       service ? service->str : NULL, port, inet_flags);
+}
+
 
 #ifdef GETHOST_DECLARE
 

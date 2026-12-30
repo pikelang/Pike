@@ -1162,4 +1162,22 @@ cond([[ all_constants()->exece && Process.search_path("sh") ]], [[
   ]], ({ 7, 7, 7, 7, 7 }))
 ]])
 
+dnl Host names with a NUL are not cut at the NUL.
+test_eval_error( Stdio.File()->connect("127.0.0.1\0.example.com", 9) )
+test_eval_error( Stdio.File()->connect("127.0.0.1", "9\0x") )
+test_eval_error( Stdio.Port(0, 0, "127.0.0.1\0.example.com") )
+test_eval_error( Stdio.UDP()->bind(0, "127.0.0.1\0.example.com") )
+test_eval_error([[
+  Stdio.UDP u = Stdio.UDP()->bind(0, "127.0.0.1");
+  mixed err = catch { u->send("127.0.0.1\0.example.com", 9, "x"); };
+  u->close();
+  if (err) throw(err);
+]])
+test_eval_error([[
+  Stdio.UDP u = Stdio.UDP()->bind(0, "127.0.0.1");
+  mixed err = catch { u->connect("127.0.0.1\0.example.com", 9); };
+  u->close();
+  if (err) throw(err);
+]])
+
 END_MARKER

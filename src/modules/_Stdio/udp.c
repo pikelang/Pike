@@ -238,10 +238,10 @@ static void udp_bind(INT32 args)
 
   THIS->inet_flags &= ~PIKE_INET_FLAG_IPV6;
 
-  addr_len = get_inet_addr(&addr, (args > 1 && TYPEOF(Pike_sp[1-args])==PIKE_T_STRING?
-				   Pike_sp[1-args].u.string->str : NULL),
+  addr_len = get_inet_addr_str(&addr, (args > 1 && TYPEOF(Pike_sp[1-args])==PIKE_T_STRING?
+                                   Pike_sp[1-args].u.string : NULL),
 			   (TYPEOF(Pike_sp[-args]) == PIKE_T_STRING?
-			    Pike_sp[-args].u.string->str : NULL),
+                            Pike_sp[-args].u.string : NULL),
 			   (TYPEOF(Pike_sp[-args]) == PIKE_T_INT?
 			    Pike_sp[-args].u.integer : -1),
 			   THIS->inet_flags);
@@ -941,9 +941,9 @@ void udp_sendto(INT32 args)
     }
   }
 
-  to_len = get_inet_addr(&to, Pike_sp[-args].u.string->str,
+  to_len = get_inet_addr_str(&to, Pike_sp[-args].u.string,
 			 (TYPEOF(Pike_sp[1-args]) == PIKE_T_STRING?
-			  Pike_sp[1-args].u.string->str : NULL),
+                          Pike_sp[1-args].u.string : NULL),
 			 (TYPEOF(Pike_sp[1-args]) == PIKE_T_INT?
 			  Pike_sp[1-args].u.integer : -1),
 			 THIS->inet_flags);
@@ -1137,9 +1137,9 @@ static void udp_connect(INT32 args)
      (TYPEOF(*dest_port) != PIKE_T_STRING || dest_port->u.string->size_shift))
     SIMPLE_BAD_ARG_ERROR("connect", 2, "int|string(8bit)");
 
-  addr_len =  get_inet_addr(&addr, dest_addr->str,
+  addr_len =  get_inet_addr_str(&addr, dest_addr,
 			    (TYPEOF(*dest_port) == PIKE_T_STRING?
-			     dest_port->u.string->str : NULL),
+                             dest_port->u.string : NULL),
 			    (TYPEOF(*dest_port) == PIKE_T_INT?
 			     dest_port->u.integer : -1),
 			    THIS->inet_flags);

@@ -5185,8 +5185,7 @@ static void file_open_socket(INT32 args)
   else if (args > 2 && TYPEOF(Pike_sp[2-args]) == PIKE_T_STRING &&
 	   !Pike_sp[2-args].u.string->size_shift) {
     PIKE_SOCKADDR addr;
-    get_inet_addr(&addr, (char *) STR0(Pike_sp[2-args].u.string),
-                  NULL, -1, 0);
+    get_inet_addr_str(&addr, Pike_sp[2-args].u.string, NULL, -1, 0);
     family = SOCKADDR_FAMILY(addr);
     INVALIDATE_CURRENT_TIME();
   }
@@ -5202,7 +5201,7 @@ static void file_open_socket(INT32 args)
   if (args) {
     PIKE_SOCKADDR addr;
     int addr_len;
-    char *name;
+    struct pike_string *name;
     int o;
 
     if (TYPEOF(Pike_sp[-args]) != PIKE_T_INT &&
@@ -5215,13 +5214,13 @@ static void file_open_socket(INT32 args)
 	SIMPLE_BAD_ARG_ERROR("open_socket", 2, "string");
       }
 
-      name = Pike_sp[1-args].u.string->str;
+      name = Pike_sp[1-args].u.string;
     } else {
       name = NULL;
     }
-    addr_len = get_inet_addr(&addr, name,
+    addr_len = get_inet_addr_str(&addr, name,
 			     (TYPEOF(Pike_sp[-args]) == PIKE_T_STRING?
-			      Pike_sp[-args].u.string->str : NULL),
+                              Pike_sp[-args].u.string : NULL),
 			     (TYPEOF(Pike_sp[-args]) == PIKE_T_INT?
 			      Pike_sp[-args].u.integer : -1), 0);
     INVALIDATE_CURRENT_TIME();
@@ -5566,9 +5565,9 @@ static void file_connect(INT32 args)
 
 /*   fprintf(stderr, "connect: family: %d\n", SOCKADDR_FAMILY(addr)); */
 
-  addr_len = get_inet_addr(&addr, dest_addr->str,
+  addr_len = get_inet_addr_str(&addr, dest_addr,
 			   (TYPEOF(*dest_port) == PIKE_T_STRING?
-			    dest_port->u.string->str : NULL),
+                            dest_port->u.string : NULL),
 			   (TYPEOF(*dest_port) == PIKE_T_INT?
 			    dest_port->u.integer : -1), 0);
   INVALIDATE_CURRENT_TIME();
