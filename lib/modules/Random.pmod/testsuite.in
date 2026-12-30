@@ -31,6 +31,23 @@ test_eq(sprintf("%.4f", random(10.0)), "7.7220")
 test_eq(sprintf("%.4f", random(10.0)), "3.9002")
 test_eq(sprintf("%.4f", random(10.0)), "2.9730")
 test_do( add_constant("random", real_random) )
+dnl random(float) stays below its argument for the largest 64-bit
+dnl values, which round up to 2^64 as a double.
+test_any_equal([[
+  class Fixed {
+    inherit Builtin.RandomInterface;
+    array(int) values;
+    protected void create(int ... v) { values = v; }
+    string(8bit) random_string(int(0..) n) {
+      string(8bit) r = reverse(sprintf("%8c", values[0]));
+      values = values[1..];
+      return r[..n-1];
+    }
+  };
+  return ({ Fixed((1 << 64) - 1, 1 << 63)->random(1.0),
+            Fixed((1 << 64) - 1024, 1 << 63)->random(10.0),
+            Fixed((1 << 64) - 2048)->random(1.0) < 1.0 });
+]], ({ 0.5, 5.0, 1 }))
 
 
 dnl mixed random(array)

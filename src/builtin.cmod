@@ -36,6 +36,7 @@
 #include "pike_search.h"
 #include "pike_compiler.h"
 #include "callback.h"
+#include "pike_float.h"
 
 #include <errno.h>
 #include <math.h>
@@ -2945,13 +2946,21 @@ PIKECLASS RandomInterface
   PIKEFUN float random(float f)
   {
     UINT64 value;
+    FLOAT_TYPE res;
+    int i;
     if(f<=0.0) RETURN 0.0;
-    if (THIS->buffer_bits < 64)
+    for (i = 0; i < 1000; i++) {
+      if (THIS->buffer_bits < 64)
         fill_int_buffer();
-    value = THIS->int_buffer;
-    THIS->buffer_bits = 0;
+      value = THIS->int_buffer;
+      THIS->buffer_bits = 0;
 
-    RETURN (FLOAT_TYPE)ldexp((double)f * value, -64);
+      /* The largest values round to f, which is out of range. */
+      res = (FLOAT_TYPE)ldexp((double)f * value, -64);
+      if ((res < f) || PIKE_ISINF(f))
+        RETURN res;
+    }
+    Pike_error("Failed to generate random data.\n");
   }
 
   /*! @decl mixed random(array|multiset x)
