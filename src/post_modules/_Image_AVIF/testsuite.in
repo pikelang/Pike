@@ -77,7 +77,8 @@ cond_resolv( Image.AVIF.decode, [[
     test_equal( avif_dec->xsize, 8 )
     test_equal( avif_dec->ysize, 8 )
     test_true( objectp(avif_dec->image) )
-    test_false( objectp(avif_dec->alpha) )
+    test_equal( avif_dec->type, "image/avif" )
+    test_false( has_index(avif_dec, "alpha") )
     test_do( add_constant("avif_dec") )
 
 ]])
@@ -105,8 +106,9 @@ cond_resolv( Image.AVIF.encode, [[
     test_true( stringp(avif_ll) )
     test_equal( Image.AVIF.decode(avif_ll)->xsize(), 8 )
     test_equal( Image.AVIF.decode(avif_ll)->ysize(), 8 )
-    test_equal( Image.AVIF.decode(avif_ll)->getpixel(0,0),
-                avif_src->getpixel(0,0) )
+    test_true( Image.AVIF.decode(avif_ll) == avif_src )
+    test_true( Image.AVIF.decode(Image.AVIF.encode(avif_src,
+                 avif_fast | (["lossless": 1, "depth": 10]))) == avif_src )
     test_do( add_constant("avif_ll") )
 
 ]])
@@ -136,11 +138,152 @@ cond_resolv( Image.AVIF.encode, [[
     test_true( stringp(avif_a_enc) )
     test_equal( Image.AVIF.decode(avif_a_enc)->xsize(), 8 )
     test_equal( Image.AVIF.decode(avif_a_enc)->ysize(), 8 )
-    test_true( objectp(Image.AVIF._decode(avif_a_enc)->alpha) )
+    test_true( Image.AVIF._decode(avif_a_enc)->alpha ==
+               avif_a_src->grey(1, 0, 0) )
+    test_equal( Image.AVIF.decode_header(avif_a_enc)->has_alpha, 1 )
+    dnl The colors of transparent pixels are kept.
+    test_true( Image.AVIF.decode(Image.AVIF.encode(avif_src,
+                 avif_fast | (["lossless": 1, "alpha": Image.Image(8,8)]))) ==
+               avif_src )
     test_do( add_constant("avif_a_src") )
     test_do( add_constant("avif_a_enc") )
 
 ]])
+
+    dnl --- decode_header ---
+
+cond_resolv( Image.AVIF.decode, [[
+
+    test_equal( Image.AVIF.decode_header(avif_enc),
+      ([ "type": "image/avif", "xsize": 8, "ysize": 8, "has_alpha": 0,
+         "has_animation": 0 ]) )
+    test_eval_error( Image.AVIF.decode_header("") )
+    test_eval_error( Image.AVIF.decode_header("Hello world") )
+    test_eval_error( Image.AVIF.decode_header("\x1234" * 100) )
+    test_eval_error( Image.AVIF.decode_header(avif_enc[..99]) )
+
+]])
+
+    dnl --- broken data ---
+
+cond_resolv( Image.AVIF.decode, [[
+
+    test_eval_error( Image.AVIF.decode("") )
+    test_eval_error( Image.AVIF._decode("Hello world") )
+    test_eval_error( Image.AVIF._decode("\x1234" * 100) )
+    test_eval_error( Image.AVIF.decode(avif_enc[..sizeof(avif_enc) / 2]) )
+    dnl The error tells what is wrong.
+    test_true( has_prefix(describe_error(catch(Image.AVIF.decode("Hello"))),
+                          "Failed to decode image: ") )
+
+]])
+
+    dnl --- cropping, rotation and mirroring ---
+
+    dnl A lossless 16x12 image with ({ x*16, y*20, x+y }) and the alpha 255-x.
+    dnl The 10x6 pixels at (2, 4) are used.
+test_do( add_constant("avif_transform", MIME.decode_base64(
+#"AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUEAAAHKbWV0YQAAAAAAAAAoaGRscgAAAAAA
+AAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAsaWxvYwAAAABEAAAC
+AAEAAAABAAACEAAAAIQAAgAAAAEAAAHyAAAAHgAAAEJpaW5mAAAAAAACAAAAGmluZmUCAAAAAAEA
+AGF2MDFDb2xvcgAAAAAaaW5mZQIAAAAAAgAAYXYwMUFscGhhAAAAABppcmVmAAAAAAAAAA5hdXhs
+AAIAAQABAAABAGlwcnAAAADXaXBjbwAAABRpc3BlAAAAAAAAABAAAAAMAAAAEHBpeGkAAAAAAwgI
+CAAAAAxhdjFDgSAAAAAAABNjb2xybmNseAACAAIAAIAAAAAoY2xhcAAAAAoAAAABAAAABgAAAAH/
+////AAAAAQAAAAEAAAABAAAACWlyb3QAAAAACWltaXIAAAAADnBpeGkAAAAAAQgAAAAMYXYxQ4EA
+HAAAAAA4YXV4QwAAAAB1cm46bXBlZzptcGVnQjpjaWNwOnN5c3RlbXM6YXV4aWxpYXJ5OmFscGhh
+AAAAACFpcG1hAAAAAAAAAAIAAQcBAoMEhYaHAAIEAQiJCgAAAKptZGF0EgAKBRgM/thUMhMQAG3U
+h20Qd5m90kh/cN9Dv5rIEgAKCDgM/thAgIAkMnYQAADJGOtEiZ0TxdHkY3F3yMjPzTc4swaO4l5Q
+YX6m6VUN5wcVsHz3IDv3pnjfgc/arYSMN+UI+QTtIMDQTzQ0lF0U40CttbAKIXtHtryAJShb15pC
+ORdHgKWyH7QMLYlW8DlCf4h9JRV60fDXYU99e8M7MPzc")) )
+
+cond_resolv( Image.AVIF.decode, [[
+
+  test_any_equal([[
+    Image.Image img = Image.Image(10, 6), alpha = Image.Image(10, 6);
+    for (int y = 0; y < 6; y++)
+      for (int x = 0; x < 10; x++) {
+        img->setpixel(x, y, (x + 2) * 16, (y + 4) * 20, x + y + 6);
+        alpha->setpixel(x, y, @allocate(3, 253 - x));
+      }
+    array wrong = ({});
+    for (int angle = 0; angle < 4; angle++)
+      for (int axis = 0; axis < 2; axis++) {
+        string data = avif_transform;
+        data[search(data, "irot") + 4] = angle;
+        data[search(data, "imir") + 4] = axis;
+        array(Image.Image) expected = ({ img, alpha });
+        for (int i = 0; i < angle; i++)
+          expected = expected->rotate_ccw();
+        // In Pike, mirrorx() exchanges left and right.
+        expected = axis ? expected->mirrorx() : expected->mirrory();
+        mapping m = Image.AVIF._decode(data);
+        mapping h = Image.AVIF.decode_header(data);
+        int w = angle & 1 ? 6 : 10;
+        if (m->image != expected[0] || m->alpha != expected[1] ||
+            m->xsize != w || m->ysize != 16 - w ||
+            h->xsize != w || h->ysize != 16 - w || !h->has_alpha)
+          wrong += ({ ({ angle, axis }) });
+      }
+    return wrong;
+  ]], ({}))
+
+]])
+
+test_do( add_constant("avif_transform") )
+
+    dnl --- animations ---
+
+    dnl Two 4x3 images with the colors ({ 10, 20, 30 }) and ({ 200, 20, 30 }).
+test_do( add_constant("avif_anim", MIME.decode_base64(
+#"AAAAKGZ0eXBhdmlzAAAAAGF2aWZhdmlzbXNmMW1pZjFtaWFmTUExQQAAAPJtZXRhAAAAAAAAACho
+ZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAbGliYXZpZgAAAAAOcGl0bQAAAAAAAQAAAB5pbG9j
+AAAAAEQAAAEAAQAAAAEAAAOzAAAAJgAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFD
+b2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAABAAAAAMAAAAQcGl4aQAAAAADCAgI
+AAAADGF2MUOBIAAAAAAAE2NvbHJuY2x4AAIAAgAAgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAC
+kW1vb3YAAAB4bXZoZAEAAAAAAAAA51sZnAAAAADnWxmcAAAAAQAAAAAAAAACAAEAAAEAAAAAAAAA
+AAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAAAAAAAAAEAAAIRdHJhawAAAGh0a2hkAQAAAQAAAADnWxmcAAAAAOdbGZwAAAABAAAAAAAA
+AAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAA
+QAAEAAAAAwAAAAABoW1kaWEAAAAsbWRoZAEAAAAAAAAA51sZnAAAAADnWxmcAAAAAQAAAAAAAAAC
+VcQAAAAAAChoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAbGliYXZpZgAAAAFFbWluZgAAABR2
+bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABBXN0
+YmwAAAAUc3RjbwAAAAAAAAABAAADswAAABxzdHNjAAAAAAAAAAEAAAABAAAAAgAAAAEAAAAcc3Rz
+egAAAAAAAAAAAAAAAgAAACYAAAAgAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAYc3R0cwAAAAAAAAAB
+AAAAAgAAAAEAAACFc3RzZAAAAAAAAAABAAAAdWF2MDEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAA
+BAADAEgAAABIAAAAAAAAAAEKQU9NIENvZGluZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY//8AAAAM
+YXYxQ4EgAAAAAAATY29scm5jbHgAAgACAACAAAAATm1kYXQSAAoMIAAAAI8bXyQICAJAMhQQAIAA
+AA/6PxOBjHqQNC7KhF4I8BIAMhwwA8CAAABGgAEAIknfMmV7i/Z8NFu38M72iWnA")) )
+
+cond_resolv( Image.AVIF.decode, [[
+
+    test_true( Image.AVIF.decode(avif_anim) == Image.Image(4, 3, 10, 20, 30) )
+    test_equal( Image.AVIF.decode_header(avif_anim),
+      ([ "type": "image/avif", "xsize": 4, "ysize": 3, "has_alpha": 0,
+         "has_animation": 1 ]) )
+
+]])
+
+    dnl --- Image.ANY and Image._decode ---
+
+cond_resolv( Image.AVIF.decode, [[
+
+    test_true( Image.ANY.decode(avif_enc) == Image.AVIF.decode(avif_enc) )
+    test_equal( Image.ANY._decode(avif_enc)->type, "image/avif" )
+    test_equal( Image.ANY.decode_header(avif_enc),
+                Image.AVIF.decode_header(avif_enc) )
+    test_equal( Image.ANY.decode_header(avif_anim)->type, "image/avif" )
+    test_equal( Image._decode(avif_enc)->format, "AVIF" )
+    test_true( Image._decode(avif_enc)->image == Image.AVIF.decode(avif_enc) )
+    dnl AVIF only as one of the compatible formats.
+    test_equal( Image.ANY.decode_header(avif_enc[..7] + "mif1" +
+                                        avif_enc[12..])->xsize, 8 )
+    dnl Other files of the same kind, like HEIC.
+    test_eval_error( Image.ANY.decode(replace(avif_enc, "avif", "heic")) )
+    test_eval_error( Image.ANY.decode("\0\0\0\40ftypavif") )
+
+]])
+
+test_do( add_constant("avif_anim") )
 
     dnl --- teardown ---
 

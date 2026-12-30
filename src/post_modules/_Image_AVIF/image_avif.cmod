@@ -32,11 +32,21 @@ DECLARATIONS
 
 /*! @module AVIF
  *!
- *!   Module providing support for the AV1 Image Format (aka AVIF)
- *!   via the @tt{libavif2@} library.
+ *! Reads and writes images in the AV1 Image File Format (AVIF), using
+ *! the @tt{libavif@} library.
+ *!
+ *! @note
+ *!   libavif needs a separate AV1 codec, and can be built with codecs
+ *!   that only decode or only encode. @[decode_header()], @[_decode()]
+ *!   and @[decode()] only exist if there is a codec that can decode, and
+ *!   @[encode()] only if there is one that can encode.
+ *!
+ *! @note
+ *!   Color profiles in the images are not applied, and only the first
+ *!   image of an animation is decoded.
  *!
  *! @seealso
- *!   @url{https://github.com/AOMediaCodec/libavif@}
+ *!   @[Image.ANY], @url{https://github.com/AOMediaCodec/libavif@}
  */
 
 static struct program *img_program;
@@ -87,121 +97,305 @@ static inline int image_height( struct object *img )
   return ((struct image *)x)->ysize;
 }
 
-PIKEFUN mapping(string:object(Image.Image)|string) _decode( string data )
+struct decoding
 {
-  int width, height, npix;
-  uint8_t *ip, *ap;
-  uint8_t av;
-  struct object *i = NULL, *a = NULL;
-
+  avifDecoder *decoder;
   avifRGBImage rgb;
-  memset(&rgb, 0, sizeof(rgb));
+};
 
-  avifDecoder *decoder = avifDecoderCreate();
-  decoder->imageCountLimit = 1;
+static void free_decoding( struct decoding *d )
+{
+  avifRGBImageFreePixels( &d->rgb );
+  avifDecoderDestroy( d->decoder );
+}
 
-  avifResult result = avifDecoderSetIOMemory(decoder, (const uint8_t *)data->str, data->len);
-  if( result != AVIF_RESULT_OK ) {
-    goto cleanup;
+static void decode_error( struct decoding *d, avifResult result )
+{
+  if( d->decoder->diag.error[0] )
+    Pike_error( "Failed to decode image: %s (%s).\n",
+                avifResultToString( result ), d->decoder->diag.error );
+  Pike_error( "Failed to decode image: %s.\n", avifResultToString( result ) );
+}
+
+/* Reads everything but the image data. d should be freed with
+ * free_decoding(), also if an error is thrown.
+ */
+static void parse_image( struct decoding *d, struct pike_string *data )
+{
+  avifResult result;
+
+  if( data->size_shift )
+    Pike_error( "The data contains wide characters.\n" );
+  if( !d->decoder )
+    Pike_error( "Out of memory.\n" );
+
+  result = avifDecoderSetIOMemory( d->decoder, (const uint8_t *)data->str,
+                                   data->len );
+  if( result == AVIF_RESULT_OK )
+    result = avifDecoderParse( d->decoder );
+  if( result != AVIF_RESULT_OK )
+    decode_error( d, result );
+}
+
+/* How the decoded image should be cropped, then rotated and finally
+ * mirrored. This is left to the application by libavif.
+ */
+struct transform
+{
+  uint32_t x, y, width, height;         /* The part of the image to use. */
+  int angle;                            /* Quarter turns, anti-clockwise. */
+  int flip_x, flip_y;
+  uint32_t out_width, out_height;       /* The size of the result. */
+};
+
+static void get_transform( avifDecoder *decoder, struct transform *t )
+{
+  avifImage *image = decoder->image;
+
+  memset( t, 0, sizeof(*t) );
+  t->width = image->width;
+  t->height = image->height;
+
+  if( image->transformFlags & AVIF_TRANSFORM_CLAP )
+  {
+    avifCropRect rect;
+#if AVIF_VERSION >= 1020000
+    if( avifCropRectFromCleanApertureBox( &rect, &image->clap, image->width,
+                                          image->height, &decoder->diag ) )
+#else
+    if( avifCropRectConvertCleanApertureBox( &rect, &image->clap,
+                                             image->width, image->height,
+                                             image->yuvFormat,
+                                             &decoder->diag ) )
+#endif
+    {
+      t->x = rect.x;
+      t->y = rect.y;
+      t->width = rect.width;
+      t->height = rect.height;
+    }
   }
 
-  result = avifDecoderParse(decoder);
-  if( result != AVIF_RESULT_OK ) {
-    goto cleanup;
+  if( image->transformFlags & AVIF_TRANSFORM_IROT )
+    t->angle = image->irot.angle & 3;
+
+  if( image->transformFlags & AVIF_TRANSFORM_IMIR )
+  {
+#if AVIF_VERSION >= 1000000
+    t->flip_x = image->imir.axis;
+#elif AVIF_VERSION >= 90200
+    t->flip_x = image->imir.mode;
+#else
+    /* The value had the opposite meaning. */
+    t->flip_x = !image->imir.axis;
+#endif
+    t->flip_y = !t->flip_x;
   }
 
-  result = avifDecoderNextImage(decoder);
-  if( result != AVIF_RESULT_OK ) {
-    goto cleanup;
-  }
+  t->out_width = t->angle & 1 ? t->height : t->width;
+  t->out_height = t->angle & 1 ? t->width : t->height;
+}
 
-  avifRGBImageSetDefaults(&rgb, decoder->image);
-  /* NB: During libavf 0.11.1.1 the return type for
+/*! @decl mapping(string:mixed) decode_header(string(8bit) data)
+ *!
+ *! Reads information about an AVIF image, without decoding it.
+ *!
+ *! @returns
+ *!   @mapping
+ *!     @member string "type"
+ *!       File type information as MIME type. Always @expr{"image/avif"@}.
+ *!     @member int(1..) "xsize"
+ *!     @member int(1..) "ysize"
+ *!       Width and height of the image in pixels, after any cropping and
+ *!       rotation. This is the size of the image from @[_decode()].
+ *!     @member int(0..1) "has_alpha"
+ *!       @expr{1@} if the image has an alpha channel.
+ *!     @member int(0..1) "has_animation"
+ *!       @expr{1@} if there is more than one image in the file.
+ *!   @endmapping
+ *!
+ *! @throws
+ *!   Throws an error if @[data] isn't an AVIF image. The whole file may be
+ *!   needed, since the information can be stored after the image data.
+ *!
+ *! @seealso
+ *!   @[_decode()], @[Image.ANY.decode_header()]
+ */
+PIKEFUN mapping(string:int|string) decode_header( string(0..255) data )
+{
+  struct decoding d;
+  struct transform t;
+  int alpha, count;
+  ONERROR err;
+
+  memset( &d, 0, sizeof(d) );
+  d.decoder = avifDecoderCreate();
+  SET_ONERROR( err, free_decoding, &d );
+  parse_image( &d, data );
+  get_transform( d.decoder, &t );
+  alpha = !!d.decoder->alphaPresent;
+  count = d.decoder->imageCount;
+  CALL_AND_UNSET_ONERROR( err );
+
+  pop_n_elems(args);
+
+  push_static_text( "type" ); push_static_text( "image/avif" );
+  push_static_text( "xsize" ); push_int( t.out_width );
+  push_static_text( "ysize" ); push_int( t.out_height );
+  push_static_text( "has_alpha" ); push_int( alpha );
+  push_static_text( "has_animation" ); push_int( count > 1 );
+  f_aggregate_mapping( 10 );
+}
+
+/*! @decl mapping(string:mixed) _decode(string(8bit) data)
+ *!
+ *! Decodes an AVIF image, including the alpha channel. Any cropping,
+ *! rotation and mirroring that the file asks for is applied. Images with
+ *! 10 or 12 bits per channel are reduced to 8.
+ *!
+ *! @returns
+ *!   @mapping
+ *!     @member Image.Image "image"
+ *!       The image. The colors are not multiplied by alpha.
+ *!     @member Image.Image "alpha"
+ *!       The alpha channel. Only present if the image has one.
+ *!     @member string "type"
+ *!       File type information as MIME type. Always @expr{"image/avif"@}.
+ *!     @member string "format"
+ *!       The same as @expr{"type"@}, for compatibility.
+ *!     @member int(1..) "xsize"
+ *!     @member int(1..) "ysize"
+ *!       Width and height of the image in pixels.
+ *!   @endmapping
+ *!
+ *! @throws
+ *!   Throws an error if the image can't be decoded.
+ *!
+ *! @seealso
+ *!   @[decode()], @[decode_header()], @[encode()]
+ */
+PIKEFUN mapping(string:object(Image.Image)|string|int) _decode( string(0..255) data )
+{
+  struct decoding d;
+  struct transform t;
+  struct object *i, *a = NULL;
+  rgb_group *ip, *ap = NULL;
+  uint32_t x, y;
+  avifResult result;
+  ONERROR err;
+
+  memset( &d, 0, sizeof(d) );
+  d.decoder = avifDecoderCreate();
+  SET_ONERROR( err, free_decoding, &d );
+  parse_image( &d, data );
+
+  result = avifDecoderNextImage( d.decoder );
+  if( result != AVIF_RESULT_OK )
+    decode_error( &d, result );
+  get_transform( d.decoder, &t );
+
+  avifRGBImageSetDefaults( &d.rgb, d.decoder->image );
+  /* NB: During libavif 0.11.1.1 the return type for
    *     avifRGBImageAllocatePixels() was changed
    *     from void to avifResult.
    */
 #if AVIF_VERSION >= 110101
-  result = avifRGBImageAllocatePixels(&rgb);
-  if( result != AVIF_RESULT_OK ) {
-    goto cleanup;
-  }
+  result = avifRGBImageAllocatePixels( &d.rgb );
+  if( result != AVIF_RESULT_OK )
+    decode_error( &d, result );
 #else
-  /* libavf from before 2023-04-01. */
-  avifRGBImageAllocatePixels(&rgb);
+  /* libavif from before 2023-04-01. */
+  avifRGBImageAllocatePixels( &d.rgb );
 #endif
 
-  result = avifImageYUVToRGB(decoder->image, &rgb);
-  if( result != AVIF_RESULT_OK ) {
-    goto cleanup;
-  }
+  result = avifImageYUVToRGB( d.decoder->image, &d.rgb );
+  if( result != AVIF_RESULT_OK )
+    decode_error( &d, result );
 
-  pop_n_elems(args);
-
-  width = decoder->image->width;
-  height = decoder->image->height;
-
-  npix = width * height;
-  ip = ap = NULL;
-
-  if( decoder->alphaPresent ) {
-    a = allocate_image( width, height );
-    ap = image_ptr( a );
-  }
-  i = allocate_image( width, height );
-  ip = image_ptr( i );
-
-  if( rgb.depth > 8 ) {
-    uint16_t *rp = (uint16_t *)rgb.pixels;
-    int shift = rgb.depth - 8;
-    while( npix-- ) {
-      *(ip++) = (uint8_t)( *(rp++) >> shift ); // R
-      *(ip++) = (uint8_t)( *(rp++) >> shift ); // G
-      *(ip++) = (uint8_t)( *(rp++) >> shift ); // B
-      av = (uint8_t)( *(rp++) >> shift );
-
-      if( ap ) {
-        *(ap++) = av; // A
-        *(ap++) = av;
-        *(ap++) = av;
-      }
-    }
-  } else {
-    uint8_t *rp = rgb.pixels;
-    while( npix-- ) {
-      *(ip++) = *(rp++); // R
-      *(ip++) = *(rp++); // G
-      *(ip++) = *(rp++); // B
-      av = *(rp++);
-
-      if( ap ) {
-        *(ap++) = av; // A
-        *(ap++) = av;
-        *(ap++) = av;
-      }
-    }
-  }
-
-  push_static_text( "format" ); push_text( "image/avif" );
-  push_static_text( "xsize" ); push_int( width );
-  push_static_text( "ysize" ); push_int( height );
-  push_static_text( "image" );  push_object( i );
-  push_static_text( "alpha" );
-  if( a )
+  /* The images are on the stack in case of an error. */
+  if( d.decoder->alphaPresent )
+  {
+    a = allocate_image( t.out_width, t.out_height );
     push_object( a );
-  else
-    push_undefined( );
-
-  f_aggregate_mapping( 10 );
-
- cleanup:
-  avifRGBImageFreePixels(&rgb);
-  avifDecoderDestroy(decoder);
-  if( result != AVIF_RESULT_OK ) {
-    Pike_error("Failed to decode image\n");
+    ap = (rgb_group *)image_ptr( a );
   }
+  i = allocate_image( t.out_width, t.out_height );
+  push_object( i );
+  ip = (rgb_group *)image_ptr( i );
+
+  for( y = 0; y < t.out_height; y++ )
+    for( x = 0; x < t.out_width; x++, ip++ )
+    {
+      /* Find the pixel by undoing the mirroring and then the rotation. */
+      uint32_t mx = t.flip_x ? t.out_width - 1 - x : x;
+      uint32_t my = t.flip_y ? t.out_height - 1 - y : y;
+      uint32_t sx, sy;
+      const uint8_t *row;
+      uint8_t alpha;
+
+      switch( t.angle )
+      {
+      default: sx = mx;               sy = my;                break;
+      case 1:  sx = t.width - 1 - my; sy = mx;                break;
+      case 2:  sx = t.width - 1 - mx; sy = t.height - 1 - my; break;
+      case 3:  sx = my;               sy = t.height - 1 - mx; break;
+      }
+
+      row = d.rgb.pixels + (size_t)(t.y + sy) * d.rgb.rowBytes;
+      if( d.rgb.depth > 8 )
+      {
+        const uint16_t *p = (const uint16_t *)row + (size_t)(t.x + sx) * 4;
+        int shift = d.rgb.depth - 8;
+        ip->r = p[0] >> shift;
+        ip->g = p[1] >> shift;
+        ip->b = p[2] >> shift;
+        alpha = p[3] >> shift;
+      }
+      else
+      {
+        const uint8_t *p = row + (size_t)(t.x + sx) * 4;
+        ip->r = p[0];
+        ip->g = p[1];
+        ip->b = p[2];
+        alpha = p[3];
+      }
+      if( ap )
+      {
+        ap->r = ap->g = ap->b = alpha;
+        ap++;
+      }
+    }
+
+  CALL_AND_UNSET_ONERROR( err );
+
+  add_ref( i );
+  if( a ) add_ref( a );
+  pop_n_elems( args + (a ? 2 : 1) );
+
+  push_static_text( "image" ); push_object( i );
+  push_static_text( "type" ); push_static_text( "image/avif" );
+  push_static_text( "format" ); push_static_text( "image/avif" );
+  push_static_text( "xsize" ); push_int( t.out_width );
+  push_static_text( "ysize" ); push_int( t.out_height );
+  if( a )
+  {
+    push_static_text( "alpha" ); push_object( a );
+  }
+  f_aggregate_mapping( a ? 12 : 10 );
 }
 
-PIKEFUN object(Image.Image) decode( string data )
+/*! @decl Image.Image decode(string(8bit) data)
+ *!
+ *! Decodes an AVIF image. An alpha channel is ignored. Use @[_decode()]
+ *! to get it.
+ *!
+ *! @throws
+ *!   Throws an error if the image can't be decoded.
+ *!
+ *! @seealso
+ *!   @[_decode()], @[decode_header()], @[encode()]
+ */
+PIKEFUN object(Image.Image) decode( string(0..255) data )
 {
   struct mapping *m;
   struct svalue *p;
@@ -222,31 +416,51 @@ PIKEFUN object(Image.Image) decode( string data )
   stack_unlink(1);
 }
 
-/*! @decl string(8bit) encode(Image.Image image, mapping(string:int|Image.Image)|void options)
+/*! @decl string(8bit) encode(Image.Image image, @
+ *!                           mapping(string:int|Image.Image)|void options)
  *!
- *! Encode an image as AVIF.
+ *! Encodes an image as AVIF.
  *!
  *! @param options
+ *!   Options of the wrong type, such as a float, are ignored.
  *! @mapping
- *!   @member int "quality"
- *!     Quality 0 (worst) to 100 (lossless). Defaults to 60.
- *!   @member int "quality_alpha"
- *!     Alpha quality 0 (worst) to 100 (lossless). Defaults to 100.
+ *!   @member int(0..100) "quality"
+ *!     Quality of the colors, from 0 (worst) to 100 (best). Defaults to
+ *!     60. The colors are not kept exactly even with 100. Use
+ *!     @expr{"lossless"@} for that.
+ *!   @member int(0..100) "quality_alpha"
+ *!     Quality of the alpha channel, from 0 (worst) to 100 (lossless).
+ *!     Defaults to 100.
  *!   @member bool "lossless"
- *!     Enable lossless encoding. Forces quality 100, YUV444, and
- *!     identity matrix coefficients.
- *!   @member int "speed"
- *!     Encoder effort, 0 (slowest/best) to 10 (fastest/worst).
- *!     Defaults to @[SPEED_DEFAULT].
+ *!     Keep the colors and the alpha channel exactly. The quality options
+ *!     are then ignored.
+ *!   @member int(-1..10) "speed"
+ *!     From @[SPEED_SLOWEST] (0), which gives the best result, to
+ *!     @[SPEED_FASTEST] (10). Defaults to @[SPEED_DEFAULT].
  *!   @member int "depth"
- *!     Bit depth per channel, 8 or 10. Defaults to 8.
+ *!     Bits per channel in the file, 8 or 10. Defaults to 8. 10 bits can
+ *!     give less visible errors from the compression.
  *!   @member Image.Image "alpha"
- *!     Alpha channel image. The red component is used as alpha.
- *!     Must be the same dimensions as @[image].
+ *!     Alpha channel. The red component is used as alpha. Must have the
+ *!     same size as @[image].
  *! @endmapping
  *!
  *! @returns
- *!   The encoded AVIF data as a string.
+ *!   The AVIF file.
+ *!
+ *! @throws
+ *!   Throws an error if @[image] is empty, if the alpha channel has another
+ *!   size, if the depth isn't supported or if the encoding fails. The
+ *!   largest possible size depends on the codec, but AV1 itself doesn't
+ *!   allow more than 65536 pixels in any direction.
+ *!
+ *! @note
+ *!   The colors are stored with half the resolution (4:2:0), except if
+ *!   @expr{"lossless"@} or @expr{"alpha"@} is used. An alpha channel thus
+ *!   also gives sharper colors and a larger file.
+ *!
+ *! @seealso
+ *!   @[decode()], @[_decode()]
  */
 PIKEFUN string(0..255) encode( object(Image.Image) img,
                                mapping(string:int|object(Image.Image))|void options )
@@ -414,6 +628,8 @@ EXTRA
   (avifCodecName(AVIF_CODEC_CHOICE_AUTO, flags) != NULL)
 #define CHECK_SHOULD_ADD_f_cq__Image_AVIF_cq__decode \
   CHECK_HAS_CODEC(AVIF_CODEC_FLAG_CAN_DECODE)
+#define CHECK_SHOULD_ADD_f_cq__Image_AVIF_decode_header \
+  CHECK_HAS_CODEC(AVIF_CODEC_FLAG_CAN_DECODE)
 #define CHECK_SHOULD_ADD_f_cq__Image_AVIF_decode \
   CHECK_HAS_CODEC(AVIF_CODEC_FLAG_CAN_DECODE)
 #define CHECK_SHOULD_ADD_f_cq__Image_AVIF_encode \
@@ -428,32 +644,43 @@ PIKE_MODULE_INIT
 #ifdef HAVE_LIBAVIF
   /*! @decl constant int version
    *!
-   *! Version of the AVIF library.
+   *! Version of the libavif library that the module was compiled with, as
+   *! @expr{major * 1000000 + minor * 10000 + patch * 100 + devel@}.
+   *! Version 0.9.3 is thus @expr{90300@}.
    */
   add_integer_constant("version", AVIF_VERSION, 0);
+
   /*! @decl constant int SPEED_DEFAULT
    *! @decl constant int SPEED_SLOWEST
    *! @decl constant int SPEED_FASTEST
+   *!
+   *! Values for the @expr{"speed"@} option of @[encode()].
+   *! @[SPEED_DEFAULT] lets the codec decide, which may be as slow as
+   *! @[SPEED_SLOWEST].
    */
   add_integer_constant("SPEED_DEFAULT", AVIF_SPEED_DEFAULT, 0);
   add_integer_constant("SPEED_SLOWEST", AVIF_SPEED_SLOWEST, 0);
   add_integer_constant("SPEED_FASTEST", AVIF_SPEED_FASTEST, 0);
-#ifdef AVIF_QUALITY_DEFAULT
+
   /*! @decl constant int QUALITY_DEFAULT
    *! @decl constant int QUALITY_LOSSLESS
    *! @decl constant int QUALITY_WORST
    *! @decl constant int QUALITY_BEST
+   *!
+   *! Values for the quality options of @[encode()].
+   *!
+   *! @[QUALITY_DEFAULT] is @expr{-1@} with libavif 1.0 and later, where it
+   *! lets libavif decide, and @expr{60@} with older versions.
+   *! @[QUALITY_LOSSLESS] is the same as @[QUALITY_BEST], and is only
+   *! lossless for the alpha channel. Use the @expr{"lossless"@} option to
+   *! also keep the colors exactly.
    */
+#ifdef AVIF_QUALITY_DEFAULT
   add_integer_constant("QUALITY_DEFAULT",  AVIF_QUALITY_DEFAULT,  0);
   add_integer_constant("QUALITY_LOSSLESS", AVIF_QUALITY_LOSSLESS, 0);
   add_integer_constant("QUALITY_WORST",    AVIF_QUALITY_WORST,    0);
   add_integer_constant("QUALITY_BEST",     AVIF_QUALITY_BEST,     0);
 #else
-  /*! @decl constant int QUALITY_DEFAULT
-   *! @decl constant int QUALITY_LOSSLESS
-   *! @decl constant int QUALITY_WORST
-   *! @decl constant int QUALITY_BEST
-   */
   add_integer_constant("QUALITY_DEFAULT",  60,  0);
   add_integer_constant("QUALITY_LOSSLESS", 100, 0);
   add_integer_constant("QUALITY_WORST",    0,   0);

@@ -31,8 +31,8 @@
  *!  and have some heuristics for what type of image
  *!  this is.
  *!
- *!  The recognized formats are BMP, GIF, ILBM, JPEG, NEO, PCX, PNG,
- *!  PNM, PSD, PVR, RAS, TIFF, TIM, WebP, XCF and XWD. Some of them
+ *!  The recognized formats are AVIF, BMP, GIF, ILBM, JPEG, NEO, PCX,
+ *!  PNG, PNM, PSD, PVR, RAS, TIFF, TIM, WebP, XCF and XWD. Some of them
  *!  need optional modules. The header of a PostScript file can be
  *!  decoded with @[decode_header].
  *!
@@ -49,6 +49,24 @@ static int is_xwd(struct pike_string *s)
       CHAR2(s->str[2], s->str[3]) >= 100 &&     /* Header size. */
       CHAR2(s->str[4], s->str[5]) == 0 &&
       CHAR2(s->str[6], s->str[7]) == 7;
+}
+
+/* The file starts with a box of the type ftyp, which contains a list of the
+ * formats (brands) that the file follows. The second value in the list is a
+ * version number. */
+static int is_avif(struct pike_string *s)
+{
+   const unsigned char *p = (const unsigned char *)s->str;
+   ptrdiff_t i, len;
+
+   if (s->size_shift || s->len < 16 || memcmp(p + 4, "ftyp", 4))
+      return 0;
+   len = (CHAR2(p[0], p[1]) << 16) | CHAR2(p[2], p[3]);
+   if (len > s->len) len = s->len;
+   for (i = 8; i + 4 <= len; i += 4)
+      if (i != 12 && (!memcmp(p + i, "avif", 4) || !memcmp(p + i, "avis", 4)))
+         return 1;
+   return 0;
 }
 
 /* PNG module uses "type" for something else than what we want to use
@@ -203,6 +221,11 @@ void image_any__decode(INT32 args)
 	break;
 
       case CHAR2(0,0):
+         if (is_avif(sp[-args].u.string)) {
+            call_resolved("Image.AVIF._decode");
+            return;
+         }
+
          if (is_xwd(sp[-args].u.string)) {
             image_xwd__decode(1);
             return; /* done */
@@ -350,6 +373,11 @@ void image_any_decode_header(INT32 args)
         return;
 
       case CHAR2(0,0):
+         if (is_avif(sp[-args].u.string)) {
+            call_resolved("Image.AVIF.decode_header");
+            return;
+         }
+
          if (is_xwd(sp[-args].u.string)) {
             image_xwd_decode_header(1);
             return; /* done */
