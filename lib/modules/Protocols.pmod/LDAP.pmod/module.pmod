@@ -1692,6 +1692,9 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 //! DN is specified (either through a @expr{"bindname"@} extension in
 //! @[ldap_url] or, if there isn't one, through @[binddn]) then the
 //! connection will be bound using that DN and the optional password.
+//! A pooled connection is only returned without a new bind if it was
+//! bound using the same DN and password. An empty bind DN gives a
+//! connection that isn't bound, or is bound anonymously.
 //! If no bind DN is given then any connection is returned, regardless
 //! of the bind DN it is using.
 //!
@@ -1839,9 +1842,11 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
   if (!binddn)
     DWRITE ("Bound connection not requested.\n");
   else {
-    if (binddn == "")
+    if (binddn == "" && !conn->get_bound_dn())
       DWRITE ("Not binding - no bind DN set.\n");
     else if (conn->get_bound_dn() == binddn &&
+             conn->get_bind_password_hash() ==
+             Crypto.MD5.hash (pass || "") &&
 	     (!version || conn->get_protocol_version() == version))
       DWRITE ("Not binding - already bound to %O using version %d.\n",
 	      binddn, conn->get_protocol_version());

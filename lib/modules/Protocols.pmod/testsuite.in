@@ -129,5 +129,182 @@ test_any_equal([[
        ({ "failed", "no handshake" }), ({ "ok", "handshake" }) }) * 2)
 ]])
 
+dnl Protocols.LDAP connection pool
+
+dnl A fake LDAP server for the pool tests, in threads on 127.0.0.1.
+dnl It accepts a simple bind as cn=uN with the password pN and an
+dnl anonymous one (empty name and password); with v2only set, it
+dnl answers LDAPv3 binds with protocolError. StartTLS gets the result
+dnl code starttls_rc. take_log() returns a line per operation since
+dnl the last call. get_connection() looks up the host with
+dnl Protocols.DNS, so the global client is replaced by one that
+dnl answers 127.0.0.1 until close(). done(c) closes a client
+dnl connection; close() also closes those left in the pool.
+test_do([[
+#if constant(Thread.Thread) && constant(SSL.File)
+  add_constant("LDAPFake", class {
+    Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+    int portno = (int)(port->query_address() / " ")[1];
+    string url;
+    SSL.Context tls;
+    int v2only, starttls_rc = 2, closing;
+    array(string) log = ({});
+    Thread.Mutex mux = Thread.Mutex();
+    object old_dns = Protocols.DNS->global_client;
+
+    protected void create(void|int(0..1) ldaps) {
+      if (ldaps) {
+        Crypto.Sign.State key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+        tls = SSL.Context();
+        tls->add_cert(key, ({ Standards.X509.make_selfsigned_certificate(
+                                key, 3600, ([ "commonName": "127.0.0.1" ])) }));
+      }
+      url = sprintf("%s://127.0.0.1:%d/", ldaps ? "ldaps" : "ldap", portno);
+      Protocols.DNS->global_client = class {
+          array gethostbyname(string h) {
+            return ({ h, ({ "127.0.0.1" }), ({}) });
+          }
+        }();
+      Thread.Thread(accept_loop);
+    }
+
+    void note(string fmt, mixed ... args) {
+      object key = mux->lock();
+      log += ({ sprintf(fmt, @args) });
+    }
+
+    array(string) take_log() {
+      sleep(0.05);
+      object key = mux->lock();
+      array(string) res = log;
+      log = ({});
+      return res;
+    }
+
+    string tlv(int tag, string data) {
+      return sprintf("%c%c%s", tag, 0x84, sprintf("%4c", sizeof(data)) + data);
+    }
+
+    array read_tlv(string s, int pos) {
+      int len = s[pos + 1], p = pos + 2;
+      if (len & 0x80) {
+        int n = len & 0x7f;
+        sscanf(s[p..p + n - 1], "%" + n + "c", len);
+        p += n;
+      }
+      return ({ s[pos], s[p..p + len - 1], p + len });
+    }
+
+    string read_pdu(object f) {
+      string h = f->read(2);
+      if (!h || sizeof(h) < 2) return 0;
+      int len = h[1];
+      if (len & 0x80) {
+        string l = f->read(len & 0x7f);
+        h += l;
+        sscanf(l, "%" + sizeof(l) + "c", len);
+      }
+      return h + (len ? f->read(len) : "");
+    }
+
+    string result(int msgid, int optag, int rc) {
+      return tlv(0x30, tlv(2, sprintf("%4c", msgid)) +
+                 tlv(optag, tlv(10, sprintf("%c", rc)) + tlv(4, "") + tlv(4, "")));
+    }
+
+    void handle(Stdio.File raw) {
+      object f = raw;
+      if (tls) {
+        f = SSL.File(raw, tls);
+        f->set_blocking();
+        if (!f->accept()) {
+          note("no handshake");
+          return;
+        }
+      }
+      while (string pdu = read_pdu(f)) {
+        [int t, string seq, int p] = read_tlv(pdu, 0);
+        [t, string id, p] = read_tlv(seq, 0);
+        int msgid = (int)Gmp.mpz(id, 256);
+        [int optag, string op, p] = read_tlv(seq, p);
+        if (optag == 0x60) {
+          [t, string v, int q] = read_tlv(op, 0);
+          [t, string name, q] = read_tlv(op, q);
+          [t, string pw, q] = read_tlv(op, q);
+          int rc = 49;
+          if (v2only && v[0] == 3) rc = 2;
+          else if (name == "" && pw == "") rc = 0;
+          else if (sscanf(name, "cn=u%d%s", int n, string rest) == 2 &&
+                   rest == "" && pw == "p" + n) rc = 0;
+          note("bind v%d %O %O: %d", v[0], name, pw, rc);
+          f->write(result(msgid, 0x61, rc));
+        } else if (optag == 0x42) {
+          break;
+        } else if (optag == 0x77) {
+          note("starttls: %d", starttls_rc);
+          f->write(result(msgid, 0x78, starttls_rc));
+        } else {
+          note("op %d", optag & 0x1f);
+          f->write(result(msgid, optag == 0x63 ? 0x65 : optag + 1, 0));
+        }
+      }
+      f->close();
+    }
+
+    void accept_loop() {
+      while (Stdio.File f = port->accept()) {
+        if (closing) break;
+        Thread.Thread(handle, f);
+      }
+    }
+
+    void done(object c) {
+      catch { c->ldapfd->close(); };
+    }
+
+    void close() {
+      while (Protocols.LDAP.num_connections(url))
+        done(Protocols.LDAP.get_connection(url));
+      closing = 1;
+      Stdio.File()->connect("127.0.0.1", portno);
+      port->close();
+      Protocols.DNS->global_client = old_dns;
+    }
+  });
+#endif
+]])
+
+dnl A pooled connection is only reused without a bind when it was
+dnl bound as the same DN with the same password; an empty DN asks for
+dnl an anonymous one.
+cond([[ all_constants()->LDAPFake ]], [[
+test_any_equal([[
+  object srv = LDAPFake();
+  string url = srv->url;
+  array(object) conns = ({});
+  for (int i = 0; i < 4; i++)
+    conns += ({ Protocols.LDAP.get_connection(url, "cn=u" + i, "p" + i) });
+  array res = ({ conns->get_bound_dn(), srv->take_log() });
+  foreach (conns, object c) Protocols.LDAP.return_connection(c);
+  object c = Protocols.LDAP.get_connection(url, "cn=u0", "WRONG", 3);
+  res += ({ c->error_number(), c->get_bound_dn(), srv->take_log() });
+  Protocols.LDAP.return_connection(c);
+  c = Protocols.LDAP.get_connection(url, "");
+  res += ({ c->error_number(), c->get_bound_dn(), srv->take_log() });
+  srv->done(c);
+  c = Protocols.LDAP.get_connection(url, "cn=u2", "p2");
+  res += ({ c->error_number(), c->get_bound_dn(), srv->take_log() });
+  srv->done(c);
+  srv->close();
+  return res;
+]], ({ ({ "cn=u0", "cn=u1", "cn=u2", "cn=u3" }),
+       ({ "bind v3 \"cn=u0\" \"p0\": 0", "bind v3 \"cn=u1\" \"p1\": 0",
+          "bind v3 \"cn=u2\" \"p2\": 0", "bind v3 \"cn=u3\" \"p3\": 0" }),
+       49, 0, ({ "bind v3 \"cn=u0\" \"WRONG\": 49" }),
+       0, "", ({ "bind v3 \"\" \"\": 0" }),
+       0, "cn=u2", ({}) }))
+]])
+
+test_do(add_constant("LDAPFake"))
 
 END_MARKER
