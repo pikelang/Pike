@@ -1690,7 +1690,7 @@ class client
     object udp = Stdio.UDP();
     // Attempt to randomize the source port.
     for (i = 0; i < RETRIES; i++) {
-      if (!safe_bind(udp, 1024 + random(65536-1024), ANY)) continue;
+      if (safe_bind(udp, 1024 + random(65536-1024), ANY)) break;
     }
     if (i >= RETRIES) safe_bind(udp, 0, ANY) || udp->bind(0);
 #if 0
