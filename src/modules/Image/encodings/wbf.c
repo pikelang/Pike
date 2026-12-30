@@ -71,7 +71,7 @@ static void read_string( struct buffer *from, unsigned int len, char *to )
 {
   if( from->len < len )
     Pike_error("Invalid data format\n");
-  memcpy( from->str, to, len );
+  memcpy( to, from->str, len );
   from->str += len;
   from->len -= len;
 }
@@ -95,6 +95,8 @@ static int wbf_read_int( struct buffer *from )
   while( 1 )
   {
     int i = read_uchar( from );
+    if( res > (MAX_INT32>>7) )
+      Pike_error("Too large integer\n");
     res <<= 7;
     res |= i&0x7f;
     if( !(i & 0x80 ) )
@@ -210,14 +212,15 @@ static void low_image_f_wbf_decode( int args, int mode )
   struct wbf_header wh;
   int map_num_elems = 0;
   struct buffer buff;
+  ONERROR err;
 
   get_all_args( "decode", args, "%S", &s );
 
   buff.len = s->len;
-  buff.str = (unsigned char *)s->str;
-  sp--; /* Evil me */
+  buff.str = STR0(s);
 
   wh = decode_header( &buff );
+  SET_ONERROR(err, free_wbf_header_contents, &wh);
 
   switch( wh.type )
   {
@@ -228,7 +231,7 @@ static void low_image_f_wbf_decode( int args, int mode )
          No compresson.
          Colour: 1 = white, 0 = black.
          Depth: 1 bit.
-         high bit = rightmost.
+         high bit = leftmost.
          first byte is upper left corner of image.
          each row is padded to one byte
       */
@@ -242,7 +245,8 @@ static void low_image_f_wbf_decode( int args, int mode )
         push_text( "image" );
         low_image_f_wbf_decode_type0( &wh, &buff );
         map_num_elems++;
-        
+        /* FALLTHRU */
+
       case 0: /* Header only */
         push_text( "format" );
         push_text( "image/x-wap.wbmp; type=0" );
@@ -272,30 +276,29 @@ static void low_image_f_wbf_decode( int args, int mode )
         
         if( wh.first_ext_header )
         {
-          int num_headers = 0;
           struct ext_header *eh = wh.first_ext_header;
-          while( eh )
-          {
-            push_ext_header( eh );
-            eh = eh->next;
-            num_headers++;
-          }
-          f_aggregate( num_headers );
+          push_text( "ext_headers" );
+          BEGIN_AGGREGATE_ARRAY( 10 ) {
+            while( eh )
+            {
+              push_ext_header( eh );
+              DO_AGGREGATE_ARRAY( 100 );
+              eh = eh->next;
+            }
+          } END_AGGREGATE_ARRAY;
+          /* The last header is first in the list. */
           f_reverse( 1 );
           map_num_elems++;
         }
         f_aggregate_mapping( map_num_elems * 2 );
      }
-     free_string( s );
-     free_wbf_header_contents( &wh );
      break;
 
    default:
-     free_string( s );
-     free_wbf_header_contents( &wh );
-
      Pike_error("Unsupported wbf image type.\n");
   }
+  CALL_AND_UNSET_ONERROR(err);
+  stack_pop_n_elems_keep_top( args );
 }
 
 /*! @decl Image.Image decode(string image)
@@ -319,8 +322,13 @@ static void image_f_wbf_decode( int args )
  *!     @member int "xsize"
  *!     @member int "ysize"
  *!     @member int "fix_header_field"
+ *!       Only present if it isn't zero.
  *!     @member int "ext_header_field"
- *!  @endmapping
+ *!       Only present if it isn't zero.
+ *!     @member array(mapping(string:string)) "ext_headers"
+ *!       The parameters in the extension headers, if any, as mappings
+ *!       with the elements @expr{"identifier"@} and @expr{"value"@}.
+ *!   @endmapping
  */
 
 static void image_f_wbf__decode( int args )
@@ -337,8 +345,13 @@ static void image_f_wbf__decode( int args )
  *!     @member int "xsize"
  *!     @member int "ysize"
  *!     @member int "fix_header_field"
+ *!       Only present if it isn't zero.
  *!     @member int "ext_header_field"
- *!  @endmapping
+ *!       Only present if it isn't zero.
+ *!     @member array(mapping(string:string)) "ext_headers"
+ *!       The parameters in the extension headers, if any, as mappings
+ *!       with the elements @expr{"identifier"@} and @expr{"value"@}.
+ *!   @endmapping
  */
 
 static void image_f_wbf_decode_header( int args )
