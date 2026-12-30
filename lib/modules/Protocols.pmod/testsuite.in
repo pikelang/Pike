@@ -691,6 +691,148 @@ test_any([[
 ]], 3)
 ]])
 
+dnl A WebSocket server on 127.0.0.1 and raw client helpers, run in one
+dnl thread: run() drives the backend.
+test_do([[
+  add_constant("WST", class {
+    Protocols.WebSocket.Port port;
+    int portno;
+    array(string) events = ({});
+    object conn;
+    array accept_args = ({ 0 });
+    function(object:void) on_request, on_accept;
+
+    void http_cb(object req) {
+      events += ({ "http " + req->not_query + " " + (req->body_raw || "") });
+      req->response_and_finish(([ "data": "page", "type": "text/plain" ]));
+    }
+
+    void ws_cb(array(string) protocols, object req) {
+      events += ({ "ws " + req->not_query });
+      if (on_request) {
+        on_request(req);
+        return;
+      }
+      object c = conn = req->websocket_accept(@accept_args);
+      // Only the events of the latest connection.
+      c->onmessage = lambda(object f) {
+        if (c != conn) return;
+        events += ({ sprintf("message %d %O", f->opcode,
+                             sizeof(f->data) > 40 ? sizeof(f->data) : f->data) });
+      };
+      c->onclose = lambda(int reason) {
+        if (c != conn) return;
+        events += ({ sprintf("close %d", reason) });
+      };
+      if (on_accept) on_accept(conn);
+    }
+
+    protected void create() {
+      port = Protocols.WebSocket.Port(http_cb, ws_cb, 0, "127.0.0.1");
+      portno = (int)(port->port->query_address() / " ")[1];
+    }
+
+    void close() {
+      port->close();
+    }
+
+    // Run the backend until cond() is true or timeout seconds pass.
+    int run(function(:mixed) cond, void|int|float timeout) {
+      System.Timer t = System.Timer();
+      while (!cond() && t->peek() < (timeout || 5)) Pike.DefaultBackend(0.01);
+      return !!cond();
+    }
+
+    Stdio.File connect() {
+      Stdio.File f = Stdio.File();
+      if (!f->connect("127.0.0.1", portno)) error("Connect failed.\n");
+      f->set_nonblocking();
+      return f;
+    }
+
+    // Write all of s, running the backend meanwhile.
+    void write(Stdio.File f, string s) {
+      while (sizeof(s)) {
+        int n = f->write(s);
+        if (n < 0) error("Write failed.\n");
+        s = s[n..];
+        if (sizeof(s)) Pike.DefaultBackend(0.01);
+      }
+    }
+
+    // What the server sends within timeout seconds, or until it closes
+    // (then closed is set).
+    int closed;
+    string read(Stdio.File f, void|int|float timeout,
+                void|function(string:mixed) enough) {
+      string got = "";
+      closed = 0;
+      run(lambda() {
+            string s = f->read(65536, 1);
+            if (s && !sizeof(s)) closed = 1;
+            else if (s) got += s;
+            return closed || (enough && enough(got));
+          }, timeout || 1);
+      return got;
+    }
+
+    constant handshake = "GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+      "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+      "Sec-WebSocket-Version: 13\r\n";
+
+    // Open a WebSocket connection with a raw client.
+    Stdio.File open(void|string extra) {
+      Stdio.File f = connect();
+      conn = 0;
+      write(f, handshake + (extra || "") + "\r\n");
+      string r = read(f, 5, lambda(string s) {
+                              return has_value(s, "\r\n\r\n");
+                            });
+      if (!has_prefix(r, "HTTP/1.1 101 ")) error("Not opened: %O\n", r);
+      run(lambda() { return conn; });
+      return f;
+    }
+
+    // A frame from the client, masked with the all-zero mask.
+    string frame(int opcode, string payload, void|int(0..1) unmasked,
+                 void|int(0..1) not_fin, void|int rsv) {
+      int n = sizeof(payload);
+      int b0 = (not_fin ? 0 : 0x80) | rsv | opcode;
+      int m = unmasked ? 0 : 0x80;
+      string hdr;
+      if (n < 126) hdr = sprintf("%c%c", b0, m | n);
+      else if (n < 65536) hdr = sprintf("%c%c%2c", b0, m | 126, n);
+      else hdr = sprintf("%c%c%8c", b0, m | 127, n);
+      return hdr + (unmasked ? "" : "\0\0\0\0") + payload;
+    }
+  });
+]])
+
+dnl Repeated Upgrade and Connection headers are lists.
+test_any_equal([[
+  object w = WST();
+  array res = ({});
+  foreach (({ "Upgrade: websocket\r\n", "Connection: Upgrade\r\n",
+              "Upgrade: notwebsocket\r\n" }), string extra) {
+    Stdio.File f = w->connect();
+    string req = w->handshake + extra + "\r\n";
+    if (has_prefix(extra, "Upgrade: not"))
+      req = replace(req, "Upgrade: websocket\r\n", "");
+    w->write(f, req);
+    string r = w->read(f, 5, lambda(string s) {
+                               return has_value(s, "\r\n\r\n");
+                             });
+    res += ({ (r / "\r\n")[0] });
+    f->close();
+  }
+  w->close();
+  return res;
+]], ({ "HTTP/1.1 101 SwitchingProtocols", "HTTP/1.1 101 SwitchingProtocols",
+       "HTTP/1.1 200 OK" }))
+
+test_do(add_constant("WST"))
+
 test_any_equal([[
   class Resolver {
     inherit Protocols.DNS.async_client;
