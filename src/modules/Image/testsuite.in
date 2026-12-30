@@ -1891,6 +1891,13 @@ define(test_no_colors,[[
   test_eval_error( Image.RAS.encode(Image.Image(4, 4), ([ "palette":$1 ])) )
   test_eval_error( Image.PNG.encode(Image.Image(4, 4), ([ "palette":$1 ])) )
 ]])
+dnl Values above 63 are as bright as 63.
+test_eq([[ (string)Image.HRZ.decode("\0\1\40\77\100\377" + "\0"*184314) ]],
+        "\0\4\202\xff\xff\xff" + "\0"*184314)
+test_eq([[ Image.HRZ.encode(Image.Image(300, 1, 255, 128, 4)) ]],
+        "\77\40\1"*256 + "\0"*183552)
+test_eval_error( Image.HRZ.decode("a"*184319) )
+test_eval_error( Image.HRZ.decode("a"*184321) )
 test_no_colors([[Image.Colortable(Image.Image(0, 0))]])
 test_no_colors([[Image.Colortable(({ 0 }))]])
 test_no_colors([[Image.Colortable(0, 0, 0)]])
