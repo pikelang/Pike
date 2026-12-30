@@ -91,6 +91,8 @@ Crypto.Sign.State parse_public_key(Sequence seq)
   if ((alg_id == .Identifiers.ec_id) ||
       (alg_id == .Identifiers.ec_dh_id) ||
       (alg_id == .Identifiers.ec_mqw_id)) {
+    // The curve parameters are required (RFC 5480:2.1.1).
+    if (sizeof(seq->elements[0]->elements) != 2) return UNDEFINED;
     if(!ECDSA)
       ECDSA = master()->resolv("Standards.PKCS.ECDSA");
     Crypto.ECC.Curve curve =
@@ -166,6 +168,8 @@ Crypto.Sign.State parse_private_key(Sequence seq)
   if ((alg_id == .Identifiers.ec_id) ||
       (alg_id == .Identifiers.ec_dh_id) ||
       (alg_id == .Identifiers.ec_mqw_id)) {
+    // The curve parameters are required (RFC 5480:2.1.1).
+    if (sizeof(seq->elements[1]->elements) != 2) return UNDEFINED;
     if(!ECDSA)
       ECDSA = master()->resolv("Standards.PKCS.ECDSA");
     Crypto.ECC.Curve curve =

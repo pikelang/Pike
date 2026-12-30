@@ -227,6 +227,21 @@ test_any_equal([[
                return key && key->get_curve()->name();
              });
 ]], ({ "SECP_256R1", 0 }))
+dnl An EC key without curve parameters in the algorithm identifier gives 0.
+test_any_equal([[
+  import Standards.ASN1.Types;
+  object k = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  string spki = Sequence(({ Sequence(({ Standards.PKCS.Identifiers.ec_id })),
+                            BitString(k->get_public_key()) }))->get_der();
+  string inner = Sequence(({ Integer(1),
+                             OctetString(sprintf("%32c", k->get_private_key())),
+                             TaggedType0(Crypto.ECC.SECP_256R1->pkcs_named_curve_id()) }))->get_der();
+  string p8 = Sequence(({ Integer(0),
+                          Sequence(({ Standards.PKCS.Identifiers.ec_id })),
+                          OctetString(inner) }))->get_der();
+  return ({ Standards.PKCS.parse_public_key(spki),
+            Standards.PKCS.parse_private_key(p8) });
+]], ({ 0, 0 }))
 ]])
 
 test_do( add_constant("PKCS") )
