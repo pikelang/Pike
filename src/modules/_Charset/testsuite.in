@@ -52,6 +52,10 @@ test_true([[stringp(Charset.decoder("iso-2022")->feed("\e$(!AB\xc1\xc2")->drain(
 test_true([[stringp(Charset.decoder("iso-2022")->feed("\e$-!AB\xc1\xc2")->drain())]])
 test_eq([[Charset.decoder("iso-2022")->feed("\e(!\xff\x41\x42")->drain()]],
         [["\e(!\xff\x41\x42"]])
+// Characters above the reverse maps.
+test_eq([[Charset.encoder("iso-2022-jp", "?")->feed("a\U0010ffffb")->drain()]],
+        "a?b")
+test_eq([[Charset.encoder("iso-2022", "?")->feed("\U0002550e")->drain()]], "?")
 
 test_eval_error([[Charset.encoder("iso-2022-jp2")->
 		feed("\xff76\xff85")->drain()]])
