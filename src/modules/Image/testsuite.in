@@ -1556,4 +1556,27 @@ dnl A strip that starts at the end of the file is a read error of 0 bytes.
     return err && !has_value(describe_error(err), "got -1");
   }(tiff_rgb(2, 1, 6, 8)) )
 ]])
+
+dnl Image.PS runs Ghostscript with -dSAFER. The stand-in for gs writes an
+dnl image only when it gets that option.
+cond([[ file_stat("/bin/sh") && master()->resolv("Image.PS.decode") ]], [[
+  test_any_equal([[
+    string gs = combine_path(getcwd(), "image-ps-test-gs");
+    Stdio.write_file(gs, "#!/bin/sh\n"
+                     "for a in \"\44@\"; do\n"
+                     "  [ \"\44a\" = -dSAFER ] && safer=1\n"
+                     "done\n"
+                     "cat > /dev/null\n"
+                     "[ -n \"\44safer\" ] || exit 1\n"
+                     "printf 'P6\\n1 1\\n255\\n\\101\\102\\103'\n");
+    chmod(gs, 0755);
+    mixed err = catch {
+      Image.Image i = Image.PS.decode("%!PS\nshowpage\n", ([ "binary": gs ]));
+      rm(gs);
+      return i->getpixel(0, 0);
+    };
+    rm(gs);
+    return err;
+  ]], ({ 65, 66, 67 }))
+]])
 END_MARKER

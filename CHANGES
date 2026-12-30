@@ -172,6 +172,11 @@ o SSL
   - A client no longer resumes a session whose server certificate
     isn't for the server name. A full handshake is done instead.
 
+o Image.PS
+
+  Ghostscript is run with -dSAFER, which versions before 9.50 don't
+  use by default, so PostScript can't access other files.
+
 o Standards.X509
 
   Certificates with a repeated extension (RFC 5280 4.2), or an extension
