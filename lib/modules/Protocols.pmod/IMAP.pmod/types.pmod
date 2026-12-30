@@ -167,10 +167,10 @@ class imap_set
 	return string_to_number_star(s);
 
       int|string start = string_to_number_star(s[..i-1]);
-      if (start < 0)
+      if (intp(start) && (start < 0))
 	return -1;
 
-      int end = string_to_number_star(s[i+1..]);
+      int|string end = string_to_number_star(s[i+1..]);
       if (intp(end) && (end < 0))
 	return -1;
       if (end == start)
@@ -200,8 +200,16 @@ class imap_set
     {
       if (arrayp(item))
       {
+        if (largest < 1)
+          // No messages.
+          return ({ });
+
 	int start = replace_number(item[0], largest);
 	int end = replace_number(item[1], largest);
+
+        // The range may be given either way, eg *:5.
+        if (end < start)
+          [start, end] = ({ end, start });
 
 	if (end > largest)
 	  end = largest;
