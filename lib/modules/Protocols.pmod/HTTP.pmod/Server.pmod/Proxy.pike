@@ -346,6 +346,16 @@ class Proxify
          return;
       }
 
+      // RFC 9112 5.1: A header name is a token, with no white space
+      // before the colon. A server could read such a name differently.
+      foreach (rid->request_headers; string name;)
+         if (name=="" ||
+             sizeof(array_sscanf(name,"%*[-!#$%&'*+.^_`|~0-9a-zA-Z]%s")[0]))
+         {
+            respond(400,"400 Bad Request");
+            return;
+         }
+
       if (!is_allowed_url(url))
       {
          respond(403,"403 Forbidden (Proxy) host not allowed");
