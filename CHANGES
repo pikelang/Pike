@@ -239,6 +239,9 @@ o System.TM
 
 o Runtime
 
+  - mktime() and strftime() now throw an error for a field that doesn't
+    fit in an int, instead of truncating it.
+
 o Operator functions
 
   Division of a positive integer with a negative one is now rounded
