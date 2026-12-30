@@ -619,10 +619,11 @@ o Protocols.LPD refuses queue and job names with LF, CR or NUL.
 
 o Protocols.NNTP limits the length of server replies.
 
-  readreturncode() in Protocols.NNTP.protocol, and so the NNTP client
-  and Protocols.SMTP.Client, now gives an error for a reply line longer
-  than max_line_length (4096 bytes by default) and for a reply of more
-  than max_reply_lines lines (1000 by default).
+  readreturncode() in Protocols.NNTP.protocol and asyncprotocol, and
+  so the NNTP client and the Protocols.SMTP clients, now gives an
+  error for a reply line longer than max_line_length (4096 bytes by
+  default) and for a reply of more than max_reply_lines lines (1000 by
+  default).
 
 o Protocols.HTTP verifies HTTPS servers by default.
 
