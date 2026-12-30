@@ -2169,6 +2169,13 @@ cond_resolv(Nettle.bcrypt_hash, [[
   test_true(P("hej", Crypto.Password.hash("hej", "$2b$")))
   test_eq(Crypto.Password.hash("hej", "$2b$05$CCCCCCCCCCCCCCCCCCCCC."),
           "$2b$05$CCCCCCCCCCCCCCCCCCCCC.hRf.FXPwD0rN8K6UPxdAg0GQJOM4ZqG")
+  test_true(P("hej", "$2b$05$CCCCCCCCCCCCCCCCCCCCC.hRf.FXPwD0rN8K6UPxdAg0GQJOM4ZqG"))
+  test_false(P("hej", "$2b$05$CCCCCCCCCCCCCCCCCCCCC.hRf.FXPwD0rN8K6UPxdAg0GQJOM4ZqG\0x"))
+  test_false(Nettle.bcrypt_verify("hej", "$2b$05$CCCCCCCCCCCCCCCCCCCCC.hRf.FXPwD0rN8K6UPxdAg0GQJOM4ZqG\0x"))
+  test_eval_error(Nettle.bcrypt_hash("\0\0\0", "$2b$04$CCCCCCCCCCCCCCCCCCCCC."))
+  test_eval_error(Crypto.Password.hash("a\0b", "$2b$", 16))
+  test_false(P("\0", "$2b$04$CCCCCCCCCCCCCCCCCCCCC.Cg0ly9t/KVBCBYYDfOmZKwry9JuXClC"))
+  test_false(Nettle.bcrypt_verify("a\0a", Nettle.bcrypt_hash("a", "$2b$04$CCCCCCCCCCCCCCCCCCCCC.")))
 ]])
 cond_resolv(Crypto.SHA1, [[
   // Generated using the Python PassLib via Phpass
