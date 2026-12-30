@@ -204,7 +204,8 @@ static void free_dead_loops(void)
   while(1)
   {
     struct loop **l;
-    struct cache **c;
+    struct cache **c, *cache;
+    struct log **g, *log;
 
     mt_lock(&loop_mutex);
     if((loop = dead_loops)) dead_loops = loop->next_dead;
@@ -218,34 +219,32 @@ static void free_dead_loops(void)
         break;
       }
 
+    cache = loop->cache;
     for(c = &first_cache; *c; c = &(*c)->next)
-      if(*c == loop->cache)
+      if(*c == cache)
       {
-        *c = loop->cache->next;
-        mt_lock(&loop->cache->mutex);
-        aap_empty_cache(loop->cache);
-        mt_unlock(&loop->cache->mutex);
+        *c = cache->next;
+        mt_lock(&cache->mutex);
+        aap_empty_cache(cache);
+        mt_unlock(&cache->mutex);
         aap_clean_cache();
-        mt_destroy(&loop->cache->mutex);
-        free(loop->cache);
+        mt_destroy(&cache->mutex);
+        free(cache);
         break;
       }
 
-    if(loop->log)
-    {
-      struct log **g;
-      for(g = &aap_first_log; *g; g = &(*g)->next)
-        if(*g == loop->log)
-        {
-          *g = loop->log->next;
-          mt_lock(&loop->log->log_lock);
-          aap_empty_log(loop->log);
-          mt_unlock(&loop->log->log_lock);
-          mt_destroy(&loop->log->log_lock);
-          free(loop->log);
-          break;
-        }
-    }
+    log = loop->log; /* NULL if there is no log. */
+    for(g = &aap_first_log; *g; g = &(*g)->next)
+      if(*g == log)
+      {
+        *g = log->next;
+        mt_lock(&log->log_lock);
+        aap_empty_log(log);
+        mt_unlock(&log->log_lock);
+        mt_destroy(&log->log_lock);
+        free(log);
+        break;
+      }
 
     /* These may run pike code, so the loop must be unlinked by now. */
     if(loop->port) free_object(loop->port);
@@ -677,6 +676,7 @@ static void low_accept_loop(struct loop *loop)
     memset(arg, 0, sizeof(struct args));
     arg->fd = fd;
     arg->from = from;
+    /* NB: These are set before the threads are started, and don't change. */
     arg->cache = loop->cache;
     arg->log = loop->log;
     arg->timeout = loop->timeout;
@@ -1303,6 +1303,7 @@ PIKE_MODULE_EXIT
 {
 #ifdef _REENTRANT
   struct log *log;
+  struct cache *cache;
   struct loop *loop;
   int i;
   /* This is very dangerous, since the
@@ -1320,6 +1321,14 @@ PIKE_MODULE_EXIT
     free_dead_loops();
   }
 
+  /* The lists are protected by the interpreter lock, and not by any of the
+   * mutexes below.
+   * NB: Not before free_dead_loops(), since that may free logs. */
+  log = aap_first_log;
+  aap_first_log = NULL;
+  cache = first_cache;
+  first_cache = NULL;
+
   /* Lock all the global mutexes. This will freeze the accept threads
    * sooner or later. At least no more requests will be done to the
    * pike level.
@@ -1334,26 +1343,16 @@ PIKE_MODULE_EXIT
    * the cache and log structures.
    */
 
-  /* NB: Not before free_dead_loops(), since that may free logs. */
-  log = aap_first_log;
-  while(log)
+  for(; log; log = log->next)
   {
     mt_lock( &log->log_lock ); /* This lock is _not_ unlocked again.. */
-    {
-      struct log *next = log->next;
-      aap_empty_log(log);
-      log->next = NULL;
-      log = next;
-    }
+    aap_empty_log(log);
   }
 
-  aap_first_log = NULL;
-
-  while(first_cache)
+  for(; cache; cache = cache->next)
   {
-    mt_lock(&first_cache->mutex);  /* This lock is _not_ unlocked again.. */
-    aap_empty_cache(first_cache);
-    first_cache = first_cache->next;
+    mt_lock(&cache->mutex);  /* This lock is _not_ unlocked again.. */
+    aap_empty_cache(cache);
   }
   aap_exit_cache();
 
