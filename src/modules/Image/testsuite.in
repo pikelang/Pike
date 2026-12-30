@@ -3859,5 +3859,20 @@ cond([[ file_stat("/bin/sh") && master()->resolv("Image.PS.decode") ]], [[
     rm(gs);
     return err;
   ]], ({ 65, 66, 67 }))
+dnl The size of the page is checked as soon as the header comes.
+  test_any([[
+    string gs = combine_path(getcwd(), "image-ps-test-gs2");
+    Stdio.write_file(gs, "#!/bin/sh\n"
+                     "cat > /dev/null\n"
+                     "printf 'P6\\n# x\\n2000 1000\\n255\\n'\n"
+                     "printf '%6000000s' ''\n");
+    chmod(gs, 0755);
+    mixed err = catch {
+      Image.PS.decode("%!PS\nshowpage\n",
+                      ([ "binary": gs, "max_pixels": 1000000 ]));
+    };
+    rm(gs);
+    return err && has_value(describe_error(err), "too large");
+  ]], 1)
 ]])
 END_MARKER

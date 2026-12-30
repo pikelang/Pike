@@ -1881,6 +1881,10 @@ o Image.PS
   Ghostscript is run with -dSAFER, which versions before 9.50 don't
   use by default, so PostScript can't access other files.
 
+  decode() refuses pages of more than 100 million pixels, as given by
+  the new option "max_pixels". The page size used to be limited only
+  by the size of Image.Image objects.
+
 o Mappings
 
   Destruct callbacks triggered by m_clear() now see an empty mapping
