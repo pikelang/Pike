@@ -2447,6 +2447,33 @@ test_eq( Crypto.DH.FFDHE8192.q, Gmp.mpz(#"
     6B4645DB E2E32126 7FFFFFFF FFFFFFFF
 ",16) )
 
+dnl The SCRAM client should prepare the password with SASLprep (RFC
+dnl 4013) and send it as UTF-8. Salts and StoredKeys from PostgreSQL 18
+dnl for a password with U+0308, a soft hyphen (mapped to nothing), an
+dnl em space (mapped to space) and U+2160 (NFKC "I"), and for a 70
+dnl character ASCII password. The client's proof must give the
+dnl StoredKey.
+define(test_SCRAM_storedkey, [[
+  test_any([[
+    Crypto.Hash.SCRAM c = Crypto.SHA256.SCRAM();
+    string first = c->client_1();
+    string sfirst = "r=" + (first / "r=")[-1] + "srv,s=" + $2 + ",i=4096";
+    string fin = c->client_2(sfirst, $1);
+    if (!fin) return "no response";
+    sscanf(fin, "%s,p=%s", string bare, string proof);
+    string stored = MIME.decode_base64($3);
+    string key = MIME.decode_base64(proof) ^
+      Crypto.SHA256.HMAC(stored)(first[3..] + "," + sfirst + "," + bare);
+    return Crypto.SHA256.hash(key) == stored;
+  ]], 1)
+]])
+test_SCRAM_storedkey("Pa\x308ssw\xf6rd\xad\x2003x\x2160",
+                     "1RnNTMGqq2FTAFDvCeSRYQ==",
+                     "2kWmUrQJ6EnI1kXAYrMwOvSyO8RZfDmv94bBCC33eNM=")
+test_SCRAM_storedkey("p1234567890123456789012345678901234567890"
+                     "12345678901234567890123456789",
+                     "88Sf1KL+utuAOV0RyYgI/A==",
+                     "RWJnuMYZArW1MyWUYUmDzYyLt6F4iPufHxNEcB+jvUo=")
 
 dnl ML-KEM (FIPS 203). The known answer tests are in
 dnl src/post_modules/Nettle/ml_kem.test.
