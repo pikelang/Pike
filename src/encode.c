@@ -1594,9 +1594,39 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 		int gs_flags = -1;
 
 		if (id_dumped[ref->identifier_offset]) {
+                  int i;
+
 		  EDB(3,
 		      fprintf(stderr, "%*sencode: already encoded reference\n",
 			      data->depth, ""));
+                  /* This may be a second reference to the identifier, eg
+                   * when it overloads an inherited function that is
+                   * local, and thus has kept its own reference. The
+                   * decoder doesn't create those by itself, so encode
+                   * it as a reference to the first one.
+                   *
+                   * NB: References to variant dispatchers are created by
+                   *     the decoder when the variants are defined.
+                   */
+                  if (!is_variant_dispatcher(p, d)) {
+                    for (i = 0; i < d; i++) {
+                      struct reference *ref2 = p->identifier_references + i;
+                      if (!ref2->inherit_offset &&
+                          !(ref2->id_flags & ID_HIDDEN) &&
+                          (ref2->identifier_offset ==
+                           ref->identifier_offset)) {
+                        encode_number(ID_ENTRY_RAW, data, NULL);
+                        ETRACE({
+                            ENCODE_WERR(".ident   raw");
+                          });
+                        encode_number(ref->id_flags, data, "modifiers");
+                        encode_number(0, data, "inherit_offset");
+                        encode_number(i, data, "ref_no");
+                        encode_number(d, data, "ref_no");
+                        break;
+                      }
+                    }
+                  }
 		  goto next_identifier_ref;
 		}
 		id_dumped[ref->identifier_offset] = 1;
