@@ -438,9 +438,15 @@ class Socket {
                       } else
                         res = ci->read(len);
                     }
-                  })
-                  break;
-                else {
+                  }) {
+                  // A malformed or incomplete packet: the payload can't
+                  // be parsed any further, so end the session.
+                  rewind->release();
+                  ci->clear();
+                  lock = 0;
+                  close();
+                  return;
+                } else {
                   rewind.update();
                   if (stringp(res))
                     res = utf8_to_string(res);

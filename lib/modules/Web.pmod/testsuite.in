@@ -978,6 +978,21 @@ test_any_equal([[
   return res;
 ]], ({ "HTTP/1.1 200 OK", "HTTP/1.1 200 OK" }))
 
+dnl A malformed polling payload ends the session.
+test_any_equal([[
+  object t = EIOT();
+  array res = ({});
+  foreach (({ "5:4ab", "\1\5\377\4ab", "4hello" }), string body) {
+    string sid = t->handshake("/engine.io/");
+    string q = "EIO=3&transport=polling&sid=" + Protocols.HTTP.uri_encode(sid);
+    res += ({ t->status(t->post("/engine.io/", q, body)),
+              !!t->handshake("/engine.io/"),
+              t->status(t->get("/engine.io/", q)) });
+  }
+  t->close();
+  return res;
+]], ({ "HTTP/1.1 200 OK", 1, "HTTP/1.1 410 Gone" }) * 3)
+
 test_do(add_constant("EIOT"))
 
 END_MARKER
