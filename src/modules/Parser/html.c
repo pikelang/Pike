@@ -4769,7 +4769,7 @@ static void html_parse_tag_args(INT32 args)
 
 static void html__inspect(INT32 args)
 {
-   int n=0,m,o,p;
+   int n=0,o;
    struct piece *f;
    struct out_piece *of;
    struct feed_stack *st;
@@ -4777,26 +4777,25 @@ static void html__inspect(INT32 args)
    pop_n_elems(args);
 
    push_static_text("feed");
-   m=0;
 
    st=THIS->stack;
+   BEGIN_AGGREGATE_ARRAY(4) {
    while (st)
    {
       o=0;
-      p=0;
 
       push_static_text("feed");
 
       f=st->local_feed;
 
+      BEGIN_AGGREGATE_ARRAY(16) {
       while (f)
       {
 	 ref_push_string(f->s);
-	 p++;
+         DO_AGGREGATE_ARRAY(120);
 	 f=f->next;
       }
-
-      f_aggregate(p);
+      } END_AGGREGATE_ARRAY;
       o++;
 
       push_static_text("position");
@@ -4818,30 +4817,30 @@ static void html__inspect(INT32 args)
       f_aggregate_mapping(o*2);
       st=st->prev;
 
-      m++;
+      DO_AGGREGATE_ARRAY(120);
    }
-
-   f_aggregate(m);
+   } END_AGGREGATE_ARRAY;
    n++;
 
    push_static_text("data_cb_feed");
-   for (f = THIS->data_cb_feed, p = 0; f; f = f->next) {
+   BEGIN_AGGREGATE_ARRAY(16) {
+   for (f = THIS->data_cb_feed; f; f = f->next) {
      ref_push_string (f->s);
-     p++;
+     DO_AGGREGATE_ARRAY(120);
    }
-   f_aggregate(p);
+   } END_AGGREGATE_ARRAY;
    n++;
 
    push_static_text("outfeed");
-   p=0;
    of=THIS->out;
+   BEGIN_AGGREGATE_ARRAY(16) {
    while (of)
    {
       push_svalue(&of->v);
-      p++;
+      DO_AGGREGATE_ARRAY(120);
       of=of->next;
    }
-   f_aggregate(p);
+   } END_AGGREGATE_ARRAY;
    n++;
 
    push_static_text("tags");
@@ -5203,24 +5202,27 @@ static void html_case_insensitive_tag(INT32 args)
      INT32 e;
      struct keypair *k;
      struct mapping_data *md;
+     struct mapping *m;
 
+     push_mapping(m = allocate_mapping(m_sizeof(THIS->maptag)));
      md = THIS->maptag->data;
      NEW_MAPPING_LOOP(md) {
        push_svalue(&k->ind);
        f_lower_case(1);
-       push_svalue(&k->val);
+       mapping_insert(m, sp-1, &k->val);
+       pop_stack();
      }
-     f_aggregate_mapping(m_sizeof(THIS->maptag) * 2);
      free_mapping(THIS->maptag);
      THIS->maptag=(--sp)->u.mapping;
 
+     push_mapping(m = allocate_mapping(m_sizeof(THIS->mapcont)));
      md = THIS->mapcont->data;
      NEW_MAPPING_LOOP(md) {
        push_svalue(&k->ind);
        f_lower_case(1);
-       push_svalue(&k->val);
+       mapping_insert(m, sp-1, &k->val);
+       pop_stack();
      }
-     f_aggregate_mapping(m_sizeof(THIS->mapcont) * 2);
      free_mapping(THIS->mapcont);
      THIS->mapcont=(--sp)->u.mapping;
    }
