@@ -205,6 +205,26 @@ test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3 3\r\n\r\nabc" 
 test_framing(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: \r\n\r\nabc" }),
              "400: served ")
 
+// A body over max_request_size is refused, and not read as requests.
+test_do([[
+  class LimitedRequest
+  {
+    inherit Protocols.HTTP.Server.Request;
+    protected void create() { max_request_size = 1000; }
+  };
+  add_constant("LimitedRequest", LimitedRequest);
+]])
+test_eq(http_case(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n",
+                     "x" * 1000 }), LimitedRequest),
+        "200:/a:" + "x" * 1000 + " served POST /a:" + "x" * 1000)
+test_eq(http_case(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 1200\r\n\r\n",
+                     (GET("/next") * 40)[..1199] }), LimitedRequest),
+        "413: served ")
+test_eq(http_case(({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 1001\r\n\r\n" +
+                     "x" * 1001 }), LimitedRequest),
+        "413: served ")
+test_do( add_constant("LimitedRequest") )
+
 test_do( add_constant("GET") )
 test_do( add_constant("http_case") )
 

@@ -243,7 +243,8 @@ o Protocols.HTTP.Server
   with CR LF header lines not ended by CR LF CR LF, are answered
   with 400 Bad Request. So are requests with a Content-Length that
   isn't only digits, or with several Content-Length headers that
-  differ.
+  differ. A Content-Length over max_request_size is answered with
+  413 Request Entity Too Large.
 
 o Protocols.LDAP
 

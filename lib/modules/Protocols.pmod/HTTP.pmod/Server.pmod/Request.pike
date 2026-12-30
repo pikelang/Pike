@@ -566,6 +566,12 @@ protected int parse_variables()
   }
 
   int l = (int)request_headers["content-length"];
+  if (max_request_size && l > max_request_size)
+  {
+    my_fd->write(protocol + " 413 Request Entity Too Large\r\n\r\n");
+    finish(0);
+    return 0;
+  }
   if (l <= sizeof(content_buffer))
   {
     if (content_buffer->truncate) {
@@ -652,8 +658,8 @@ protected void finalize()
   }
 }
 
-// Adds incoming data to raw and buf. Once content-length or
-// max_request_size data has been received, finalize is called.
+// Adds incoming data to raw and buf. Once content-length data has
+// been received, finalize is called.
 protected void read_cb_post(mixed dummy,string s)
 {
   raw_buffer->add(s);
@@ -661,8 +667,7 @@ protected void read_cb_post(mixed dummy,string s)
   remove_call_out(connection_timeout);
 
   int l = (int)request_headers["content-length"];
-  if (sizeof(content_buffer)>=l ||
-      ( max_request_size && sizeof(content_buffer)>max_request_size ))
+  if (sizeof(content_buffer)>=l)
   {
     if (content_buffer->truncate) {
       // Recent Pike 8.0.
