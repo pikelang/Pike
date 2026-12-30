@@ -93,6 +93,17 @@ test_eq([[Charset.encoder("utf-7", "?")->feed((string)({ 'a', -0x80000000, 'b' }
 test_eval_error([[Charset.encoder("utf-7")->feed((string)({ 'a', -1, 'b' }))->drain()]])
 test_eq([[Charset.encoder("utf-ebcdic", "?")->feed((string)({ 'a', -1, -0x80000000, 'b' }))->drain()]],
         [[Charset.encoder("utf-ebcdic")->feed("a??b")->drain()]])
+define(test_negative_char,[[
+  test_eq([[Charset.encoder("$1", "?")->feed((string)({ 'a', -1, 'b' }))->drain()]],
+          [[Charset.encoder("$1")->feed("a?b")->drain()]])
+  test_eval_error([[Charset.encoder("$1")->feed((string)({ 'a', -1, 'b' }))->drain()]])
+]])
+test_negative_char(utf-8)
+test_negative_char(utf7.5)
+test_negative_char(gb18030)
+test_negative_char(gbk)
+test_negative_char(iso-8859-1)
+test_negative_char(iso-2022)
 
 // Charset.UTF8
 test_eq([[Charset.decoder("utf-8")->feed("\u00c3\u00a5\u00c3\u00a4\u00c3\u00b6")->drain()]],"\u00e5\u00e4\u00f6")

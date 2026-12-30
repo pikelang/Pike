@@ -278,6 +278,10 @@ o Charset
     unsupported: the replacement string or callback is used, or an
     error is thrown.
 
+  - So do the UTF-8, UTF-7.5, GB18030, GBK, ISO-8859-1 and ISO-2022
+    encoders. They used to copy negative characters into the output
+    (ISO-2022 dropped them).
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't

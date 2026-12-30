@@ -1199,7 +1199,9 @@ static void feed_gb18030e(struct std_cs_stor *cs, struct string_builder *sb,
     {
       p_wchar2 c, *p = STR2(str);
       while(l--) {
-	if((c=*p++)<=0x7f) {
+        if((c=*p++)<0) {
+          REPLACE_CHAR(c, feed_gb18030e, cs, str, p - STR2(str) - 1);
+        } else if(c<=0x7f) {
 	  string_builder_putchar(sb, c);
 	}
 	else if ((e_info = get_gb18030e_info(c))) {
@@ -1290,7 +1292,9 @@ static void feed_gbke(struct std_cs_stor *cs, struct string_builder *sb,
     {
       p_wchar2 c, *p = STR2(str);
       while(l--) {
-	if((c=*p++)<=0x7f) {
+        if((c=*p++)<0) {
+          REPLACE_CHAR(c, feed_gbke, cs, str, p - STR2(str) - 1);
+        } else if(c<=0x7f) {
 	  string_builder_putchar(sb, c);
 	}
 	else if ((e_info = get_gb18030e_info(c)) &&
@@ -1744,7 +1748,9 @@ static void feed_utf8e(struct std_cs_stor *cs, struct string_builder *sb,
     {
       p_wchar2 c, *p = STR2(str);
       while(l--) {
-	if((c=*p++)<=0x7f) {
+        if((c=*p++)<0) {
+          /* Not encodable, handled below. */
+        } else if(c<=0x7f) {
 	  string_builder_putchar(sb, c);
 	  continue;
 	}
@@ -1961,7 +1967,9 @@ static void feed_utf7_5e(struct std_cs_stor *cs, struct string_builder *sb,
     {
       p_wchar2 c, *p = STR2(str);
       while(l--)
-	if((c=*p++)<=0x7f)
+        if((c=*p++)<0)
+          REPLACE_CHAR(c, feed_utf7_5e, cs, str, p - STR2(str) - 1);
+        else if(c<=0x7f)
 	  string_builder_putchar(sb, c);
 	else if(c<=0x3ff) {
 	  string_builder_putchar(sb, 0xa0|(c>>6));
