@@ -1390,6 +1390,9 @@ class _permessagedeflate {
                 }
             }
             frame->data = res->get();
+            // A message may end the deflate stream with a final block.
+            // The next message then starts a new stream.
+            if (uncompress->end_of_stream()) uncompress = 0;
         }
 
         return frame;
