@@ -224,6 +224,12 @@ o Protocols.HTTP
     that differ, with errno set to System.EIO, unless its body has a
     transfer coding.
 
+  - Protocols.HTTP.Query, and so the Protocols.HTTP functions and
+    Protocols.HTTP.Session, throw an error for a request header name
+    or value with CR, LF or NUL, and for a method with control
+    characters. Spaces and control characters in the path and query
+    of the URL are percent-encoded.
+
 o Protocols.LDAP
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
