@@ -1282,8 +1282,17 @@ int(0..1) emsa_pss_verify(string(8bit) message, string(8bit) sign,
 //!   The maximum number of digits of the one-time password. Defaults
 //!   to 6. Note that the result is usually 0-padded to this length
 //!   for user display purposes.
+//!
+//! @note
+//!   Needs a hash with a digest of at least 20 bytes, such as
+//!   @[Crypto.SHA1] or @[Crypto.SHA256]. Throws an error for shorter
+//!   digests.
 int hotp(string(8bit) secret, int factor, int(1..) length = 6)
 {
+  // The dynamic truncation reads 4 bytes at an offset up to 15.
+  if (digest_size() < 20)
+    error("hotp() needs a digest of at least 20 bytes.\n");
+
   // 1
   string(8bit) hs = HMAC(secret)(sprintf("%8c",factor));
 
