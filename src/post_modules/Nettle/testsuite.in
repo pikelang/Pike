@@ -875,6 +875,10 @@ test_generic_cipher(Crypto.ChaCha20.PCBC)
 test_generic_cipher_autopad(Crypto.ChaCha20.CFB)
 test_generic_cipher_autopad(Crypto.ChaCha20.OFB)
 test_generic_cipher_autopad(Crypto.ChaCha20.CTR)
+cond_resolv( Nettle.CHACHA, [[
+  // No key set.
+  test_eval_error([[ Nettle.CHACHA()()->crypt("x"*16) ]])
+]])
 
 // DES
 

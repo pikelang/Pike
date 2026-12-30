@@ -210,6 +210,9 @@ o Nettle
   An ECDSA object with only a public key now has a zero private
   key: raw_sign() throws an error, and jwk(1) returns 0.
 
+  ChaCha20 State crypt() now throws an error when no key has been
+  set, as the other ciphers do.
+
 o SSL
 
   - Invalid padding in CBC records now always gives a bad_record_mac
