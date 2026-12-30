@@ -2458,6 +2458,11 @@ o SSL
     peer key exceeds max_rsa_bits or max_dsa_bits. A full handshake
     is done instead.
 
+  - TLS clients now ignore session tickets larger than 16384 bytes,
+    which may not fit in a ClientHello, and keep tickets for at most
+    seven days. A 65535-byte ticket made the next ClientConnection()
+    with the session throw an error.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing

@@ -3485,6 +3485,45 @@ test_any_equal([[
 ]], ({ ({ SSL.Constants.ALERT_unsupported_certificate, 0 }),
        ({ SSL.Constants.ALERT_unsupported_certificate, 0 }) }))
 
+dnl Session tickets: the client keeps a ticket only if it is at most
+dnl 16384 bytes, so that it fits in the next ClientHello, and for at
+dnl most seven days.
+test_any_equal([[
+  class TicketCtx {
+    inherit tls_ctx;
+    int size, lifetime;
+    array encode_ticket(object session) {
+      string t = random_string(size);
+      session->ticket = t;
+      session->ticket_expiry_time = time(1) + 3600;
+      session_cache[t] = session;
+      return ({ t, lifetime });
+    }
+  };
+  Crypto.Sign.State key = Crypto.RSA()->generate_key(1024);
+  string cert = Standards.X509.make_selfsigned_certificate(key, 3600,
+    ([ "commonName": "localhost" ]));
+  array res = ({});
+  foreach(({ ({ 32, 3600 }), ({ 16384, 3600 }), ({ 16385, 3600 }),
+             ({ 65535, 3600 }), ({ 32, 0xffffffff }) }),
+          [int size, int lifetime]) {
+    TicketCtx sctx = TicketCtx();
+    sctx->size = size;
+    sctx->lifetime = lifetime;
+    sctx->add_cert(key, ({ cert }));
+    object cctx = tls_ctx();
+    [object c, object s, int answered] = tls_handshake(cctx, sctx);
+    object session = c->session;
+    int days = session->ticket &&
+      (session->ticket_expiry_time - time(1) + 60) / 86400;
+    mixed err = catch { SSL.ClientConnection(cctx, "localhost", session); };
+    res += ({ ({ c->state & SSL.Constants.CONNECTION_handshaking,
+                 sizeof(session->ticket || ""), days, !!err }) });
+  }
+  return res;
+]], ({ ({ 0, 32, 0, 0 }), ({ 0, 16384, 0, 0 }), ({ 0, 0, 0, 0 }),
+       ({ 0, 0, 0, 0 }), ({ 0, 32, 7, 0 }) }))
+
 test_do( add_constant("tls_ctx") )
 test_do( add_constant("tls_server_ctx") )
 test_do( add_constant("tls_handshake") )

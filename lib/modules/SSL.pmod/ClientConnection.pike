@@ -42,6 +42,14 @@ protected string _sprintf(int t)
   if (t == 'O') return sprintf("SSL.ClientConnection(%s)", describe_state());
 }
 
+// The largest session ticket that is kept. Tickets are usually a few
+// hundred bytes, and a larger one may not fit in a ClientHello.
+protected constant max_ticket_size = 16384;
+
+// The longest a session ticket is kept, seven days (as in TLS 1.3,
+// RFC 8446 4.6.1).
+protected constant max_ticket_lifetime = 604800;
+
 //! Generate a @[HANDSHAKE_client_hello] @[Packet].
 protected Packet client_hello(string(8bit)|void server_name,
                               array(Packet)|void early_data)
@@ -219,7 +227,8 @@ protected Packet client_hello(string(8bit)|void server_name,
   ext (EXTENSION_session_ticket, 1)
   {
     // RFC 4507 and RFC 5077.
-    if (session->ticket_expiry_time < time(1)) {
+    if ((session->ticket_expiry_time < time(1)) ||
+        (sizeof(session->ticket || "") > max_ticket_size)) {
       session->ticket = UNDEFINED;
       session->ticket_expiry_time = 0;
     }
@@ -602,10 +611,18 @@ protected int(-1..1) got_new_session_ticket(Buffer input)
   COND_FATAL(!sizeof(ticket), ALERT_handshake_failure,
 	     "Empty ticket.\n");
 
+  if (sizeof(ticket) > max_ticket_size) {
+    // Too large to send back. Go on without a ticket.
+    SSL3_DEBUG_MSG("SSL.ClientConnection: Ignoring a ticket of %d bytes.\n",
+                   sizeof(ticket));
+    return 0;
+  }
+
   if (!lifetime_hint) {
     // Unspecified lifetime. Handle as one hour.
     lifetime_hint = 3600;
   }
+  lifetime_hint = min(lifetime_hint, max_ticket_lifetime);
 
   session->ticket = ticket;
   session->ticket_expiry_time = lifetime_hint + time(1);
