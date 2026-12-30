@@ -308,6 +308,8 @@ private int writeoidformat(int oid, array(string|int) paramValues,
     case UUIDOID:
       return 1; //binary
     case NUMERICOID:
+      if (floatp(value) && !objectp(value))	// Not Gmp.mpq
+        break;					// Sent as text
     case CIDROID:
     case INETOID:
     case DATEOID:
@@ -1461,37 +1463,41 @@ class Result {
             case NUMERICOID:
               if (stringp(value))
                 plugbuffer->add_hstring(value, 4);
+              else if (floatp(value) && !objectp(value))  // As float8::numeric
+                plugbuffer->add_hstring(sprintf("%.15g", value), 4);
               else {
-                int num, den, sign, magnitude = 0;
                 value = Gmp.mpq(value);
-                num = value->num();
-                den = value->den();
-                for (value = den;
-                     value > NUMERIC_MAGSTEP;
-                     value /= NUMERIC_MAGSTEP);
-                if (value > 1) {
-                  value = NUMERIC_MAGSTEP / value;
-                  num *= value;
-                  den *= value;
-                }
+                int num = value->num(), den = value->den();
+                int twos, fives, dscale, sign, weight;
+                while (!(den & 1) && twos <= 0x3fff)
+                  den >>= 1, twos++;
+                while (!(den % 5) && fives <= 0x3fff)
+                  den /= 5, fives++;
+                dscale = max(twos, fives);
+                if (dscale > 0x3fff)
+                  SUSERERROR("Value %O has too many decimal digits for type"
+                             " numeric\n", value);
+                if (den != 1)
+                  SUSERERROR("Value %O has no exact decimal form for type"
+                             " numeric\n", value);
+                int groups = (dscale + 3) >> 2;		// Base 10000 digits
+                num = num * pow(10, groups << 2) / value->den();
                 if (num < 0)
                   sign = 0x4000, num = -num;
-                else
-                  sign = 0;
-                array stor = ({});
+                array(int) stor = ({});
                 if (num) {
-                  while (!(num % NUMERIC_MAGSTEP))
-                    num /= NUMERIC_MAGSTEP, magnitude++;
-                  do
-                    stor = ({num % NUMERIC_MAGSTEP}) + stor, magnitude++;
-                  while (num /= NUMERIC_MAGSTEP);
-                  num = --magnitude << 2;
-                  while (den > 1)
-                    magnitude--, den /= NUMERIC_MAGSTEP;
+                  string s = (string)num;
+                  stor = (array(int))(("0" * (-sizeof(s) & 3) + s) / 4);
+                  weight = sizeof(stor) - 1 - groups;
+                  int last = sizeof(stor);
+                  while (!stor[--last]);
+                  stor = stor[..last];
+                  if (weight > 0x7fff)
+                    SUSERERROR("Value overflows numeric format\n");
                 }
                 plugbuffer->add_int32(4 * 2 + (sizeof(stor) << 1))
-                 ->add_int16(sizeof(stor))->add_int16(magnitude)
-                 ->add_int16(sign)->add_int16(num)->add_ints(stor, 2);
+                 ->add_int16(sizeof(stor))->add_int16(weight)
+                 ->add_int16(sign)->add_int16(dscale)->add_ints(stor, 2);
               }
               break;
             case INT4RANGEOID:
