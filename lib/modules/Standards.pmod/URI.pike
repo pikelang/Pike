@@ -55,6 +55,8 @@ string raw_uri;
 protected void parse_authority()
 {
   string host_port = authority;
+  // The user and password are those of this authority, if any.
+  user = password = 0;
   // authority   = [ userinfo "@" ] host [ ":" port ]
   array(string) a = authority/"@";
   if (sizeof(a) > 1) {
@@ -422,6 +424,10 @@ void create(this_program|string uri,
 //! @param property
 //!   When any of the following properties are used, properties that
 //!   depend on them are recalculated: user, password, host, port, authority, base_uri.
+//!
+//!   A new host or port, or a new authority, drops the old user and
+//!   password, and a new user drops the old password: they are
+//!   credentials for the server they were given for.
 //! @param value
 //!   The value to assign to @[property]
 mixed `->=(string property, mixed value) { return `[]=(property, value); }
@@ -437,6 +443,15 @@ mixed `[]=(string property, mixed value)
       if(!stringp(value) && value!=0)
 	error("%s value not string.\n", property);
     case "port":
+      // Credentials are for the user and server they were given for.
+      if (property == "host" ?
+          lower_case([string](value || "")) != lower_case(host || "") :
+          property == "port" ? value != port :
+          property == "user" && value != user) {
+        if (property != "user")
+          user = 0;
+        password = 0;
+      }
       ::`[]=(property, value);
       authority = (user ? user + (password ? ":" + password : "") + "@" : "") +
 	(host?(has_value(host, ":")?("["+host+"]"):host):"") +

@@ -640,4 +640,48 @@ test_any_equal([[
 ]], ({ ({}), ({ "b=2", "c=3", "d=4", "e=5" }),
        ({ "b=2", "c=3", "d=4", "e=5", "f=6" }) }))
 
+dnl A URL moved to another host doesn't send its old credentials
+dnl there, and a proxied request sends the server's credentials to
+dnl the proxy.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  Stdio.Port port = Stdio.Port();
+  if (!port->bind(0, 0, "127.0.0.1")) error("Failed to bind.\n");
+  int portno = (int)(port->query_address() / " ")[1];
+  array(string) requests = ({});
+  Thread.Thread t = Thread.Thread(lambda() {
+      for (int i = 0; i < 2; i++) {
+        Stdio.File f = port->accept();
+        string got = "";
+        while (!has_value(got, "\r\n\r\n")) {
+          string s = f->read(4096, 1);
+          if (!s || !sizeof(s)) break;
+          got += s;
+        }
+        requests += ({ lower_case(got) });
+        f->write("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        f->close();
+      }
+    });
+  array res = ({});
+  mixed err = catch {
+      Standards.URI u = Standards.URI("http://alice:secret@good.example/a");
+      u->host = "127.0.0.1";
+      u->port = portno;
+      res += ({ Protocols.HTTP.do_method("GET", u)->data() });
+      res += ({ Protocols.HTTP.do_proxied_method(
+                  "http://127.0.0.1:" + portno + "/", "", "", "GET",
+                  "http://alice:secret@good.example/a")->data() });
+    };
+  // Let the server thread end also after an error.
+  for (int i = sizeof(res); i < 2; i++)
+    Stdio.File()->connect("127.0.0.1", portno);
+  t->wait();
+  if (err) throw(err);
+  string auth = "authorization: basic " +
+    lower_case(MIME.encode_base64("alice:secret", 1));
+  return res + ({ has_value(requests[0], auth), has_value(requests[1], auth) });
+]], ({ "ok", "ok", 0, 1 }))
+]])
+
 END_MARKER

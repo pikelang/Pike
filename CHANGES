@@ -494,6 +494,11 @@ o Sql.pgsql
   NUL characters in the user name, database name and options are
   refused.
 
+o Standards.URI
+
+  - Setting host, port or authority clears the old user and password,
+    and setting user clears the old password.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------
