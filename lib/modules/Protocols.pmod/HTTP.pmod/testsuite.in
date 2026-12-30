@@ -609,8 +609,6 @@ test_any_equal([[
        "GET /a%0D%0AX-Injected:%201 HTTP/1.0" }))
 ]])
 
-test_do(add_constant("HCT"))
-
 dnl A cookie's path matches the same path and those below it.
 test_any_equal([[
   Protocols.HTTP.Session sess = Protocols.HTTP.Session();
@@ -683,5 +681,47 @@ test_any_equal([[
   return res + ({ has_value(requests[0], auth), has_value(requests[1], auth) });
 ]], ({ "ok", "ok", 0, 1 }))
 ]])
+
+dnl Redirects to another server don't get the credentials.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object other = HCT(lambda(Stdio.File f, object s) {
+      s->read_request(f);
+      f->write("HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nother");
+    });
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      string req = s->read_request(f);
+      if (has_prefix(req, "GET /away "))
+        f->write("HTTP/1.0 302 Found\r\nLocation: %s\r\n"
+                 "Content-Length: 0\r\n\r\n", other->url("/x"));
+      else if (has_prefix(req, "GET /here "))
+        f->write("HTTP/1.0 302 Found\r\nLocation: /final\r\n"
+                 "Content-Length: 0\r\n\r\n");
+      else
+        f->write("HTTP/1.0 200 OK\r\nContent-Length: 4\r\n\r\nhere");
+    });
+  mapping headers = ([ "Authorization": "Bearer SECRET",
+                       "cookie": "session=SECRET", "X-Other": "kept" ]);
+  array res = ({});
+  foreach (({ "/away", "/here" }), string path) {
+    res += ({ Protocols.HTTP.get_url_data(srv->url(path), 0, headers) });
+  }
+  // With redirect_credentials they go to the other server too.
+  res += ({ Protocols.HTTP.get_url_data(srv->url("/away"), 0, headers,
+                                        0, 1) });
+  srv->stop();
+  other->stop();
+  // The redirect to the other server, the one on the same server
+  // (/final), and the redirect with redirect_credentials.
+  foreach (({ other->requests[0], srv->requests[2], other->requests[1] }),
+           string req) {
+    req = lower_case(req);
+    res += ({ ({ has_value(req, "secret"), has_value(req, "x-other: kept") }) });
+  }
+  return res;
+]], ({ "other", "here", "other", ({ 0, 1 }), ({ 1, 1 }), ({ 1, 1 }) }))
+]])
+
+test_do(add_constant("HCT"))
 
 END_MARKER

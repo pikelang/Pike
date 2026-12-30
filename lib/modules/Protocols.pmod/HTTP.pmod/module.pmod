@@ -744,11 +744,16 @@ void do_async_proxied_method(string|Standards.URI proxy,
 //! Returns an array of @expr{({content_type, data})@} after calling
 //! the requested server for the information. @expr{0@} is returned
 //! upon failure. Redirects (HTTP 302) are automatically followed.
+//! The @tt{Authorization@} and @tt{Cookie@} headers in
+//! @[request_headers] are not sent on to another host, port or
+//! scheme, unless @[redirect_credentials] is set. Set it only when
+//! every server that may redirect there is trusted with them.
 //!
 array(string) get_url_nice(string|Standards.URI url,
 			   void|mapping(string:int|string|array(string)) query_variables,
 			   void|mapping(string:string|array(string)) request_headers,
-			   void|Protocols.HTTP.Query con)
+                           void|Protocols.HTTP.Query con,
+                           void|int(0..1) redirect_credentials)
 {
   if (stringp(url)) url = Standards.URI(url);
   .Query c;
@@ -759,8 +764,20 @@ array(string) get_url_nice(string|Standards.URI url,
     seen[url]=1;
     c = get_url(url, query_variables, request_headers, con);
     if(!c) return 0;
-    if(c->status==302)
-      url = Standards.URI(c->headers->location, url);
+    if(c->status==302) {
+      Standards.URI from = url;
+      url = Standards.URI(c->headers->location, from);
+      if (request_headers && !redirect_credentials &&
+          (url->scheme != from->scheme || url->port != from->port ||
+           lower_case(url->host || "") != lower_case(from->host || ""))) {
+        // The credentials are for the server they were given to.
+        mapping(string:string|array(string)|int) h = ([]);
+        foreach (request_headers; string name; string|array(string)|int value)
+          if (!(< "authorization", "cookie" >)[lower_case(name)])
+            h[name] = value;
+        request_headers = h;
+      }
+    }
   } while( c->status!=200 );
   return ({ c->headers["content-type"], c->data() });
 }
@@ -768,14 +785,18 @@ array(string) get_url_nice(string|Standards.URI url,
 //! Returns the returned data after calling the requested server for
 //! information through HTTP GET. @expr{0@} is returned upon failure.
 //! Redirects (HTTP 302) are automatically followed.
+//! @[redirect_credentials] sends the credentials on redirects to
+//! other servers, as for @[get_url_nice()].
 //!
 string get_url_data(string|Standards.URI url,
 		    void|mapping(string:int|string|array(string)) query_variables,
 		    void|mapping(string:string|array(string)) request_headers,
-		    void|Protocols.HTTP.Query con)
+                    void|Protocols.HTTP.Query con,
+                    void|int(0..1) redirect_credentials)
 {
   if (stringp(url)) url = Standards.URI(url);
-  array(string) z = get_url_nice(url, query_variables, request_headers, con);
+  array(string) z = get_url_nice(url, query_variables, request_headers, con,
+                                 redirect_credentials);
   return z && z[1];
 }
 

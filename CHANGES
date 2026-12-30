@@ -264,6 +264,11 @@ o Protocols.HTTP.Server
   Proxy rebuilds the forwarded request headers from the parsed headers.
   It omits headers for the proxy itself and sets Host from the URL.
 
+  - get_url_nice() and get_url_data() no longer send the Authorization
+    and Cookie headers given in request_headers on to another host,
+    port or scheme that a redirect leads to. The new argument
+    redirect_credentials sends them there anyway, for trusted servers.
+
 o Protocols.LDAP
 
   Protocols.LDAP.client (and so Protocols.LDAP.get_connection()) now
