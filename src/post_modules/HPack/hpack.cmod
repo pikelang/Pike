@@ -165,7 +165,12 @@ PIKEFUN string(8bit) huffman_decode(string(8bit) str)
       while(1) {
 	unsigned INT32 huffkey = huffbuf >> ((sizeof(huffbuf)-4)<<3);
 	const struct huffentry *entry = find_huffentry(huffkey);
-	if (UNLIKELY(!entry) || (entry->bits > huffbits)) {
+        if (UNLIKELY(!entry)) {
+          /* EOS or 30 bits of padding in the stream. */
+          free_string_builder(&out);
+          Pike_error("Invalid huffman encoding.\n");
+        }
+        if (entry->bits > huffbits) {
 	  /* More bits needed. */
 	  break;
 	}
@@ -190,7 +195,10 @@ PIKEFUN string(8bit) huffman_decode(string(8bit) str)
 	huffbuf |= c >> lostbits;
 	huffbits = 32;
 	entry = find_huffentry(huffbuf);
-	if (UNLIKELY(!entry)) break;
+        if (UNLIKELY(!entry)) {
+          free_string_builder(&out);
+          Pike_error("Invalid huffman encoding.\n");
+        }
 	ASSERT(entry->code == (huffbuf & ~((1<<(32 - entry->bits))-1)));
 	string_builder_putchar(&out, entry->sym);
 	huffbits -= entry->bits - lostbits;
@@ -205,8 +213,8 @@ PIKEFUN string(8bit) huffman_decode(string(8bit) str)
     const struct huffentry *entry;
     huffbuf |= ((unsigned INT_TYPE)~0) >> huffbits;
     if (huffbuf == (unsigned INT_TYPE)~0) {
-      /* EOS */
-      huffbits = 0;
+      /* EOS. The padding must be shorter than 8 bits (RFC 7541 5.2). */
+      if (huffbits < 8) huffbits = 0;
       break;
     }
     if (huffbits < 5) break;
