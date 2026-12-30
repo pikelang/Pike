@@ -16732,6 +16732,13 @@ test_true( glob( "\\**", "*a") )
 test_false( glob( "[abc]*", "[abc]d") )
 test_true( glob( "\\[abc\\]*", "[abc]d") )
 test_true( glob( "[abc]*", "ad") )
+test_true( glob( "*[ab]", "xa") )
+test_false( glob( "*[ab]", "xc") )
+test_true( glob( "*\\*", "a*") )
+test_true( glob( "*[;|&]*", "cmd;rm") )
+test_true( glob( "*?[ab]", "xya") )
+test_true( glob( "*[ab]", "\u1234a") )
+test_true( glob( "*\\*", "\x1234*") )
 
 // - gmtime
 cond([[all_constants()->localtime && all_constants()->mktime]],[[

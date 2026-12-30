@@ -2294,6 +2294,9 @@ o Runtime
     outside the Unicode range. It could return its argument unchanged,
     or repeated, instead.
 
+  - glob() now matches a [class] or a backslash escape directly after
+    a "*". Before, glob("*[ab]", "xa") was false.
+
   - Fixed AMD64 machine-code array indexing with local operands, including
     crashes on invalid operand types, out-of-bounds reads with large
     negative indices, and leaked array references.
