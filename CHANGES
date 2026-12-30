@@ -2548,6 +2548,12 @@ o Thread.Farm
 
   Errors thrown via run_async() are now reported.
 
+o Tools.Standalone.pmar_install
+
+  Downloaded packages are now saved in new files with random names and
+  mode 0600, instead of files with predictable names that were opened
+  through existing links.
+
 o Web
 
   Web.decode_jws() and Web.decode_jwt() now refuse a JWS whose header
