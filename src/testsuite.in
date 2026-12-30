@@ -8970,6 +8970,60 @@ test_werror_charset("LANG=sv_SE.ISO-8859-15",
 test_werror_charset("CHARSET=utf-16", "\0a\0""1\0\n\0b\0\n\0\345\0\n\0\344\0\n\40\254\0\n", 1)
 undefine([[test_werror_charset]])
 
+dnl kill() on a process object without a process doesn't signal
+dnl other processes.
+cond([[ all_constants()->kill ]], [[
+  test_any_equal([[
+    object p = class {
+        inherit Process.create_process;
+        protected void create() {}
+      }();
+    int r = p->kill(0);
+    return ({ r, errno() == System.ESRCH });
+  ]], ({ 0, 1 }))
+]])
+
+dnl The "timeout" of a process that has exited and been waited for
+dnl doesn't fire.
+cond([[ all_constants()->kill && Process.search_path("sh") ]], [[
+  test_any([[
+    int called;
+    Process.Process p =
+      Process.Process(({ "sh", "-c", "exit 0" }),
+                      ([ "timeout": 1,
+                         "timeout_callback": lambda() { called++; } ]));
+    p->wait();
+    int t = time();
+    while (time() - t < 3) Pike.DefaultBackend(0.1);
+    return called;
+  ]], 0)
+]])
+
+dnl Process.locate_binary() and search_path() only find executable
+dnl files, by plain names.
+cond([[ has_value(cpp("__NT__"), "__NT__") ]], [[
+  test_any_equal([[
+    string dir = combine_path(getcwd(), "locate_binary_test_" + getpid());
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    mkdir(dir + "/bin");
+    mkdir(dir + "/bin/sub");
+    Stdio.write_file(dir + "/bin/prog", "#!/bin/sh\n");
+    chmod(dir + "/bin/prog", 0755);
+    Stdio.write_file(dir + "/bin/sub/prog", "#!/bin/sh\n");
+    chmod(dir + "/bin/sub/prog", 0755);
+    array res = map(({ ".", "..", "sub", "sub/prog", "prog", "" }),
+                    lambda(string n) {
+                      string r = Process.locate_binary(({ dir + "/bin" }), n);
+                      return r && replace(r, dir, "D");
+                    });
+    Stdio.recursive_rm(dir);
+    return res;
+  ]], ({ 0, 0, 0, 0, "D/bin/prog", 0 }))
+  test_eq( Process.search_path("no/such/dir/prog"), "no/such/dir/prog" )
+  test_eq( Process.search_path("./prog"), "./prog" )
+]])
+
 // multiset tests
 
 test_any([[multiset m=(<>);int e;

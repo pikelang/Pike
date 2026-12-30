@@ -12,14 +12,43 @@ protected string find_in_path( string file )
       return path;
 }
 
+// The width and height in the PNM header at the start of data, or 0
+// if the header isn't complete.
+protected array(int)|zero pnm_size(string data)
+{
+  array(int) size = ({});
+  int i = 2;
+  if (sizeof(data) < 2 || data[0] != 'P') return 0;
+  while (sizeof(size) < 2) {
+    // Whitespace and comments.
+    while (i < sizeof(data) && (< ' ', '\t', '\r', '\n', '#' >)[data[i]]) {
+      if (data[i] == '#') {
+        i = search(data, "\n", i);
+        if (i < 0) return 0;
+      }
+      i++;
+    }
+    int j = i;
+    while (j < sizeof(data) && data[j] >= '0' && data[j] <= '9') j++;
+    if (j == sizeof(data)) return 0;
+    size += ({ (int)data[i..j-1] });
+    i = j;
+  }
+  return size;
+}
+
 //! Decodes the postscript @[data] into an image object
-//! using Ghostscript.
+//! using Ghostscript. Ghostscript is run with @tt{-dSAFER@}, so the
+//! PostScript can't read or write files other than the input.
 //! @param options
 //!   Optional decoding parameters.
 //!   @mapping
 //!     @member int "dpi"
 //!       The resolution the image should be rendered in.
 //!       Defaults to 100.
+//!     @member int "max_pixels"
+//!       The largest image, in pixels, that Ghostscript may render.
+//!       Larger pages give an error. Defaults to 100000000.
 //!     @member string "device"
 //!       The selected Ghostscript device. Defaults to "ppmraw".
 //!     @member string "binary"
@@ -137,6 +166,7 @@ object decode( string data, mapping|void options )
     "-quiet",
     "-sDEVICE="+(options->device||"ppmraw"),
     "-r"+(options->dpi||100),
+    "-dSAFER",
     "-dBATCH",
     "-dNOPAUSE"});
 
@@ -184,9 +214,20 @@ object decode( string data, mapping|void options )
     fd2->close();
   }
   string output = "";
+  int max_pixels = options->max_pixels || 100000000;
+  array(int)|zero size;
+  int too_large;
   be->add_file(fd3);
   fd3->set_nonblocking(lambda(mixed ignored, string s) {
 			 output += s;
+                         if (!size && (size = pnm_size(output)) &&
+                             size[0] * size[1] > max_pixels) {
+                           // Don't wait for the rest of the image.
+                           too_large = 1;
+                           pid->kill(9);
+                           fd3->close();
+                           destruct(fd3);
+                         }
 		       }, 0,
 		       lambda() {
 			 fd3->close();
@@ -204,6 +245,8 @@ object decode( string data, mapping|void options )
 #endif
   be->remove_call_out(co);
   int ret_code = pid->wait();
+  if (too_large)
+    error("The page is too large (%dx%d pixels).\n", size[0], size[1]);
   if(ret_code)
     error("Ghostscript failed with exit code: %O:\n%O\n%s\n",
           ret_code, command, output);

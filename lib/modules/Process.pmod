@@ -481,6 +481,9 @@ class Process
 
   protected void killer() {
     remove_call_out(watcher);
+    // The process may have exited and been waited for since the
+    // timeout was set, and then its pid may belong to another process.
+    if (status() >= 2) return;
 #if constant(kill)
     ::kill(signum("SIGKILL"));
 #endif
@@ -491,16 +494,21 @@ class Process
 // FIXME: Should probably be located elsewhere.
 string|zero locate_binary(array(string) path, string name)
 {
+  // "." and ".." are directories, and a name with a directory part
+  // is not looked for in the path.
+  if ((< "", ".", ".." >)[name]) return 0;
 #ifdef __NT__
   if( !has_suffix(lower_case(name), ".exe") )
     name += ".exe";
+#else
+  if (has_value(name, "/")) return 0;
 #endif
 
   foreach(path, string dir)
   {
     string fname = combine_path(dir, name);
     Stdio.Stat info = file_stat(fname);
-    if (info && (info->mode & 0111))
+    if (info && info->isreg && (info->mode & 0111))
       return fname;
   }
   return 0;
@@ -757,7 +765,8 @@ protected array(string) search_path_entries=0;
 //!
 //! @returns
 //!   Returns the path to @[command] if found, and
-//!   @expr{0@} (zero) on failure.
+//!   @expr{0@} (zero) on failure. A @[command] with a @expr{"/"@}
+//!   in it is returned as it is, like an absolute path.
 //!
 //! @note
 //!   This function is NOT thread safe if the environment
@@ -768,7 +777,12 @@ protected array(string) search_path_entries=0;
 //!   variable @tt{$PATH@} was only read once.
 string search_path(string command)
 {
+#ifdef __NT__
    if (command=="" || command[0]=='/') return command;
+#else
+   // Like the shell, don't look for a name with a slash in $PATH.
+   if (command=="" || has_value(command, "/")) return command;
+#endif
 
    string path = getenv("PATH")||"";
    if ((path != search_path_raw) || !search_path_entries)
