@@ -336,6 +336,23 @@ test_any([[
 // EUC-JP
 test_eq([[Charset.decoder("euc-jp")->feed("\xa1\xd8\x8f\xb0\xa2\x8f\xb0\xa3\xa1\xd9\x8e\xb6\x8e\xc5")->drain()]],"\x300e\x4e04\x4e05\x300f\xff76\xff85")
 test_eq([[Charset.encoder("euc-jp")->feed("\x300e\x4e04\x4e05\x300f\xff76\xff85")->drain()]],"\xa1\xd8\x8f\xb0\xa2\x8f\xb0\xa3\xa1\xd9\x8e\xb6\x8e\xc5")
+dnl An ASCII byte after a lead byte isn't taken as its trail byte.
+test_eq([[Charset.decoder("euc-jp")->feed("\x8e<script>")->drain()]],
+        "\ufffd<script>")
+test_eq([[Charset.decoder("euc-jp")->feed("\xa4<a\xa4\xa2")->drain()]],
+        "\ufffd<a\u3042")
+test_eq([[Charset.decoder("euc-jp")->feed("\x8f<a")->drain()]], "\ufffd<a")
+test_eq([[Charset.decoder("euc-jp")->feed("\x8f\xb0<a")->drain()]],
+        "\ufffd<a")
+test_eq([[Charset.decoder("euc-jp")->feed("\xa4\xa1\xa4")->feed("\xa2")->drain()]],
+        "\u3041\u3042")
+test_eq([[Charset.decoder("euc-kr")->feed("\xb0<")->drain()]], "\ufffd<")
+test_eq([[Charset.decoder("shift_jis")->feed("\x81<script>")->drain()]],
+        "\ufffd<script>")
+test_eq([[Charset.decoder("shift_jis")->feed("\x82\x7f\x82\xa0")->drain()]],
+        "\ufffd\x7f\u3042")
+test_eq([[Charset.decoder("shift_jis")->feed("\x82\xa0\x83\x41")->drain()]],
+        "\u3042\u30a2")
 
 // Find codecs for all IANA names
 define(test_codec,[[
