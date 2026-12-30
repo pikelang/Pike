@@ -198,6 +198,14 @@ PIKECLASS MAC
     ( ((struct Nettle_MAC_struct *)parent_storage(1, Nettle_MAC_program))->meta )
 
     CVAR void *ctx;
+    /* Set while update() runs without the interpreter lock. */
+    CVAR int busy;
+
+#define CHECK_NOT_BUSY()					\
+    do {							\
+      if (THIS->busy)						\
+        Pike_error("State in use by another thread.\n");	\
+    } while(0)
 
     /*! @decl void create(string(8bit) key)
      *!
@@ -217,6 +225,8 @@ PIKECLASS MAC
 
       if (!meta)
 	Pike_error("MAC not properly initialized.\n");
+
+      CHECK_NOT_BUSY();
 
       meta->set_key(ctx, key->len, STR0(key));
 
@@ -241,6 +251,8 @@ PIKECLASS MAC
 
       if (!ctx || !meta)
 	Pike_error("State not properly initialized.\n");
+
+      CHECK_NOT_BUSY();
 
       iv->flags |= STRING_CLEAR_ON_EXIT;
       NO_WIDE_STRING(iv);
@@ -269,6 +281,7 @@ PIKECLASS MAC
       optflags OPT_SIDE_EFFECT;
       rawtype tFunc(tStr8, tObjImpl_NETTLE_MAC_STATE);
     {
+      struct Nettle_MAC_State_struct *state = THIS;
       void *ctx = THIS->ctx;
       const struct pike_mac *meta =
 	GET_META(Pike_fp->current_object);
@@ -276,13 +289,17 @@ PIKECLASS MAC
       if (!ctx || !meta)
 	Pike_error("State not properly initialized.\n");
 
+      CHECK_NOT_BUSY();
+
       NO_WIDE_STRING(data);
       
       /* Only thread this block for significant data size */
       if (data->len > HASH_THREADS_ALLOW_THRESHOLD) {
+        state->busy = 1;
 	THREADS_ALLOW();
 	meta->update(ctx, data->len, (const uint8_t *)data->str);
 	THREADS_DISALLOW();
+        state->busy = 0;
       } else {
 	meta->update(ctx, data->len, (const uint8_t *)data->str);
       }
@@ -313,6 +330,8 @@ PIKECLASS MAC
 
       if (!THIS->ctx || !meta)
 	Pike_error("State not properly initialized.\n");
+
+      CHECK_NOT_BUSY();
 
       if (!arg)
 	length = meta->digest_size;
@@ -348,6 +367,8 @@ PIKECLASS MAC
 
       if (!THIS->ctx || !meta)
 	Pike_error("State not properly initialized.\n");
+
+      CHECK_NOT_BUSY();
 
       NO_WIDE_STRING(data);
 

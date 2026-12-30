@@ -216,6 +216,9 @@ o Nettle
   GCM State update(), crypt() and digest() now throw an error when
   no iv has been set.
 
+  Hash, MAC and AEAD State objects now throw an error when they are
+  used while another thread updates them.
+
 o SSL
 
   - Invalid padding in CBC records now always gives a bad_record_mac
