@@ -248,6 +248,36 @@ test_chunked(({ CHUNKED("/a") + "3;x=" + "y" * 5000, "\r\nfoo\r\n0\r\n\r\n" }),
              "400: served ")
 test_chunked(({ CHUNKED("/a") + "3;x=" + "y" * 5000 }), "400: served ")
 
+// The trailer section ends at the first empty line, and what follows
+// is the next request.
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\n\r\n", GET("/b") }),
+             "200:/a:foo|200:/b: served POST /a:foo|GET /b:")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-T: 1\r\n\r\n", GET("/b") }),
+             "200:/a:foo|1|200:/b: served POST /a:foo|GET /b:")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r", "\nX-T: 1\r", "\nX-U: 2\r\n",
+                "\r", "\n", GET("/b") }),
+             "200:/a:foo|1|200:/b: served POST /a:foo|GET /b:")
+// A trailer line ended by LF alone doesn't end the trailers, so the
+// next request's headers are not taken as trailers.
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX\n",
+                "POST /b HTTP/1.1\r\nHost: x\r\nX-T: 2\r\nContent-Length: " +
+                sizeof(GET("/next")) + "\r\n\r\n", GET("/next") }),
+             "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-T 1\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\n X-T: 1\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-T: 1\r\n 2\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX T: 1\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\n: 1\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-T: a\rb\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-T: a\nb\r\n\r\n" }), "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-T: a\0b\r\n\r\n" }), "400: served ")
+// The trailer section is limited.
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\n" +
+                ("X-U: " + "y" * 1000 + "\r\n") * 20 + "\r\n" }),
+             "400: served ")
+test_chunked(({ CHUNKED("/a") + "3\r\nfoo\r\n0\r\nX-U: " + "y" * 20000 }),
+             "400: served ")
+
 test_do( add_constant("CHUNKED") )
 test_do( add_constant("GET") )
 test_do( add_constant("chunked_case") )

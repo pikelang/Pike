@@ -232,8 +232,8 @@ o Protocols.HTTP
 
 o Protocols.HTTP.Server
 
-  Chunked request bodies with malformed chunk sizes are answered with
-  400 Bad Request.
+  Chunked request bodies with malformed chunk sizes or trailer lines
+  are answered with 400 Bad Request.
 
 o Protocols.LDAP
 

@@ -2,6 +2,8 @@
 
 // The longest chunk-size line, extensions included, in a chunked body.
 #define MAX_CHUNK_LINE	4096
+// The longest trailer section of a chunked body.
+#define MAX_TRAILER_SIZE	16384
 
 // There are three different read callbacks that can be active, which
 // have the following call graphs. read_cb is the default read
@@ -382,20 +384,34 @@ private void read_cb_chunked( mixed dummy, string data )
 	break;
 
       case READ_TRAILER:
-	// FIXME: Use Stdio.Buffer here.
-	trailers += buf;
-	buf = "";
-	if( has_value( trailers, "\r\n\r\n" ) || has_prefix( trailers, "\r\n" ) )
-	{
-	  chunked_state = FINISHED;
-	  if( !has_prefix( trailers, "\r\n" ) )
-	    sscanf( trailers, "%s\r\n\r\n%s", trailers, buf );
-	  else
-	  {
-	    content_buffer->read(2);
-	    trailers = "";
-	  }
-	}
+      {
+        // RFC 9112 7.1.2: trailer-section = *( field-line CRLF ) CRLF
+        // Anything after it is the next request.
+        int e = search_crlf();
+        if( e < 0 )
+        {
+          if( sizeof( trailers ) + sizeof( content_buffer ) > MAX_TRAILER_SIZE )
+            bad_chunked_body();
+          return;
+        }
+        string line = content_buffer->read( e + 2 )[..<2];
+        if( line == "" )
+        {
+          chunked_state = FINISHED;
+          break;
+        }
+        string name, value;
+        if( sizeof( trailers ) + e > MAX_TRAILER_SIZE ||
+            sscanf( line, "%[!#$%&'*+.^_`|~0-9A-Za-z-]:%s",
+                    name, value ) != 2 || name == "" ||
+            has_value( value, "\r" ) || has_value( value, "\n" ) ||
+            has_value( value, "\0" ) )
+        {
+          bad_chunked_body();
+          return;
+        }
+        trailers += line + "\r\n";
+      }
 	break;
 
       case FINISHED:
