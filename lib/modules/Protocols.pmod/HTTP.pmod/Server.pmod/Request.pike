@@ -786,8 +786,11 @@ protected int(0..1) client_keep_alive()
 {
   if (close_after_response)
     return 0;
+  // A malformed value such as "close foo" is split at the space too,
+  // so that a close in it isn't missed.
   array(string) tokens =
-    map(lower_case(request_headers->connection||"")/",", String.trim_whites);
+    replace(lower_case(request_headers->connection||""),
+            ({ " ", "\t" }), ({ ",", "," }))/",";
   return request_type != "CONNECT" && !has_value(tokens, "close") &&
     (protocol == "HTTP/1.1" || has_value(tokens, "keep-alive"));
 }
