@@ -993,6 +993,17 @@ test_any_equal([[
   return res;
 ]], ({ "HTTP/1.1 200 OK", 1, "HTTP/1.1 410 Gone" }) * 3)
 
+dnl The JSONP index must be a number.
+test_any_equal([[
+  object t = EIOT();
+  array res = ({});
+  foreach (({ "j=1", "j=1&j=2", "j=x" }), string j)
+    res += ({ t->status(t->get("/engine.io/", "EIO=3&transport=polling&" + j)) });
+  t->close();
+  return res;
+]], ({ "HTTP/1.1 200 OK", "HTTP/1.1 400 Bad Request",
+       "HTTP/1.1 400 Bad Request" }))
+
 test_do(add_constant("EIOT"))
 
 END_MARKER

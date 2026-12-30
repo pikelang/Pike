@@ -836,6 +836,18 @@ class Socket {
     close();
   }
 
+  // The JSONP callback index j, if given, must be a number.
+  private int(0..1) bad_jsonp(Protocols.WebSocket.Request req) {
+    mixed j = req.variables->j;
+    if (!j)
+      return 0;
+    if (stringp(j) && sizeof(j) && sizeof(j) <= 9 && (string)(int)j == j)
+      return 0;
+    req.response_and_finish((["data":"Invalid JSONP index",
+     "error":Protocols.HTTP.HTTP_BAD]));
+    return 1;
+  }
+
   //! @param options
   //! Optional options to override the defaults.
   //! @mapping
@@ -858,6 +870,8 @@ class Socket {
     request = req;
     // The module's defaults; plain options would be the argument.
     this::options = global::options + (options || ([]));
+    if (bad_jsonp(req))
+      return;
     switch (req.variables->transport) {
       default:
         req.response_and_finish((["data":"Unsupported transport",
@@ -890,6 +904,8 @@ class Socket {
       PD("Transport %s %O\n", sid, s);
       switch (s) {
         case "polling":
+          if (bad_jsonp(req))
+            return;
           if (options->EIO > 3) {
             upgtransport = (req.variables.j ? JSONP : XHR)(req, upgrecv);
             upgtransport.flush(PONG, "probe");
