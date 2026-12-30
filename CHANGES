@@ -499,6 +499,9 @@ o Standards.URI
   - Setting host, port or authority clears the old user and password,
     and setting user clears the old password.
 
+  - Setting host, or an authority with such a host, throws an error
+    for "/", "?", "#" or "@" in the host.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------

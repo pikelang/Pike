@@ -78,7 +78,15 @@ protected void parse_authority()
     // reg-name    = *( unreserved / pct-encoded / sub-delims )
     sscanf(host_port, "%[^:]%*[:]%d", host, port);
   }
+  check_host(host);
   DEBUG("parse_authority(): host=%O, port=%O", host, port);
+}
+
+// A host with these would be written out as another URI.
+protected void check_host(string h)
+{
+  if (h && sizeof(array_sscanf(h, "%[^/?#@]")[0]) != sizeof(h))
+    error("Invalid character in host %O.\n", h);
 }
 
 // Inherit all properties except raw_uri and base_uri from the URI uri. :-)
@@ -442,6 +450,8 @@ mixed `[]=(string property, mixed value)
     case "host":
       if(!stringp(value) && value!=0)
 	error("%s value not string.\n", property);
+      if (property == "host")
+        check_host([string]value);
     case "port":
       // Credentials are for the user and server they were given for.
       if (property == "host" ?
@@ -642,15 +652,28 @@ string _sprintf(int how, mapping|void args)
   string look, _host = host, getstring;
   if(how == 'x' && _host)
       _host = lower_case(_host);
-  getstring = (path||"") + (query ? "?" + query : "");
+  // Write out the path so that it can't be read as part of the
+  // authority, nor as one.
+  string _path = path || "";
+  if (authority && sizeof(_path) && _path[0] != '/')
+    _path = "/" + _path;
+  else if (!authority && has_prefix(_path, "//"))
+    _path = "/." + _path;
+  getstring = _path + (query ? "?" + query : "");
   if(args && args->flag_left)
       return getstring;
+  // Characters that would end the userinfo.
+  function(string:string) enc = lambda(string s) {
+      return replace(s, ({ "/", "?", "#" }), ({ "%2F", "%3F", "%23" }));
+    };
   // %O is used in backtraces, which shouldn't show the password.
   look =
       (scheme?(scheme + ":"):"") +
       (authority ?
        "//" +
-       (user ? user + (password ? ":" + (how == 'O' ? "CENSORED" : password) : "") + "@" : "") +
+       (user ? enc(user) +
+        (password ? ":" + (how == 'O' ? "CENSORED" : enc(password)) : "") +
+        "@" : "") +
        (_host?(has_value(_host, ":")?("["+_host+"]"):_host):"") +
        (port != Protocols.Ports.tcp[scheme] ? ":" + port : "") : ("")) +
       getstring +
