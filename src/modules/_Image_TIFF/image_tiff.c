@@ -148,7 +148,7 @@ static tsize_t read_buffer( thandle_t bh, tdata_t d, tsize_t len )
   avail = buffer_handle->real_len-buffer_handle->offset;
   TRACE("\toffset:%d real_len:%d avail:%d\n",
 	buffer_handle->offset, buffer_handle->real_len, avail);
-  if(!avail) return -1;
+  if(avail <= 0) return 0;
   len = MINIMUM(avail, len);
   memcpy(data, buffer_handle->str+buffer_handle->offset, len);
   buffer_handle->offset += len;
