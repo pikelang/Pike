@@ -378,6 +378,19 @@ void do_tests()
             "Content-Type: application/x-www-form-urlencoded\r\n", form,
             "HTTP/1.1 400 Bad Request\r\n\r\n");
 
+  // Several Host headers are refused.
+  void test_host(string headers, string|zero expected)
+  {
+    Test() {
+      object|string r = send("GET / HTTP/1.1\r\n" + headers + "\r\n");
+      test_eq(({ headers, objectp(r) ? r->request_headers->host : r }),
+              ({ headers, expected }));
+    };
+  };
+  test_host("Host: a\r\n", "a");
+  test_host("Host: a\r\nHost: b\r\n", "HTTP/1.1 400 Bad Request\r\n\r\n");
+  test_host("Host: a\r\nHost: a\r\n", "HTTP/1.1 400 Bad Request\r\n\r\n");
+
   //
   // --- End tests
   //

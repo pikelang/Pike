@@ -305,6 +305,9 @@ o Protocols.HTTP.Server
   with differing Content-Type headers are answered with 400 Bad
   Request.
 
+  Requests with more than one Host header are answered with 400 Bad
+  Request.
+
 o Runtime
 
   - mktime() and strftime() now throw an error for a field that doesn't

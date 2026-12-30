@@ -409,14 +409,18 @@ int main()
 
   // The server must get the host that was checked, and only that.
   foreach (({ "Host: internal\r\n", "hOST: internal\r\n",
-              "X: y\nHost: internal\r\n",
-              "Host: internal\r\nHost: other\r\n" }); int i; string h) {
+              "X: y\nHost: internal\r\n" }); int i; string h) {
     mapping headers = ([ "host": addr ]);
     if (has_prefix(h, "X")) headers->x = "y";
     test_forward("Replaced host " + i, GET("http://" + addr + "/", h),
                  ([ "method": "GET", "query": "/", "body": "",
                     "headers": headers ]));
   }
+
+  // The server refuses several Host headers.
+  test_status("Two hosts", OpenProxy("127.0.0.1"),
+              GET("http://" + addr + "/",
+                  "Host: internal\r\nHost: other\r\n"), 400);
 
   // Headers for the proxy itself are not forwarded.
   test_forward("Connection headers",
