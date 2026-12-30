@@ -463,6 +463,12 @@ o Tools.Monger
 
   Existing git checkouts are now updated from the repository's URL.
 
+o Protocols.NNTP
+
+  command() in Protocols.NNTP.protocol and asyncprotocol, and so the
+  client's methods, now throw an error for a command with CR, LF or
+  NUL instead of sending it.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------

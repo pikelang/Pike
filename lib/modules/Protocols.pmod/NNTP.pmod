@@ -15,6 +15,13 @@ class protocolhelper
     return this->rest;
   }
 
+  //! Throws an error if @[cmd] contains CR, LF or NUL, which would
+  //! end the command line early or let the server cut it.
+  protected void check_command(string cmd)
+  {
+    if (has_value(cmd, "\r") || has_value(cmd, "\n") || has_value(cmd, "\0"))
+      error("NNTP command contains CR, LF or NUL: %O.\n", cmd);
+  }
 }
 
 //! Synchronous NNTP protocol
@@ -83,8 +90,11 @@ class protocol
   //! send a command to the server
   //! @returns
   //!   the result code sent by the server
+  //! @throws
+  //!   Throws an error if @[cmd] contains CR, LF or NUL.
   int command(string cmd)
   {
+    check_command(cmd);
     sock::write(cmd+"\r\n");
     return readreturncode();
   }
@@ -277,8 +287,11 @@ class asyncprotocol
   //! send a command to the server
   //! @returns
   //!   the result code sent by the server
+  //! @throws
+  //!   Throws an error if @[cmd] contains CR, LF or NUL.
   void command(string cmd, function|void cb)
   {
+    check_command(cmd);
     write(cmd+"\r\n");
     readreturncode(cb);
   }
