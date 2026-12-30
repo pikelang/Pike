@@ -31,6 +31,7 @@
 #include "builtin_functions.h"
 #include "operators.h"
 #include "bignum.h"
+#include "module_support.h"
 
 #include "image.h"
 #include "colortable.h"
@@ -52,21 +53,20 @@ static void f__decode( INT32 args )
   int xs, ys, x, y;
   unsigned char *data, *dp;
   size_t len;
+  struct pike_string *s;
   struct object *i, *a;
   struct image *ip, *ap;
   rgb_group black = {0,0,0};
-  if( !args || TYPEOF(sp[-args]) != T_STRING )
-    Pike_error("Illegal argument 1 to Image.DSI._decode\n");
-  data = (unsigned char *)sp[-args].u.string->str;
-  len = (size_t)sp[-args].u.string->len;
+  get_all_args( NULL, args, "%n", &s );
+  data = STR0(s);
+  len = (size_t)s->len;
 
   if( len < 10 ) Pike_error("Data too short\n");
 
   xs = data[0] | (data[1]<<8) | (data[2]<<16) | (data[3]<<24);
   ys = data[4] | (data[5]<<8) | (data[6]<<16) | (data[7]<<24);
 
-  if( (xs * ys * 2) != (ptrdiff_t)(len-8) ||
-      INT32_MUL_OVERFLOW(xs, ys) || ((xs * ys) & -0x8000000) )
+  if( xs <= 0 || ys <= 0 || (size_t)xs * ys != (len-8) / 2 || (len & 1) )
     Pike_error("Not a DSI %d * %d * 2 + 8 != %ld\n",
           xs, ys, (long)len);
 
@@ -157,7 +157,7 @@ static void f_encode(INT32 args)
     PIKE_ERROR("encode", "Invalid dimensions.\n", sp, args);
   }
 
-  res = begin_shared_string((img->xsize * img->ysize * 2) + 8);
+  res = begin_shared_string(((size_t)img->xsize * img->ysize * 2) + 8);
   pos = STR0(res);
 
   x = (size_t)img->xsize;

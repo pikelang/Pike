@@ -1806,6 +1806,23 @@ test_bmp_error(40, 1, 1, 32, 3, 4)
 test_bmp_error(124, 1, 1, 24, 0, 8)
 test_bmp_error(3, 1, 1, 24, 0, 8)
 
+dnl DSI. Red and blue without green is transparent, but not almost the same
+dnl color.
+test_any_equal([[
+  mapping m = Image.DSI._decode("\2\0\0\0\3\0\0\0" +
+                                "\0\xf8\xe0\7\x1f\0\x1f\xf8\x3f\xf8\x21\x84");
+  return ({ (string)m->image, (string)m->alpha });
+]], ({ "\xff\0\0\0\xff\0" "\0\0\xff\0\0\0" "\xff\4\xff\204\206\10",
+       "\xff"*9 + "\0"*3 + "\xff"*6 }))
+test_eq([[ Image.DSI.encode(Image.Image(1, 2, 255, 0, 255)
+                            ->setpixel(0, 1, 254, 0, 255)) ]],
+        "\1\0\0\0\2\0\0\0\x1f\xf8\x3f\xf8")
+test_eval_error( Image.DSI.decode("\2\0\0\0\1\0\0\0ab") )
+test_eval_error( Image.DSI.decode("\1\0\0\0\1\0\0\0abc") )
+test_eval_error( Image.DSI.decode("\0\0\0\0\1\0\0\0ab") )
+test_eval_error( Image.DSI.decode("\xff\xff\xff\xff\xff\xff\xff\xff" "ab") )
+test_eval_error( Image.DSI.decode("\0\0\1\0\0\0\1\0ab") )
+test_eval_error([[ mixed s = "\1\0\0\0\1\0\0\0\x1234\0"; Image.DSI.decode(s); ]])
 test_encoding(DSI,[[
   // Reduce the color space in the same way as Image.DSI.decode().
   for (int y = 0; y < 100; y++) {
