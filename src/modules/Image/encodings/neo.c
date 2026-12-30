@@ -82,52 +82,51 @@ extern struct program *image_colortable_program;
  *!     @member Image.Image "image"
  *!       The decoded bitmap
  *!     @member array(Image.Image) "images"
- *!       Color cycled images.
+ *!       Color cycled images, one for each step. The last one is the same
+ *!       as @expr{"image"@}.
  *!     @member string "filename"
  *!       The filename stored into the file.
  *!     @member int(0..15) "right_limit"
  *!     @member int(0..15) "left_limit"
  *!       The palette color range to be color cycled.
- *!     @member int(0..255) "speed"
+ *!     @member int(0..128) "speed"
  *!       The animation speed, expressed as the number of VBLs
- *!       per animation frame.
+ *!       per animation frame, or @expr{0@} if the animation is off.
  *!     @member string "direction"
- *!       Color cycling direction. Can be either @expr{"left"@}
- *!       or @expr{"right"@}.
+ *!       Color cycling direction. Either @expr{"left"@}, when the colors
+ *!       move to lower positions in the palette, or @expr{"right"@}.
  *!     @member array(array(int(0..255))) "palette"
  *!       The palette to be used for color cycling.
  *!   @endmapping
+ *!
+ *!   The elements about color cycling, i.e. @expr{"images"@},
+ *!   @expr{"right_limit"@}, @expr{"left_limit"@}, @expr{"speed"@} and
+ *!   @expr{"direction"@}, are only present if the file has valid values
+ *!   for them, which most files have even if the animation is off.
  */
 void image_neo_f__decode(INT32 args)
 {
   unsigned int i, res, size = 0;
+  unsigned int left, right;
   struct atari_palette *pal=0;
-  struct object *img;
 
-  struct pike_string *s, *fn;
+  struct pike_string *s;
   unsigned char *q;
   ONERROR err;
 
   get_all_args( NULL, args, "%n", &s );
-  if(s->len!=32128)
+  if(s->len!=NEOSIZE)
     Pike_error("This is not a NEO file (wrong file size).\n");
 
-  q = (unsigned char *)s->str;
+  q = STR0(s);
   res = q[3];
 
-  if(q[2]!=0 || (res!=0 && res!=1 && res!=2))
+  if(q[2]!=0 || res>2)
     Pike_error("This is not a NEO file (invalid resolution).\n");
 
   /* Checks done... */
-  add_ref(s);
-  pop_n_elems(args);
 
-  if(res==0)
-    pal = decode_atari_palette(q+4, 16);
-  else if(res==1)
-    pal = decode_atari_palette(q+4, 4);
-  else if(res==2)
-    pal = decode_atari_palette(q+4, 2);
+  pal = decode_atari_palette(q+4, res==0 ? 16 : res==1 ? 4 : 2);
   SET_ONERROR(err, free_atari_palette, pal);
 
   push_static_text("palette");
@@ -140,54 +139,48 @@ void image_neo_f__decode(INT32 args)
   f_aggregate(pal->size);
   size += 2;
 
-  img = decode_atari_screendump(q+128, res, pal);
-
   push_static_text("image");
-  push_object(img);
+  push_object(decode_atari_screendump(q+128, res, pal));
   size += 2;
 
-  if(q[48]&128) {
-    int rl, ll, i;
-    rl = q[49]&0xf;
-    ll = (q[49]&0xf0)>>4;
+  /* Color cycling. The limits are only valid if the high bit is set. */
+  left = q[49]>>4;
+  right = q[49]&0xf;
+  if((q[48]&128) && left <= right && right < pal->size) {
+    /* The high bit of the first byte is set if the animation is on, and
+     * the second byte is the signed speed. */
+    int speed = q[51] < 128 ? q[51] : q[51]-256;
 
     push_static_text("right_limit");
-    push_int( rl );
+    push_int( right );
     push_static_text("left_limit");
-    push_int( ll );
+    push_int( left );
     push_static_text("speed");
-    push_int( q[51] );
+    push_int( !(q[50]&128) ? 0 : speed < 0 ? -speed : speed );
     push_static_text("direction");
-    if( q[50]&128 )
-      push_static_text("right");
-    else
+    if( speed < 0 )
       push_static_text("left");
+    else
+      push_static_text("right");
 
     push_static_text("images");
-    for(i=0; i<rl-ll+1; i++) {
-      if( q[50]&128 )
-	rotate_atari_palette(pal, ll, rl);
-      else
-	rotate_atari_palette(pal, rl, ll);
-      img = decode_atari_screendump(q+128, res, pal);
-      push_object(img);
+    for(i=left; i<=right; i++) {
+      rotate_atari_palette(pal, left, right, speed >= 0);
+      push_object(decode_atari_screendump(q+128, res, pal));
     }
-    f_aggregate(rl-ll+1);
+    f_aggregate(right-left+1);
 
     size += 10;
   }
 
-  UNSET_ONERROR(err);
-  free_atari_palette(pal);
-
-  fn = make_shared_binary_string((const char *)q+36, 12);
+  CALL_AND_UNSET_ONERROR(err);
 
   push_static_text("filename");
-  push_string(fn);
+  push_string(make_shared_binary_string((const char *)q+36, 12));
   size += 2;
 
-  free_string(s);
   f_aggregate_mapping(size);
+  stack_pop_n_elems_keep_top(args);
 }
 
 /*! @decl Image.Image decode(string data)
@@ -212,6 +205,11 @@ void image_neo_f_decode(INT32 args)
  *!   @expr{640 * 200@} or @expr{640 * 400@}, which allows for at most
  *!   16, 4 and 2 colors, respectively. Images with the last size are
  *!   always stored in black and white, with the darker color as black.
+ *!
+ *! @note
+ *!   There are 4 bits for each color channel. If the lowest one is unset
+ *!   in the whole palette, @[decode] uses the 3 bit scale of older files,
+ *!   where the colors become slightly brighter.
  *!
  *! @param colortable
  *!   The palette to use, or the number of colors to select from the
@@ -321,14 +319,14 @@ void image_neo_f_encode(INT32 args)
   image_colortable_write_rgb(nct, STR0(res) + 128);
   src = STR0(res) + 128;
   if (resolution == 2) {
-    /* High resolution is always black and white, with white as 1. */
+    /* High resolution is always black and white, with black as 1. */
     int c0 = src[0] + src[1] + src[2];
     if (numcolors > 1)
-      invert = c0 > src[3] + src[4] + src[5];
+      invert = c0 <= src[3] + src[4] + src[5];
     else
-      invert = c0 >= 3*128;
-    memset(src, 0, 3);
-    memset(src + 3, 255, 3);
+      invert = c0 < 3*128;
+    memset(src, 255, 3);
+    memset(src + 3, 0, 3);
     numcolors = 2;
   }
   end = STR0(res) + 4;

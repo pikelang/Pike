@@ -12,23 +12,26 @@
 
 extern struct program *image_program;
 
-void rotate_atari_palette(struct atari_palette* pal, unsigned int left,
-			  unsigned int right)
+/* Move the colors from first to last, inclusive, one step up if up is true,
+ * and otherwise one step down. */
+void rotate_atari_palette(struct atari_palette* pal, unsigned int first,
+                          unsigned int last, int up)
 {
   rgb_group tmp;
-  unsigned int i;
+  size_t len;
 
-  if(right>left) {
-    tmp = pal->colors[right];
-    for(i=right; i>left; i--)
-      pal->colors[i] = pal->colors[i-1];
-    pal->colors[left] = tmp;
+  if(first >= last || last >= pal->size) return;
+
+  len = (last - first) * sizeof(rgb_group);
+  if(up) {
+    tmp = pal->colors[last];
+    memmove(pal->colors + first + 1, pal->colors + first, len);
+    pal->colors[first] = tmp;
   }
   else {
-    tmp = pal->colors[left];
-    for(i=left; i<right; i++)
-      pal->colors[i] = pal->colors[i+1];
-    pal->colors[right] = tmp;
+    tmp = pal->colors[first];
+    memmove(pal->colors + first, pal->colors + first + 1, len);
+    pal->colors[last] = tmp;
   }
 }
 
@@ -44,7 +47,7 @@ void free_atari_palette(struct atari_palette* pal)
 struct atari_palette* decode_atari_palette(unsigned char *pal,
 					  unsigned int size)
 {
-  unsigned int i;
+  unsigned int i, ste=0;
   struct atari_palette* ret_pal = ALLOC_STRUCT(atari_palette);
 
   ret_pal->size=size;
@@ -52,23 +55,34 @@ struct atari_palette* decode_atari_palette(unsigned char *pal,
 
   if(size==2)
   {
-    rgb_group col;
-    col.r = col.g = col.b = 0;
-    ret_pal->colors[0] = col;
-    col.r = col.g = col.b = 255;
-    ret_pal->colors[1] = col;
+    /* Monochrome. The lowest bit of the first color is the color of the
+     * pixels that are 0, which normally is white. */
+    COLORTYPE zero = pal[1]&1 ? 255 : 0;
+    rgb_group *c = ret_pal->colors;
+    c[0].r = c[0].g = c[0].b = zero;
+    c[1].r = c[1].g = c[1].b = 255-zero;
     return ret_pal;
   }
 
+  /* STE palettes have a fourth, lowest, bit for each channel. ST palettes
+   * don't, and 7 is full intensity. */
+  for(i=0; i<size && !ste; i++)
+    ste = (pal[i*2]&0x08) || (pal[i*2+1]&0x88);
+
   for(i=0; i<size; i++)
   {
-    rgb_group col;
-    /* The first part is the ST palette. The second part is
-       the STE color bit */
-    col.r = (pal[i*2]&7)*0x22 + ((pal[i*2]&8)?0x11:0);
-    col.g = ((pal[i*2+1]>>4)&7)*0x22 + ((pal[i*2+1]&0x80)?0x11:0);
-    col.b = (pal[i*2+1]&7)*0x22 + ((pal[i*2+1]&8)?0x11:0);
-    ret_pal->colors[i] = col;
+    unsigned int v[3], j;
+    v[0] = pal[i*2];
+    v[1] = pal[i*2+1]>>4;
+    v[2] = pal[i*2+1];
+    for(j=0; j<3; j++)
+      if(ste)
+        v[j] = (v[j]&7)*0x22 + ((v[j]&8)?0x11:0);
+      else
+        v[j] = ((v[j]&7)*0x124)>>3;
+    ret_pal->colors[i].r = v[0];
+    ret_pal->colors[i].g = v[1];
+    ret_pal->colors[i].b = v[2];
   }
   return ret_pal;
 }
@@ -82,7 +96,6 @@ struct object* decode_atari_screendump(unsigned char *q,
 {
   struct object *img=0;
   unsigned int by, bi, c=0;
-  rgb_group b,w;
 
   switch(resolution)
   {
@@ -128,19 +141,17 @@ struct object* decode_atari_screendump(unsigned char *q,
 
   case 2:
     /* High resolution (640x400x2) */
+    if(pal->size < 2)
+      Pike_error("High res palette too small.\n");
+
     push_int( 640 );
     push_int( 400 );
     img = clone_object( image_program, 2 );
-    b.r = b.g = b.b = 0;
-    w.r = w.g = w.b = 255;
     for(by=0; by<32000; by++)
     {
       for(bi=128; bi!=0; bi=bi>>1)
       {
-	if( q[by]&bi )
-	  ((struct image *)img->storage)->img[c++] = w;
-	else
-	  ((struct image *)img->storage)->img[c++] = b;
+        ((struct image *)img->storage)->img[c++] = pal->colors[ !!(q[by]&bi) ];
       }
     }
     break;
