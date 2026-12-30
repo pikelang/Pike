@@ -183,6 +183,15 @@ o Sql
     instead of putting them into the ODBC connection string as they
     are, where they could add other attributes.
 
+o Mysql
+
+  The SSL options ssl_key, ssl_cert, ssl_ca, ssl_capath and
+  ssl_cipher, and CLIENT_SSL in connect_options, were ignored, so the
+  connection and login were not encrypted, and Sql.mysqls was
+  missing. They are used again, connecting now fails when SSL can't
+  be used, and with ssl_ca or ssl_capath the server certificate is
+  checked.
+
 
 Changes since Pike 8.0.1738 (release 15)
 ----------------------------------------------------------------------

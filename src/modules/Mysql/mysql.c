@@ -253,19 +253,24 @@ static void exit_mysql_struct(struct object *UNUSED(o))
 }
 void pike_mysql_set_ssl(struct mapping *options)
 {
-#ifdef HAVE_MYSQL_SSL
+#ifdef HAVE_MYSQL_SSL_SET
     char *ssl_key = NULL;
     char *ssl_cert = NULL;
     char *ssl_ca = NULL;
     char *ssl_capath = NULL;
     char *ssl_cipher = NULL;
     struct svalue *val = NULL;
-#endif /* HAVE_MYSQL_SSL */
+    int use_ssl = 0;
+#endif /* HAVE_MYSQL_SSL_SET */
 
     /* For some reason, we may get here without an options mapping. */
     if(!options) return;
 
-#ifdef HAVE_MYSQL_SSL
+#ifdef HAVE_MYSQL_SSL_SET
+    if ((val = simple_mapping_string_lookup(options, "connect_options")) &&
+        (TYPEOF(*val) == T_INT) && (val->u.integer & CLIENT_SSL))
+      use_ssl = 1;
+
     if ((val = simple_mapping_string_lookup(options, "ssl_key")) &&
 	(TYPEOF(*val) == T_STRING) &&
 	(!val->u.string->size_shift))
@@ -291,14 +296,29 @@ void pike_mysql_set_ssl(struct mapping *options)
 	(!val->u.string->size_shift))
       ssl_cipher = val->u.string->str;
 
-    if (ssl_key || ssl_cert || ssl_ca || ssl_capath || ssl_cipher)
+    if (ssl_key || ssl_cert || ssl_ca || ssl_capath || ssl_cipher) {
       mysql_ssl_set(PIKE_MYSQL->mysql,
 		    ssl_key,
 		    ssl_cert,
 		    ssl_ca,
 		    ssl_capath,
 		    ssl_cipher);
-#endif /* HAVE_MYSQL_SSL */
+      use_ssl = 1;
+    }
+
+    if (use_ssl) {
+      /* Fail rather than connect without SSL, and check the server
+       * certificate when a CA is given. */
+#if defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_SSL_MODE)
+      unsigned int mode =
+        (ssl_ca || ssl_capath) ? SSL_MODE_VERIFY_CA : SSL_MODE_REQUIRED;
+      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_MODE, &mode);
+#elif defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_SSL_ENFORCE)
+      my_bool enforce = 1;
+      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_ENFORCE, &enforce);
+#endif
+    }
+#endif /* HAVE_MYSQL_SSL_SET */
 }
 
 static void pike_mysql_set_options(struct mapping *options)
@@ -690,7 +710,11 @@ static void pike_mysql_reconnect (int reconnect)
  *!   sure that the mysql-client works with SSL and set these parameters to
  *!   the same values and everything should work. If SSL-options are loaded
  *!   from a config-file, one may set the connect_options to include
- *!   CLIENT_SSL.
+ *!   CLIENT_SSL. When any of the SSL-parameters or CLIENT_SSL are
+ *!   given, connecting fails if an SSL-connection can't be made, and
+ *!   with @expr{"ssl_ca"@} or @expr{"ssl_capath"@} the server
+ *!   certificate is checked against them (with MySQL client libraries
+ *!   that support it).
  *!
  *! @note
  *!   If Pike has been built with an old MySQL client lib then it
@@ -796,15 +820,15 @@ static void mysql__sprintf(INT32 args)
 	/* MYSQL_DISALLOW(); */
 	push_text("mysql(/*%s%s*/)");
 	push_text(info ? info : "");
-#ifdef HAVE_MYSQL_SSL
-	if (PIKE_MYSQL->mysql->options.use_ssl) {
+#ifdef HAVE_MYSQL_GET_SSL_CIPHER
+        if (mysql_get_ssl_cipher(mysql)) {
 	  push_text(", SSL");
 	}
 	else
 	  push_empty_string();
 #else
 	push_empty_string();
-#endif /* HAVE_MYSQL_SSL */
+#endif /* HAVE_MYSQL_GET_SSL_CIPHER */
 	f_sprintf(3);
       }
       else
@@ -2106,7 +2130,7 @@ PIKE_MODULE_INIT
   add_integer_constant( "CLIENT_NO_SCHEMA", CLIENT_NO_SCHEMA, 0);
   add_integer_constant( "CLIENT_ODBC", CLIENT_ODBC, 0);
 
-#ifdef HAVE_MYSQL_SSL
+#ifdef HAVE_MYSQL_SSL_SET
   add_integer_constant( "CLIENT_SSL", CLIENT_SSL, 0);
 #endif
 

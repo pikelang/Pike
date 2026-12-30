@@ -113,4 +113,34 @@ cond_resolv(Odbc.odbc, [[
 ]])
 test_do(add_constant("closed_sql_port"))
 
+dnl With SSL options, Mysql shouldn't send the login to a server that
+dnl doesn't offer SSL.
+cond([[master()->resolv("Mysql.mysql") && master()->resolv("Thread.Thread")]], [[
+  test_any([[
+    Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+    int portno = (int)(port->query_address() / " ")[1];
+    string got = "";
+    Thread.Thread t = Thread.Thread(lambda() {
+        Stdio.File c = port->accept();
+        // A greeting without CLIENT_SSL.
+        int caps = 0x1|0x4|0x8|0x200|0x2000|0x8000|0x20000|0x80000;
+        string greet = "\x0a" "8.0.99-fake\0" "\1\0\0\0" "abcdefgh" "\0"
+          + sprintf("%-2c", caps & 0xffff) + "\x21" "\2\0"
+          + sprintf("%-2c", caps >> 16) + "\x15" + "\0" * 10
+          + "ijklmnopqrst\0" + "mysql_native_password\0";
+        c->write(sprintf("%-3c%c", sizeof(greet), 0) + greet);
+        got = c->read(1000, 1) || "";
+        string deny = "\xff\x15\x04#28000Access denied";
+        catch { c->write(sprintf("%-3c%c", sizeof(deny), 2) + deny); };
+        c->close();
+      });
+    mixed err = catch {
+      Mysql.mysql("127.0.0.1:" + portno, "db", "alice", "secret",
+                  ([ "ssl_cipher": "ECDHE-RSA-AES256-GCM-SHA384" ]));
+    };
+    t->wait();
+    return err && !has_value(got, "alice");
+  ]], 1)
+]])
+
 END_MARKER
