@@ -444,4 +444,33 @@ cond([[ Process.search_path("sh") ]], [[
   ]], ({ "clone", "--", "--upload-pack=x", "D/m-source", "---", "" }))
 ]])
 
+dnl get_file() pulls git updates from the repository's URL.
+cond([[ Process.search_path("sh") ]], [[
+  test_any_equal([[
+    string dir = combine_path(getcwd(), "monger_pull_test_" + getpid());
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    mkdir(dir + "/m-source");
+    Stdio.write_file(dir + "/git", "#!/bin/sh\n"
+                     "{ for a; do printf '%s\\n' \"$a\"; done; echo ---; } >> " +
+                     dir + "/args\n");
+    chmod(dir + "/git", 0755);
+    string old_path = getenv("PATH");
+    putenv("PATH", dir + ":" + old_path);
+    object mu = Tools.Monger.MongerUser();
+    mu->use_force = 1;
+    mixed err = catch {
+      mu->get_file(([ "source_control_type": "git",
+                      "source_control_url": "https://example.com/m.git",
+                      "name": "m" ]),
+                   dir, Tools.Monger.MongerUser.SOURCE_CONTROL);
+    };
+    putenv("PATH", old_path);
+    string args = Stdio.read_file(dir + "/args");
+    Stdio.recursive_rm(dir);
+    return args && args / "\n";
+  ]], ({ "pull", "--", "https://example.com/m.git", "---",
+         "clean", "-d", "---", "" }))
+]])
+
 END_MARKER

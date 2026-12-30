@@ -501,7 +501,8 @@ string|zero get_file(mapping version_info, string|void path,
         {
           write("updating from source control (%s)...\n", version_info->source_control_type);
           cd(lpath);
-          res = Process.run(({"git", "pull", version_info->source_control_type}));
+          res = Process.run(({"git", "pull", "--",
+                              version_info->source_control_url}));
           res = Process.run(({"git", "clean", "-d"}));
           cd(oldcwd);
         }
