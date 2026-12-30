@@ -229,7 +229,53 @@ cond_resolv( Image.AVIF.decode, [[
 
 ]])
 
+    dnl Crops that aren't whole pixels are rounded, and invalid ones ignored.
+cond_resolv( Image.AVIF.decode, [[
+
+  test_any_equal([[
+    int pos = search(avif_transform, "clap") + 4;
+    // Width, height and offsets of the center.
+    array test(int ... clap) {
+      string data = avif_transform;
+      foreach (sprintf("%{%4c%}", clap); int i; int c)
+        data[pos + i] = c;
+      mapping m = Image.AVIF.decode_header(data);
+      mapping n = Image.AVIF._decode(data);
+      return ({ m->xsize, m->ysize,
+                n->image == Image.AVIF.decode(avif_transform),
+                n->xsize == m->xsize && n->ysize == m->ysize });
+    };
+    return ({ test(10, 1, 6, 1, -1, 1, 1, 1), test(10, 1, 6, 1, -3, 2, 1, 2),
+              test(39, 4, 13, 2, -1, 1, 1, 1), test(17, 1, 6, 1, 0, 1, 0, 1),
+              test(10, 1, 6, 1, 4, 1, 0, 1), test(10, 1, 6, 1, -4, 1, 0, 1),
+              test(10, 0, 6, 0, 0, 0, 0, 0), test(0, 1, 0, 1, 0, 1, 0, 1),
+              test(-1, 1, -1, 1, 0, 1, 0, 1) });
+  ]], ({ ({ 10, 6, 1, 1 }), ({ 10, 6, 1, 1 }), ({ 10, 7, 0, 1 }) }) +
+      ({ ({ 16, 12, 0, 1 }) }) * 6)
+
+    dnl Files with small errors, like missing information, are accepted.
+  test_true( Image.AVIF.decode(replace(avif_transform, "pixi", "skip")) ==
+             Image.AVIF.decode(avif_transform) )
+
+]])
+
 test_do( add_constant("avif_transform") )
+
+    dnl --- colors with constant luminance (approximated) ---
+
+cond_resolv( Image.AVIF.encode, [[
+
+  test_any([[
+    string data = Image.AVIF.encode(avif_src, avif_fast);
+    int pos = search(data, "nclx") + 9;
+    if (pos < 9) return 1; // No color information to change.
+    data[pos] = 9;
+    Image.Image img = Image.AVIF.decode(data);
+    data[pos] = 10;
+    return Image.AVIF.decode(data) == img;
+  ]], 1)
+
+]])
 
     dnl --- animations ---
 

@@ -26,6 +26,7 @@
 DECLARATIONS
 
 #include <avif/avif.h>
+#include <math.h>
 
 /*! @module Image
  */
@@ -129,6 +130,10 @@ static void parse_image( struct decoding *d, struct pike_string *data )
   if( !d->decoder )
     Pike_error( "Out of memory.\n" );
 
+  /* Accept files with small errors that don't prevent decoding, like a
+   * missing pixi box. An invalid crop is ignored by get_transform(). */
+  d->decoder->strictFlags = AVIF_STRICT_DISABLED;
+
   result = avifDecoderSetIOMemory( d->decoder, (const uint8_t *)data->str,
                                    data->len );
   if( result == AVIF_RESULT_OK )
@@ -148,31 +153,34 @@ struct transform
   uint32_t out_width, out_height;       /* The size of the result. */
 };
 
-static void get_transform( avifDecoder *decoder, struct transform *t )
+static void get_transform( const avifImage *image, struct transform *t )
 {
-  avifImage *image = decoder->image;
-
   memset( t, 0, sizeof(*t) );
   t->width = image->width;
   t->height = image->height;
 
   if( image->transformFlags & AVIF_TRANSFORM_CLAP )
   {
-    avifCropRect rect;
-#if AVIF_VERSION >= 1020000
-    if( avifCropRectFromCleanApertureBox( &rect, &image->clap, image->width,
-                                          image->height, &decoder->diag ) )
-#else
-    if( avifCropRectConvertCleanApertureBox( &rect, &image->clap,
-                                             image->width, image->height,
-                                             image->yuvFormat,
-                                             &decoder->diag ) )
-#endif
+    /* The offsets are signed, and from the center of the image to the center
+     * of the part to use. libavif has a function for this, but it refuses
+     * everything that isn't a whole number of pixels. */
+    const avifCleanApertureBox *clap = &image->clap;
+    if( clap->widthD && clap->heightD && clap->horizOffD && clap->vertOffD )
     {
-      t->x = rect.x;
-      t->y = rect.y;
-      t->width = rect.width;
-      t->height = rect.height;
+      double w = floor( (double)clap->widthN / clap->widthD + 0.5 );
+      double h = floor( (double)clap->heightN / clap->heightD + 0.5 );
+      double x = floor( (double)(int32_t)clap->horizOffN / clap->horizOffD +
+                        (image->width - w) / 2 + 0.5 );
+      double y = floor( (double)(int32_t)clap->vertOffN / clap->vertOffD +
+                        (image->height - h) / 2 + 0.5 );
+      if( w >= 1 && h >= 1 && x >= 0 && y >= 0 &&
+          x + w <= image->width && y + h <= image->height )
+      {
+        t->x = x;
+        t->y = y;
+        t->width = w;
+        t->height = h;
+      }
     }
   }
 
@@ -232,7 +240,7 @@ PIKEFUN mapping(string:int|string) decode_header( string(0..255) data )
   d.decoder = avifDecoderCreate();
   SET_ONERROR( err, free_decoding, &d );
   parse_image( &d, data );
-  get_transform( d.decoder, &t );
+  get_transform( d.decoder->image, &t );
   alpha = !!d.decoder->alphaPresent;
   count = d.decoder->imageCount;
   CALL_AND_UNSET_ONERROR( err );
@@ -250,8 +258,9 @@ PIKEFUN mapping(string:int|string) decode_header( string(0..255) data )
 /*! @decl mapping(string:mixed) _decode(string(8bit) data)
  *!
  *! Decodes an AVIF image, including the alpha channel. Any cropping,
- *! rotation and mirroring that the file asks for is applied. Images with
- *! 10 or 12 bits per channel are reduced to 8.
+ *! rotation and mirroring that the file asks for is applied, except for a
+ *! crop that is outside of the image. Images with 10 or 12 bits per
+ *! channel are reduced to 8.
  *!
  *! @returns
  *!   @mapping
@@ -292,7 +301,14 @@ PIKEFUN mapping(string:object(Image.Image)|string|int) _decode( string(0..255) d
   result = avifDecoderNextImage( d.decoder );
   if( result != AVIF_RESULT_OK )
     decode_error( &d, result );
-  get_transform( d.decoder, &t );
+  get_transform( d.decoder->image, &t );
+
+  /* libavif can't convert colors with constant luminance. The other variant
+   * uses the same coefficients, and gives almost the same colors. */
+  if( d.decoder->image->matrixCoefficients ==
+      AVIF_MATRIX_COEFFICIENTS_BT2020_CL )
+    d.decoder->image->matrixCoefficients =
+      AVIF_MATRIX_COEFFICIENTS_BT2020_NCL;
 
   avifRGBImageSetDefaults( &d.rgb, d.decoder->image );
   /* NB: During libavif 0.11.1.1 the return type for
