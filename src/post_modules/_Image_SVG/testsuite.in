@@ -86,6 +86,12 @@ test_true( equal(svg_box(svg("")), ({ 15, 10, ({ 5, 5, 14, 9 }) })) ||
            Image.SVG.decode_header(svg(""))->xsize == 10 )
 test_true( (< 20, 21 >)[Image.SVG.decode_header(
              svg("width='20.7' height='1.4'"))->xsize] )
+dnl Rounded to the nearest whole number, but never to zero.
+test_equal( Image.SVG.decode_header(svg("width='16.02' height='16.01'")),
+            ([ "type": "image/svg", "xsize": 16, "ysize": 16 ]) )
+test_equal( Image.SVG.decode_header(svg_20, ([ "scale": 0.01 ]))->xsize, 1 )
+test_equal( Image.SVG.decode_header(svg("width='40' height='21'"),
+                                    ([ "xsize": 20 ]))->ysize, 11 )
 test_equal( Image.SVG.decode_header(svg("width='1in' height='72pt'")),
             ([ "type": "image/svg", "xsize": 90, "ysize": 90 ]) )
 test_eval_error( Image.SVG.decode(svg("width='0' height='0'")) )

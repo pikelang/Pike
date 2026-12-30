@@ -217,12 +217,12 @@ static double get_scale_option( struct mapping *opts )
   return scale;
 }
 
-/* Round up, so that partly covered pixels are included. The limit avoids an
- * extra pixel because of rounding errors.
+/* Many files have sizes like 16.01, where rounding up would add an almost
+ * empty row of pixels.
  */
 static int round_size( double size )
 {
-  size = ceil( size - 0.001 );
+  size = floor( size + 0.5 );
   if( !(size <= MAX_SIZE) )
     Pike_error( "The image is too large.\n" );
   return size < 1.0 ? 1 : (int)size;
@@ -428,8 +428,8 @@ static void f__decode( INT32 args )
  *!   The size of the image. By default, the size given in the file is
  *!   used. If only the width or the height is known, or none of them, the
  *!   rest is taken from the view box. Without a view box, the image gets
- *!   room for everything that is drawn. Sizes are rounded up to whole
- *!   pixels.
+ *!   room for everything that is drawn. Sizes are rounded to the nearest
+ *!   whole number of pixels, but never to zero.
  *!   @mapping
  *!     @member int(1..32767) "xsize"
  *!     @member int(1..32767) "ysize"
