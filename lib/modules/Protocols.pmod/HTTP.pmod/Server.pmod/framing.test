@@ -141,5 +141,17 @@ int main()
   Case("NUL", ({ "GET /a HTTP/1.1\r\nHost: x\r\nX: a\0b\r\n\r\n" }),
        ({ "400:" }), ({}));
 
+  // Content-Length is digits only.
+  foreach (({ "3", " 3 ", "003" }), string cl)
+    Case("Content-Length " + cl,
+         ({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: " + cl +
+            "\r\n\r\nabc" }),
+         ({ "200:/a:abc" }), ({ "POST /a:abc" }));
+  foreach (({ "+3", "3abc", "-3", "0x3", "3, 3", "3 3", "" }), string cl)
+    Case("Content-Length " + cl,
+         ({ "POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: " + cl +
+            "\r\n\r\nabc" }),
+         ({ "400:" }), ({}));
+
   return -1;
 }
