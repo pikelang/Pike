@@ -839,6 +839,12 @@ o Standards.URI refuses "/", "?", "#" and "@" in the host.
 
   Setting host, or an authority with such a host, throws an error.
 
+o Protocols.WebSocket
+
+  - Protocols.WebSocket.Connection()->connect() and
+    Protocols.WebSocket.Request()->websocket_accept() now throw an error
+    for extra headers, or a protocol, with CR, LF or NUL.
+
 
 New modules and functions
 -------------------------
