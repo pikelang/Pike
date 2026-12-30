@@ -24,11 +24,11 @@ optional constant dont_dump_program = 1;
 
 inherit Sql.mysql;
 
-void create(string host,
-	    string db,
-	    string user,
-	    string password,
-	    mapping(string:mixed)|void options)
+protected void create(string host,
+                      string db,
+                      string user,
+                      string password,
+                      mapping(string:mixed)|void options)
 {
   if (!mappingp(options))
     options = ([ ]);

@@ -1881,6 +1881,15 @@ o Math.Transforms.FFT
 
   The two output arrays contain the real and imaginary parts, respectively.
 
+o Mysql
+
+  The SSL options ssl_key, ssl_cert, ssl_ca, ssl_capath and
+  ssl_cipher, and CLIENT_SSL in connect_options, were ignored, so the
+  connection and login were not encrypted, and Sql.mysqls was
+  missing. They are used again, connecting now fails when SSL can't
+  be used, and with ssl_ca or ssl_capath the server certificate is
+  checked.
+
 o Nettle
 
   Fixed allocator mismatches when Pike and Nettle link separate static
