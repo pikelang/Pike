@@ -283,6 +283,10 @@ o Crypto & Nettle
     Nettle.bcrypt_hash() with a scheme without a cost, now use the
     documented default of 1024 rounds instead of throwing an error.
 
+  - Crypto.Password.verify() now returns 0 for stored hashes without a
+    salt or rounds field, or with rounds below 1, instead of throwing
+    an error.
+
 
 Incompatible changes
 --------------------
