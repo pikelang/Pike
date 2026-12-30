@@ -224,6 +224,13 @@ void reparse_uri(this_program|string|void base_uri)
   if (has_value(uri, "\r") || has_value(uri, "\n") || has_value(uri, "\0"))
     error("Invalid character in URI %O.\n", uri);
 
+  // Nothing is kept from an earlier parse.
+  sprintf_cache = ([]);
+  variables = 0;
+  scheme = authority = user = password = host = query = fragment = 0;
+  path = "";
+  port = 0;
+
   if(stringp(base_uri))
   {
     WERR("cloning base URI %O", base_uri);
