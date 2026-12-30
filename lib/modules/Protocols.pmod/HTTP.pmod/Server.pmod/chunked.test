@@ -1,0 +1,140 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+// Chunked request bodies. A body that can't be framed safely gets an
+// error response and the connection is closed, so nothing after it is
+// served as another request. All cases are run at the same time, each on
+// its own connection.
+
+constant TIMEOUT = 5;
+constant PAUSE = 0.2;
+
+int good, bad, running;
+
+class Case
+{
+  string name;
+  array(string) data;       // Sent with a pause between the elements.
+  array(string) expected;   // "status:body" for each response, in order.
+  array(string) expected_seen; // "method path:body" for each request served.
+
+  array(string) responses = ({});
+  array(string) seen = ({});
+  string received = "";
+  Stdio.File client = Stdio.File();
+
+  protected void create(string name, array(string) data,
+                        array(string) expected, array(string) expected_seen)
+  {
+    this::name = name;
+    this::data = data;
+    this::expected = expected;
+    this::expected_seen = expected_seen;
+    running++;
+
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(got_data, 0, done);
+    Protocols.HTTP.Server.Request()->attach_fd(server, 0, got_request);
+    call_out(done, TIMEOUT);
+    send();
+  }
+
+  void send()
+  {
+    client->write(data[0]);
+    data = data[1..];
+    if (sizeof(data)) call_out(send, PAUSE);
+  }
+
+  void got_request(Protocols.HTTP.Server.Request r)
+  {
+    seen += ({ r->request_type + " " + r->not_query + ":" +
+               (r->body_raw || "") });
+    mapping m = ([ "data": r->not_query + ":" + (r->body_raw || ""),
+                   "type": "text/plain" ]);
+    r->response_and_finish(m);
+  }
+
+  void got_data(mixed id, string s)
+  {
+    received += s;
+    while (array v = _Roxen.HeaderParser()->feed(received)) {
+      int status = (int)((v[1] / " ") + ({ 0, 0 }))[1];
+      int len = (int)v[2]["content-length"];
+      if (sizeof(v[0]) < len) break;
+      responses += ({ status + ":" + v[0][..len-1] });
+      received = v[0][len..];
+    }
+    if (sizeof(responses) >= sizeof(expected)) {
+      // Wait a bit, to notice any extra responses.
+      remove_call_out(done);
+      call_out(done, PAUSE);
+    }
+  }
+
+  void done()
+  {
+    remove_call_out(done);
+    remove_call_out(send);
+    client->set_blocking();
+    client->close();
+
+    if (equal(responses, expected) && equal(seen, expected_seen) &&
+        received == "")
+      good++;
+    else {
+      bad++;
+      werror("\n%s: Got %O, expected %O.\n", name, responses, expected);
+      if (!equal(seen, expected_seen))
+        werror("Served %O, expected %O.\n", seen, expected_seen);
+      if (received != "") werror("Trailing data: %O\n", received);
+    }
+
+    if (!--running) {
+      Tools.Testsuite.report_result(good, bad);
+      exit(0);
+    }
+  }
+}
+
+string GET(string path)
+{
+  return "GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n";
+}
+
+string CHUNKED(string path)
+{
+  return "POST " + path + " HTTP/1.1\r\nHost: x\r\n"
+    "Transfer-Encoding: chunked\r\n\r\n";
+}
+
+int main()
+{
+  Tools.Testsuite.log_status("Test Protocols.HTTP.Server chunked bodies");
+
+  Case("Chunked", ({ CHUNKED("/a") + "3\r\nfoo\r\nA\r\n0123456789\r\n0\r\n\r\n" }),
+       ({ "200:/a:foo0123456789" }), ({ "POST /a:foo0123456789" }));
+  Case("Chunk extensions",
+       ({ CHUNKED("/a") + "3;x=y\r\nfoo\r\n3 ; x\r\nbar\r\n0;z\r\n\r\n" }),
+       ({ "200:/a:foobar" }), ({ "POST /a:foobar" }));
+  Case("Chunk sizes in parts",
+       ({ CHUNKED("/a") + "1", "0\r", "\n" + "x" * 16 + "\r\n0", "\r\n\r\n" }),
+       ({ "200:/a:" + "x" * 16 }), ({ "POST /a:" + "x" * 16 }));
+
+  // Malformed chunk sizes, and chunk data longer than its size.
+  foreach (({ "zz", "0x3", " 3", "-3", "+3", "3xyz", "3 x", "3\n", ";x", "" }),
+           string size)
+    Case("Chunk size " + size,
+         ({ CHUNKED("/a") + size + "\r\nfoo\r\n0\r\n\r\n" }),
+         ({ "400:" }), ({}));
+  Case("Chunk too long", ({ CHUNKED("/a") + "3\r\nfooXX\r\n0\r\n\r\n" }),
+       ({ "400:" }), ({}));
+  // The chunk-size line is limited.
+  Case("Chunk extensions too long",
+       ({ CHUNKED("/a") + "3;x=" + "y" * 5000, "\r\nfoo\r\n0\r\n\r\n" }),
+       ({ "400:" }), ({}));
+  Case("Chunk extensions too long, no CRLF",
+       ({ CHUNKED("/a") + "3;x=" + "y" * 5000 }),
+       ({ "400:" }), ({}));
+
+  return -1;
+}

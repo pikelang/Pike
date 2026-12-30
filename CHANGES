@@ -228,6 +228,11 @@ o System.TM
 
   - strptime() now supports %z.
 
+o Protocols.HTTP.Server
+
+  Chunked request bodies with malformed chunk sizes or trailer lines
+  are answered with 400 Bad Request.
+
 o Runtime
 
 o Operator functions
