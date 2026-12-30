@@ -767,15 +767,16 @@ static void push_buffer( struct buffer *b )
 
 static void push_properties( struct property *p )
 {
-  struct svalue *osp = sp;
+  BEGIN_AGGREGATE_ARRAY(10);
   while(p)
   {
+    DO_AGGREGATE_ARRAY(120);
     ref_push_string( s_type );    push_int( p->type );
     ref_push_string( s_data );    push_buffer( &p->data );
     f_aggregate_mapping( 4 );
     p = p->next;
   }
-  f_aggregate(DO_NOT_WARN((INT32)(sp - osp)));
+  END_AGGREGATE_ARRAY;
 }
 
 static void push_tile( struct tile *t )
@@ -786,7 +787,7 @@ static void push_tile( struct tile *t )
 static void push_hierarchy( struct hierarchy * h )
 {
   struct tile *t = h->level.first_tile;
-  struct svalue *osp = sp, *tsp;
+  struct svalue *osp = sp;
   if(h->level.width != h->width ||
      h->level.height != h->height)
     Pike_error("Illegal hierarchy level sizes!\n");
@@ -796,13 +797,14 @@ static void push_hierarchy( struct hierarchy * h )
   ref_push_string( s_bpp ); push_int( h->bpp );
 
   ref_push_string( s_tiles );
-  tsp = sp;
+  BEGIN_AGGREGATE_ARRAY(10);
   while(t)
   {
+    DO_AGGREGATE_ARRAY(120);
     push_tile( t );
     t=t->next;
   }
-  f_aggregate(DO_NOT_WARN((INT32)(sp - tsp)));
+  END_AGGREGATE_ARRAY;
   f_aggregate_mapping(DO_NOT_WARN((INT32)(sp - osp)));
 }
 
@@ -856,7 +858,6 @@ static void push_image( struct gimp_image *i )
 {
   struct layer *l;
   struct channel *c;
-  int nitems = 0;
   struct svalue *osp = sp;
   ref_push_string( s_width );  push_int( i->width );
   ref_push_string( s_height ); push_int( i->height );
@@ -865,24 +866,25 @@ static void push_image( struct gimp_image *i )
 
   ref_push_string( s_layers );
   l = i->first_layer;
+  BEGIN_AGGREGATE_ARRAY(10);
   while(l)
   {
-    nitems++;
+    DO_AGGREGATE_ARRAY(120);
     push_layer( l );
     l = l->next;
   }
-  f_aggregate( nitems );
+  END_AGGREGATE_ARRAY;
 
   ref_push_string( s_channels );
-  nitems=0;
   c = i->first_channel;
+  BEGIN_AGGREGATE_ARRAY(10);
   while(c)
   {
-    nitems++;
+    DO_AGGREGATE_ARRAY(120);
     push_channel( c );
     c = c->next;
   }
-  f_aggregate( nitems );
+  END_AGGREGATE_ARRAY;
   f_aggregate_mapping(DO_NOT_WARN((INT32)(sp-osp)));
 }
 
