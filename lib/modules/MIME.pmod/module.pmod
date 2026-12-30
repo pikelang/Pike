@@ -182,16 +182,22 @@ private string|zero boundary_prefix;
 //! @param boundary_prefix
 //!  The prefix can not be longer than 56 characters, and may only contain
 //!  the characters that @rfc{1521@} allows in a boundary, except space:
-//!  letters, digits and @expr{'()+_,-./:=?@}.
+//!  letters, digits and @expr{'()+_,-./:=?@}. @expr{0@} (zero) removes
+//!  the prefix.
 //!
 //! @note
 //!  A prefix containing @expr{"=_"@} is recommended, as that sequence never
 //!  appears in @tt{base64@} or @tt{quoted-printable@} encoded data.
-void set_boundary_prefix(string(8bit) boundary_prefix)
+void set_boundary_prefix(string(8bit)|zero boundary_prefix)
 {
+  if (!boundary_prefix) {
+    this::boundary_prefix = 0;
+    return;
+  }
+
   // 5 upto 14 chars is randomly added to the boundary so the prefix must not
   // risking overflowing the max-length of 70 chars
-  if (boundary_prefix && (sizeof(boundary_prefix) + 14) > 70) {
+  if ((sizeof(boundary_prefix) + 14) > 70) {
     error("Too long boundary prefix. The boundary prefix can not be longer "
           "than 56 characters.\n");
   }
@@ -211,7 +217,7 @@ void set_boundary_prefix(string(8bit) boundary_prefix)
 //!
 //! @seealso
 //!  @[MIME.set_boundary_prefix()], @[MIME.generate_boundary()]
-string(8bit) get_boundary_prefix()
+string(8bit)|zero get_boundary_prefix()
 {
   return boundary_prefix;
 }
@@ -345,6 +351,10 @@ string encode( string data, void|string encoding, void|string filename,
 //! first element is the raw text, and the second element the name of the
 //! character set in lower case. If the input string is not an encoded word,
 //! the result is still an array, but the char set element will be set to 0.
+//! This is also the case if there is anything after the encoded word.
+//!
+//! A language after the character set (@rfc{2231:5@}), as in
+//! @expr{"=?us-ascii*en?q?text?="@}, is ignored.
 //!
 //! @throws
 //!   An error is thrown if the encoding of the encoded word is neither
@@ -358,10 +368,12 @@ string encode( string data, void|string encoding, void|string filename,
 //!
 array(string) decode_word( string word )
 {
-  string charset, encoding, encoded_text;
+  string charset, encoding, encoded_text, rest;
   if (sscanf( word,
-	      "=?%[^][ \t()<>@,;:\"\\/?.=]?%[^][ \t()<>@,;:\"\\/?.=]?%s?=",
-	      charset, encoding, encoded_text) == 3 ) {
+              "=?%[^][ \t()<>@,;:\"\\/?.=]?%[^][ \t()<>@,;:\"\\/?.=]?%s?=%s",
+              charset, encoding, encoded_text, rest) == 4 && rest == "" ) {
+    // Remove the language, see RFC 2231 section 5.
+    sscanf( charset, "%s*", charset );
     switch (lower_case( encoding )) {
     case "b":
       encoding = "base64";
@@ -1294,7 +1306,7 @@ class Message {
   {
     if (encoded_data && !decoded_data)
       decoded_data = decode( encoded_data, transfer_encoding );
-    return decoded_data = (string)decoded_data;
+    return decoded_data = (string)(decoded_data || "");
   }
 
   string `->data()
@@ -1316,7 +1328,7 @@ class Message {
     if (decoded_data && !encoded_data)
       encoded_data = encode( (string)decoded_data, transfer_encoding,
 			     get_filename() );
-    return (string)encoded_data;
+    return (string)(encoded_data || "");
   }
 
   //! Select a new transfer encoding for this message.
@@ -1580,6 +1592,25 @@ class Message {
     }
   }
 
+  // Tokenize a header value. If guess is set, control characters that
+  // tokenize() doesn't accept are taken to be whitespace.
+  protected array(string|int) tokenize_header(string value, int|void guess)
+  {
+    if (guess && catch { return tokenize(value); })
+      value = clean_header(value);
+    return tokenize(value);
+  }
+
+  // Replace all control characters except tab and NUL, which separates the
+  // values of headers that occur several times, with space.
+  protected string clean_header(string value)
+  {
+    return (string)map((array)value,
+                       lambda(int c) {
+                         return (c && c < ' ' && c != '\t') || c == 127 ? ' ' : c;
+                       });
+  }
+
   //! @decl void create()
   //! @decl void create(string message)
   //! @decl void create(string message, @
@@ -1594,8 +1625,7 @@ class Message {
   //! @ul
   //!   @item
   //!     With zero arguments, you will get a dummy message with neither
-  //!     headers nor body. It needs to be given a body, e.g. with
-  //!     @[setdata()], before it can be used.
+  //!     headers nor body. A body can be added with @[setdata()].
   //!   @item
   //!     With one argument, the argument is taken to be a byte stream
   //!     containing a message in encoded form. The constructor will analyze
@@ -1623,8 +1653,7 @@ class Message {
   //!   Unless @[guess] is set, an error is thrown if a @tt{Content-Type@},
   //!   @tt{Content-Disposition@} or @tt{Content-Transfer-Encoding@} header is
   //!   invalid, or if a multipart body is not properly divided by the
-  //!   boundary string. Some errors, e.g. control characters in these headers,
-  //!   may be thrown also when @[guess] is set.
+  //!   boundary string.
   //!
   //! @seealso
   //! @[cast()], @[parse_headers()]
@@ -1661,7 +1690,7 @@ class Message {
 
     if (headers["content-type"]) {
       array(array(string|int)) arr =
-	tokenize(headers["content-type"]) / ({';'});
+        tokenize_header(headers["content-type"], guess) / ({';'});
       array(string|int) p;
       if (guess && sizeof(arr[0]) > 3) {
 	// Workspace Webmail 5.6.17 is known to be able to
@@ -1697,10 +1726,16 @@ class Message {
 			  MIME.TOKENIZE_KEEP_ESCAPES) / ({';'});
 	};
       if (err) {
-	if (!guess || err2) throw(err);
-	// Known broken, probably MSIE.
-	arr = arr2;
-	arr2 = 0;
+        if (!guess) throw(err);
+        if (err2) {
+          string value = clean_header(headers["content-disposition"]);
+          arr = tokenize(value) / ({';'});
+          arr2 = tokenize(value, MIME.TOKENIZE_KEEP_ESCAPES) / ({';'});
+        } else {
+          // Known broken, probably MSIE.
+          arr = arr2;
+          arr2 = 0;
+        }
       }
 
       array(string|int) p;
@@ -1717,7 +1752,8 @@ class Message {
       }
     }
     if (headers["content-transfer-encoding"]) {
-      array(string) arr=tokenize(headers["content-transfer-encoding"]);
+      array(string|int) arr =
+        tokenize_header(headers["content-transfer-encoding"], guess);
       if(sizeof(arr)!=1 || !stringp(arr[0]))
       {
 	if(!guess)

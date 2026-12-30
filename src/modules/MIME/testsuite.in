@@ -227,4 +227,58 @@ test_any([[
          nm == 2 && n <= 1000000000 && suffix == "";
 ]], 1)
 
+dnl The boundary prefix can be removed.
+test_any([[
+  MIME.set_boundary_prefix("prefix=_");
+  MIME.set_boundary_prefix(0);
+  return MIME.get_boundary_prefix() ||
+    !has_prefix(MIME.generate_boundary(), "'ThIs-RaNdOm-StRiNg-/=_.");
+]], 0)
+test_eval_error(MIME.set_boundary_prefix("a b"))
+test_eval_error(MIME.set_boundary_prefix("a"*57))
+
+dnl A message without a body.
+test_eq([[(string)MIME.Message()]], "Content-Length: 0\r\n\r\n")
+test_eq([[MIME.Message()->getdata()]], "")
+test_eq([[MIME.Message()->getencoded()]], "")
+test_any([[
+  object m = MIME.Message();
+  m->setencoding("base64");
+  m->setdata("foo");
+  return m->getencoded();
+]], "Zm9v")
+
+dnl Text after an encoded word.
+test_equal([[MIME.decode_word("=?utf-8?q?a?= tail")]],
+           [[({ "=?utf-8?q?a?= tail", 0 })]])
+test_equal([[MIME.decode_word("=?utf-8?q?a?= =?utf-8?q?b?=")]],
+           [[({ "=?utf-8?q?a?= =?utf-8?q?b?=", 0 })]])
+test_equal([[MIME.decode_words_tokenized("\"=?utf-8?q?a?= tail\"")]],
+           [[({ ({ "=?utf-8?q?a?= tail", 0 }) })]])
+test_equal([[MIME.decode_word("=?utf-8?q??=")]], [[({ "", "utf-8" })]])
+
+dnl Encoded words with a language (RFC 2231).
+test_equal([[MIME.decode_word("=?US-ASCII*EN?Q?Keith_Moore?=")]],
+           [[({ "Keith Moore", "us-ascii" })]])
+test_eq([[MIME.decode_words_text_remapped(
+            "=?utf-8*sv?q?=C3=A5?= =?utf-8?b?w6Q=?= x")]], "\u00e5\u00e4 x")
+
+dnl Control characters in headers.
+define(test_guess, [[
+  test_eval_error(MIME.Message($1 "\n\nx"))
+  test_equal([[MIME.Message($1 "\n\nx", 0, 0, 1)->$2]], [[$3]])
+]])
+test_guess("Content-Type: image/png\1; name=a\177", type, "image")
+test_guess("Content-Type: image/png\1; name=a\177", subtype, "png")
+test_guess("Content-Type: image/png\1; name=a\177", params, (["name":"a"]))
+test_guess("Content-Type: \1", type, "application")
+test_guess("Content-Disposition: inline\1; filename=\"a b\"", disposition, "inline")
+test_guess("Content-Disposition: inline\1; filename=\"a b\"", get_filename(), "a b")
+test_guess("Content-Disposition: \1", disposition, 0)
+test_guess("Content-Transfer-Encoding: base64\1", transfer_encoding, "base64")
+test_guess("Content-Transfer-Encoding: \1", transfer_encoding, 0)
+dnl Only the first of several headers is used.
+test_eq([[MIME.Message("Content-Type: a/b\1\nContent-Type: c/d\n\nx",
+                       0, 0, 1)->subtype]], "b")
+
 END_MARKER
