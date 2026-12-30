@@ -1316,6 +1316,8 @@ cont_2:
 	if(EXTRACT_PCHARP(a)!=']') 
 	  sprintf_error(fs, "Expected ] in format string, not %c.\n",
 			EXTRACT_PCHARP(a));
+        if(tmp < 0)
+          sprintf_error(fs, "Invalid argument position %d.\n", tmp);
 	if(tmp >= num_arg)
 	  sprintf_error(fs, "Not enough arguments to [%d].\n",tmp);
 	arg = argp+tmp;
