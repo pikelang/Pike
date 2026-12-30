@@ -664,6 +664,13 @@ class protocol
       array a = line / C(IAC);
 
       string parsed_line = a[0];
+      // For Erase Character: the indices of the parts that have text
+      // left, as a stack (live[..sp-1]), and how many characters have
+      // been erased at the end of each part.
+      array(int) live = allocate(sizeof(a));
+      array(int) erased = allocate(sizeof(a));
+      int sp;
+      if (sizeof(a[0])) live[sp++] = 0;
       int i;
       for (i=1; i < sizeof(a); i++) {
 	string part = a[i];
@@ -685,11 +692,10 @@ class protocol
 	    break;
 
 	  case EC:	// Erase Character
-	    for (int j=i; j--;) {
-	      if (sizeof(a[j])) {
-		a[j] = a[j][..<1];
-		break;
-	      }
+            // The last part with text left loses its last character.
+            if (sp) {
+              int j = live[sp-1];
+              if (++erased[j] == sizeof(a[j])) sp--;
 	    }
 	    a[i] = a[i][1..];
 	    break;
@@ -811,6 +817,7 @@ class protocol
 	      for (int j=0; j < i; j++) {
 		a[j] = "";
 	      }
+              sp = 0;
 	    }
 	    a[i] = a[i][1..];
 	    synch = 0;
@@ -819,8 +826,14 @@ class protocol
 	} else {
 	  // IAC IAC => IAC
 	  a[i] = C(IAC);
+          live[sp++] = i;
 	  i++;
+          if (i >= sizeof(a)) break;
 	}
+        if (sizeof(a[i])) live[sp++] = i;
+      }
+      foreach(erased; int j; int n) {
+        if (n) a[j] = a[j][..<n];
       }
       line = a * "";
     }

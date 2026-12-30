@@ -605,6 +605,30 @@ test_any_equal([[
 ]], ({ 1, 1, 1, 1, 1, 1, "", 1, 0 }))
 ]])
 
+dnl Protocols.TELNET
+
+dnl Erase Character removes the last character before it, also across
+dnl other commands and escaped IACs.
+test_equal([[
+  map(({ "abc\377\367d\377\367\377\367\377\377\377\367",
+         "xy\377\377z\377\367\377\367",
+         "\377\367a\377\367\377\367b",
+         "x" * 3001 + "\377\367" * 3000 }),
+      lambda(string data) {
+        Stdio.File a = Stdio.File(), b = a->pipe(Stdio.PROP_BIDIRECTIONAL);
+        string got = "";
+        mixed nofun = 0;
+        object t = Protocols.TELNET.protocol(a,
+                     lambda(mixed id, string d) { got += d; },
+                     nofun, nofun, ([]));
+        b->write(data);
+        for (int i = 0; i < 20 && !sizeof(got); i++) Pike.DefaultBackend(0.01);
+        a->close();
+        b->close();
+        return got;
+      })
+]], ({ "a", "xy", "b", "x" }))
+
 dnl Protocols.WebSocket
 
 dnl cf WebSocket.test
