@@ -1013,6 +1013,18 @@ test_any_equal([[
   return res;
 ]], ({ 1, 1, "\x88\x02\x03\xea" }))
 
+dnl The server closes the connection after the closing handshake.
+test_any_equal([[
+  object w = WST();
+  Stdio.File f = w->open();
+  w->write(f, w->frame(8, "\x03\xe8"));
+  string got = w->read(f, 2);
+  array res = ({ got, w->closed, w->events[1..] });
+  f->close();
+  w->close();
+  return res;
+]], ({ "\x88\x02\x03\xe8", 1, ({ "close 1000" }) }))
+
 test_do(add_constant("WST"))
 
 test_any_equal([[
