@@ -2350,6 +2350,9 @@ o Protocols.HTTP.Server
   limits now also apply to chunked requests, and request headers are
   limited to 16 KB.
 
+  Chunked request bodies with malformed chunk sizes or trailer lines
+  are answered with 400 Bad Request.
+
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
 

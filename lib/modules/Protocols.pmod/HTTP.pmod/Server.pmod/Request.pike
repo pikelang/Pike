@@ -43,6 +43,8 @@
 
 #define BLOCKSIZE	2048
 #define MAX_HEADER_SIZE	16384
+// The longest chunk-size line, extensions included, in a chunked body.
+#define MAX_CHUNK_LINE	4096
 // Stop reading pipelined requests when this much has been buffered.
 #define MAX_PIPELINE_SIZE 32768
 
@@ -390,6 +392,12 @@ private string current_chunk = "";
 private Stdio.Buffer actual_data = Stdio.Buffer();
 private string trailers = "";
 
+private void bad_chunked_body()
+{
+  my_fd->write(protocol + " 400 Bad Request\r\n\r\n");
+  finish(0);
+}
+
 //! Appends data to @[raw] and @[buf]. Parses the data with the clunky-
 //! chunky-algorithm and, when all data has been received, updates
 //! @[body_raw] and @[request_headers] and calls @[finalize()].
@@ -404,11 +412,27 @@ private void read_cb_chunked( mixed dummy, string data )
     switch( chunked_state )
     {
       case READ_SIZE:
-	if( search( content_buffer, "\r\n" ) < 0 )
-	  return;
-	// SIZE[ extension]*\r\n
-	array(int) a = content_buffer->sscanf( "%x%*[^\r\n]\r\n");
-	chunk_size = sizeof(a) && a[0];
+      {
+        // RFC 9112 7.1: chunk-size [ chunk-ext ] CRLF
+        int e = search( content_buffer, "\r\n" );
+        if( e < 0 )
+        {
+          if( sizeof( content_buffer ) > MAX_CHUNK_LINE )
+            bad_chunked_body();
+          return;
+        }
+        string line = content_buffer->read( e + 2 )[..<2];
+        string size, ext;
+        sscanf( line, "%[0-9a-fA-F]%s", size, ext );
+        if( e > MAX_CHUNK_LINE || size == "" || has_value( ext, "\r" ) ||
+            has_value( ext, "\n" ) ||
+            ( ext != "" && !has_prefix( String.trim( ext ), ";" ) ) )
+        {
+          bad_chunked_body();
+          return;
+        }
+        sscanf( size, "%x", chunk_size );
+      }
 
         if( max_request_size && chunk_size > max_request_size )
         {
@@ -439,7 +463,11 @@ private void read_cb_chunked( mixed dummy, string data )
       case READ_POSTNL:
 	if( sizeof( content_buffer ) < 2 )
 	  return;
-	content_buffer->sscanf("\r\n");
+        if( content_buffer->read( 2 ) != "\r\n" )
+        {
+          bad_chunked_body();
+          return;
+        }
 	chunked_state = READ_SIZE;
 	break;
 
