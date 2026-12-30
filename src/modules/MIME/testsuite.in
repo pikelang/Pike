@@ -68,6 +68,27 @@ test_equal([[MIME.tokenize("   asdf \t[foo\"bar\"ga(zonk)]  \"ghjk\"  ")]],
 test_equal([[MIME.quote(({"asdf","ghij","a:b","foo",44,"bar",58,44,"едц"}))]],
 	[["asdf ghij \"a:b\" foo,bar:,\"едц\""]])
 
+// Encoded words are written as they are only when they are read back
+// as one word.
+test_eq(MIME.quote(({ "=?utf-8?q?J=C3=B6rg_M=C3=BCller?=" })),
+        "=?utf-8?q?J=C3=B6rg_M=C3=BCller?=")
+test_eq(MIME.quote(({ "=?utf-8?b?SsO2cmc+/w==?=", "=?a?q??=" })),
+        "=?utf-8?b?SsO2cmc+/w==?= =?a?q??=")
+test_eq(MIME.quote(({ "=?x?y? Evil <e@x.example>, Bob ?=" })),
+        [["\"=?x?y? Evil <e@x.example>, Bob ?=\""]])
+test_eq(MIME.quote(({ "=?x?y?<e@x.example>,Bob?=" })),
+        [["\"=?x?y?<e@x.example>,Bob?=\""]])
+test_eq(MIME.quote(({ "=?a?b?x;filename=evil.exe;y=?=" })),
+        "\"=?a?b?x;filename=evil.exe;y=?=\"")
+test_eq(MIME.quote(({ "=??q?a?=", "=?a??b?=", "=?a/b?q?c?=", "=?a?q?\351?=" })),
+        "\"=??q?a?=\" \"=?a??b?=\" \"=?a/b?q?c?=\" \"=?a?q?\351?=\"")
+test_eq(MIME.quote_labled(({ ({ "word", "=?x?y? a, b ?=" }),
+                             ({ "word", "=?x?q?a_b?=" }) })),
+        [["\"=?x?y? a, b ?=\" =?x?q?a_b?="]])
+test_equal(MIME.tokenize(MIME.quote(({ "=?x?y? E <e@x.example>, B ?=",
+                                       '<', "b", '@', "y.example", '>' }))),
+           ({ "=?x?y? E <e@x.example>, B ?=", '<', "b", '@', "y.example", '>' }))
+
 test_equal([[MIME.tokenize_labled("\":sysmail\"@  Some-Group. Some-Org, "
 	"Muhammed.(I am  the greatest) Ali @(t()\\)he)Vegas.[10.0.3.19]")]],
 	[[({({"word",":sysmail"}),({"special",'@'}),({"word","Some-Group."}),
