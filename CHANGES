@@ -18,6 +18,12 @@ o Runtime
   variable-length integer that overflows and for a character above
   0x7fffffff.
 
+o Charset
+
+  The UTF-7 and UTF-EBCDIC encoders treat negative characters as
+  unsupported: the replacement string or callback is used, or an
+  error is thrown.
+
 o Compiler
 
   Malformed class declarations now report a syntax error instead of

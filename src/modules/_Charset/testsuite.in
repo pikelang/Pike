@@ -72,6 +72,14 @@ test_any([[
 test_eq([[Charset.decoder("utf-7")->
 	feed("foobar+-xy-+--z+AOUA5AD2!+ZeVnLA-X")->drain()]],
 	"foobar+xy-+-zåäö!\x65e5\x672cX")
+// Negative characters are not encodable.
+test_eq([[Charset.encoder("utf-7", "?")->feed((string)({ 'a', -1, 'b' }))->drain()]],
+        "a?b")
+test_eq([[Charset.encoder("utf-7", "?")->feed((string)({ 'a', -0x80000000, 'b' }))->drain()]],
+        "a?b")
+test_eval_error([[Charset.encoder("utf-7")->feed((string)({ 'a', -1, 'b' }))->drain()]])
+test_eq([[Charset.encoder("utf-ebcdic", "?")->feed((string)({ 'a', -1, -0x80000000, 'b' }))->drain()]],
+        [[Charset.encoder("utf-ebcdic")->feed("a??b")->drain()]])
 
 // Charset.UTF8
 test_eq([[Charset.decoder("utf-8")->feed("Ã¥Ã¤Ã¶")->drain()]],"åäö")
