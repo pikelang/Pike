@@ -125,6 +125,16 @@ protected int(0..1) is_close_delimited()
   return transfer_codings() && !is_chunked();
 }
 
+// A kept connection can only be used for another request if the server
+// hasn't sent anything more, or closed it, since the last response.
+protected int(0..1) connection_is_idle()
+{
+  object stream = con;
+  if (stream && stream->query_stream)
+    stream = stream->query_stream();
+  return stream && stream->peek && !stream->peek(0);
+}
+
 //! Attempt to read the result header block from @[buf] and @[con].
 //!
 //! @returns
@@ -835,10 +845,13 @@ this_program sync_request(string server, int port, string query,
      lower_case( headers->connection ) != "close" &&
      !is_close_delimited())
   {
-    DBG("** Connection kept alive!\n");
-    kept_alive = 1;
     // Remove unread data from the connection.
     this::data();
+    kept_alive = connection_is_idle();
+  }
+  if (kept_alive)
+  {
+    DBG("** Connection kept alive!\n");
   }
   else
   {
@@ -936,7 +949,7 @@ this_program async_request(string server,int port,string query,
    int keep_alive = con && con->is_open() && (this::host == server) &&
      (this::port == port) && this::headers &&
      (lower_case(this::headers->connection||"close") != "close") &&
-     !is_close_delimited();
+     !is_close_delimited() && connection_is_idle();
 
    // start open the connection
 

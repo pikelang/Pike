@@ -389,6 +389,55 @@ test_any_equal([[
        ({ 1, "second", 2 }) }))
 ]])
 
+dnl A response that the server sends on a kept connection while no
+dnl request is outstanding isn't taken as the answer to the next one.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      s->read_request(f);
+      if (s->connections == 1) {
+        f->write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n"
+                 "Content-Length: 5\r\n\r\nfirst");
+        sleep(0.1);
+        f->write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n"
+                 "Content-Length: 6\r\n\r\nPOISON");
+        s->read_request(f);
+      } else
+        f->write("HTTP/1.1 200 OK\r\nConnection: close\r\n"
+                 "Content-Length: 6\r\n\r\nsecond");
+    });
+  array res = ({});
+  Protocols.HTTP.Query q = Protocols.HTTP.Query();
+  q = Protocols.HTTP.do_method("GET", srv->url("/1"), 0, 0, q);
+  res += ({ q->data() });
+  sleep(0.5);
+  q = Protocols.HTTP.do_method("GET", srv->url("/2"), 0, 0, q);
+  res += ({ q->data(), srv->connections });
+  q->close();
+  srv->stop();
+
+  // The same with asynchronous requests.
+  srv = HCT(srv->handler);
+  q = Protocols.HTTP.Query();
+  q->set_callbacks(lambda(object q) {
+                     q->async_fetch(lambda(object q) {
+                                      res += ({ q->data() });
+                                    });
+                   },
+                   lambda(object q) { res += ({ "failed" }); });
+  foreach (({ "/1", "/2" }); int i; string path) {
+    if (i) sleep(0.5);
+    Protocols.HTTP.do_async_method("GET", srv->url(path), 0, 0, q);
+    for (int j = 0; j < 500 && sizeof(res) < 4 + i; j++)
+      Pike.DefaultBackend(0.01);
+  }
+  res += ({ srv->connections });
+  q->close();
+  srv->stop();
+  return res;
+]], ({ "first", "second", 2, "first", "second", 2 }))
+]])
+
 test_do(add_constant("HCT"))
 
 END_MARKER
