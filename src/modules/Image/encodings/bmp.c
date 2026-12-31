@@ -269,6 +269,10 @@ void img_bmp_encode(INT32 args)
 	      Pike_error("Unexpected result from clone_object().\n");
 	    }
 	 }
+         else if (image_colortable_size(nct)<1)
+            bad_arg_error("encode", args, 2, "mapping",
+                          sp+2-1-args,
+                          "colortable has no colors\n");
 	 else if (image_colortable_size(nct)>(1<<bpp))
             bad_arg_error("encode", args, 2, "mapping",
 			  sp+2-1-args,

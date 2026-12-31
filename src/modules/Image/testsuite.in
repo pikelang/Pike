@@ -977,6 +977,19 @@ test_any([[
   return 0;
 ]], 0)
 
+dnl Encoding with a colortable without colors is an error, which doesn't
+dnl leak the result.
+test_any([[
+  object ct = Image.Colortable(({ 0 }));
+  object i = Image.Image(16, 16);
+  int n;
+  n += !!catch(Image.X.encode_pseudocolor(i, 8, 8, 8, ct));
+  n += !!catch(Image.X.encode_truecolor(i, 24, 8, 0, 8, 16, 8, 8, 8, 0, ct));
+  n += !!catch(Image.BMP.encode(i, ([ "colortable": ct, "bpp": 8 ])));
+  n += !!catch(Image.BMP.encode(i, ([ "colortable": ct, "bpp": 8,
+                                      "rle": 1 ])));
+  return n;
+]], 4)
 dnl Invalid bits per pixel and alignments. A negative alignment wrote
 dnl outside the result.
 test_eval_error( Image.X.encode_pseudocolor(Image.Image(8, 6), 8, -8, 8,
