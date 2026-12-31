@@ -96,6 +96,41 @@ class ClientHelper
       array_sscanf(s, "%*[^]\0- \x7f\"(),:;<>@[\\]%n")[0] != sizeof(s);
   }
 
+  protected string punycode_address(string address)
+  {
+    // FIXME: Add support RFC5336 and the UTF8SMTP EHLO-extension.
+    catch { address = utf8_to_string(address); };
+    // The MIME tokenizer takes 8-bit strings only, so the address is
+    // tokenized as UTF-8, and the words are decoded again.
+    array(string|int) tokens =
+      MIME.decode_words_tokenized_remapped(string_to_utf8(address));
+    // A domain literal (RFC 5321 4.1.3), such as [192.0.2.1], is sent
+    // as it is. MIME.quote() would quote it.
+    string literal = "";
+    if ((sizeof(tokens) >= 2) && (tokens[-2] == '@') &&
+        stringp(tokens[-1]) && has_prefix(tokens[-1], "[")) {
+      literal = tokens[-1];
+      tokens = tokens[..<1];
+    }
+    int in_hostname;
+    foreach(tokens; int i; string|int token) {
+      if (token == '@') in_hostname = 1;
+      if (!stringp(token)) continue;
+      catch { token = utf8_to_string(token); };
+      if (in_hostname) {
+        // The label separators of RFC 3490 3.1.
+        token = replace(token, ({ "\x3002", "\xff0e", "\xff61" }),
+                        ({ ".", ".", "." }));
+        token = map(token/".", Standards.IDNA.to_ascii) * ".";
+      } else {
+        token = string_to_utf8(token);
+      }
+      tokens[i] = token;
+    }
+
+    return MIME.quote(tokens) + literal;
+  }
+
   // SMTP has no way to send CR, LF or other control characters in a
   // command, or "<" and ">" in a path: throw for such an address
   // rather than send a broken or extra command.
@@ -214,41 +249,6 @@ class Client
 
     if(catch(cmd("EHLO "+gethostname())))
       cmd("HELO "+gethostname(), "greeting failed.");
-  }
-
-  protected string punycode_address(string address)
-  {
-    // FIXME: Add support RFC5336 and the UTF8SMTP EHLO-extension.
-    catch { address = utf8_to_string(address); };
-    // The MIME tokenizer takes 8-bit strings only, so the address is
-    // tokenized as UTF-8, and the words are decoded again.
-    array(string|int) tokens =
-      MIME.decode_words_tokenized_remapped(string_to_utf8(address));
-    // A domain literal (RFC 5321 4.1.3), such as [192.0.2.1], is sent
-    // as it is. MIME.quote() would quote it.
-    string literal = "";
-    if ((sizeof(tokens) >= 2) && (tokens[-2] == '@') &&
-        stringp(tokens[-1]) && has_prefix(tokens[-1], "[")) {
-      literal = tokens[-1];
-      tokens = tokens[..<1];
-    }
-    int in_hostname;
-    foreach(tokens; int i; string|int token) {
-      if (token == '@') in_hostname = 1;
-      if (!stringp(token)) continue;
-      catch { token = utf8_to_string(token); };
-      if (in_hostname) {
-        // The label separators of RFC 3490 3.1.
-        token = replace(token, ({ "\x3002", "\xff0e", "\xff61" }),
-                        ({ ".", ".", "." }));
-        token = map(token/".", Standards.IDNA.to_ascii) * ".";
-      } else {
-        token = string_to_utf8(token);
-      }
-      tokens[i] = token;
-    }
-
-    return MIME.quote(tokens) + literal;
   }
 
   //! Sends a mail message from @[from] to the mail addresses listed
@@ -705,8 +705,10 @@ class AsyncClient
   void send_message(string from, array(string) to, string body,
 		    function|void cb, mixed ... args)
   {
-    check_addr(from);
-    map(to, check_addr);
+    // As in Client: checked before punycode_address() too, which
+    // stops at a NUL.
+    from = check_addr(punycode_address(check_addr(from, 1)));
+    to = map(map(map(to, check_addr, 1), punycode_address), check_addr);
     add_sequence(cmd, cb, args, "MAIL FROM: <" + from + ">", 0, send_message2,
 		 to, 0, body, cb, @args);
   }
