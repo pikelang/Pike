@@ -254,6 +254,98 @@ o strptime()
   - The return type now includes zero, which is returned on failure. This
     may cause new warnings with strict types.
 
+o Image.AVIF
+
+  - Cropping, rotation and mirroring specified in the file are now
+    applied when decoding. Code that does this itself needs to be updated.
+
+  - _decode() only includes "alpha" if the image has an alpha channel. It
+    used to be zero.
+
+o Image.GIF
+
+  - netscape_loop_block() now writes the loop count in the right byte
+    order. Code that swaps the bytes of the argument to get the right
+    count needs to be updated.
+
+o Image.JPEG
+
+  - Several markers of the same type are now returned in the order they
+    have in the file, instead of reversed. "comment" from _decode() is
+    the first comment in the file, instead of the last.
+
+  - When encode() is used on JPEG data, arrays in the option "marker"
+    replace the markers of that type, instead of being added to them.
+
+  - The option "baseline" to encode() no longer changes the default
+    quality to 95.
+
+o Image.PS
+
+  - Images cropped to the bounding box no longer get an extra row and
+    column, and are thus one pixel smaller in both directions.
+
+o Image.PSD
+
+  - The names of layers are now the Unicode names, if the file has them.
+
+  - The constant LAYER_FLAG_NOPIX is now 0x10. It had the wrong value,
+    0x08.
+
+  - decode(), _decode(), __decode() and decode_layers() no longer modify
+    a mapping given as argument.
+
+o Image.SVG
+
+  - Invalid options and images without a size now cause errors. Invalid
+    options used to be ignored.
+
+  - Sizes are rounded to the nearest whole number of pixels, and only
+    scaled once, so images may get another size than before.
+
+  - librsvg 2.14 or later is required.
+
+o Image.TIFF
+
+  - encode() now multiplies the colors by the alpha channel, which the
+    file already claimed that they were. Code that does this itself needs
+    to be updated. Decoding such a file returns the multiplied colors.
+
+  - decode_header() used to swap the width and height, and returned short
+    strings and pairs of numbers as a single integer. Code that
+    compensates for this needs to be updated.
+
+  - The value "unkown" for "photometric" from _decode() is now spelled
+    "unknown".
+
+  - xres and yres from _decode() are swapped for images that are stored
+    rotated by 90 degrees.
+
+o Image.WebP
+
+  - encode() now uses the green channel of the alpha image, as
+    documented, instead of the red. This only matters for alpha images
+    that aren't grey.
+
+  - _decode() only includes "alpha" if the image has an alpha channel. It
+    used to be zero.
+
+o Image.XCF
+
+  - The names of layers, channels, masks, paths and parasites are now
+    decoded from UTF-8. Code that decodes them itself needs to be updated.
+
+  - decode_parasites() and decode_image_data(), which were for internal
+    use, are now protected.
+
+o Image.XPM
+
+  - encode() replaces characters in the option "name" that aren't allowed
+    in C identifiers with "_", and comments with characters over 255
+    cause an error.
+
+  - The constant "ok" is now protected.
+
 o Math.Matrix, Math.FMatrix, Math.IMatrix, Math.LMatrix and Math.SMatrix
 
   - Multiplication now follows the mathematical rule for all sizes: the
