@@ -17370,6 +17370,16 @@ ifefun(mktime,
   test_eq(strftime("%Y/%m/%d %H:%M:%S", gmtime(0)), "1970/01/01 00:00:00");
   test_eq(strftime("%Y/%m/%d %H:%M:%S", gmtime(1234567890)), "2009/02/13 23:31:30");
   test_eq(mktime(strptime(strftime("%Y/%m/%d %H:%M:%S", gmtime(1234567890)), "%Y/%m/%d %H:%M:%S") + (["timezone": 0])), 1234567890);
+  dnl Months out of range used to read outside the tables of names.
+  test_eq(strftime("%b %B %h %^b", gmtime(0) + ([ "mon":12 ])), "? ? ? ?")
+  test_eq(strftime("%b %B", gmtime(0) + ([ "mon":-1 ])), "? ?")
+  test_eq(strftime("%b %B", gmtime(0) + ([ "mon":1000 ])), "? ?")
+  test_any([[
+    System.TM t = System.TM(0);
+    mixed mon = 1000;
+    t->mon = mon;
+    return stringp(t->strftime("%b %B"));
+  ]], 1)
 
   test_any( [[
   // bug [2861] ------------------------------------------------------------

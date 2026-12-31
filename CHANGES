@@ -1612,6 +1612,11 @@ o predef::{en,de}code_value()
   encoded and decoded. Round trips preserve overloaded local functions
   and variants added to inherited functions.
 
+o predef::strftime()
+
+  A month out of range no longer crashes strftime() and
+  System.TM()->strftime(). The name of such a month is now "?".
+
 o ADT.CircularList
 
   Fixed long standing buffer underrun issue.

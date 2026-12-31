@@ -1577,6 +1577,12 @@ static const char *internal_strftime_long_months[2][12 + 1] =
 static const char *internal_strptime_ampm[2 + 1] =
   { "AM", "PM", NULL };
 
+/* Returns names[i], or "?" (like glibc) if i is out of range. */
+static const char *strftime_name(const char *const *names, int i, int num)
+{
+  return ((i >= 0) && (i < num)) ? names[i] : "?";
+}
+
 PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
                                          const char *fmt,
                                          struct tm *tm)
@@ -1642,24 +1648,28 @@ PMOD_EXPORT void string_builder_strftime(struct string_builder *s,
            */
 
         case 'a': /* Abbreviated weekday name. */
-          string_builder_strcat(s, internal_strftime_weekdays[upper_case]
-                                [tm->tm_wday]);
+          string_builder_strcat(s, strftime_name(internal_strftime_weekdays
+                                                 [upper_case],
+                                                 tm->tm_wday, 7));
           break;
 
         case 'A': /* Weekday name. */
-          string_builder_strcat(s, internal_strftime_long_weekdays[upper_case]
-                                [tm->tm_wday]);
+          string_builder_strcat(s, strftime_name(internal_strftime_long_weekdays
+                                                 [upper_case],
+                                                 tm->tm_wday, 7));
           break;
 
         case 'b': /* Abbreviated month name. */
         case 'h': /* Abbreviated month name (Single Unix Specification). */
-          string_builder_strcat(s, internal_strftime_months[upper_case]
-                                [tm->tm_mon]);
+          string_builder_strcat(s, strftime_name(internal_strftime_months
+                                                 [upper_case],
+                                                 tm->tm_mon, 12));
           break;
 
         case 'B': /* Month name. */
-          string_builder_strcat(s, internal_strftime_long_months[upper_case]
-                                [tm->tm_mon]);
+          string_builder_strcat(s, strftime_name(internal_strftime_long_months
+                                                 [upper_case],
+                                                 tm->tm_mon, 12));
           break;
 
         case 'c': /* Date and time as per locale. */
