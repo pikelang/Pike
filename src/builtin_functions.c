@@ -7030,6 +7030,8 @@ static int does_match_8_8( const unsigned char *s, int j, int sl,
 
 
     case '[':
+      /* A class matches one character, so none at the end. */
+      if (j >= sl) return 0;
       DOES_MATCH_CLASS(m[i],s[j],ml);
       break;
 
@@ -7077,6 +7079,8 @@ static int does_match_16_8( const unsigned short *s, int j, int sl,
 
 
     case '[':
+      /* A class matches one character, so none at the end. */
+      if (j >= sl) return 0;
       DOES_MATCH_CLASS(m[i],s[j],ml);
       break;
 
@@ -7117,6 +7121,8 @@ static int does_match_x_x(struct pike_string *s,int j,
       return 0;
 
     case '[':
+      /* A class matches one character, so none at the end. */
+      if (j >= s->len) return 0;
       DOES_MATCH_CLASS(index_shared_string(m,i),index_shared_string(s,j),m->len);
       break;
 
