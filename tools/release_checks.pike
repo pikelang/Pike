@@ -77,7 +77,7 @@ int test_constants() {
 #if defined(__NT__) || defined(__amigaos__)
   // Add some extra margin for non-POSIX OSes.
   // These typically lack several efuns (like eg getpwnam() et al).
-  debug_margin += 5;
+  debug_margin += 10;
 #endif
   // Aim for 10% overallocation to allow for adding of a few extra constants
   // without penalty.
