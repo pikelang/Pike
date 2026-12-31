@@ -1275,8 +1275,8 @@ int main(int argc, array(string) argv)
 	  }
 	  else {
 	    watchdog_show_last_test();
-            log_msg("%s failed (expected eval error).\n"
-		    "Got %O\n", fname, a);
+            log_msg_result("%s failed (expected eval error).\n"
+                           "Got %O\n", fname, a);
 	    print_code(source);
 	    errors++;
 	  }
