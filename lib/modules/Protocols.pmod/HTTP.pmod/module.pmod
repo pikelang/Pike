@@ -1003,40 +1003,44 @@ string iri_encode (string s)
 }
 
 string quoted_string_encode (string s)
-//! Encodes the given string quoted to be used as content inside a
-//! @tt{quoted-string@} according to @rfc{2616:2.2@}. The returned
+//! Encodes the given string to be used as content inside a
+//! @tt{quoted-string@} according to @rfc{9110:5.6.4@}. The returned
 //! string does not include the surrounding @tt{"@} chars.
 //!
+//! The characters @tt{"@} and @tt{\@} are escaped with a @tt{\@}. All
+//! other characters are returned as they are.
+//!
 //! @note
-//! The @tt{quoted-string@} quoting rules in @rfc{2616@} have several
-//! problems:
+//!   Some characters can't be used in a @tt{quoted-string@}, not even
+//!   when they are escaped. The caller must handle them before calling
+//!   this function:
 //!
 //! @ul
 //! @item
-//!   Quoting is inconsistent since @tt{"@} is quoted as @tt{\"@}, but
-//!   @tt{\@} does not need to be quoted. This is resolved in the HTTP
-//!   bis update to mandate quoting of @tt{\@} too, which this
-//!   function performs.
+//!   Control characters except tab, e.g. NUL, CR and LF, are not
+//!   allowed. They must be rejected or removed if @[s] comes from an
+//!   untrusted source, since a line break can be used to add headers
+//!   to the message.
 //!
 //! @item
-//!   Many characters are not quoted sufficiently to make the result
-//!   safe to use in an HTTP header, so this quoting is not enough if
-//!   @[s] contains NUL, CR, LF, or any 8-bit or wider character.
+//!   Characters wider than 8 bits must be encoded in a way that the
+//!   receiver supports. Characters in the range 128 to 255 are allowed,
+//!   but receivers may interpret them differently.
 //! @endul
 //!
 //! @seealso
-//! @[quoted_string_decode]
+//!   @[quoted_string_decode()]
 {
   return replace (s, (["\"": "\\\"", "\\": "\\\\"]));
 }
 
 string quoted_string_decode (string s)
-//! Decodes the given string which has been encoded as a
-//! @tt{quoted-string@} according to @rfc{2616:2.2@}. @[s] is assumed
-//! to not include the surrounding @tt{"@} chars.
+//! Decodes the content of a @tt{quoted-string@} according to
+//! @rfc{9110:5.6.4@}, i.e. removes the @tt{\@} from escaped characters.
+//! @[s] is assumed to not include the surrounding @tt{"@} chars.
 //!
 //! @seealso
-//! @[quoted_string_encode]
+//!   @[quoted_string_encode()]
 {
   return MIME.tokenize("\"" + s + "\"")[0];
 }

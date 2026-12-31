@@ -1205,7 +1205,7 @@ PIKEFUN int string_count(string haystack, string needle)
   optflags OPT_TRY_OPTIMIZE;
 {
    ptrdiff_t c = 0;
-   ptrdiff_t i, j;
+   ptrdiff_t i;
 
    switch (needle->len)
    {
@@ -1218,15 +1218,69 @@ PIKEFUN int string_count(string haystack, string needle)
        }
        break;
      case 1:
-       /* maybe optimize? */
-       /* It is already fairly optimized in pike_search_engine. */
-     default:
-       for (i=0; i<haystack->len; i++)
        {
-	 j=string_search(haystack,needle,i);
-	 if (j==-1) break;
-	 i=j+needle->len-1;
-	 c++;
+         /* Compare every character instead of searching for the next
+          * match. There can be many matches, and each search has a
+          * startup cost.
+          */
+         p_wchar2 ch = index_shared_string(needle, 0);
+         ptrdiff_t len = haystack->len;
+         /* NB: Also ensures that ch fits in the width of haystack. */
+         if (!string_range_contains(haystack, ch)) break;
+         switch (haystack->size_shift)
+         {
+           case eightbit:
+             {
+               /* Count in blocks that are small enough for an 8-bit
+                * counter, which lets the compiler generate much faster
+                * vector code.
+                */
+               const p_wchar0 *str = STR0(haystack);
+               p_wchar0 ch0 = (p_wchar0)ch;
+               while (len > 0)
+               {
+                 ptrdiff_t block = MINIMUM(len, 255);
+                 unsigned char n = 0;
+                 for (i=0; i<block; i++)
+                   n += (str[i] == ch0);
+                 c += n;
+                 str += block;
+                 len -= block;
+               }
+             }
+             break;
+           case sixteenbit:
+             for (i=0; i<len; i++)
+               c += (STR1(haystack)[i] == ch);
+             break;
+           case thirtytwobit:
+             for (i=0; i<len; i++)
+               c += (STR2(haystack)[i] == ch);
+             break;
+         }
+       }
+       break;
+     default:
+       if (needle->len <= haystack->len &&
+           string_range_contains_string(haystack, needle))
+       {
+         /* Prepare the searcher once, and use it for all matches. */
+         SearchMojt mojt = compile_memsearcher(MKPCHARP_STR(needle),
+                                               needle->len,
+                                               haystack->len,
+                                               needle);
+         PCHARP str = MKPCHARP_STR(haystack);
+         ptrdiff_t left = haystack->len;
+         while (left >= needle->len)
+         {
+           PCHARP match = mojt.vtab->funcN(mojt.data, str, left);
+           if (!match.ptr) break;
+           c++;
+           match = ADD_PCHARP(match, needle->len);
+           left -= SUBTRACT_PCHARP(match, str);
+           str = match;
+         }
+         if (mojt.container) free_object(mojt.container);
        }
        break;
    }

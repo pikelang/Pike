@@ -8,8 +8,12 @@ dnl 127.0.0.1, and a function that runs the backend until cb has been
 dnl called and returns what the client sent.
 test_do([[
   add_constant("SMTP_CLIENT", lambda(string replies) {
+    Stdio.Port p = Stdio.Port(0, 0, "127.0.0.1");
     Stdio.File a = Stdio.File();
-    Stdio.File b = a->pipe(Stdio.PROP_IPC | Stdio.PROP_BIDIRECTIONAL);
+    if (!a->connect("127.0.0.1", (int)(p->query_address() / " ")[1]))
+      error("Could not connect the SMTP fixture.\n");
+    Stdio.File b = p->accept();
+    p->close();
     b->write(replies);
     b->close("w");	// A command beyond the replies fails, doesn't hang
     return ({ Protocols.SMTP.Client(a), b });
@@ -20,17 +24,36 @@ test_do([[
   });
   add_constant("SMTP_ASYNC", lambda(string replies) {
     string sent = "";
+    array(string) responses = replies / "\r\n" - ({ "" });
+    string pending = "";
+    int next_reply = 1;
+    int reading_body;
     Stdio.Port p = Stdio.Port();
+    Stdio.File peer;
     p->bind(0, lambda() {
-        Stdio.File c = p->accept();
-        c->write(replies);
-        c->set_nonblocking(lambda(mixed id, string d) { sent += d; }, 0, 0);
+        peer = p->accept();
+        peer->write(responses[0] + "\r\n");
+        peer->set_nonblocking(lambda(mixed id, string d) {
+            sent += d;
+            pending += d;
+            int end;
+            while ((end = search(pending, "\r\n")) >= 0) {
+              string line = pending[..end-1];
+              pending = pending[end+2..];
+              if (reading_body && line != ".") continue;
+              reading_body = line == "DATA";
+              if (next_reply < sizeof(responses))
+                peer->write(responses[next_reply++] + "\r\n");
+            }
+          }, 0, 0);
       }, "127.0.0.1");
     object ac = Protocols.SMTP.AsyncClient("127.0.0.1",
                                            (int)(p->query_address() / " ")[1]);
     return ({ ac, lambda(function(:int) done) {
         for (int i = 0; i < 100 && !done(); i++) Pike.DefaultBackend(0.05);
-        destruct(p);
+        ac->close();
+        if (peer) peer->close();
+        p->close();
         return sent;
       } });
   });

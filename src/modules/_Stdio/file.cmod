@@ -6933,7 +6933,7 @@ static void f_get_all_active_fd(INT32 args)
 #endif
            )) )
     {
-#ifdef HAVE_DIRFD
+#if defined(HAVE_DIRFD) || defined(dirfd)
       INT_TYPE dfd = dirfd(tmp);
 #endif
 
@@ -6952,7 +6952,7 @@ static void f_get_all_active_fd(INT32 args)
         fd = strtol(res->d_name, &ep, 10);
 
         if( LIKELY(ep != res->d_name)
-#ifdef HAVE_DIRFD
+#if defined(HAVE_DIRFD) || defined(dirfd)
 	    && (fd != dfd)
 #endif
 	    )

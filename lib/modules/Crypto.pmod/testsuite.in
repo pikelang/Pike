@@ -388,7 +388,8 @@ cond_resolv( Crypto.SHA256, [[
   test_any_equal([[
     Stdio.write_file("hash_me", "foo"*1000);
     string expected = Crypto.SHA256.hash("foo"*1000);
-    int(0..) b31 = 1<<31, b32 = (1<<32) + 5;
+    int(0..) b31 = min(Int.NATIVE_MAX, 1<<31);
+    int(0..) b32 = min(Int.NATIVE_MAX, (1<<32) + 5);
     array res = ({
       Crypto.SHA256.hash(Stdio.File("hash_me"), b31) == expected,
       Crypto.SHA256.hash(Stdio.File("hash_me"), b32) == expected,
