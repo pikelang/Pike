@@ -514,6 +514,12 @@ cond_begin([[ master()->resolv("Gmp.mpq") ]])
   test_eq(Gmp.mpq(-2, 3) ** Gmp.mpq(2, 1), Gmp.mpq(4, 9))
   test_true(Float.isnan(Gmp.mpq(-1, 4) ** Gmp.mpq(1, 2)))
   test_true(floatp(Gmp.mpq(1, 2) ** Gmp.mpq(1, 2)))
+  dnl The size limit for exact powers used the size of the exponent,
+  dnl so these asked GMP for a power of 2**40 bits, which killed Pike.
+  test_true(floatp(Gmp.mpq(1 << (1 << 20)) ** Gmp.mpq(1 << 20)))
+  test_true(floatp((1 << (1 << 20)) ** Gmp.mpq(1 << 20)))
+  test_true(floatp(Gmp.mpz(1 << (1 << 20)) ** Gmp.mpq(1 << 20)))
+  test_eq(Gmp.mpq(1 << 1000) ** Gmp.mpq(3, 2), Gmp.mpq(1 << 1500))
 cond_end // Gmp.mpq
 
   cond([[ master()->resolv("Gmp.mpq") ]],
