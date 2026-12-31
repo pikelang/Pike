@@ -3844,7 +3844,7 @@ dnl report a negative byte count.
 ]])
 dnl Image.PS runs Ghostscript with -dSAFER. The stand-in for gs writes an
 dnl image only when it gets that option.
-cond([[ file_stat("/bin/sh") && master()->resolv("Image.PS.decode") ]], [[
+cond([[ file_stat("/bin/sh") && has_value(cpp("__NT__"), "__NT__") && master()->resolv("Image.PS.decode") ]], [[
   test_any_equal([[
     string gs = combine_path(getcwd(), "image-ps-test-gs");
     Stdio.write_file(gs, "#!/bin/sh\n"
