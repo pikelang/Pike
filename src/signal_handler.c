@@ -3888,7 +3888,7 @@ void f_create_process(INT32 args)
               if (ind->size_shift || val->size_shift ||
                   string_has_null(ind) || string_has_null(val) ||
                   memchr(ind->str, '=', ind->len))
-                Pike_error("Invalid environment variable %q.\n", ind);
+                Pike_error("Invalid environment variable %pq.\n", ind);
             }
           }
 	  i=mapping_indices(m);
