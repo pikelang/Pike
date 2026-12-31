@@ -2505,14 +2505,27 @@ PMOD_EXPORT int object_equal_p(struct object *a, struct object *b, struct proces
   /* NOTE: At this point a->prog and b->prog are equal (see test 2 above). */
   if(a->prog)
   {
-    int e;
+    struct program *prog = a->prog;
+    int e, res = 1;
+    ONERROR uwp;
 
-    if(a->prog->flags & PROGRAM_HAS_C_METHODS) return 0;
+    if(prog->flags & PROGRAM_HAS_C_METHODS) return 0;
 
-    for(e=0;e<(int)a->prog->num_identifier_references;e++)
+    /* The comparisons below may run Pike code (eg _equal() in the
+     * values) that destructs a or b, so keep a reference to the
+     * program, and stop if either of them has been destructed.
+     */
+    add_ref(prog);
+    SET_ONERROR(uwp, do_free_program, prog);
+
+    for(e=0;e<(int)prog->num_identifier_references;e++)
     {
       struct identifier *i;
-      i=ID_FROM_INT(a->prog, e);
+      if ((a->prog != prog) || (b->prog != prog)) {
+        res = 0;
+        break;
+      }
+      i=ID_FROM_INT(prog, e);
 
       if(!IDENTIFIER_IS_VARIABLE(i->identifier_flags) ||
 	 IDENTIFIER_IS_ALIAS(i->identifier_flags))
@@ -2527,16 +2540,23 @@ PMOD_EXPORT int object_equal_p(struct object *a, struct object *b, struct proces
       {
 	if(!low_is_equal((struct svalue *)LOW_GET_GLOBAL(a,e,i),
 			 (struct svalue *)LOW_GET_GLOBAL(b,e,i),
-			 &curr))
-	  return 0;
+                         &curr)) {
+          res = 0;
+          break;
+        }
       }else{
 	if(!low_short_is_equal((union anything *)LOW_GET_GLOBAL(a,e,i),
 			       (union anything *)LOW_GET_GLOBAL(b,e,i),
 			       i->run_time_type,
-			       &curr))
-	  return 0;
+                               &curr)) {
+          res = 0;
+          break;
+        }
       }
     }
+
+    CALL_AND_UNSET_ONERROR(uwp);
+    return res;
   }
 
   return 1;
