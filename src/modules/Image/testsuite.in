@@ -1594,4 +1594,21 @@ cond([[ file_stat("/bin/sh") && master()->resolv("Image.PS.decode") ]], [[
     return err;
   ]], ({ 65, 66, 67 }))
 ]])
+
+dnl Without PATH, Ghostscript is started through the shell, and gets the
+dnl same arguments.
+cond([[ (file_stat("/usr/bin/gs") || file_stat("/bin/gs")) && master()->resolv("Image.PS.decode") ]], [[
+  test_any([[
+    string path = getenv("PATH");
+    putenv("PATH");
+    mixed err = catch {
+      Image.Image i =
+        Image.PS.decode("%!PS\n%%BoundingBox: 0 0 2 2\nshowpage\n");
+      putenv("PATH", path);
+      return i->xsize();
+    };
+    putenv("PATH", path);
+    return err;
+  ]], 3)
+]])
 END_MARKER

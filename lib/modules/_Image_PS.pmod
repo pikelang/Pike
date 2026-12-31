@@ -134,7 +134,8 @@ object decode( string data, mapping|void options )
   object fd4 = fd3->pipe();
 
   string binary = options->binary || find_in_path("gs");
-  array command = (binary ? ({ binary }) : ({ "/bin/sh", "-c", "gs" })) + ({
+  array command = (binary ? ({ binary }) :
+                   ({ "/bin/sh", "-c", "exec gs \"$@\"", "gs" })) + ({
     "-quiet",
     "-sDEVICE="+(options->device||"ppmraw"),
     "-r"+(options->dpi||100),
