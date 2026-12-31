@@ -701,6 +701,9 @@ String.hex2string("bdbdbd5656565e5e5e6a6a6a6767672f2f2f8d8d8ddbdbdbc5c5c5afafaf2
 test_do( img()->randomgrey(Random.Deterministic(42)->random_string) )
 
 test_eq( img()->write_lsb_rgb("hello")->read_lsb_rgb(), "hello"+"\0"*933 )
+dnl Only the lowest bit of each channel is changed.
+test_equal( (array)Image.Image(8, 1, 100, 50, 30)->write_lsb_rgb("\377")
+            ->getpixel(0, 0), ({ 101, 51, 31 }) )
 test_eq( img()->write_lsb_grey("hello")->read_lsb_grey(), "hello"+"\0"*308 )
 
 test_do( img()->rgb_to_hsv() )
