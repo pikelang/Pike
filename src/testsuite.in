@@ -12248,11 +12248,12 @@ test_equal( "foo"*3, "foofoofoo" )
 test_equal( "foo"*2.5, "foofoofo" )
 test_equal( "\1234oo"*2.5, "\1234oo\1234oo\1234o" )
 test_eval_error([[
-  int n = (int)"4611686018427387905";
+  // Without a check, the size 4 * n wraps to 4 in a native integer.
+  int n = Int.NATIVE_MAX/2 + 2;
   return "abcd" * n;
 ]])
 test_eval_error([[
-  int n = (int)"4611686018427387905";
+  int n = Int.NATIVE_MAX/2 + 2;
   return ({ 1, 2, 3, 4 }) * n;
 ]])
 test_eq([[ "" * Int.NATIVE_MAX ]], "")
