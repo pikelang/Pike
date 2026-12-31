@@ -432,6 +432,10 @@ o Locale.Gettext.dgettext() and Locale.Gettext.dcgettext()
   cause compiler warnings. Use Locale.Gettext.gettext() instead. Note
   that it takes the message before the domain.
 
+
+Removed features and modules
+----------------------------
+
 o Image.TTF
 
   The module FreeType 1 has been discontinued since 2011, and has been
