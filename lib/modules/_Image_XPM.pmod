@@ -41,6 +41,7 @@ int old_time,start_time;
 //!
 //! No options are currently supported.
 
+#if constant(Image._XPM._xpm_strings)
 mapping _decode( string what, void|mapping opts )
 {
   if(!opts)
@@ -80,6 +81,74 @@ mapping _decode( string what, void|mapping opts )
   retopts->alpha = a;
   return retopts;
 }
+#else
+mapping _decode( string what, void|mapping opts )
+{
+  array data;
+  mapping retopts = ([ ]);
+  retopts->format = "image/xpm";
+  if(!opts)
+    opts = ([]);
+  TI("Scan for header");
+  if(sscanf(what, "%*s/*%*[ \t]XPM%*[ \t]*/%*s{%s", what)  != 5)
+    error("This is not a XPM image (1)\n");
+
+  if(sizeof(what)<100000)
+  {
+    TD("Extra scan for small images");
+    sscanf(what, "%s\n/* XPM */", what ) ||
+      sscanf(what, "%s\n/*\tXPM\t*/", what ) ||
+      sscanf(what, "%s\n/*\tXPM */", what )||
+      sscanf(what, "%s\n/* XPM */", what );
+
+    /* This is just a sanity check... */
+    what = reverse(what);
+    if(sscanf(what, "%*s}%s", what) != 2)
+      error("This is not a XPM image (3)\n");
+    what = reverse(what);
+  }
+
+  TD("Explode");
+  data = what/"\n";
+  what = 0;
+  int len = sizeof(data);
+
+  TD("Trim");
+  _xpm_trim_rows( data );
+
+  array values = (array(int))(replace(data[0], "\t", " ")/" "-({""}));
+  int width = values[0];
+  int height = values[1];
+  if(!width || !height)
+    error("Width or height == 0\n");
+
+  int ncolors = values[2];
+  int cpp = values[3];
+  if(sizeof(values)>5)
+  {
+    retopts->hot_x = values[4];
+    retopts->hot_y = values[5];
+  }
+  TD("Colors");
+  if(sizeof(data) < ncolors+2)
+    error("Too few elements in array to decode color values\n");
+  array colors;
+
+  colors = sort(data[1..ncolors]);
+  TD("Creating images");
+  object i = Image.Image( width, height );
+  object a = Image.Image( width, height,255,255,255 );
+  TD("Decoding image");
+
+  _xpm_write_rows( i,a,cpp,colors,data );
+
+  TD("Done");
+
+  retopts->image = i;
+  retopts->alpha = a;
+  return retopts;
+}
+#endif
 
 
 constant ok = ({

@@ -32,6 +32,11 @@ o Charset
   unsupported: the replacement string or callback is used, or an
   error is thrown.
 
+o Image.XPM
+
+  The updated Pike module can again be loaded by older Pike 8.0
+  interpreters, using their legacy native XPM decoder.
+
 o Compiler
 
   Malformed class declarations now report a syntax error instead of
