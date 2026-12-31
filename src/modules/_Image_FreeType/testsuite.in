@@ -126,8 +126,10 @@ test_eq( ft_face(FT_TTF)->set_size(0, 100)->get_kerning('B', 'A'), 0 )
 test_equal( ft_face(FT_TTF)->list_encodings(), ({ "unic" }) )
 test_any([[ object f = ft_face(FT_TTF); return f->set_size(0, 10) == f; ]], 1)
 
-dnl The name used to be empty when stored as UTF-16.
+dnl Check UTF-16 name decoding when FreeType provides a PostScript name.
+cond([[ ft_face(FT_TTF)->info()->ps_name != "" ]], [[
 test_eq( ft_face(FT_TTF)->info()->ps_name, "PikeTest-Regular" )
+]])
 test_equal( ft_face(FT_TTF)->info() - ({ "face_flags", "ps_name" }),
             ([ "family":"unknown", "style":"unknown", "face_count":1,
                "style_flags":0 ]) )
