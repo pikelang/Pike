@@ -157,6 +157,15 @@ test_any_equal([[
   return ({ search(b, 'x'), zero_type(search(b, "x")), search(b, ""),
             search(c, 'b'), zero_type(search(c, "b")) });
 ]], ({ -1, 1, 0, -1, 1 }))
+test_any_equal([[
+  // Characters in a buffer with characters above 0xffff.
+  String.Buffer b = String.Buffer();
+  b->add((string)({ 'a', 'b', 0x10000, 'c' }));
+  b->add((string)({ -1, 0x7fffffff }));
+  return ({ search(b, 'a'), search(b, 'c'), search(b, 0x10000),
+            search(b, 'c', 3), search(b, 'c', 0, 2), search(b, -1),
+            search(b, 0x7fffffff), search(b, 'x') });
+]], ({ 0, 3, 2, 3, -1, 4, 5, -1 }))
 
 test_eq([[ String.count( "", "a" ) ]], 0)
 test_eq([[ String.count( "aaa", "a" ) ]], 3)

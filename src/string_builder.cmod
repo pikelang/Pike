@@ -3094,7 +3094,9 @@ PIKECLASS Buffer
     INC_PCHARP(buf, off);
     if (UNLIKELY(THIS->str.s->size_shift == thirtytwobit)) {
 #if SIZEOF_INT_TYPE > 4
-      if (UNLIKELY((0x7fffffff < character) || (character < -0x80000000))) {
+      /* NB: -0x80000000 would be unsigned. */
+      if (UNLIKELY((0x7fffffff < character) ||
+                   (character < -0x7fffffff - 1))) {
         push_int(-1);
 	return;
       }

@@ -2329,6 +2329,9 @@ o Runtime
     position in the buffer, not from the start position, and works on a
     buffer that is empty or has been cleared.
 
+  - search() for a character in a String.Buffer that holds characters
+    above 0xffff now finds it. It always returned -1.
+
   - String searches handle negative character values without treating
     them as narrow characters or reading outside the search table.
 
