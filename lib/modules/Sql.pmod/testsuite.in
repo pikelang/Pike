@@ -578,4 +578,22 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
          "e": ":at", ":at": "1" ]))
 ]])
 
+dnl Mysql.SqlTable writes Val.true and Val.false as 1 and 0, and
+dnl refuses objects that it can't format safely.
+cond_resolv(Mysql.SqlTable, [[
+  test_any_equal([[
+    object t = class {
+      inherit Mysql.SqlTable;
+      protected void create() {}
+      string fmt(mixed v) {
+        String.Buffer b = String.Buffer();
+        add_mysql_value(b, "c", v);
+        return b->get();
+      }
+    }();
+    return ({ t->fmt(Val.true), t->fmt(Val.false), t->fmt(1.5),
+              !!catch { t->fmt(Stdio.Buffer("1")); } });
+  ]], ({ "1", "0", "1.5", 1 }))
+]])
+
 END_MARKER
