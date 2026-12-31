@@ -137,10 +137,11 @@ void img_ras__decode(INT32 args)
   f_aggregate_mapping(4);
 }
 
-/* The number of bytes in a row, which is padded to 16 bits. */
-static size_t ras_row_bytes(INT32 width, int depth)
+/* The number of bytes in a row, which is padded to 16 bits. It is
+ * computed in 64 bits, since it may not fit in a 32-bit size_t. */
+static UINT64 ras_row_bytes(INT32 width, int depth)
 {
-  return ((size_t)width * depth + 15) / 16 * 2;
+  return ((UINT64)width * depth + 15) / 16 * 2;
 }
 
 void img_ras_decode(INT32 args)
@@ -153,7 +154,7 @@ void img_ras_decode(INT32 args)
    rgb_group palette[256];
    unsigned char *src, *tmpdata=NULL;
    ptrdiff_t len;
-   size_t row_bytes;
+   UINT64 row_bytes;
    INT32 x, y;
    int has_palette = 0;
 
@@ -221,7 +222,7 @@ void img_ras_decode(INT32 args)
 
    row_bytes = ras_row_bytes(rs.ras_width, rs.ras_depth);
 
-   if( (double)MAXIMUM(row_bytes, (size_t)rs.ras_width * 3) *
+   if( (double)MAXIMUM(row_bytes, (UINT64)rs.ras_width * 3) *
        (double)rs.ras_height > (double)INT_MAX )
        Pike_error("Too large RAS image (overflow imminent).\n");
 
@@ -241,7 +242,7 @@ void img_ras_decode(INT32 args)
    img=get_storage(o,image_program);
 
    if(rs.ras_type == RT_BYTE_ENCODED) {
-     size_t img_sz = row_bytes * rs.ras_height;
+     size_t img_sz = (size_t)row_bytes * rs.ras_height;
      tmpdata = xalloc(img_sz);
      len = unpack_rle(src, len, tmpdata, img_sz);
      src = tmpdata;
