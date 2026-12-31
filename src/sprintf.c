@@ -793,18 +793,29 @@ static long read_format_number(struct format_stack *fs, PCHARP *p)
   return num;
 }
 
+static int check_mapping_format_number(struct format_stack *fs,
+                                       const struct svalue *value)
+{
+  INT64 num;
+
+  if (!int64_from_svalue(&num, value) || num > MAX_INT32 || num < -MAX_INT32)
+    sprintf_error(fs, "Number out of range in format.\n");
+  return (int)num;
+}
+
 static void mapping_to_format_info(struct format_stack *fs,
                                    struct mapping * m,
                                    struct format_info * fsp, int * indent) {
   struct svalue *sval;
 
   if ((sval = simple_mapping_string_lookup(m, "precision")) &&
-      (TYPEOF(*sval) == T_INT)) {
-    fsp->precision = check_format_number(fs, sval->u.integer);
+      (TYPEOF(*sval) == T_INT || is_bignum_object_in_svalue(sval))) {
+    fsp->precision = check_mapping_format_number(fs, sval);
   }
   if ((sval = simple_mapping_string_lookup(m, "width")) &&
-      (TYPEOF(*sval) == T_INT) && (sval->u.integer >= 0)) {
-    fsp->width = check_format_number(fs, sval->u.integer);
+      (TYPEOF(*sval) == T_INT || is_bignum_object_in_svalue(sval)) &&
+      !is_lt(sval, &svalue_int_zero)) {
+    fsp->width = check_mapping_format_number(fs, sval);
   }
   if ((sval = simple_mapping_string_lookup(m, "flag_left")) &&
       (TYPEOF(*sval) == T_INT)) {
