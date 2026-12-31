@@ -1852,18 +1852,19 @@ void kill(int p1, int p2)
     p2 = sizeof(text);
   if (p1>=p2)
     return;
-  if (!hide)
-    add_to_kill_ring(text[p1..p2-1]);
+  add_to_kill_ring(text[p1..p2-1]);
   delete(p1,p2);
 }
 
 //! Add a string to the kill ring, which holds the last 30 strings that have
-//! been killed. It's kept between lines.
+//! been killed. It's kept between lines. Nothing is added while echo is
+//! off, see @[set_echo()].
 //!
 //! @seealso
 //!   @[kill()], @[kill_ring_yank()]
 void add_to_kill_ring(string s)
 {
+   if (hide) return;
    kill_ring+=({s});
    if (sizeof(kill_ring)>kill_ring_size) kill_ring=kill_ring[1..];
 }

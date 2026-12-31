@@ -332,6 +332,13 @@ test_readline([[ ({ "secret\033[A\n", "secret\025\n", "\031\n" }) ]], [[
   if (has_value(out->data, "secret")) return "shown";
   return has_value(r->get_history()->encode(), "secret");
 ]], 0)
+dnl Also not with kill_ring_save(), ie escape w.
+test_readline([[ ({ "\0secret\033w\n", "\031\n" }) ]], [[
+  r->set_echo(0);
+  r->read();
+  r->set_echo(1);
+  return r->read();
+]], "")
 dnl Lines are added after the given history, which isn't modified.
 test_readline([[ ({}) ]], [[
   array(string) hist = ({ "one", "two" });
