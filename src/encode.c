@@ -3134,14 +3134,19 @@ static INT32 decode_portable_bytecode(struct decode_data *data, INT32 string_no)
 		     "byte code.\n");			\
       } else
 
-#define EMIT_BYTECODE(STR, X) do {		\
-    for (e = 0; e < bytecode->len; e += 3) {	\
-      X(STR)					\
-      {						\
+#define EMIT_RESTORE_STACK_FROM_LOCAL(STR) \
         if (STR(bytecode)[e] == F_RESTORE_STACK_FROM_LOCAL) {   \
           /* Only used at the start of generators. */           \
           generator_local = STR(bytecode)[e+1] - 1;             \
-        }                                                       \
+        }
+/* F_RESTORE_STACK_FROM_LOCAL cannot fit in one-byte bytecode. */
+#define EMIT_NO_RESTORE_STACK_FROM_LOCAL(STR)
+
+#define EMIT_BYTECODE(STR, X, RESTORE) do {	\
+    for (e = 0; e < bytecode->len; e += 3) {	\
+      X(STR)					\
+      {						\
+        RESTORE(STR)				\
 	insert_opcode2(STR(bytecode)[e],	\
 		       STR(bytecode)[e+1],	\
 		       STR(bytecode)[e+2],	\
@@ -3152,12 +3157,12 @@ static INT32 decode_portable_bytecode(struct decode_data *data, INT32 string_no)
   } while(0)
 
   case 2:
-    EMIT_BYTECODE(STR2, EMIT_BYTECODE2);
+    EMIT_BYTECODE(STR2, EMIT_BYTECODE2, EMIT_RESTORE_STACK_FROM_LOCAL);
     break;
 #undef SIGNED_CHAR
 #define SIGNED_CHAR(X) 0
   case 1:
-    EMIT_BYTECODE(STR1, EMIT_BYTECODE2);
+    EMIT_BYTECODE(STR1, EMIT_BYTECODE2, EMIT_RESTORE_STACK_FROM_LOCAL);
     break;
   case 0:
 #undef EMIT_BYTECODE2
@@ -3170,11 +3175,13 @@ static INT32 decode_portable_bytecode(struct decode_data *data, INT32 string_no)
 		   "byte code.\n");			\
     } else
 
-    EMIT_BYTECODE(STR0, EMIT_BYTECODE2);
+    EMIT_BYTECODE(STR0, EMIT_BYTECODE2, EMIT_NO_RESTORE_STACK_FROM_LOCAL);
     break;
 #undef SIGNED_CHAR
 #undef EMIT_BYTECODE
 #undef EMIT_BYTECODE2
+#undef EMIT_RESTORE_STACK_FROM_LOCAL
+#undef EMIT_NO_RESTORE_STACK_FROM_LOCAL
   }
   UNSET_ONERROR(err);
 
