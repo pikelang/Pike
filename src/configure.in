@@ -1513,7 +1513,7 @@ AC_ARG_WITH(computed-goto,
 AC_ARG_WITH(machine-code,
 	MY_DESCR([--without-machine-code],
 		 [do not try to use of machine code on supported architectures.]),
-	[], [
+        [pike_explicit_machine_code=yes], [
           case "x$pike_cv_sys_os" in
             xOpenBSD*)
               PIKE_MSG_WARN([OpenBSD detected, disabling machine code.
@@ -2708,6 +2708,9 @@ else
 fi
 export EXTRA_PATH
 
+EXTRA_SBIN_PATH=`echo "$PATH:$EXTRA_PATH" | sed -e 's|/bin:|/sbin:|g' -e 's|/bin/|/sbin/|g' -e 's|/bin$|/sbin|'`
+export EXTRA_SBIN_PATH
+
 #Restore preprocessor warning sensitivity
 ac_c_preproc_warn_flag="$OLD_ac_c_preproc_warn_flag"
 
@@ -2886,12 +2889,24 @@ if test "x${AR-}" = x ; then
 fi
 AC_SUBST(AR)
 
-# PaX flags control (NetBSD).
+# PaX flags control (NetBSD or Linux).
 if test "x${PAXCTL-}" = x ; then
-  AC_PATH_PROG(PAXCTL, paxctl, , $PATH:$EXTRA_PATH)
+  AC_PATH_PROG(PAXCTL, paxctl, , $PATH:$EXTRA_PATH:$EXTRA_SBIN_PATH)
   export PAXCTL
 fi
 AC_SUBST(PAXCTL)
+
+case "$pike_cv_sys_os" in
+  NetBSD*)
+    if test "x$PAXCTL" = x &&
+       test "x${pike_explicit_machine_code-}" != xyes &&
+       test "x$with_machine_code" = xyes; then
+      PIKE_MSG_WARN([NetBSD detected without paxctl; disabling machine code.
+Use --with-machine-code to force usage of machine code support.])
+      with_machine_code="no"
+    fi
+    ;;
+esac
 
 if test "x${RNTANY-}" = x ; then
   AC_PATH_PROG(RNTANY, rntany, , $PATH:$EXTRA_PATH)
