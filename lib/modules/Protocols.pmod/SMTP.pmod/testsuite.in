@@ -8,8 +8,12 @@ dnl 127.0.0.1, and a function that runs the backend until cb has been
 dnl called and returns what the client sent.
 test_do([[
   add_constant("SMTP_CLIENT", lambda(string replies) {
+    Stdio.Port p = Stdio.Port(0, 0, "127.0.0.1");
     Stdio.File a = Stdio.File();
-    Stdio.File b = a->pipe(Stdio.PROP_IPC | Stdio.PROP_BIDIRECTIONAL);
+    if (!a->connect("127.0.0.1", (int)(p->query_address() / " ")[1]))
+      error("Could not connect the SMTP fixture.\n");
+    Stdio.File b = p->accept();
+    p->close();
     b->write(replies);
     b->close("w");	// A command beyond the replies fails, doesn't hang
     return ({ Protocols.SMTP.Client(a), b });
