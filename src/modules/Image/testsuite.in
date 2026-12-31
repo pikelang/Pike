@@ -977,6 +977,19 @@ test_any([[
   return 0;
 ]], 0)
 
+dnl Invalid bits per pixel and alignments. A negative alignment wrote
+dnl outside the result.
+test_eval_error( Image.X.encode_pseudocolor(Image.Image(8, 6), 8, -8, 8,
+                                            Image.Colortable(({ ({ 0, 0, 0 }) }))) )
+test_eval_error( Image.X.encode_pseudocolor(Image.Image(8, 6), 256,
+                                            1<<31, 1,
+                                            Image.Colortable(({ ({ 0, 0, 0 }) }))) )
+test_eval_error( Image.X.encode_pseudocolor(Image.Image(8, 6), 8, 8, 0,
+                                            Image.Colortable(({ ({ 0, 0, 0 }) }))) )
+test_eval_error( Image.X.encode_pseudocolor(Image.Image(8, 6), 8,
+                                            0x7fffffff, 8,
+                                            Image.Colortable(({ ({ 0, 0, 0 }) }))) )
+
 dnl The least significant bits first. The pixels are 1, 2, 3 and 4.
 test_equal([[
   (string)Image.X.decode_pseudocolor("\xd1\x08", 4, 1, 3, 8, 1,

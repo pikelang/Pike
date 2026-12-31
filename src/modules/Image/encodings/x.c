@@ -782,6 +782,12 @@ void image_x_encode_pseudocolor(INT32 args)
       Pike_error("Image.X.encode_pseudocolor: illegal argument 3 (expected integer)\n");
    if (TYPEOF(sp[3-args]) != T_INT)
       Pike_error("Image.X.encode_pseudocolor: illegal argument 4 (expected integer)\n");
+   if (sp[1-args].u.integer<1 || sp[1-args].u.integer>32)
+      Pike_error("Image.X.encode_pseudocolor: illegal argument 2 (expected 1 to 32 bits per pixel)\n");
+   if (sp[2-args].u.integer<0 || sp[2-args].u.integer>0x7fffffff)
+      Pike_error("Image.X.encode_pseudocolor: illegal argument 3 (expected a non-negative integer)\n");
+   if (sp[3-args].u.integer<1 || sp[3-args].u.integer>16)
+      Pike_error("Image.X.encode_pseudocolor: illegal argument 4 (expected 1 to 16 bits per pixel)\n");
    bpp=sp[1-args].u.integer;
    alignbits=sp[2-args].u.integer;
    vbpp=sp[3-args].u.integer;
@@ -793,6 +799,11 @@ void image_x_encode_pseudocolor(INT32 args)
    if (TYPEOF(sp[4-args]) != T_OBJECT ||
        !(nct=get_storage(sp[4-args].u.object,image_colortable_program)))
       Pike_error("Image.X.encode_pseudocolor: illegal argument 4 (expected colortable object)\n");
+
+   /* The sizes are computed in 32 bits. */
+   if ((INT64)img->xsize*bpp+alignbits-1 > 0x7fffffff ||
+       ((INT64)img->xsize*bpp+alignbits-1)*img->ysize > 0x7fffffff)
+      Pike_error("Image.X.encode_pseudocolor: image too large\n");
 
    if (args>5) {
       if (TYPEOF(sp[5-args]) != T_STRING)
