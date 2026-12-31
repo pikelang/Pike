@@ -16,7 +16,6 @@
 #include <sys/termios.h>
 #endif
 
-#include <unistd.h>
 #include <errno.h>
 
 #ifdef HAVE_SYS_IOCTL_H
