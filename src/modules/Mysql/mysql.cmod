@@ -336,15 +336,20 @@ EXTRA
     }
 
     if (use_ssl) {
-      /* Fail rather than connect without SSL, and check the server
-       * certificate when a CA is given. */
+      /* Fail rather than connect without SSL. */
 #if defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_SSL_MODE)
       unsigned int mode =
         (ssl_ca || ssl_capath) ? SSL_MODE_VERIFY_CA : SSL_MODE_REQUIRED;
-      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_MODE, &mode);
-#elif defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_SSL_ENFORCE)
-      my_bool enforce = 1;
-      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_ENFORCE, &enforce);
+      if (mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_MODE, &mode))
+        Pike_error("Failed to require SSL for MySQL connection.\n");
+#elif defined(HAVE_MYSQL_OPTIONS) && \
+      defined(HAVE_MYSQL_OPT_SSL_VERIFY_SERVER_CERT)
+      my_bool verify = 1;
+      if (mysql_options(PIKE_MYSQL->mysql,
+                        MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify))
+        Pike_error("Failed to require SSL for MySQL connection.\n");
+#else
+      Pike_error("This MySQL client cannot require SSL.\n");
 #endif
     }
 #endif /* HAVE_MYSQL_SSL_SET */
@@ -747,7 +752,8 @@ static void pike_mysql_reconnect (int reconnect)
  *!   given, connecting fails if an SSL-connection can't be made, and
  *!   with @expr{"ssl_ca"@} or @expr{"ssl_capath"@} the server
  *!   certificate is checked against them (with MySQL client libraries
- *!   that support it).
+ *!   that support it). Some client libraries also require certificate
+ *!   verification when SSL is requested without a CA option.
  *!
  *! @note
  *!   If Pike has been built with an old MySQL client lib then it
