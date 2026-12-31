@@ -36,6 +36,11 @@ struct pike_frame;
 /* Debug flags */
 #define THREAD_DEBUG_LOOSE  1	/* Thread is not bound to the interpreter. */
 
+#if defined(POSIX_THREADS) && defined(HAVE_PTHREAD_KILL)
+/* Retry the signal until an interrupted thread runs Pike code again. */
+#define PIKE_RESEND_IO_INTERRUPTS
+#endif
+
 struct thread_state {
   struct Pike_interpreter_struct state;
   struct object *thread_obj;	/* NOTE: Not ref-counted! */
@@ -45,6 +50,9 @@ struct thread_state {
   struct svalue result;
   COND_T status_change;
   THREAD_T id;
+#ifdef PIKE_RESEND_IO_INTERRUPTS
+  struct io_interrupt_resend *io_resend;
+#endif
   cpu_time_t interval_start;	/* real_time at THREADS_DISALLOW(). */
 #ifdef CPU_TIME_MIGHT_BE_THREAD_LOCAL
   cpu_time_t auto_gc_time;

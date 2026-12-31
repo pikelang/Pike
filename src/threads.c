@@ -96,6 +96,90 @@ PMOD_EXPORT struct Pike_interpreter_struct * pike_get_interpreter_pointer(void)
 
 PMOD_EXPORT size_t thread_stack_size=PIKE_THREAD_C_STACK_SIZE;
 
+
+#if defined(PIKE_RESEND_IO_INTERRUPTS) && !defined(CONFIGURE_TEST)
+/* A signal sent just before a thread enters blocking I/O can be lost.
+ * Retry until the thread handles the interrupt or exits. The helper
+ * does not use the Pike interpreter lock. */
+struct io_interrupt_resend {
+  pthread_t target;
+  pthread_t worker;
+  pthread_mutex_t lock;
+  pthread_cond_t wakeup;
+  int stop;
+};
+
+static void *resend_io_interrupt(void *arg)
+{
+  struct io_interrupt_resend *resend = arg;
+  long delay = 1000;  /* Microseconds, doubled up to 64 ms. */
+
+  pthread_mutex_lock(&resend->lock);
+  while (!resend->stop) {
+    struct timeval now;
+    struct timespec until;
+    gettimeofday(&now, NULL);
+    now.tv_usec += delay;
+    until.tv_sec = now.tv_sec + now.tv_usec / 1000000;
+    until.tv_nsec = (now.tv_usec % 1000000) * 1000;
+    pthread_cond_timedwait(&resend->wakeup, &resend->lock, &until);
+    if (resend->stop) break;
+    pthread_kill(resend->target, SIGCHLD);
+    if (delay < 64000) delay *= 2;
+  }
+  pthread_mutex_unlock(&resend->lock);
+  return NULL;
+}
+
+static void stop_io_interrupt_resend(struct thread_state *ts)
+{
+  struct io_interrupt_resend *resend = ts->io_resend;
+  if (!resend) return;
+  pthread_mutex_lock(&resend->lock);
+  resend->stop = 1;
+  pthread_cond_signal(&resend->wakeup);
+  pthread_mutex_unlock(&resend->lock);
+  /* Wait so that the helper cannot signal a thread which has exited. */
+  pthread_join(resend->worker, NULL);
+  pthread_cond_destroy(&resend->wakeup);
+  pthread_mutex_destroy(&resend->lock);
+  free(resend);
+  ts->io_resend = NULL;
+}
+
+static void resend_io_interrupts(struct thread_state *ts)
+{
+  struct io_interrupt_resend *resend;
+
+  if (ts->status != THREAD_RUNNING || !ts->swapped || ts->io_resend ||
+      (ts->flags & THREAD_FLAG_INHIBIT)) return;
+
+  /* If allocation fails, the first signal is still sent as before. */
+  if (!(resend = malloc(sizeof(*resend)))) return;
+  resend->target = ts->id;
+  resend->stop = 0;
+  if (pthread_mutex_init(&resend->lock, NULL)) {
+    free(resend);
+    return;
+  }
+  if (pthread_cond_init(&resend->wakeup, NULL)) {
+    pthread_mutex_destroy(&resend->lock);
+    free(resend);
+    return;
+  }
+  if (pthread_create(&resend->worker, NULL, resend_io_interrupt, resend)) {
+    pthread_cond_destroy(&resend->wakeup);
+    pthread_mutex_destroy(&resend->lock);
+    free(resend);
+    return;
+  }
+  ts->io_resend = resend;
+}
+#define STOP_IO_INTERRUPT_RESEND(ts) stop_io_interrupt_resend(ts)
+#else
+#define STOP_IO_INTERRUPT_RESEND(ts)
+#endif
+
 PMOD_EXPORT void thread_low_error (int errcode, const char *cmd,
 				   const char *fname, int lineno)
 {
@@ -582,6 +666,9 @@ PMOD_EXPORT void pike_init_thread_state (struct thread_state *ts)
   ts->busy_prev = ts->busy_next = NULL;
   ts->status = THREAD_RUNNING;
   ts->swapped = 0;
+#ifdef PIKE_RESEND_IO_INTERRUPTS
+  ts->io_resend = NULL;
+#endif
   ts->interval_start = get_real_time();
 #ifdef PIKE_DEBUG
   ts->debug_flags = 0;
@@ -1372,6 +1459,7 @@ PMOD_EXPORT void call_with_interpreter(void (*func)(void *ctx), void *ctx)
 #endif
 
     cleanup_interpret();        /* Must be done before EXIT_THREAD_STATE */
+    STOP_IO_INTERRUPT_RESEND(Pike_interpreter.thread_state);
     Pike_interpreter.thread_state->status=THREAD_EXITED;
     co_signal(&Pike_interpreter.thread_state->status_change);
     thread_table_delete(Pike_interpreter.thread_state);
@@ -1993,6 +2081,8 @@ TH_RETURN_TYPE new_thread_func(void *data)
   }
 
   UNSETJMP(back);
+
+  STOP_IO_INTERRUPT_RESEND(thread_state);
 
   DEBUG_CHECK_THREAD();
 
@@ -3179,6 +3269,7 @@ static void check_thread_interrupt(struct callback *foo,
       throw_severity = THROW_ERROR;
     }
     Pike_interpreter.thread_state->flags &= ~THREAD_FLAG_SIGNAL_MASK;
+    STOP_IO_INTERRUPT_RESEND(Pike_interpreter.thread_state);
     if (!--num_pending_interrupts) {
       remove_callback(foo);
       thread_interrupt_callback = NULL;
@@ -3219,6 +3310,9 @@ static void f_thread_id_interrupt(INT32 args)
     th_kill(THIS_THREAD->id, SIGCHLD);
   }
   THIS_THREAD->flags |= THREAD_FLAG_INTR;
+#ifdef PIKE_RESEND_IO_INTERRUPTS
+  resend_io_interrupts(THIS_THREAD);
+#endif
   push_int(0);
 }
 
@@ -3234,6 +3328,9 @@ static void low_thread_kill (struct thread_state *th)
     th_kill(th->id, SIGCHLD);
   }
   th->flags |= THREAD_FLAG_TERM;
+#ifdef PIKE_RESEND_IO_INTERRUPTS
+  resend_io_interrupts(th);
+#endif
 }
 
 /*! @decl void kill(int|void exit_value)
@@ -3271,6 +3368,9 @@ void init_thread_obj(struct object *UNUSED(o))
   memset(&THIS_THREAD->state, 0, sizeof(struct Pike_interpreter_struct));
   THIS_THREAD->thread_obj = Pike_fp->current_object;
   THIS_THREAD->swapped = 0;
+#ifdef PIKE_RESEND_IO_INTERRUPTS
+  THIS_THREAD->io_resend = NULL;
+#endif
   THIS_THREAD->status=THREAD_NOT_STARTED;
   THIS_THREAD->flags = 0;
   THIS_THREAD->waiting = 0;
@@ -3301,6 +3401,7 @@ static void cleanup_thread_state (struct thread_state *th)
     }
   }
 
+  STOP_IO_INTERRUPT_RESEND(th);
   co_destroy(& th->status_change);
   th_destroy(& th->id);
 }

@@ -1014,6 +1014,42 @@ test_any([[
   }
   return 0;
 ]], 0)
+
+test_any([[
+  // An interrupt that arrives just before read() blocks must not get lost.
+  // Release the reader on timeout so this test does not hang the suite.
+#if constant(OMIT_SLOW_TESTS)
+  int timeout = 10;
+#else
+  int timeout = 2;
+#endif
+  for (int i = 0; i < 1000; i++) {
+    Stdio.File reader = Stdio.File();
+    Stdio.File writer = reader->pipe();
+    Thread.Queue ready = Thread.Queue();
+    int handled;
+    Thread.Thread worker = Thread.Thread(lambda() {
+      catch {
+        ready->write(1);
+        reader->read(1);
+      };
+      handled = 1;
+    });
+    ready->read();
+    worker->interrupt();
+    int deadline = gethrtime() + timeout * 1000000;
+    while (!handled && gethrtime() < deadline) sleep(0.001);
+    int timed_out = !handled;
+    if (timed_out) writer->write("x");
+    worker->wait();
+    reader->close();
+    writer->close();
+    if (timed_out)
+      return sprintf("Interrupt timed out after %d seconds in round %d.\n",
+                     timeout, i);
+  }
+  return 0;
+]], 0)
 ]])
 
 cond([[ !all_constants()->OMIT_SLOW_TESTS ]], [[

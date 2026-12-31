@@ -9,6 +9,9 @@ o Runtime
   Thread.THREAD_SUPPORTS_IO_INTERRUPTS reports whether threads can
   interrupt blocking I/O. The _Stdio interruption tests use it.
 
+  A lost interruption signal no longer leaves a thread blocked in I/O
+  indefinitely when the signal arrived just before the system call.
+
   NetBSD configure now finds paxctl in sbin directories to allow
   executable memory in machine-code builds. Without paxctl, it
   defaults to the bytecode interpreter unless machine code is
