@@ -212,6 +212,34 @@ cond([[ master()->resolv("Image.Fonts.FTFont") ]],
               FTFont(face, 20, "")->write()->ysize(),
               FTFont(face, 30, "")->advance('a'), f->write("a")->ysize() });
   ]], ({ 12, 22, 22, 30, 10 }))
+
+  dnl Files with kerning are found for all kinds of Type 1 fonts.
+  test_any_equal([[
+    class Face {
+      array files = ({});
+      void attach_file(string fn) { files += ({ (fn/".")[-1] }); }
+      mapping info() { return ([ "style_flags": (5<<16) + 2 ]); }
+    };
+    program FTFont = master()->resolv("Image.Fonts.FTFont");
+    string base = combine_path(getcwd(), "font_test.pfa_" + getpid());
+    array res = ({});
+    Stdio.write_file(base + ".pfm", "");
+    foreach (({ ".pfb", ".PFB", ".ttf", "" }), string ext) {
+      object face = Face();
+      FTFont(face, 10, base + ext);
+      res += ({ face->files });
+    }
+    Stdio.write_file(base + ".afm", "");
+    foreach (({ ".pfa", ".pfb", ".t1" }), string ext) {
+      object face = Face();
+      FTFont(face, 10, base + ext);
+      res += ({ face->files });
+    }
+    rm(base + ".pfm");
+    rm(base + ".afm");
+    return res + ({ FTFont(Face(), 10, "")->info()->style });
+  ]], ({ ({ "pfm" }), ({ "pfm" }), ({}), ({}),
+         ({ "afm" }), ({ "afm" }), ({ "afm" }), 2 }))
 ]])
 
 cond([[ master()->resolv("Image.Fonts.TTFont") ]],

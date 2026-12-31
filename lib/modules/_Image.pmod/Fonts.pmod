@@ -35,7 +35,8 @@ class FTFont
   mapping(string:mixed) info()
   {
     mapping inf = face->info();
-    inf->style = m_delete( inf, "style_flags" );
+    // The upper bits are the number of named styles in a variable font.
+    inf->style = m_delete( inf, "style_flags" ) & 0xffff;
     return inf;
   }
 
@@ -159,13 +160,18 @@ class FTFont
 
   protected void create( Image.FreeType.Face _f, int _s, string fn )
   {
-    string fn2;
     face = _f;
     size = _s;
 
-    if( (fn2=replace(fn,".pfa",".afm")) != fn && file_stat( fn2 ) )
-      catch( face->attach_file( fn2 ) );
-
+    // Type 1 fonts have the kerning in a separate file.
+    string ext = lower_case( (fn/".")[-1] );
+    if( (< "pfa", "pfb", "t1" >)[ ext ] )
+      foreach( ({ "afm", "AFM", "pfm", "PFM" }), string kern_ext )
+      {
+        string fn2 = fn[..<sizeof(ext)] + kern_ext;
+        if( file_stat( fn2 ) && !catch( face->attach_file( fn2 ) ) )
+          break;
+      }
   }
 }
 #endif
