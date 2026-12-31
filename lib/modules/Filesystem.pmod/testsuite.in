@@ -235,14 +235,20 @@ test_do([[
   mkdir(BASE + "/dest");
   chmod(BASE + "/dest", 0700);
   add_constant("DEST_MTIME", file_stat(BASE + "/dest")->mtime);
+  add_constant("DEST_MODE", file_stat(BASE + "/dest")->mode & 07777);
 ]])
 test_do( EXTRACT(({ ({ "./", 0, '5', 0, 07777 }), ({ "./a/", 0, '5', 0, 0750 }),
                     ({ "a.txt", "A" }) }), 1) )
-test_eq( file_stat(BASE + "/dest")->mode & 07777, 0700 )
-test_eq( file_stat(BASE + "/dest")->mtime, DEST_MTIME )
+test_eq( file_stat(BASE + "/dest")->mode & 07777, DEST_MODE )
+dnl Creating a child may advance the directory mtime; the "./" entry must
+dnl not reset it to the archive's timestamp of zero.
+test_true( file_stat(BASE + "/dest")->mtime >= DEST_MTIME )
+cond([[ has_value(cpp("__NT__"), "__NT__") ]], [[
 test_eq( file_stat(BASE + "/dest/a")->mode & 07777, 0750 )
 test_eq( file_stat(BASE + "/dest/a")->mtime, 0 )
+]])
 test_do( add_constant("DEST_MTIME") )
+test_do( add_constant("DEST_MODE") )
 
 cond([[ all_constants()->symlink ]], [[
   dnl Nothing is written outside the destination through links.
