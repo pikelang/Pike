@@ -1567,7 +1567,9 @@ o predef::m_delete()
 
 o predef::{en,de}code_value()
 
-  Several fixes related to encoding and decoding of programs.
+  Programs that declare generics or bind them in inherits can now be
+  encoded and decoded. Round trips preserve overloaded local functions
+  and variants added to inherited functions.
 
 o ADT.CircularList
 
@@ -1748,6 +1750,12 @@ o Crypto & Nettle
   - Crypto.DH.Parameters()->generate_keypair() (Nettle.DH_Params) now
     validates its parameters, to avoid killing the process with SIGFPE.
 
+o Bz2 and Gz
+
+  Bz2 handles streams with more than 2 GiB of output without overflowing
+  its counters. Gz deflate and inflate wait for an in-progress call to
+  finish before create() replaces the compression state.
+
 o Debug.size_object()
 
   Fixed a leaked node reference when traversing a nonempty multiset.
@@ -1881,9 +1889,27 @@ o Image
   Validate _decode() input after waiting for drawing threads, so a caller
   changing the input array during the wait cannot cause a crash.
 
+  Fixed size checks in copy(), scale(), clone() and _decode(), and
+  corrected paste_mask() and paste_alpha_color() at extreme offsets.
+
 o Image.ANY
 
   Fixed detection of XWD.
+
+o Image.DWG
+
+  Reads previews from AutoCAD R13 and later, including PNG previews
+  from newer files. BMP previews now have the correct pixel offset.
+  Unknown preview types are skipped, and __decode() accepts files with
+  no previews.
+
+o Image.FreeType and Image.Fonts
+
+  write_char() supports bitmap fonts with 2 or 4 bits per pixel.
+  Face.info() reports fixed bitmap sizes, and loading failures give
+  more specific errors. Image.Fonts looks for kerning files for .pfb
+  and .t1 fonts as well as .pfa, and falls back to .pfm when no .afm
+  file is available.
 
 o Image.JPEG
 
@@ -1898,7 +1924,22 @@ o Image.PS
   the new option "max_pixels". The page size used to be limited only
   by the size of Image.Image objects.
 
+o Image format support and decoder fixes
+
+  Image.PNM handles PAM, Image.XBM reads X10 files, Image.PCX handles
+  alpha channels, and Image.PVR handles more compressed textures.
+  Image.BMP, Image.RAS and Image.TGA accept more file variants.
+
+  Fixed crashes or memory errors in Image.PNG, Image.NEO, Image.WBF
+  and Image.XPM, and stack exhaustion in PSD files with many resources
+  or XCF files with many layers. Image.DWG bounds the total data copied
+  from previews to the input size. The Image.TIFF read callback now
+  handles end of input correctly.
+
 o Mappings
+
+  Oversized allocation requests now raise an error instead of
+  overflowing the size calculation. Negative sizes are treated as zero.
 
   Destruct callbacks triggered by m_clear() now see an empty mapping
   instead of freed values. Growth of weak mappings leaves weak-entry
@@ -1993,6 +2034,11 @@ o Parser.HTML
   mode output queue. Cycles through these results, including references
   back to the parser, can now be collected.
 
+o Parser.XML.Validating
+
+  Content validation tracks each matching state once, avoiding
+  exponentially increasing work for ambiguous or nested content models.
+
 o Pike.Backend
 
   Use a separate kqueue exception filter for out-of-band reads when
@@ -2048,6 +2094,9 @@ o Process.Process
   kill() on a process object without a process now fails with ESRCH,
   instead of signalling every process that the user may signal.
 
+  Windows also reports ESRCH for missing processes and preserves
+  errors from TerminateProcess().
+
   The "timeout" no longer kills, or calls the timeout callback for, a
   process that has exited.
 
@@ -2094,6 +2143,13 @@ o Protocols.HTTP.Server
   Fixed handling of pipelined keep-alive requests, HTTP/1.0 responses,
   chunked response headers and TLS renegotiation.
 
+o Protocols.LDAP
+
+  A pooled connection is reused without a new bind only when its bind
+  credentials match. Automatic fallback to LDAPv2 now requires a
+  protocol error from the server. If the server refuses StartTLS,
+  error_number() reports the server's result code.
+
 o Protocols.WebSocket
 
   When the TLS handshake of a wss:// connection fails, eg because the
@@ -2124,6 +2180,9 @@ o Runtime
   - search() in a String.Buffer with a start position now returns the
     position in the buffer, not from the start position, and works on a
     buffer that is empty or has been cleared.
+
+  - String searches handle negative character values without treating
+    them as narrow characters or reading outside the search table.
 
   - string_filter_non_unicode() now always replaces the characters
     outside the Unicode range. It could return its argument unchanged,
@@ -2304,6 +2363,9 @@ o Standards.ASN1
   interpreter aborted. Applications that need deeper data can raise
   max_depth.
 
+  The PrintableString and IA5String validators reject embedded NUL
+  characters.
+
 o Standards.IIM
 
   IPTC values are decoded independently, preserving ISO-2022 charset
@@ -2336,6 +2398,9 @@ o Standards.PEM, Standards.PKCS and Standards.X509
 
   Certificates with a repeated extension (RFC 5280 4.2), or an extension
   entry that is not a valid Extension, can no longer be decoded.
+
+  Standards.X509 and the Pike 8.0 Tools.X509 compatibility module can
+  now be dumped during installation.
 
 o Standards.URI
 
