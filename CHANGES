@@ -2501,6 +2501,12 @@ o SSL
     one, now gets an unexpected_message alert, as RFC 5246 7.1
     requires.
 
+  - The server name check now matches an IP address only against
+    the certificate's iPAddress subjectAltNames, so verified HTTPS,
+    ldaps and wss connections to an IP address work with certificates
+    issued for it. A commonName or dNSName that spells the address no
+    longer matches it.
+
 o SSL.File: Propagate fatal alerts to close and write callbacks.
 
   SSL did not call the close_callback on SSL.File()s that connect outgoing
