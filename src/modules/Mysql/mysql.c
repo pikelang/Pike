@@ -253,7 +253,6 @@ static void exit_mysql_struct(struct object *UNUSED(o))
 }
 void pike_mysql_set_ssl(struct mapping *options)
 {
-#ifdef HAVE_MYSQL_SSL_SET
     char *ssl_key = NULL;
     char *ssl_cert = NULL;
     char *ssl_ca = NULL;
@@ -261,15 +260,15 @@ void pike_mysql_set_ssl(struct mapping *options)
     char *ssl_cipher = NULL;
     struct svalue *val = NULL;
     int use_ssl = 0;
-#endif /* HAVE_MYSQL_SSL_SET */
 
     /* For some reason, we may get here without an options mapping. */
     if(!options) return;
 
-#ifdef HAVE_MYSQL_SSL_SET
+#ifdef CLIENT_SSL
     if ((val = simple_mapping_string_lookup(options, "connect_options")) &&
         (TYPEOF(*val) == T_INT) && (val->u.integer & CLIENT_SSL))
       use_ssl = 1;
+#endif
 
     if ((val = simple_mapping_string_lookup(options, "ssl_key")) &&
 	(TYPEOF(*val) == T_STRING) &&
@@ -297,19 +296,23 @@ void pike_mysql_set_ssl(struct mapping *options)
       ssl_cipher = val->u.string->str;
 
     if (ssl_key || ssl_cert || ssl_ca || ssl_capath || ssl_cipher) {
+#ifdef HAVE_MYSQL_SSL_SET
       mysql_ssl_set(PIKE_MYSQL->mysql,
 		    ssl_key,
 		    ssl_cert,
 		    ssl_ca,
 		    ssl_capath,
 		    ssl_cipher);
+#endif
       use_ssl = 1;
     }
 
     if (use_ssl) {
       /* Fail rather than connect without SSL, and check the server
        * certificate when a CA is given. */
-#if defined(HAVE_MYSQL_OPTIONS) && \
+#if !defined(HAVE_MYSQL_SSL_SET)
+      Pike_error("This MySQL client cannot require SSL.\n");
+#elif defined(HAVE_MYSQL_OPTIONS) && \
     defined(HAVE_MYSQL_OPT_SSL_MODE) && \
     defined(HAVE_SSL_MODE_REQUIRED)
       unsigned int mode = SSL_MODE_REQUIRED;
@@ -340,7 +343,6 @@ void pike_mysql_set_ssl(struct mapping *options)
       Pike_error("This MySQL client cannot require SSL.\n");
 #endif
     }
-#endif /* HAVE_MYSQL_SSL_SET */
 }
 
 static void pike_mysql_set_options(struct mapping *options)
