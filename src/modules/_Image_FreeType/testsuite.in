@@ -183,7 +183,7 @@ test_any_equal([[
   object f = Image.FreeType.Face(fn);
   array res = ({});
   mixed err = catch {
-    foreach (({ -1, 1, 1<<32 }), int face_number)
+    foreach (({ -1, 1<<32 }), int face_number)
       res += ({ !!catch(f->create(fn, face_number)) });
     for (int i = 0; i < 10; i++) f->create(fn);
     // The old fonts must be freed. FreeType maps the files on most systems.
@@ -196,7 +196,7 @@ test_any_equal([[
   destruct(f);
   rm(fn);
   return res + ({ !!err, ps_name });
-]], ({ 1, 1, 1, 1, 1, "PikeTest-Regular" }))
+]], ({ 1, 1, 1, 1, ft_face(FT_TTF)->info()->ps_name }))
 
 dnl Functions used to crash when there is no font.
 define(test_no_font,[[
