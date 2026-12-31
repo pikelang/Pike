@@ -80,11 +80,9 @@ private array extra_args;
 protected Identifier parse_oid(string oid)
 {
   array(string) arcs = oid / ".";
-  foreach(arcs, string arc) {
-    if (!sizeof(arc) || (array_sscanf(arc, "%[0-9]")[0] != arc)) {
-      error("Invalid object identifier %O.\n", oid);
-    }
-  }
+  // Only digits and dots, and no empty arcs.
+  if (has_value(arcs, "") || sscanf(oid, "%*[0-9.]%*c") != 1)
+    error("Invalid object identifier %O.\n", oid);
   return Identifier(@(array(int))arcs);
 }
 
