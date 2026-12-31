@@ -648,6 +648,19 @@ test_pattern_diff(turbulence,[[3,]])
 test_do( img()->orient() )
 
 test_eq( sizeof(img()->orient4()), 4 )
+dnl orient() with images that only the argument array refers to.
+test_true([[
+  lambda() {
+    object i = Image.Image(64, 64)->tuned_box(0, 0, 63, 63,
+      ({ ({ 255, 0, 0 }), ({ 0, 255, 0 }), ({ 0, 0, 255 }),
+         ({ 255, 255, 255 }) }));
+    array(object) a = i->orient4();
+    string expected = (string)i->orient(1.0, a);
+    return (string)i->orient(1.0, map(a, lambda(object o) {
+                                           return o->copy();
+                                         })) == expected;
+  }()
+]])
 
 test_do( img()->outline() )
 test_do( img()->outline(12, 34, 56) )
