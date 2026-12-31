@@ -428,15 +428,20 @@ static ptrdiff_t resolvepath_buf(const char *path, char *buf, size_t bufsiz)
 {
   return resolvepath(path, buf, bufsiz);
 }
+#elif defined(HAVE_REALPATH)
+static void free_realpath_buffer(void *ptr);
 #endif
 
 void f_resolvepath(INT32 args)
 {
   char *path;
+#ifndef HAVE_RESOLVEPATH
   int buflen;
   char *buf;
   int len = -1;
   void *free_ptr = NULL;
+  struct pike_string *res;
+#endif
 
   get_all_args("resolvepath", args, "%c", &path);
 
@@ -494,20 +499,22 @@ void f_resolvepath(INT32 args)
 #endif
   } while(0);
   THREADS_DISALLOW_UID();
-#else /* !HAVE_RESOLVEPATH && !HAVE_REALPATH */
-#error "f_resolvepath with neither resolvepath nor realpath."
-#endif /* HAVE_RESOLVEPATH */
 
   if (len < 0) {
     report_os_error("resolvepath");
   }
-  pop_n_elems(args);
-  push_string(make_shared_binary_string(buf, len));
-
-  /* Free the dynamically allocated buf. */
   if (free_ptr) {
-    free(free_ptr);
+    ONERROR cleanup;
+
+    SET_ONERROR(cleanup, free_realpath_buffer, free_ptr);
+    res = make_shared_binary_string(buf, len);
+    CALL_AND_UNSET_ONERROR(cleanup);
+  } else {
+    res = make_shared_binary_string(buf, len);
   }
+  pop_n_elems(args);
+  push_string(res);
+#endif /* HAVE_RESOLVEPATH */
 }
 #endif /* HAVE_RESOLVEPATH || HAVE_REALPATH */
 
@@ -6809,3 +6816,14 @@ PIKE_MODULE_EXIT
     strerror_lookup = NULL;
   }
 }
+
+#if defined(HAVE_REALPATH) && !defined(HAVE_RESOLVEPATH)
+/* realpath(path, NULL) allocates with libc, even in dlmalloc builds. */
+#ifdef USE_DL_MALLOC
+#undef free
+#endif
+static void free_realpath_buffer(void *ptr)
+{
+  free(ptr);
+}
+#endif
