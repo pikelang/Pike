@@ -64,5 +64,40 @@ test_true( functionp(Image.GIF.encode_trans) )
 
 test_true( functionp(Image.GIF.encode_fs) )
 
+dnl render_block() with an alpha channel and four colors, without a color
+dnl for the transparent pixels, which needs a fifth palette entry.
+test_equal([[
+  lambda() {
+    Image.Image img = Image.Image(4, 1);
+    img->setpixel(1, 0, 0, 255, 0);
+    img->setpixel(2, 0, 0, 0, 255);
+    img->setpixel(3, 0, 255, 255, 255);
+    Image.Colortable ct = Image.Colortable(({ ({ 0, 0, 0 }), ({ 0, 255, 0 }),
+                                              ({ 0, 0, 255 }),
+                                              ({ 255, 255, 255 }) }));
+    Image.Image alpha = Image.Image(4, 1, 255, 255, 255);
+    alpha->setpixel(1, 0, 0, 0, 0);
+    mapping m = Image.GIF.decode_map(Image.GIF.header_block(4, 1, ct) +
+                                     Image.GIF.render_block(img, ct, 0, 0, 1,
+                                                            alpha) +
+                                     Image.GIF.end_block());
+    return ({ (array)m->alpha->getpixel(1, 0), (array)m->alpha->getpixel(2, 0),
+              (array)m->image->getpixel(2, 0) });
+  }()
+]], ({ ({ 0, 0, 0 }), ({ 255, 255, 255 }), ({ 0, 0, 255 }) }))
+dnl A local palette with 255 colors and a color for the transparent pixels.
+test_equal([[
+  lambda() {
+    Image.Colortable ct =
+      Image.Colortable(map(enumerate(255), lambda(int i) {
+                                             return ({ i, 255 - i, 0 });
+                                           }));
+    string blk = Image.GIF.render_block(Image.Image(2, 1, 3, 252, 0), ct,
+                                        0, 0, 1, Image.Image(2, 1), 1, 2, 3);
+    /* The local palette follows the GCE block and the image descriptor. */
+    return ({ sizeof(blk[18..18 + 768 - 1]), blk[18 + 255*3..18 + 255*3 + 2] });
+  }()
+]], ({ 768, "\1\2\3" }))
+
 cond_end
 END_MARKER

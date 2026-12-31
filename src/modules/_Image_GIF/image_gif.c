@@ -766,8 +766,13 @@ CHRONO("gif render_block begin");
 	 else if (alpha->xsize != img->xsize ||
 		  alpha->ysize != img->ysize)
 	    Pike_error("Image.GIF.render_block(): given alpha channel differ in size from given image\n");
-	 alphaidx=numcolors;
-	 n=9;
+         /* note: same as transparent color index
+                  in image_gif_header_block */
+         alphaidx=numcolors;
+         alphaentry=1;
+         if (numcolors>255)
+            Pike_error("Image.GIF.render_block(): too many colors in colortable (255 is max, need one for transparency)\n");
+         n=9;
 
 	 if (args>=9)
 	 {
@@ -778,12 +783,6 @@ CHRONO("gif render_block begin");
 	    alphacolor.r=(unsigned char)(sp[6-args].u.integer);
 	    alphacolor.g=(unsigned char)(sp[7-args].u.integer);
 	    alphacolor.b=(unsigned char)(sp[8-args].u.integer);
-
-	    /* note: same as transparent color index
-	             in image_gif_header_block */
-	    alphaentry=1;
-	    if (numcolors>255)
-	       Pike_error("Image.GIF.render_block(): too many colors in colortable (255 is max, need one for transparency)\n");
 	 }
       }
       else if (TYPEOF(sp[5-args]) == T_INT)
@@ -902,7 +901,8 @@ CHRONO("render_block index end");
 CHRONO("gif render_block write local colortable begin");
       ps=begin_shared_string((1<<bpp)*3);
       image_colortable_write_rgb(nct,(unsigned char *)ps->str);
-      memset(ps->str+(numcolors+alphaentry)*3,0,((1<<bpp)-numcolors)*3);
+      memset(ps->str+(numcolors+alphaentry)*3,0,
+             ((1<<bpp)-numcolors-alphaentry)*3);
       if (alphaentry)
       {
 	 ps->str[3*alphaidx+0]=alphacolor.r;
