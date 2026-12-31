@@ -30,6 +30,16 @@ test_any([[
                     -1, -2, -0.5, -0.0, -3, 5)[0]->bindings_query;
 ]], [["SELECT -1- -2, 1- -0.5, 1- -0.000, '-3', 1-5"]])
 
+dnl The same in the Pike 8.0 compatibility Sql.Sql.
+test_any([[
+  return compile_string("#pike 8.0\n" + #"
+    string run() {
+      Sql.Sql sql = Sql.Sql(\"null://\");
+      return sql->query(\"DELETE FROM foo WHERE t < 100-%d AND bar = %d\",
+                        -1, 1)[0]->query;
+    }")()->run();
+]], "DELETE FROM foo WHERE t < 100- -1 AND bar = 1")
+
 test_do([[
   catch {
     add_constant( "db", Sql.Sql("mysql://localhost") );
