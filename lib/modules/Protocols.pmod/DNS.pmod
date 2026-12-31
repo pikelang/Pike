@@ -2915,11 +2915,15 @@ class dual_client
   inherit client : UDP;
   inherit tcp_client : TCP;
 
+  //! Like @[client()->do_sync_query()], but a truncated response
+  //! (TC) is asked for again over TCP.
   //!
-  mapping do_sync_query(string s)
+  //! @returns
+  //!   The response, or @expr{0@} (zero) on failure or timeout.
+  mapping|zero do_sync_query(string s)
   {
-    mapping ret = UDP::do_sync_query(s);
-    if (!ret->tc) return ret;
+    mapping|zero ret = UDP::do_sync_query(s);
+    if (!ret || !ret->tc) return ret;
     return TCP::do_sync_query(s);
   }
 

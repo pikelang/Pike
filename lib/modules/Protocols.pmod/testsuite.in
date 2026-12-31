@@ -310,6 +310,26 @@ test_any_equal([[
   return ({ m1, m2 && m2->an[0]->a });
 ]], ({ 0, "192.0.2.1" }))
 
+dnl dual_client returns 0 when the UDP client gets no response, and
+dnl asks again over TCP for a truncated one. It indexed the 0.
+test_any_equal([[
+  object f = FAKEDNS();
+  string a1 = f->rr("www.example.com", 1, "\300\0\2\1");
+  object c = f->dns->dual_client("127.0.0.1");
+  array res = ({});
+  f->handler = lambda(string q) { return ({}); };
+  res += ({ c->do_sync_query(c->mkquery("www.example.com", 1, 1)) });
+  f->handler = lambda(string q) {
+    string r = f->response(q, ({}));
+    return ({ r[..1] + "\203" + r[3..] });
+  };
+  f->tcp_handler = lambda(string q) {
+    return sprintf("%2H", f->response(q, ({ a1 })));
+  };
+  mapping m = c->do_sync_query(c->mkquery("www.example.com", 1, 1));
+  return res + ({ m && m->an[0]->a });
+]], ({ 0, "192.0.2.1" }))
+
 dnl The TCP client doesn't wait for ever for a silent server.
 test_any_equal([[
   object f = FAKEDNS();
