@@ -216,6 +216,10 @@ static void image_x_encode_truecolor(INT32 args)
        bbits<0 || bshift<0 || bbits>64 || bshift>64-bbits)
       Pike_error("Image.X.encode_truecolor: illegal bits or shift (outside of 64 bits)\n");
 
+   /* Checked before anything is allocated, since the lookup throws. */
+   if (nct && nct->type!=NCT_NONE && image_colortable_size(nct)<1)
+      Pike_error("Image.X.encode_truecolor: no colors in the colortable\n");
+
    if (nct)
    {
       tmp=xalloc(sizeof(rgb_group)*img->xsize*img->ysize +RGB_VEC_PAD);
@@ -779,6 +783,10 @@ void image_x_encode_pseudocolor(INT32 args)
    if (TYPEOF(sp[4-args]) != T_OBJECT ||
        !(nct=get_storage(sp[4-args].u.object,image_colortable_program)))
       Pike_error("Image.X.encode_pseudocolor: illegal argument 4 (expected colortable object)\n");
+
+   /* Checked before anything is allocated, since the lookup throws. */
+   if (nct->type!=NCT_NONE && image_colortable_size(nct)<1)
+      Pike_error("Image.X.encode_pseudocolor: no colors in the colortable\n");
 
    /* The sizes are computed in 32 bits. */
    if ((INT64)img->xsize*bpp+alignbits-1 > 0x7fffffff ||
