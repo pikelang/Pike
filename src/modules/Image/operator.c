@@ -136,9 +136,9 @@ STANDARD_OPERATOR_HEADER("`-")
    else
    while (i--)
    {
-      d->r=MAXIMUM(absdiff(s1->r,rgb.r),255);
-      d->g=MAXIMUM(absdiff(s1->g,rgb.g),255);
-      d->b=MAXIMUM(absdiff(s1->b,rgb.b),255);
+      d->r=absdiff(s1->r,rgb.r);
+      d->g=absdiff(s1->g,rgb.g);
+      d->b=absdiff(s1->b,rgb.b);
       s1++; d++;
    }
    IMAGE_THREADS_DISALLOW();

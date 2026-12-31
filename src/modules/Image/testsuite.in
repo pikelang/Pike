@@ -420,6 +420,10 @@ test_any_equal([[
 test_polyfill(img-img1<16, 1)
 test_polyfill(img->max(), ({255,254,253}) )
 
+dnl Subtracting a color gives the difference in each channel.
+test_equal( (array)(Image.Image(2, 1, 10, 100, 200) - ({ 20, 20, 20 }))
+            ->getpixel(0, 0), ({ 10, 80, 180 }) )
+
 // Image.Image operations
 
 test_do([[ add_constant("img", lambda(void|int x,void|int y) {
