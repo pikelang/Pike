@@ -797,7 +797,7 @@ static struct gimp_image read_image( struct buffer * data )
   memset(&res, 0, sizeof(res));
   initial = *data;
   if(data->len < 34)
-    Pike_error("This is not an xcf file (to little data)\n");
+    Pike_error("This is not an XCF file\n");
   if(!(data->str[0] == 'g' &&
        data->str[1] == 'i' &&
        data->str[2] == 'm' &&
@@ -809,7 +809,7 @@ static struct gimp_image read_image( struct buffer * data )
        data->str[8] == ' ' &&
        !data->str[13]))
   {
-    Pike_error("This is not an xcf file\n");
+    Pike_error("This is not an XCF file\n");
   }
   /* Either "file" or "v" and three digits. */
   if(data->str[9] == 'v')
@@ -1050,7 +1050,9 @@ static void image_xcf____decode( INT32 args )
 
 /*! @decl mapping ___decode(string data)
  *!
- *! Decodes a XCF image to a mapping.
+ *! Decodes a XCF image to a mapping. The values are the ones in the file,
+ *! e.g. the names are encoded as UTF-8. Use @[Image.XCF.__decode] to get
+ *! them in a more useful form.
  *!
  *! @pre{Structure reference
  *!

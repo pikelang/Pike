@@ -3016,8 +3016,8 @@ cond_resolv(Image.XCF.decode, [[
   ]])
   test_do([[
     // hdr is ({ version, type, precision, compression, width, height }).
-    // Layers are ({ width, height, type, bpp, data, properties, mask }),
-    // with the topmost first.
+    // Layers are ({ width, height, type, bpp, data, properties, mask,
+    // name }), with the topmost first.
     add_constant("xcf", lambda(array hdr, array|zero props, array layers) {
       [int v, int type, int prec, int comp, int w, int h] = hdr;
       string ptr = v > 10? "%8c" : "%4c";
@@ -3030,7 +3030,8 @@ cond_resolv(Image.XCF.decode, [[
       foreach(layers, array l) {
         l += ({ 0 })*7;
         s += sprintf(ptr, pos);
-        string d = sprintf("%4c%4c%4c%4cL\0", l[0], l[1], l[2], 2) +
+        string d = sprintf("%4c%4c%4c%4H", l[0], l[1], l[2],
+                           (l[7] || "L") + "\0") +
           xcf_props(l[5]);
         int start = pos + sizeof(d) + size*3;
         string img = xcf_pixels(v, start, l[0], l[1], l[3],
@@ -3242,6 +3243,63 @@ cond_resolv(Image.XCF.decode, [[
                               }) });
   ]], ({ ({ 1, 0 }), ({ 0, 128 }) }))
 
+]])
+
+cond_resolv(Image.XCF.decode, [[
+  dnl Names are stored as UTF-8, and used to be returned like that. They
+  dnl are kept as they are if they are damaged. The data of a parasite may
+  dnl be anything.
+  test_any_equal([[
+    object i = Image.XCF.__decode(xcf(({0,1,0,0,1,1}), ({
+      ({ 21, sprintf("%4H%4c%4H", "\303\245\0", 1, "\303\245") }),
+      ({ 23, sprintf("%4c%4c%4H%4c%c%4c%4c%4c", 0, 1, "\303\244\0", 0, 0, 0,
+                     0, 3) + "\0"*8 }) }),
+      ({ ({1,1,2,1,"00",0,0,"\342\202\254"}), ({1,1,2,1,"00",0,0,"\345"}) })));
+    return ({ i->layers->name, i->parasites->name, i->parasites->data,
+              i->paths->name,
+              Image.XCF.decode_layers(i)->get_misc_value("name") });
+  ]], ({ ({ "\345", "\x20ac" }), ({ "\345" }), ({ "\303\245" }),
+         ({ "\344" }), ({ "\345", "\x20ac" }) }))
+  dnl The lines around the layers used to be blue in the alpha channel.
+  define(test_xcf_mark,[[
+    test_any_equal([[
+      // The layer is transparent, and is the active one.
+      mapping m = Image.XCF._decode(xcf(({0,1,0,0,4,4}), 0,
+        ({ ({2,2,3,2,"0000000000000000",({ ({ 2, "" }), ({ 15, sprintf("%4c%4c", 1, 1) }) })}) })),
+        ([ $1 ]));
+      return ({ m->image->getpixel(1, 1), m->alpha->getpixel(1, 1),
+                m->alpha->getpixel(0, 0) });
+    ]], ({ $2, ({ $3, $3, $3 }), ({ 0, 0, 0 }) }))
+  ]])
+  test_xcf_mark(, ({ 0, 0, 0 }), 0)
+  test_xcf_mark("mark_layers":1, ({ 0, 0, 255 }), 255)
+  test_xcf_mark("mark_active_layer":1, ({ 255, 0, 0 }), 255)
+  dnl The outline of a one pixel large name, three pixels below the edge.
+  test_any_equal([[
+    object font = class {
+        Image.Image write(string s) {
+          return Image.Image(1, 1, 255, 255, 255);
+        }
+      }();
+    mapping m = Image.XCF._decode(xcf(({0,1,0,0,4,4}), 0,
+      ({ ({1,1,3,2,"0000"}) })), ([ "mark_layer_names":font ]));
+    return ({ m->image->getpixel(0, 3), m->alpha->getpixel(0, 3),
+              m->alpha->getpixel(3, 0) });
+  ]], ({ ({ 255, 255, 255 }), ({ 255, 255, 255 }), ({ 0, 0, 0 }) }))
+  dnl decode() has the same arguments as _decode().
+  test_any([[
+    string data = xcf(({0,1,0,0,2,2}), 0, ({ ({2,2,2,1,"00112233"}) }));
+    object i = Image.XCF.__decode(data);
+    return Image.XCF.decode(i) == Image.XCF.decode(data) &&
+      Image.XCF.decode(Image.XCF.___decode(data)) == Image.XCF.decode(data) &&
+      Image.XCF.decode(i, ([ "shrink_fact":2 ]))->xsize();
+  ]], 1)
+  test_any_equal([[
+    object h = Image.XCF.__decode(xcf(({0,1,0,0,2,1}), 0,
+                                  ({ ({2,1,2,1,"0011"}) })))->layers[0]->image;
+    return ({ h->width, h->height, h->bpp, h->compression, h->precision,
+              h->version, h->get_layer()->xsize() });
+  ]], ({ 2, 1, 1, 0, 150, 0, 2 }))
 ]])
 
 cond_resolv(Image.XCF.decode, [[
