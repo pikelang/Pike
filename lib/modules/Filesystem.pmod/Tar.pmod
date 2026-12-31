@@ -581,12 +581,12 @@ class _Tar
       }
     };
 
-    // Removes a symbolic link, or a file with other hard links, in the
-    // place of a file entry, so that it isn't written through.
+    // Remove an existing file or symbolic link before writing a file entry.
+    // Some platforms don't report the link count of hard-linked files.
     void unlink_shared(string destpath)
     {
       Stdio.Stat st = file_stat(destpath, 1);
-      if (st && (st->islnk || (st->isreg && st->nlink > 1)) &&
+      if (st && (st->islnk || st->isreg) &&
           !rm(destpath))
         error ("Failed to remove %q: %s\n", destpath, strerror(errno()));
     };

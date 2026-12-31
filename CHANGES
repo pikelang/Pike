@@ -139,8 +139,9 @@ o Filesystem.Tar
 
   extract() no longer writes outside the destination through symbolic
   links. An entry whose path goes through a link that leads out of the
-  destination is now an error, and a link or a file with other hard
-  links in the place of a file entry is replaced instead of written to.
+  destination is now an error, and an existing link or file in the place
+  of a file entry is replaced instead of written to. This also protects
+  hard-linked files on platforms that do not report the link count.
   An entry "./" no longer changes the mode, time and owner of the
   destination directory itself.
 
