@@ -338,12 +338,10 @@ class protocol
     return sprintf("%1H",s);
   }
 
-  protected private string mkname(string|array(string) labels, int pos,
-			       mapping(string:int) comp)
+  protected private string low_mkname(array(string) labels, int pos,
+                                   mapping(string:int) comp)
   {
-    if(stringp(labels))
-      labels = labels/"."-({""});
-    if(!labels || !sizeof(labels))
+    if(!sizeof(labels))
       return "\0";
     string n = labels*".";
     if(comp[n])
@@ -352,8 +350,27 @@ class protocol
       if(pos<0x4000)
 	comp[n]=pos;
       string l = mklabel(labels[0]);
-      return l + mkname(labels[1..], pos+sizeof(l), comp);
+      return l + low_mkname(labels[1..], pos+sizeof(l), comp);
     }
+  }
+
+  protected private string mkname(string|array(string) labels, int pos,
+                               mapping(string:int) comp)
+  {
+    if(stringp(labels)) {
+      // The root is "" or ".", and other names may end with one ".".
+      labels = (labels == ".") ? ({}) : labels/".";
+      if(sizeof(labels) && (labels[-1] == ""))
+        labels = labels[..<1];
+    }
+    if(!labels)
+      return "\0";
+    if(has_value(labels, ""))
+      error("Empty component in domain name.\n");
+    // At most 255 octets in all (RFC 1035 3.1).
+    if(`+(1, @map(labels, sizeof)) + sizeof(labels) > 255)
+      error("Too long domain name.\n");
+    return low_mkname(labels, pos, comp);
   }
 
   protected string make_raw_addr6(string addr6)
@@ -534,6 +551,7 @@ class protocol
     int next=-1;
     array(string) ret=({});
     int labels = 0;
+    int length = 1;
     while(pos < sizeof(msg))
     {
       labels++;
@@ -547,19 +565,26 @@ class protocol
 	  return ret*".";
 
 	case 1..63:
+          // At most 255 octets in all (RFC 1035 3.1).
+          length += len + 1;
+          if (length > 255)
+            error("Bad domain name. Too long.\n");
 	  pos+=len+1;
+          if (pos > sizeof(msg)) break;
 	  ret+=({msg[pos-len..pos-1]});
 	  continue;
 
 	default:
 	  if((~len)&0xc0)
 	    error("Invalid message compression mode.\n");
+          if (pos + 1 >= sizeof(msg)) break;
 	  if(next==-1) next=pos+2;
 	  pos=((len&63)<<8) + msg[pos+1];
 	  continue;
       }
       break;
     }
+    error("Bad domain name. Truncated.\n");
   }
 
   string decode_string(string s, array(int) next)
@@ -729,13 +754,15 @@ class protocol
   array decode_entries(string s,int num, array(int) next)
   {
     array(string) ret=({});
-    for(int e=0;e<num && next[0]<sizeof(s);e++)
+    for(int e=0;e<num;e++)
     {
       mapping m=([]);
       m->name=decode_domain(s,next);
-      sscanf(s[next[0]..next[0]+10],
-	     "%2c%2c%4c%2c",
-	     m->type,m->cl,m->ttl,m->len);
+      if (sscanf(s[next[0]..next[0]+9],
+                 "%2c%2c%4c%2c",
+                 m->type,m->cl,m->ttl,m->len) != 4 ||
+          next[0] + 10 + m->len > sizeof(s))
+        error("Bad DNS record. Truncated.\n");
 
     next[0]+=10;
     int tmp=next[0];
@@ -782,9 +809,11 @@ class protocol
 	m->name=x[2..]*".";
         break;
       case T_A:
+        if (m->len != 4) error("Bad A record.\n");
 	m->a=(array(string))values(s[next[0]..next[0]+m->len-1])*".";
 	break;
       case T_AAAA:
+        if (m->len != 16) error("Bad AAAA record.\n");
 	m->aaaa=sprintf("%{%02X%}",
                         (values(s[next[0]..next[0]+m->len-1])/2)[*])*":";
 	break;
@@ -847,6 +876,8 @@ class protocol
         break;
     }
 
+    if (next[0] > tmp + m->len)
+      error("Bad DNS record. Data longer than its length.\n");
     next[0]=tmp+m->len;
     ret+=({m});
     }
@@ -884,12 +915,29 @@ class protocol
       if (next[0] > sizeof(s))
         error("Bad DNS request, not enough data\n");
       m->qd[i]=(["name":decode_domain(s,next)]);
-      sscanf(s[next[0]..next[0]+3],"%2c%2c",m->qd[i]->type, m->qd[i]->cl);
+      if (sscanf(s[next[0]..next[0]+3],"%2c%2c",
+                 m->qd[i]->type, m->qd[i]->cl) != 2)
+        error("Bad DNS request, not enough data\n");
       next[0]+=4;
     }
-    m->an=decode_entries(s,m->ancount,next);
-    m->ns=decode_entries(s,m->nscount,next);
-    m->ar=decode_entries(s,m->arcount,next);
+    foreach(({ "an", "ns", "ar" }), string section) {
+      int count = m[section + "count"];
+      if (!m->tc) {
+        m[section] = decode_entries(s, count, next);
+        continue;
+      }
+      // A truncated message (TC) may end before all its records, or
+      // within one. The records before that are kept.
+      m[section] = ({});
+      while (sizeof(m[section]) < count) {
+        array(int) pos = next + ({});
+        if (catch { m[section] += decode_entries(s, 1, pos); }) {
+          next[0] = sizeof(s);
+          break;
+        }
+        next[0] = pos[0];
+      }
+    }
     return m;
   }
 };
@@ -1671,6 +1719,40 @@ class client
     }
   }
 
+  protected string ascii_lower_case(string s)
+  {
+    return replace(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"/1,
+                   "abcdefghijklmnopqrstuvwxyz"/1);
+  }
+
+  //! Decode @[reply] if it is a response to @[query].
+  //!
+  //! @returns
+  //!   Returns the decoded response, or @expr{0@} (zero) if @[reply]
+  //!   doesn't decode, isn't a response, has another ID than @[query]
+  //!   or another question (name, type and class; names are compared
+  //!   without regard to case). A response without a question is
+  //!   accepted if it has the TC bit or an error code set.
+  protected mapping|zero decode_response(string query, string reply)
+  {
+    mapping q, r;
+    if (catch {
+        q = decode_res(query);
+        r = decode_res(reply);
+      })
+      return 0;
+    if (!r->qr || (r->id != q->id)) return 0;
+    if (!r->qdcount && (r->tc || r->rcode)) return r;
+    if (sizeof(r->qd) != sizeof(q->qd)) return 0;
+    foreach(q->qd; int i; mapping qq) {
+      mapping rq = r->qd[i];
+      if ((rq->type != qq->type) || (rq->cl != qq->cl) ||
+          (ascii_lower_case(rq->name) != ascii_lower_case(qq->name)))
+        return 0;
+    }
+    return r;
+  }
+
   //! Perform a synchronous DNS query.
   //!
   //! @param s
@@ -1690,7 +1772,7 @@ class client
     object udp = Stdio.UDP();
     // Attempt to randomize the source port.
     for (i = 0; i < RETRIES; i++) {
-      if (!safe_bind(udp, 1024 + random(65536-1024), ANY)) continue;
+      if (safe_bind(udp, 1024 + random(65536-1024), ANY)) break;
     }
     if (i >= RETRIES) safe_bind(udp, 0, ANY) || udp->bind(0);
 #if 0
@@ -1702,27 +1784,38 @@ class client
     for (i=0; i < RETRIES; i++) {
       udp->send(nameservers[i % sizeof(nameservers)], 53, s);
 
-      // upd->wait() can throw an error sometimes.
-      //
-      // One common case is on WIN32 where select complains
-      // about it not being a socket.
-      catch {
-	udp->wait(RETRY_DELAY);
-      };
-      // Make sure that udp->read() doesn't block.
-      udp->set_nonblocking();
-      // udp->read() can throw an error on connection refused.
-      catch {
-	m = udp->read();
-	if (m && (m->port == 53) &&
-	    (m->data[0..1] == s[0..1]) &&
-	    has_value(nameservers, m->ip)) {
-	  // Success.
-	  return decode_res(m->data);
-	}
-      };
-      // Restore blocking state for udp->send() on retry.
-      udp->set_blocking();
+      // Read packets until the response comes or RETRY_DELAY has
+      // passed.
+      int deadline = gethrtime() + RETRY_DELAY * 1000000;
+      int left;
+      while ((left = deadline - gethrtime()) > 0) {
+        // upd->wait() can throw an error sometimes.
+        //
+        // One common case is on WIN32 where select complains
+        // about it not being a socket. Then one packet is read, if
+        // there is one, before the next retry.
+        int ready = 1;
+        int failed = !!catch {
+          ready = udp->wait(left / 1000000.0);
+        };
+        if (!ready) break;
+        // Make sure that udp->read() doesn't block.
+        udp->set_nonblocking();
+        // udp->read() can throw an error on connection refused.
+        catch {
+          m = udp->read();
+          mapping res;
+          if (m && (m->port == 53) &&
+              has_value(nameservers, m->ip) &&
+              (res = decode_response(s, m->data))) {
+            // Success.
+            return res;
+          }
+        };
+        // Restore blocking state for udp->send() on retry.
+        udp->set_blocking();
+        if (failed) break;
+      }
     }
     // Failure.
     return 0;
@@ -1909,7 +2002,8 @@ class client
   //!
   array gethostbyaddr(string s)
   {
-    mapping m=do_sync_query(mkquery(arpa_from_ip(s), C_IN, T_PTR));
+    string arpa = arpa_from_ip(s);
+    mapping m=do_sync_query(mkquery(arpa, C_IN, T_PTR));
     if (m) {
       array(string) names=({});
       array(string) ips=({});
@@ -1918,7 +2012,9 @@ class client
       {
 	if(x->ptr)
 	  names+=({x->ptr});
-	if(x->name)
+        // Records for other names don't give addresses.
+        if(x->name &&
+           (ascii_lower_case(x->name) == ascii_lower_case(arpa)))
 	{
 	  ips+=({ip_from_arpa(x->name)});
 	}
@@ -2151,13 +2247,17 @@ class async_client
 	// FIXME: Consider black- or greylisting the answer.
 	return;
       }
+      // A packet that doesn't decode or answers another question is
+      // ignored, and the request goes on waiting for its response.
+      res = decode_response(entry->req, m->data);
+      if (!res) return;
       r = entry;
       m_delete(requests,id);
-      res = decode_res(m->data);
     }) {
       werror("DNS: Failed to read UDP packet. Connection refused?\n%s\n",
 	     describe_backtrace(err));
     }
+    if (!r) return;
     // NB: The callback may have gone away during our processing.
     //     Don't complain if that is the case.
     if (r->callback && (err = catch {
@@ -2700,8 +2800,22 @@ class tcp_client
       if (tcp->connect(nameservers[i % sizeof(nameservers)], 53))
       {
         tcp->write("%2H",s);
-	sscanf(tcp->read(2),"%2c",int len);
-	return decode_res(tcp->read(len));
+        // Wait at most RETRY_DELAY for the response.
+        int deadline = gethrtime() + RETRY_DELAY * 1000000;
+        int left;
+        string buf = "";
+        while (((left = deadline - gethrtime()) > 0) &&
+               (tcp->peek(left / 1000000.0) > 0)) {
+          string data = tcp->read(65536, 1);
+          if (!data || !sizeof(data)) break;
+          buf += data;
+          if (sscanf(buf, "%2H", string res)) {
+            if (mapping m = decode_response(s, res))
+              return m;
+            break;
+          }
+        }
+        tcp->close();
       }
     }
     // Failure.
@@ -2763,9 +2877,7 @@ class async_tcp_client
         callback=0;
         close();
         if (reply) {
-          mapping result;
-          catch { result = decode_res(ret); };
-          reply(domain, result, @args);
+          reply(domain, decode_response(req, ret), @args);
         }
       }
     }

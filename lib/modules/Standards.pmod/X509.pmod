@@ -2025,7 +2025,7 @@ protected class NameConstraints
           unsupported = 1;
           continue;
         }
-        m[base[0]] = (m[base[0]] || ({})) + ({ base[1] });
+        m[base[0]] += ({ base[1] });
       }
     }
     return 1;
@@ -2178,7 +2178,7 @@ protected mapping(int:array) constrained_names(TBSCertificate tbs,
 {
   mapping(int:array) names = ([]);
   void add(int form, mixed name) {
-    names[form] = (names[form] || ({})) + ({ name });
+    names[form] += ({ name });
   };
 
   Identifier san_id = .PKCS.Identifiers.ce_ids.subjectAltName;

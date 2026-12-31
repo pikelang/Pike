@@ -16,6 +16,10 @@ test_any([[
   return errors;
 ]], 400)
 
+// An escaped character above 127.
+test_eq([[ Regexp("x\\\xe9")->match("x\xe9") ]], 1)
+test_eq([[ Regexp("x\\\xe9")->match("xe") ]], 0)
+
 dnl Regexp->match
 test_eq(Regexp("")->match(""),1)
 test_eq(Regexp(".*hej")->match("hej"),1)
@@ -72,6 +76,9 @@ test_equal( Regexp("k|br")->replace("abrakadabra", "\u00b7"), "a\u00b7a\u00b7ada
 test_equal( Regexp("k|br")->replace("abrakadabra",
               lambda(string s) { return "["+upper_case(s)+"]"; }),
                                                       "a[BR]a[K]ada[BR]a")
+test_equal( Regexp("x*")->replace("abc", "-"), "-a-b-c")
+test_equal( Regexp("x*")->replace("axxb", "-"), "-a--b")
+test_true( stringp(Regexp("^")->replace("abc", "-")) )
 
 dnl test non-crash
 test_do(Regexp("^((.*)[ ]|)(.*)[ ]")->split("abcdef"))

@@ -273,7 +273,7 @@ regexp *pike_regcomp(const char *exp)
     case '\\':
       if (!*exp)
         FAIL("trailing backslash");
-      switch ( c = *exp++ ) {
+      switch ( c = UCHARAT(exp++) ) {
       case '(':
       case ')':
         *dest++ = c;

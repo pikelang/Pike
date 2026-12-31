@@ -1027,7 +1027,7 @@ string quoted_string_encode (string s)
 //! @seealso
 //! @[quoted_string_decode]
 {
-  return MIME.quote(({s}))[1..<1];
+  return replace (s, (["\"": "\\\"", "\\": "\\\\"]));
 }
 
 string quoted_string_decode (string s)

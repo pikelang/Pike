@@ -7022,7 +7022,7 @@ static int does_match_8_8( const unsigned char *s, int j, int sl,
 
       for (;j<sl;j++)
       {
-        if( s[j] == m[i] &&
+        if( (s[j] == m[i] || m[i] == '[' || m[i] == '\\') &&
             does_match_8_8(s,j,sl,m,i,ml))
           return 1;
       }
@@ -7069,7 +7069,7 @@ static int does_match_16_8( const unsigned short *s, int j, int sl,
 
       for (;j<sl;j++)
       {
-        if( s[j] == m[i] &&
+        if( (s[j] == m[i] || m[i] == '[' || m[i] == '\\') &&
             does_match_16_8(s,j,sl,m,i,ml))
           return 1;
       }

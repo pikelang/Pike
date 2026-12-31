@@ -508,6 +508,16 @@ test_pike_token("`FOO1_2")
 
 test_equal( Parser.Pike.split("\n// x\n"), ({ "\n", "// x", "\n\n" }) )
 test_equal( Parser.Pike.split("\n// x"), ({ "\n", "// x", "\n" }) )
+test_eval_error( Parser.Pike.split("int x = 1;" + sprintf("%c", -0x80000000) + "\n") )
+test_eval_error( Parser.C.split("int x;" + sprintf("%c", -0x80000000) + "\n") )
+test_any([[
+  mixed err = catch { Parser.Pike.split("x" + sprintf("%c", -0x100)); };
+  return err && has_value(err[0], "(?)");
+]], 1)
+test_any([[
+  mixed err = catch { Parser.C.split("x" + sprintf("%c", -0x100)); };
+  return err && has_value(err[0], "(?)");
+]], 1)
 test_equal([[
   Parser.Tabular(#"\
 1234563,\"20081128\",\"IC\",00000,8689839,\"KN: ARNL-1034758710-\",\"\",19.90,\"A\",\"M\",\"BETREFT:25399280                ACCESS INTERNET BV\",\"EUR\"

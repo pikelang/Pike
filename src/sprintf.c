@@ -423,6 +423,7 @@ struct format_info
   char pos_pad;		/* Positive padding (handled by fix_field) */
   int column_width;
   ptrdiff_t column_modulo;
+  PCHARP *column_pos;	/* Next entry of each column (handled by do_one) */
 };
 
 struct format_stack
@@ -766,16 +767,27 @@ static void sprintf_error(struct format_stack *fs,
   va_end(args);
 }
 
-static void mapping_to_format_info(struct mapping * m, struct format_info * fsp, int * indent) {
+/* Widths, precisions and argument positions are stored as int. */
+static int check_format_number(struct format_stack *fs, INT_TYPE num)
+{
+  if ((num > MAX_INT32) || (num < -MAX_INT32))
+    sprintf_error(fs, "Number %"PRINTPIKEINT"d out of range in format.\n",
+                  num);
+  return (int)num;
+}
+
+static void mapping_to_format_info(struct format_stack *fs,
+                                   struct mapping * m,
+                                   struct format_info * fsp, int * indent) {
   struct svalue *sval;
 
   if ((sval = simple_mapping_string_lookup(m, "precision")) &&
       (TYPEOF(*sval) == T_INT)) {
-    fsp->precision = sval->u.integer;
+    fsp->precision = check_format_number(fs, sval->u.integer);
   }
   if ((sval = simple_mapping_string_lookup(m, "width")) &&
       (TYPEOF(*sval) == T_INT) && (sval->u.integer >= 0)) {
-    fsp->width = sval->u.integer;
+    fsp->width = check_format_number(fs, sval->u.integer);
   }
   if ((sval = simple_mapping_string_lookup(m, "flag_left")) &&
       (TYPEOF(*sval) == T_INT)) {
@@ -933,8 +945,8 @@ static int do_one(struct format_stack *fs,
   {
     if(f->width==SPRINTF_UNDECIDED)
       sprintf_error(fs, "Must have field width for column mode.\n");
-    e=f->width/(f->column_width+1);
-    if(!f->column_width || e<1) e=1;
+    e = (f->column_width > 0) ? f->width/((ptrdiff_t)f->column_width+1) : 1;
+    if(e<1) e=1;
 
     rest=f->b;
     for(d=0;INDEX_PCHARP(rest,d) && e;d++)
@@ -967,38 +979,64 @@ static int do_one(struct format_stack *fs,
     if(f->width==SPRINTF_UNDECIDED)
       sprintf_error(fs, "Must have field width for column mode.\n");
     mod=f->column_modulo;
-    col=f->width/(f->column_width+1);
-    if(!f->column_width || col<1) col=1;
+    col = (f->column_width > 0) ? f->width/((ptrdiff_t)f->column_width+1) : 1;
+    if(col<1) col=1;
     rest=f->b;
     end=ADD_PCHARP(rest,f->len);
 
-    for(d=0;rest.ptr && d<col;d++)
-    {
-
-      /* Find end of entry */
-      for(e=0;COMPARE_PCHARP(ADD_PCHARP(rest, e),<,end) &&
-	    INDEX_PCHARP(rest,e)!='\n';e++);
-
-      fix_field(r,rest,e,f->flags,f->column_width,
-		f->pad_string,f->pad_length,f->pos_pad);
-
+    if ((f->column_entries <= 0) && !(f->flags & REPEAT)) {
+      /* All entries have been output: an empty entry. */
+      fix_field(r,rest,0,f->flags,f->column_width,
+                f->pad_string,f->pad_length,f->pos_pad);
       f->column_entries--;
+    } else {
+      if (!f->column_pos) {
+        /* First row: find the first entry of each column, mod lines
+         * apart. Each row then moves them on by one line, so that
+         * the text is only scanned once. The list ends with a NULL.
+         */
+        if (col > f->column_entries) col = f->column_entries;
+        f->column_pos = (PCHARP *)sa_alloc(&fs->a, (col + 1) * sizeof(PCHARP));
+        for(d=0;d<col && rest.ptr;d++)
+        {
+          f->column_pos[d] = rest;
+          for(e=0;e<mod;e++)
+          {
+            PCHARP s=MEMCHR_PCHARP(rest,'\n',SUBTRACT_PCHARP(end,rest));
+            if(s.ptr)
+            {
+              rest=ADD_PCHARP(s,1);
+            }else{
+              rest.ptr=0;
+              break;
+            }
+          }
+        }
+        f->column_pos[d].ptr = 0;
+      }
 
-      /* Advance to after entry */
-      INC_PCHARP(rest,e);
-      if(!COMPARE_PCHARP(rest,<,end)) break;
-      INC_PCHARP(rest,1);
-
-      for(e=1;e<mod;e++)
+      for(d=0;f->column_pos[d].ptr;d++)
       {
-	PCHARP s=MEMCHR_PCHARP(rest,'\n',SUBTRACT_PCHARP(end,rest));
-	if(s.ptr)
-	{
-	  rest=ADD_PCHARP(s,1);
-	}else{
-	  rest.ptr=0;
-	  break;
-	}
+        rest = f->column_pos[d];
+
+        /* Find end of entry */
+        for(e=0;COMPARE_PCHARP(ADD_PCHARP(rest, e),<,end) &&
+              INDEX_PCHARP(rest,e)!='\n';e++);
+
+        fix_field(r,rest,e,f->flags,f->column_width,
+                  f->pad_string,f->pad_length,f->pos_pad);
+
+        f->column_entries--;
+
+        /* REPEAT outputs the first row every time. */
+        if (f->flags & REPEAT) continue;
+
+        /* Advance to the entry on the next row */
+        INC_PCHARP(rest,e);
+        if(COMPARE_PCHARP(rest,<,end))
+          f->column_pos[d] = ADD_PCHARP(rest,1);
+        else
+          f->column_pos[d].ptr = 0;
       }
     }
     if(f->column_entries>0)
@@ -1097,6 +1135,7 @@ static void low_pike_sprintf(struct format_stack *fs,
 {
   int argument=0;
   int tmp,setwhat,d,e,indent;
+  INT_TYPE num;
   char buffer[140];
   ptrdiff_t start;
   struct format_info *f, *fsp;
@@ -1134,6 +1173,7 @@ static void low_pike_sprintf(struct format_stack *fs,
     fsp->fi_free_string=0;
     fsp->to_free_string=0;
     fsp->column_width=0;
+    fsp->column_pos=NULL;
     fsp->pos_pad = 0;
     fsp->flags = 0;
     fsp->width=fsp->precision=SPRINTF_UNDECIDED;
@@ -1204,6 +1244,7 @@ static void low_pike_sprintf(struct format_stack *fs,
           fsp->pad_string=MKPCHARP(" ",0);
           fsp->pad_length=1;
           fsp->column_width=0;
+          fsp->column_pos=NULL;
           fsp->pos_pad=0;
           fsp->flags=0;
           fsp->width=fsp->precision=SPRINTF_UNDECIDED;
@@ -1290,7 +1331,7 @@ cont_2:
       case '1': case '2': case '3':
       case '4': case '5': case '6':
       case '7': case '8': case '9':
-	tmp=STRTOL_PCHARP(a,&a,10);
+        num=STRTOL_PCHARP(a,&a,10);
 	INC_PCHARP(a,-1);
 	goto got_arg;
 
@@ -1299,7 +1340,7 @@ cont_2:
 	  struct svalue *sval;
 	  GET_SVALUE(sval);
 	  if (TYPEOF(*sval) == T_INT) {
-	    tmp = sval->u.integer;
+            num = sval->u.integer;
 	    goto got_arg;
 	  } else if (TYPEOF(*sval) != T_MAPPING) {
 	    sprintf_error(fs, "Wrong type for argument %d: "
@@ -1307,11 +1348,12 @@ cont_2:
 			  argument+1, "int|mapping(string:int)",
 			  get_name_of_type(TYPEOF(*sval)));
 	  }
-          mapping_to_format_info(sval->u.mapping, fsp, &indent);
+          mapping_to_format_info(fs, sval->u.mapping, fsp, &indent);
 	  continue;
 	}
 
       got_arg:
+        tmp = check_format_number(fs, num);
 	switch(setwhat)
 	{
 	case 0:
@@ -1400,13 +1442,14 @@ cont_2:
       case '[':
 	INC_PCHARP(a,1);
 	if(EXTRACT_PCHARP(a)=='*') {
-	  GET_INT(tmp);
+          GET_INT(num);
 	  INC_PCHARP(a,1);
 	} else
-	  tmp=STRTOL_PCHARP(a,&a,10);
+          num=STRTOL_PCHARP(a,&a,10);
 	if(EXTRACT_PCHARP(a)!=']')
 	  sprintf_error(fs, "Expected ] in format string, not %c.\n",
 			EXTRACT_PCHARP(a));
+        tmp = check_format_number(fs, num);
         if(tmp < 0)
           sprintf_error(fs, "Invalid argument position %d.\n", tmp);
 	if(tmp >= num_arg)
@@ -1739,7 +1782,7 @@ cont_2:
 	/* FIXME: The constant (320) is good for IEEE double precision
 	 * float, but will definitely fail for bigger precision! --aldem
 	 */
-        len = 320 + MAXIMUM(fsp->precision, 3);
+        len = 320 + (ptrdiff_t)MAXIMUM(fsp->precision, 3);
         x = (char *)xalloc(len);
 	fsp->fi_free_string=x;
 	fsp->b=MKPCHARP(x,0);
@@ -1965,9 +2008,8 @@ cont_2:
       if(!f->column_width)
 	f->column_width=max_len;
       f->column_entries=nr;
-      columns=f->width/(f->column_width+1);
-
-      if(f->column_width<1 || columns<1)
+      columns = (f->column_width > 0) ? f->width/((ptrdiff_t)f->column_width+1) : 1;
+      if(columns<1)
 	columns=1;
       f->column_modulo=(nr+columns-1)/columns;
     }

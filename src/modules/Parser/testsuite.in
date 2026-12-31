@@ -386,6 +386,24 @@ test_parser([[{
   return p->finish ("a<t>b<c>c</c>d&e;e<qfq>" WIDENER)->read();
 }]], "[a]<t>[b]<c>[c]</c>[d]&e;[e]<qfq>[" WIDENER "]");
 
+// Nested containers with the same name
+test_parser([[{
+  object p = Parser.HTML();
+  p->add_container ("c", lambda (object p, mapping a, string s)
+                           {return ({"[", s, "]"});});
+  return p->finish ("<c>a<c>b</c>c</c>d<c><c></c></c>e" WIDENER)->read();
+}]], "[a<c>b</c>c]d[<c></c>]e" WIDENER);
+cond_resolv(Thread.Thread, [[
+  test_any([[
+    object p = Parser.HTML();
+    p->add_container ("c", lambda (object p, mapping a, string s)
+                             {return ({(string) sizeof (s)});});
+    return Thread.Thread (lambda () {
+        return p->finish ("<c>" * 100000 + "</c>" * 100000 + "x")->read();
+      })->wait();
+  ]], "699993x")
+]])
+
 // Local feeds
 test_parser([[
   object p = Parser.HTML();

@@ -17148,6 +17148,13 @@ test_true( glob( "\\**", "*a") )
 test_false( glob( "[abc]*", "[abc]d") )
 test_true( glob( "\\[abc\\]*", "[abc]d") )
 test_true( glob( "[abc]*", "ad") )
+test_true( glob( "*[ab]", "xa") )
+test_false( glob( "*[ab]", "xc") )
+test_true( glob( "*\\*", "a*") )
+test_true( glob( "*[;|&]*", "cmd;rm") )
+test_true( glob( "*?[ab]", "xya") )
+test_true( glob( "*[ab]", "\u1234a") )
+test_true( glob( "*\\*", "\x1234*") )
 
 // - gmtime
 cond([[all_constants()->localtime && all_constants()->mktime]],[[
@@ -20643,6 +20650,30 @@ test_eval_error([[
   return sprintf(f[0], "a", "b");
 ]])
 test_eval_error([[mixed i = -1; return sprintf("%[*]s", i, "a");]])
+test_eval_error([[
+  array(string) f = ({ "%" + ((1 << 32) + 5) + "d" });
+  return sprintf(f[0], 7);
+]])
+test_eval_error([[
+  array(string) f = ({ "%[" + ((1 << 32) + 1) + "]s" });
+  return sprintf(f[0], "a", "b");
+]])
+test_eval_error([[return sprintf("%*d", (1 << 32) + 5, 7);]])
+test_eval_error([[return sprintf("%.*f", 1 << 32, 1.0);]])
+test_eval_error([[return sprintf("%[*]s", (1 << 32) + 1, "a", "b");]])
+test_eval_error([[return sprintf("%*d", ([ "precision": 1 << 32 ]), 7);]])
+test_eq([[sprintf("%#10;*s", -1, "ab\ncd\nef")]],
+        [[sprintf("%#10;*s", -2, "ab\ncd\nef")]])
+test_eq([[sprintf("%$10;*s", -1, "ab\ncd\nef")]],
+        [[sprintf("%$10;*s", -2, "ab\ncd\nef")]])
+test_any([[
+  // Column mode is linear in the number of lines: this took
+  // about a minute when every row scanned the text again.
+  string s = "x\n" * 400000;
+  int t = gethrtime();
+  string r = sprintf("%#*s", 80, s);
+  return (sizeof(r) > sizeof(s)/2) && (gethrtime() - t < 10000000);
+]], 1)
 
 test_do(catch(sprintf("%d-" *101, @allocate(101))))
 

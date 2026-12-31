@@ -83,7 +83,12 @@ object(Crypto.ECC.SECP_521R1.ECDSA)|zero
       !a->elements[2]->get_tag()) {
     Sequence b = [object(Sequence)]a->elements[2];
     if ((sizeof(b->elements) == 1)) {
-      c = parse_ec_parameters([string(8bit)]b->elements[0]->get_der());
+      object(Crypto.ECC.Curve)|zero inner =
+        parse_ec_parameters([string(8bit)]b->elements[0]->get_der());
+      // A curve given by the caller (eg from the algorithm identifier
+      // of a PrivateKeyInfo) must be the same.
+      if (c && (inner != c)) return UNDEFINED;
+      c = inner;
     }
   }
 
