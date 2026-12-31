@@ -122,6 +122,13 @@ cond_resolv(Odbc.odbc, [[
     };
     return err && !has_value(describe_backtrace(err), "Pw-0123456789");
   ]], 1)
+  test_any([[
+    mixed err = catch {
+      Sql.Sql("dsn://NoSuchDSN", 0, "user", "Pw-0123;456789");
+    };
+    return err && has_value(describe_error(err), "Unsupported characters") &&
+      !has_value(describe_backtrace(err), "Pw-0123");
+  ]], 1)
 ]])
 test_do(add_constant("closed_sql_port"))
 
