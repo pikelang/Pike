@@ -438,7 +438,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/_Image.pmod/Dims.pmod mixed_indent
 /lib/modules/_Image.pmod/Fonts.pmod mixed_indent
 /lib/modules/_Image.pmod/module.pmod mixed_indent
-/lib/modules/_Image_DWG.pmod mixed_indent
 /lib/modules/__builtin.pmod/Nettle.pmod/BlockCipher.pike mixed_indent
 /lib/modules/__builtin.pmod/Nettle.pmod/ECC_Curve.pike mixed_indent
 /lib/modules/__builtin.pmod/Nettle.pmod/Hash.pike mixed_indent
