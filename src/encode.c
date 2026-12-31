@@ -683,6 +683,88 @@ static int copied_identifier_offset(struct program *p, int ref_no)
   return inh->identifiers_offset + ref->identifier_offset;
 }
 
+/* Check whether reference d is a variable with a getter or a setter. */
+static int is_getter_setter_variable(const struct program *p, int d)
+{
+  struct identifier *id = ID_FROM_INT(p, d);
+  return !IDENTIFIER_IS_ALIAS(id->identifier_flags) &&
+    IDENTIFIER_IS_VARIABLE(id->identifier_flags) &&
+    (id->run_time_type == PIKE_T_GET_SET);
+}
+
+/* Check whether the function at reference d is the getter or setter of
+ * a variable that was added at reference d_min or later.
+ *
+ * When an inherited getter or setter is overridden, the function gets
+ * the inherited reference, but the variable and the local reference to
+ * the function are added last. It thus has to be encoded where those
+ * are, for the decoder to add them there. See overriding_getter_setter().
+ */
+static int is_overriding_getter_setter(const struct program *p, int d,
+                                       int d_min)
+{
+  int i, j;
+
+  if (d >= d_min) return 0;
+
+  for (i = d_min; i < p->num_identifier_references; i++) {
+    struct identifier *id;
+    if (PTR_FROM_INT(p, i)->inherit_offset ||
+        !is_getter_setter_variable(p, i)) continue;
+    id = ID_FROM_INT(p, i);
+    for (j = 0; j < 2; j++) {
+      INT32 f = (&id->func.gs_info.getter)[j];
+      if ((f >= 0) && !PTR_FROM_INT(p, f)->inherit_offset &&
+          (PTR_FROM_INT(p, f)->identifier_offset ==
+           PTR_FROM_INT(p, d)->identifier_offset)) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+/* Find a function skipped due to is_overriding_getter_setter() that
+ * is to be encoded before reference d.
+ *
+ * Returns the reference for the function, and -1 if there is none.
+ */
+static int overriding_getter_setter(const struct program *p, int d,
+                                    const char *id_dumped)
+{
+  struct reference *ref = PTR_FROM_INT(p, d);
+  int offset;
+  int i;
+
+  if (ref->inherit_offset) return -1;
+
+  if (is_getter_setter_variable(p, d)) {
+    /* The first function to be defined added the variable, and then
+     * the local reference to itself.
+     */
+    struct identifier *id = ID_FROM_PTR(p, ref);
+    if ((id->func.gs_info.getter != d + 1) &&
+        (id->func.gs_info.setter != d + 1)) return -1;
+    ref++;
+    if (ref->inherit_offset) return -1;
+  }
+
+  if (!(ref->id_flags & ID_HIDDEN)) return -1;
+
+  offset = ref->identifier_offset;
+  if (id_dumped[offset]) return -1;
+
+  /* NB: define_function() returns the last overridden reference. */
+  for (i = d - 1; i >= 0; i--) {
+    ref = PTR_FROM_INT(p, i);
+    if (!ref->inherit_offset && !(ref->id_flags & ID_HIDDEN) &&
+        (ref->identifier_offset == offset)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /* force_encode == 0: Maybe dump the thing later, and only a forward
  * reference here (applies to programs only).
  *
@@ -1550,6 +1632,18 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	      struct reference *ref = p->identifier_references + d;
 	      struct inherit *inh = INHERIT_FROM_PTR(p, ref);
 	      struct identifier *id = ID_FROM_PTR(p, ref);
+              int slot = d;
+
+              if (d >= d_min) {
+                int f = overriding_getter_setter(p, d, id_dumped);
+                if (f >= 0) {
+                  /* Encode the function first, and then retry d. */
+                  slot = f;
+                  ref = p->identifier_references + f;
+                  inh = INHERIT_FROM_PTR(p, ref);
+                  id = ID_FROM_PTR(p, ref);
+                }
+              }
 
               /* Skip identifiers that haven't been overloaded.
                *
@@ -1581,8 +1675,11 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 
 	      /* Skip getter/setter variables; they get pulled in
 	       * by their respective functions.
+               *
+               * NB: Explicit references to inherited ones are kept.
 	       */
-	      if (!IDENTIFIER_IS_ALIAS(id->identifier_flags) &&
+              if (!ref->inherit_offset &&
+                  !IDENTIFIER_IS_ALIAS(id->identifier_flags) &&
 		  IDENTIFIER_IS_VARIABLE(id->identifier_flags) &&
 		  (id->run_time_type == PIKE_T_GET_SET))
 		continue;
@@ -1678,6 +1775,13 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
                   }
 		  goto next_identifier_ref;
 		}
+
+                if ((slot == d) && is_overriding_getter_setter(p, d, d_min)) {
+                  EDB(3, fprintf(stderr,
+                                 "%*sencode: Skipping overriding getter/setter\n",
+                                 data->depth, ""));
+                  goto next_identifier_ref;
+                }
 		id_dumped[ref->identifier_offset] = 1;
 
 		if (id->name && (id->name->len>3) &&
@@ -2015,10 +2119,10 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	      }
 
 	      /* Identifier reference number */
-              encode_number(d, data, "ref_no");
+              encode_number(slot, data, "ref_no");
 
 	    next_identifier_ref:
-	      ;		/* C requires a statement after lables. */
+              if (slot != d) d--;
 #ifdef ENCODE_DEBUG
 	      data->depth -= 2;
 #endif

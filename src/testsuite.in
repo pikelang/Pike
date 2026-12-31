@@ -7734,6 +7734,81 @@ test_program_recode([[
   }
 ]], ({ 1, 2, 4, 1, 3, 5, 6 }))
 
+// Overridden getters and setters, with other symbols around them.
+test_program_recode([[
+  class A {
+    int w_ = 10;
+    int `w() { return w_; }
+    void `w=(int x) { w_ = x; }
+    int get() { return w; }
+  }
+  class C {
+    inherit A;
+    int p = 1;
+    int `w() { return w_ + 1; }
+    int q = 2;
+    void `w=(int x) { w_ = x * 2; }
+    int r = 3;
+  }
+  // Refers to the inherited getter and setter.
+  class D {
+    inherit C;
+    int s = 4;
+    int `w() { return ::w + 100; }
+    int t = 5;
+    void `w=(int x) { ::w = x; }
+  }
+  array test() {
+    return map(({ C(), D() }), lambda(object o) {
+        int w = o->w;
+        o->w = 7;
+        return ({ w, o->w, o->get(), o->p, o->q, o->r, o->s, o->t });
+      });
+  }
+]], ({ ({ 11, 15, 15, 1, 2, 3, 0, 0 }),
+       ({ 111, 115, 115, 1, 2, 3, 4, 5 }) }))
+
+// A getter and setter that are inherited from two classes. The setter
+// is defined first.
+test_program_recode([[
+  class A {
+    int w_ = 10;
+    int `w() { return w_; }
+    void `w=(int x) { w_ = x; }
+    int get() { return w; }
+  }
+  class B {
+    int v_ = 20;
+    int `w() { return v_; }
+    void `w=(int x) { v_ = x; }
+  }
+  class C {
+    int p = 1;
+    inherit A;
+    int q = 2;
+    inherit B;
+    void `w=(int x) { w_ = v_ = x; }
+    int r = 3;
+    int `w() { return w_ + v_; }
+    int s = 4;
+  }
+  class D {
+    inherit A;
+    int p = 1;
+    int `w() { return w_ + 1; }
+    int q = 2;
+    inherit B;
+    int r = 3;
+  }
+  array test() {
+    object c = C(), d = D();
+    int w = c->w;
+    c->w = 7;
+    return ({ w, c->w, c->get(), c->p, c->q, c->r, c->s,
+              d->w, d->get(), d->p, d->q, d->r });
+  }
+]], ({ 30, 14, 14, 1, 2, 3, 4, 11, 11, 1, 2, 3 }))
+
 // Programs using generics. The types are checked too.
 test_program_recode([[
   class G(<T>) {
