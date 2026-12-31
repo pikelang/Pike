@@ -127,6 +127,11 @@ static void image_magic_index(INT32 args)
 	    start_new_program();
 	    (submagic[i].init)();
 	    IMAGE_CHECK_STACK(submagic[i].name);
+            push_static_text("Image.");
+            ref_push_string(submagic[i].ps);
+            f_add(2);
+            simple_add_constant("_canonical_name", Pike_sp-1, ID_PRIVATE);
+            pop_stack();
 	    p=end_program();
 	    p->id = PROG_IMAGE_SUBMAGIC_START+i;
 	    exit_compiler();
