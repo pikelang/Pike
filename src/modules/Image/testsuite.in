@@ -3554,6 +3554,66 @@ test_any([[
   return sizeof(options);
 ]], 0)
 test_eval_error([[ Image.XPM.encode(Image.Image(2, 2), ([ "alpha":Image.Image(3, 2) ])) ]])
+test_eval_error([[ Image.XPM.encode(Image.Image()) ]])
+dnl Images with few enough colors used to be changed. The argument is the
+dnl number of colors.
+define(test_xpm_colors,[[
+  test_any([[
+    Image.Image img = Image.Image(90, 91, 1, 2, 3);
+    for (int i; i < $1; i++)
+      img->setpixel(i % 90, i / 90, i & 255, i >> 8, 7);
+    string data = Image.XPM.encode(img);
+    return Image.XPM.decode(data) == img &&
+      Image.XPM.decode_header(data)->ncolors;
+  ]], $2)
+]])
+test_xpm_colors(8098, 8099)
+test_xpm_colors(8099, 0)
+test_any([[
+  Image.Image img = Image.Image(90, 90);
+  for (int i; i < 8098; i++)
+    img->setpixel(i % 90, i / 90, i & 255, i >> 8, 7);
+  Image.Image alpha = Image.Image(90, 90, 255, 255, 255)->setpixel(89, 89, 0, 0, 0);
+  mapping m = Image.XPM._decode(Image.XPM.encode(img, ([ "alpha":alpha ])));
+  return m->alpha == alpha && m->image == img;
+]], 1)
+dnl The name and the comment must give valid C.
+define(test_xpm_name,[[
+  test_true([[
+    has_value(Image.XPM.encode(Image.Image(1, 1), ([ "name":$1 ])),
+              "\nstatic char *" $2 "[] = {\n")
+  ]])
+]])
+test_xpm_name(0, "image")
+test_xpm_name("foo_Bar2", "foo_Bar2")
+test_xpm_name("a b\"-c.xpm", "a_b__c_xpm")
+test_xpm_name("\xe5\x1234", "__")
+test_xpm_name("2x", "_2x")
+test_xpm_name("", "_")
+define(test_xpm_comment,[[
+  test_any([[
+    string data = Image.XPM.encode(Image.Image(1, 1), ([ "comment":$1 ]));
+    sscanf(data, "/* XPM */\n/*%s*/%s", string comment, string rest);
+    return !has_value(comment, "/*") && has_prefix(rest, "\nstatic") &&
+      String.width(data) == 8 && Image.XPM.decode(data)->xsize();
+  ]], 1)
+]])
+test_xpm_comment("foo")
+test_xpm_comment("a */ b /* c")
+test_xpm_comment("**//")
+test_xpm_comment("//**")
+test_xpm_comment("*/*/")
+test_xpm_comment("/")
+test_xpm_comment("*")
+test_eval_error([[ Image.XPM.encode(Image.Image(1, 1), ([ "comment":"\x1234" ])) ]])
+test_equal([[ Image.XPM.decode_header("/* XPM */\nchar *a[] = {\"3 2 5 1 0 1\",") ]],
+           [[ ([ "type":"image/xpm", "format":"image/xpm", "xsize":3, "ysize":2,
+                 "ncolors":5, "cpp":1, "hot_x":0, "hot_y":1 ]) ]])
+test_eval_error( Image.XPM.decode_header("foo") )
+test_equal([[
+  sort(indices(Image.XPM._decode(Image.XPM.encode(Image.Image(1, 1)))))
+]], [[ ({ "alpha", "cpp", "format", "image", "ncolors", "type", "xsize",
+          "ysize" }) ]])
 test_encoding(TIFF,,)
 dnl Drawing on an image in several threads while another replaces its
 dnl memory with _decode() should not crash.
