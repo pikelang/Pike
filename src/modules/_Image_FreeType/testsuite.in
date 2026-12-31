@@ -207,8 +207,10 @@ test_true([[
             "/nonexistent/file: ")
 ]])
 test_true([[
-  has_value(describe_error(catch(ft_face(FT_TTF)->create(ft_file(FT_TTF), 7))),
-            "no face number 7")
+  string file = ft_file(FT_TTF);
+  mixed err = catch(ft_face(FT_TTF)->create(file, 7));
+  // FreeType versions return different error codes for this face index.
+  return err && has_value(describe_error(err), file);
 ]])
 
 dnl create() can be called again, and keeps the old font if it fails.
