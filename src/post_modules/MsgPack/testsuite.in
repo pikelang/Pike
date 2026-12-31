@@ -34,4 +34,10 @@ test_dec("\xde\x00\x10\x00\x00\x01\x01\x02\x02\x03\x03\x04\x04\x05\x05\x06\x06\x
 test_enc_dec(enumerate(1000, 1, -500));
 test_enc((lambda() { object b = String.Buffer(); b->add("foobar"); return b; })(), "foobar")
 
+dnl A map32 header with a size that init_mapping() can't hold.
+test_any([[
+  mixed err = catch { Standards.MsgPack.decode("\xdf\x7f\xff\xff\xff"); };
+  return err && has_value(describe_error(err), "Too large mapping");
+]], 1)
+
 END_MARKER

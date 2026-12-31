@@ -56,6 +56,16 @@ cond([[getenv("PIKE_TEST_PGSQL_URL") && master()->resolv("Postgres.postgres")]],
     destruct(r);
     return equal(row, ({ "1" })) && !!err;
   ]], 1)
+
+  dnl quote() must not cut a string short at a NUL.
+  test_any([[
+    Standards.URI u = Standards.URI(getenv("PIKE_TEST_PGSQL_URL"));
+    object db = Postgres.postgres(u->host, u->path[1..], u->user,
+                                  u->password, u->port);
+    string q;
+    mixed err = catch { q = db->_quote("admin\0-not-really"); };
+    return !!err && (db->_quote("it's") == "it''s");
+  ]], 1)
 ]])
 
 dnl libpq would take a database name with "=" as a connection string

@@ -156,6 +156,8 @@ struct pike_odbc_lock {
 /* String shift used for wide queries. */
 #define PIKE_ODBC_WQUERY_SHIFT_SHIFT	6
 #define PIKE_ODBC_WQUERY_SHIFT_MASK	192
+/* The DBMS treats backslashes in string literals as escapes. */
+#define PIKE_ODBC_BACKSLASH_ESCAPES	256
 
 /* http://msdn2.microsoft.com/en-us/library/ms715361.aspx says:
  *

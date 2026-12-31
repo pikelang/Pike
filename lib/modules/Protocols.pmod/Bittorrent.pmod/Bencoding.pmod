@@ -1,8 +1,21 @@
 #pike __REAL_VERSION__
 
+//! Lists and dictionaries nested deeper than this are an error in
+//! @[decode()].
+constant MAX_DEPTH = 100;
+
 //! Decodes a Bittorrent bencoded data chunk and ignores the remaining
 //! string. Returns @expr{UNDEFINED@} if the data is incomplete.
+//!
+//! @throws
+//!   Lists and dictionaries nested more than @[MAX_DEPTH] levels deep
+//!   are an error.
 string|int|array|mapping decode(Stdio.Buffer buf)
+{
+  return low_decode(buf, 0);
+}
+
+protected string|int|array|mapping low_decode(Stdio.Buffer buf, int depth)
 {
   // Decode strings. Returns UNDEFINED if the declared size is smaller
   // than the rest of the buffer.
@@ -29,10 +42,12 @@ string|int|array|mapping decode(Stdio.Buffer buf)
 
   case "l":
     // List
+    if (depth >= MAX_DEPTH)
+      error("Error in Bencoding: nested too deep.\n");
     array list = ({});
     while(1)
     {
-      mixed item = decode(buf);
+      mixed item = low_decode(buf, depth + 1);
       if( undefinedp(item) )
         return list;
       list += ({ item });
@@ -40,14 +55,16 @@ string|int|array|mapping decode(Stdio.Buffer buf)
 
   case "d":
     // Dictionary
+    if (depth >= MAX_DEPTH)
+      error("Error in Bencoding: nested too deep.\n");
     mapping dic = ([]);
     while(1)
     {
       // Keys must be strings and appear in sorted order. We don't
       // check for these restrictions.
-      mixed ind = decode(buf);
+      mixed ind = low_decode(buf, depth + 1);
       if( undefinedp(ind) ) return dic;
-      mixed val = decode(buf);
+      mixed val = low_decode(buf, depth + 1);
       if( undefinedp(val) ) return dic;
       dic[ind] = val;
     }

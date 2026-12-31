@@ -703,6 +703,74 @@ test_string_range_add('a', -1);
 test_string_range_add(0x41f, -1);
 test_string_range_add(0x10000, -1);
 
+dnl A literal and a wide string, both with their ranges known, added
+dnl at run time
+test_any([[
+  string w = (string)({ 0x3000 });
+  string h = "x=" + w;
+  return search(h, "=") + search(h, '=') + has_value(h, "=") +
+    has_value(h, "x=");
+]], 4)
+
+dnl Needles of 1, 2 and 8 characters from either part of a sum of
+dnl parts of different widths, made in different ways. The tails
+dnl make every part and sum a new string, with no range cached from
+dnl elsewhere.
+test_any([[
+  array(array(int)) parts = ({
+    (array(int))"x=ab<cdefgh",
+    ({ 0x3000, 0x3001, 0x3002, 0x3003, 0x3004, 0x3005, 0x3006, 0x3007 }),
+    ({ 0x10000, 0x10001, 0x10002, 0x10003, 0x10004, 0x10005, 0x10006,
+       0x10007 }),
+    ({ -1, -2, -3, -4, -5, -6, -7, -8 }),
+  });
+  array(int) tail_base = ({ 'i', 0x3008, 0x10008, -9 });
+  int count, sink;
+  string tail(int w)
+  {
+    array(int) r = ({});
+    int n = count++;
+    do {
+      r += ({ tail_base[w] + (w == 3 ? -(n % 15) : n % 15) });
+      n /= 15;
+    } while (n);
+    return (string)r;
+  };
+  string make(int wa, int wb, string how)
+  {
+    string a = (string)parts[wa] + tail(wa);
+    string b = (string)parts[wb] + tail(wb);
+    sink += sizeof(String.range(a)) + sizeof(String.range(b));
+    switch (how) {
+    case "a+b": return a + b;
+    case "b+a": return b + a;
+    case "a+b+a": return a + b + a;
+    case "+=": a += b; return a;
+    }
+  };
+  for (int wa = 0; wa < sizeof(parts); wa++)
+    for (int wb = 0; wb < sizeof(parts); wb++) {
+      if (wa == wb) continue;
+      foreach (({ "a+b", "b+a", "a+b+a", "+=" }), string how)
+        foreach (({ parts[wa], parts[wb] }), array(int) p)
+          foreach (({ p[1..1], p[..1], p[..7] }), array(int) na) {
+            string n = (string)na;
+            sink += sizeof(String.range(n));
+            string h = make(wa, wb, how);
+            int pos = search((array(int))h, na[0]);
+            if (search(h, n) != pos)
+              return sprintf("%O search(%O): %d", h, n, search(h, n));
+            h = make(wa, wb, how);
+            if (!has_value(h, n))
+              return sprintf("%O has_value(%O)", h, n);
+            h = make(wa, wb, how);
+            if (search(h, na[0]) != pos)
+              return sprintf("%O search(%d): %d", h, na[0], search(h, na[0]));
+          }
+    }
+  return sink & 0;
+]], 0)
+
 dnl number of variables/scope, number of scopes, expect_compiler_error
 define(test_scopes,[[
   test_any([[
@@ -11151,7 +11219,8 @@ test_any([[
   cur[0] = first;
   array c = Pike.identify_cycle(first);
   int res = sizeof(c) == 150000 && c[0] == first && c[-1] == cur;
-  cur[0] = 0;
+  // Avoid recursively freeing a chain of 150000 arrays after the test.
+  foreach (c, array item) item[0] = 0;
   return res;
 ]], 1)
 test_any([[
@@ -12493,8 +12562,8 @@ test_eval_error([[
   int n = (int)"4611686018427387905";
   return ({ 1, 2, 3, 4 }) * n;
 ]])
-test_eq([[ "" * (int)"4611686018427387904" ]], "")
-test_equal([[ ({}) * (int)"4611686018427387904" ]], ({}))
+test_eq([[ "" * Int.NATIVE_MAX ]], "")
+test_equal([[ ({}) * Int.NATIVE_MAX ]], ({}))
 
 test_equal( ({1,2,3})*1.5, ({1,2,3,1,2}))
 test_equal( ({1,2,3})*1.4, ({1,2,3,1}))
@@ -18196,6 +18265,22 @@ test_search4("kapit\3333333l>")
 
 test_eq(search((string)({123456})*390, " "*199), -1);
 
+dnl An 8-bit needle in a string with negative characters
+test_any([[
+  foreach (({ -1, -3, -256, -0x40000000, -0x80000000 }), int c)
+    foreach (({ 7, 8, 20, 34, 35, 100 }), int len) {
+      string n = ("abcdefghijklmnopqrstuvwxyz0123456789" * 3)[..len - 1];
+      string h = (string)({ c }) * 40 + n + (string)({ c }) * 200;
+      int pos = search(h, n);
+      if (pos != 40) return sprintf("char %d, needle %d: %d", c, len, pos);
+    }
+  return 0;
+]], 0)
+
+dnl A needle starting with a character that the haystack can't hold
+test_equal(array_sscanf("\377ab", "%s" + (string)({ -1, 'a' }) + "%s"), ({}))
+test_equal(array_sscanf("\377a", "%s" + (string)({ -1 })), ({}))
+
 // - set_priority
 // - set_weak_flag
 // - setegid
@@ -18383,6 +18468,30 @@ test_any([[
 test_true(stringp(strerror(0)))
 test_true(stringp(strerror(1)))
 test_true(stringp(strerror(-1)))
+
+// - string_filter_non_unicode
+test_eq(string_filter_non_unicode("abc\x3000"), "abc\x3000")
+test_eq(string_filter_non_unicode("a\xd800\x110000\Uffffffff"),
+        "a\xfffd\xfffd\xfffd")
+dnl Strings with only invalid characters, with their range known
+define(test_filter_non_unicode_invalid,[[
+  test_any([[
+    string s = (string)({ $1, $2 });
+    if (!arrayp(String.range(s))) return "huh?";
+    return string_filter_non_unicode(s);
+  ]], "\xfffd\xfffd")
+]])
+test_filter_non_unicode_invalid(-1, -2)
+test_filter_non_unicode_invalid(0xd800, 0xdc00)
+test_filter_non_unicode_invalid(0x1000000, 0x7fffffff)
+test_any([[
+  int n;
+  foreach (({ 1, 2, 3 }), int i) {
+    string s = string_filter_non_unicode((string)({ 0x110000 + i, 'a' }));
+    n += sizeof(s);
+  }
+  return n;
+]], 6)
 
 // - string_to_unicode, unicode_to_string
 dnl string, utf16, utf16le

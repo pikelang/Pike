@@ -336,15 +336,20 @@ EXTRA
     }
 
     if (use_ssl) {
-      /* Fail rather than connect without SSL, and check the server
-       * certificate when a CA is given. */
+      /* Fail rather than connect without SSL. */
 #if defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_SSL_MODE)
       unsigned int mode =
         (ssl_ca || ssl_capath) ? SSL_MODE_VERIFY_CA : SSL_MODE_REQUIRED;
-      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_MODE, &mode);
-#elif defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_SSL_ENFORCE)
-      my_bool enforce = 1;
-      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_ENFORCE, &enforce);
+      if (mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_MODE, &mode))
+        Pike_error("Failed to require SSL for MySQL connection.\n");
+#elif defined(HAVE_MYSQL_OPTIONS) && \
+      defined(HAVE_MYSQL_OPT_SSL_VERIFY_SERVER_CERT)
+      my_bool verify = 1;
+      if (mysql_options(PIKE_MYSQL->mysql,
+                        MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify))
+        Pike_error("Failed to require SSL for MySQL connection.\n");
+#else
+      Pike_error("This MySQL client cannot require SSL.\n");
 #endif
     }
 #endif /* HAVE_MYSQL_SSL_SET */
@@ -747,7 +752,8 @@ static void pike_mysql_reconnect (int reconnect)
  *!   given, connecting fails if an SSL-connection can't be made, and
  *!   with @expr{"ssl_ca"@} or @expr{"ssl_capath"@} the server
  *!   certificate is checked against them (with MySQL client libraries
- *!   that support it).
+ *!   that support it). Some client libraries also require certificate
+ *!   verification when SSL is requested without a CA option.
  *!
  *! @note
  *!   If Pike has been built with an old MySQL client lib then it
@@ -1899,6 +1905,50 @@ PIKEFUN int(0..1) _can_send_as_latin1(string str)
 
   pop_stack();
   push_int (res);
+}
+
+PIKEFUN int(0..1) _no_backslash_escapes()
+/* Helper function for quote(): Returns 1 if the server has reported
+ * that the NO_BACKSLASH_ESCAPES SQL mode is in effect. */
+{
+  int res = 0;
+  /* SERVER_STATUS_NO_BACKSLASH_ESCAPES (512) is an enum value in
+   * newer mysql_com.h files, and a macro in others. */
+  if (PIKE_MYSQL->mysql)
+    res = !!(PIKE_MYSQL->mysql->server_status & 512);
+  push_int (res);
+}
+
+PIKEFUN string(8bit) _real_escape_string(string(8bit) str)
+/* Helper function for quote(): Escapes str with
+ * mysql_real_escape_string(), which knows the character set of
+ * the connection. */
+{
+  MYSQL *mysql = PIKE_MYSQL->mysql;
+  char *buf;
+  const char *from = str->str;
+  unsigned long len = (unsigned long)str->len;
+  unsigned long res;
+
+  if (str->size_shift)
+    SIMPLE_ARG_TYPE_ERROR ("_real_escape_string", 1, "string(8bit)");
+  if (!mysql)
+    Pike_error ("Not connected.\n");
+  if ((size_t)str->len > (((size_t)-1) - 1)/2)
+    Pike_error ("String too long.\n");
+
+  buf = xalloc (str->len * 2 + 1);
+  MYSQL_ALLOW();
+  res = mysql_real_escape_string (mysql, buf, from, len);
+  MYSQL_DISALLOW();
+
+  if (res == (unsigned long)-1) {
+    free (buf);
+    Pike_error ("Failed to quote the string.\n");
+  }
+  pop_stack();
+  push_string (make_shared_binary_string (buf, res));
+  free (buf);
 }
 
 }

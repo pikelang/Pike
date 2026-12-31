@@ -5142,7 +5142,13 @@ static void f_kill(INT32 args)
 /*    fprintf(stderr,"PROC: %ld %ld\n",(long)proc,INVALID_HANDLE_VALUE); */
     if(!proc || proc == INVALID_HANDLE_VALUE)
     {
-      errno=EPERM;
+      DWORD err = GetLastError();
+      if (err == ERROR_INVALID_PARAMETER)
+        errno = ESRCH;
+      else if (err == ERROR_ACCESS_DENIED)
+        errno = EPERM;
+      else
+        set_errno_from_win32_error(err);
       pop_n_elems(args);
       push_int(0);
       return;
@@ -5177,6 +5183,15 @@ static void f_kill(INT32 args)
     case SIGKILL:
     {
       int i=TerminateProcess(proc,0xff);
+      if (!i) {
+        DWORD err = GetLastError();
+        if (err == ERROR_INVALID_HANDLE)
+          errno = ESRCH;
+        else if (err == ERROR_ACCESS_DENIED)
+          errno = EPERM;
+        else
+          set_errno_from_win32_error(err);
+      }
       pop_n_elems(args);
       push_int(i);
       check_signals(0,0,0);
@@ -5198,6 +5213,14 @@ static void f_pid_status_kill(INT32 args)
   INT_TYPE signum;
 
   get_all_args(NULL, args, "%i", &signum);
+
+  if (THIS->pid <= 0) {
+    /* No process has been started. Match the POSIX implementation. */
+    pop_n_elems(args);
+    push_int(0);
+    errno = ESRCH;
+    return;
+  }
 
   pop_n_elems(args);
 

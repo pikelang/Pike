@@ -638,6 +638,8 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
 #if constant(SSL.Cipher)
   // The TLS context given to create(), or the default one.
   protected SSL.Context tls_context;
+  // The TLS context given to create(), if any.
+  protected SSL.Context|zero given_tls_context;
 
   protected SSL.Context get_tls_context()
   {
@@ -725,7 +727,7 @@ typedef mapping(string:ResultAttributeValue) ResultEntry;
       lauth += ([ "port" : lauth->scheme == "ldap" ? LDAP_DEFAULT_PORT : LDAPS_DEFAULT_PORT ]);
 
 #if constant(SSL.Cipher)
-    if (context) tls_context = context;
+    if (context) tls_context = given_tls_context = context;
 #endif
 
     Stdio.File low_fd = Stdio.File();
@@ -818,8 +820,14 @@ void reset_options()
     msgval = ASN1_APPLICATION_SEQUENCE(23, ({OctetString("1.3.6.1.4.1.1466.20037")}));
 
     do_op(msgval);
-    int result = ASN1_RESULTCODE(.ldap_privates.ldap_der_decode (readbuf));
-    if(result!=0) return 0;
+    object response = .ldap_privates.ldap_der_decode (readbuf);
+    int result = ASN1_RESULTCODE(response);
+    if(result!=0) {
+      // Refused by the server.
+      string diag = ASN1_RESULTSTRING(response);
+      seterr (result, sizeof (diag) ? diag : 0);
+      return 0;
+    }
     // otherwise, we can try to negotiate.
     object _f = ldapfd;
     SSL.File ssl_fd = SSL.File(_f, context || get_tls_context());
@@ -842,7 +850,9 @@ void reset_options()
   //!    @[create()], or one that verifies the server's certificate as
   //!    described there.
   //!
-  //!  Returns @expr{1@} on success, @expr{0@} otherwise.
+  //!  Returns @expr{1@} on success, @expr{0@} otherwise. If the
+  //!  server refuses StartTLS, @[error_number()] returns its result
+  //!  code. The connection then stays unencrypted.
   //!
   int start_tls (void|SSL.Context context) {
 #if constant(SSL.Cipher)
@@ -1764,6 +1774,17 @@ string get_bound_dn() {return bound_dn;}
 //! @[bind] then an empty string was sent as password, and the MD5
 //! hash of that is therefore returned.
 string|zero get_bind_password_hash() {return md5_password;}
+
+//! Returns the TLS context given to @[create()], or zero if none was
+//! given.
+object|zero get_given_tls_context()
+{
+#if constant(SSL.Cipher)
+  return given_tls_context;
+#else
+  return 0;
+#endif
+}
 
   //!
   //! Sets value of scope for search operation.

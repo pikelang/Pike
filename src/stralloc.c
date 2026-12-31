@@ -261,6 +261,9 @@ static void decode_string_range( enum size_shift shift,
     *s_min = (INT32)((unsigned INT32)min << 24);
     *s_max = (INT32)(((unsigned INT32)max << 24) + (1 << 24) - 1);
     break;
+  default:
+    *s_min = *s_max = 0;
+    Pike_fatal("Invalid string width.\n");
   }
 }
 

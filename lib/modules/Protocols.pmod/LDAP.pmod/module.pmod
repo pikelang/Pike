@@ -1710,18 +1710,22 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 //! DN is specified (either through a @expr{"bindname"@} extension in
 //! @[ldap_url] or, if there isn't one, through @[binddn]) then the
 //! connection will be bound using that DN and the optional password.
+//! A pooled connection is only returned without a new bind if it was
+//! bound using the same DN and password. An empty bind DN gives a
+//! connection that isn't bound, or is bound anonymously.
 //! If no bind DN is given then any connection is returned, regardless
 //! of the bind DN it is using.
 //!
 //! @[version] may be used to specify the required protocol version in
 //! the bind operation. If zero or left out, a bind attempt with the
 //! default version (currently @expr{3@}) is done with a fallback to
-//! @expr{2@} if that fails. Also, a cached connection for any version
-//! might be returned if @[version] isn't specified.
+//! @expr{2@} if the server answers it with @[LDAP_PROTOCOL_ERROR].
+//! Also, a cached connection for any version might be returned if
+//! @[version] isn't specified.
 //!
 //! @[ctx] may be specified to control SSL/TLS parameters to use
-//! with the @expr{"ldaps"@}-protocol. Note that changing this only
-//! affects new connections.
+//! with the @expr{"ldaps"@}-protocol. A pooled connection is only
+//! returned if it was made with the same @[ctx], or both without one.
 //!
 //! As opposed to creating an @[Protocols.LDAP.client] instance
 //! directly, this function can return an already established
@@ -1759,6 +1763,11 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 		    now - last_use);
 	    conns = conns[..i-1] + conns[i+1..];
 	  }
+          else if (conn->get_given_tls_context() != ctx) {
+            // Made with another TLS context, which may check the
+            // server differently.
+            i++;
+          }
 	  else {
 	    if (!binddn ||
 		(conn->get_bound_dn() == binddn &&
@@ -1769,7 +1778,6 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
 	      DWRITE ("Reusing connection which has been idle for %d s.\n",
 		      now - last_use);
 	      conns = conns[..i-1] + conns[i+1..];
-	      lock = 0;
 	      break find_connection;
 	    }
 	    else if (!rebind_conn && conn->get_protocol_version() >= 3) {
@@ -1857,9 +1865,11 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
   if (!binddn)
     DWRITE ("Bound connection not requested.\n");
   else {
-    if (binddn == "")
+    if (binddn == "" && !conn->get_bound_dn())
       DWRITE ("Not binding - no bind DN set.\n");
     else if (conn->get_bound_dn() == binddn &&
+             conn->get_bind_password_hash() ==
+             Crypto.MD5.hash (pass || "") &&
 	     (!version || conn->get_protocol_version() == version))
       DWRITE ("Not binding - already bound to %O using version %d.\n",
 	      binddn, conn->get_protocol_version());
@@ -1867,7 +1877,9 @@ object/*(client)*/ get_connection (string ldap_url, void|string binddn,
       conn->bind (binddn, pass, version);
 
       int err_num = conn->error_number();
-      if (err_num && !version && conn->get_protocol_version() >= 3) {
+      // A server that doesn't speak LDAPv3 answers with protocolError.
+      if (err_num == LDAP_PROTOCOL_ERROR && !version &&
+          conn->get_protocol_version() >= 3) {
 	string server_err_str = conn->server_error_string();
 	conn->bind (binddn, pass, 2);
 	if (conn->error_number()) {

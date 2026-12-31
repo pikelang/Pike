@@ -21,6 +21,7 @@ mapping(string:string) __notation_pubid = ([]);
 protected private multiset(string) __ids_used = (<>);
 protected private multiset(string) __idrefs_used = (<>);
 protected private multiset(string) __notations_used = (<>);
+protected private mapping(function:array(function)) __step_memo = ([]);
 
 //! Check if @[s] is a valid @tt{Name@}.
 int isname(string s)
@@ -92,7 +93,11 @@ protected class Element {
   //!
   int accept_element(string|zero name)
   {
-    array(function) step = (content_matcher(name)-({0}))*({});
+    // Several paths through the content model can lead to the same
+    // state: keep one of each.
+    __step_memo = ([]);
+    array(function) step =
+      Array.uniq((content_matcher(name)-({0}))*({}));
     if (!sizeof(step)) {
       return 0;
     }
@@ -245,9 +250,16 @@ protected private array(function) compile_language(string|array l,
    case "*":
    case "+":
      array(function) body;
-     body = compile_language(l[1], ({lambda(string|zero x) {
-				       return (body(x)+c(x)-({0}))*({});
-				     }}));
+     function(string|zero:array(function)) loop;
+     loop = lambda(string|zero x) {
+       // Many states can lead to the same loop: compute its next
+       // states once per step.
+       array(function) res = __step_memo[loop];
+       if (!res)
+         res = __step_memo[loop] = Array.uniq((body(x)+c(x)-({0}))*({}));
+       return res;
+     };
+     body = compile_language(l[1], ({ loop }));
      return (l[0]=="*"? body+c : body);
    case "?":
      return compile_language(l[1], c)+c;

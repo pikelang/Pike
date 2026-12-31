@@ -843,10 +843,15 @@ PIKEFUN string _quote(string s_)
 
         get_all_args(NULL, args, "%n", &s);
 
+        if (string_has_null(s))
+          SIMPLE_ARG_ERROR("_quote", 1,
+                           "The string cannot contain a NUL character.");
+
 	ret = begin_shared_string(s->len * 2 + 1);
 #ifdef HAVE_PQESCAPESTRINGCONN
 	len = PQescapeStringConn(THIS->dblink, ret->str, s->str, s->len, &err);
 	if (err != 0) {
+                do_free_unlinked_pike_string(ret);
 		err_msg = PQerrorMessage(THIS->dblink);
 		set_error(err_msg);
                 Pike_error("%s", err_msg);

@@ -13,6 +13,18 @@ inherit Odbc.odbc : odbc;
 
 constant list_dbs = Odbc.list_dbs;
 
+//! Quote a string so that it can safely be put in a query.
+//!
+//! Single quotes are doubled, and for MySQL and MariaDB databases,
+//! which treat backslashes in string literals as escape characters,
+//! backslashes are doubled too.
+string quote(string s)
+{
+  if (odbc::_backslash_escapes())
+    return replace(s, ({ "\\", "\'" }), ({ "\\\\", "\'\'" }));
+  return odbc::quote(s);
+}
+
 //!
 class TypedResult
 {

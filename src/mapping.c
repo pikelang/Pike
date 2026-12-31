@@ -279,7 +279,14 @@ static struct mapping *allocate_mapping_no_init(void)
  */
 PMOD_EXPORT struct mapping *debug_allocate_mapping(int size)
 {
-  struct mapping *m = allocate_mapping_no_init();
+  struct mapping *m;
+  /* The hash size is rounded up to a power of two, and multiplied by
+   * AVG_LINK_LENGTH in an INT32 by init_mapping().
+   */
+  if (size < 0) size = 0;
+  if (size > (1 << 30))
+    Pike_error("Too large mapping (size %d).\n", size);
+  m = allocate_mapping_no_init();
   init_mapping(m, (size + AVG_LINK_LENGTH - 1) / AVG_LINK_LENGTH, 0);
   return m;
 }

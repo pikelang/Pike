@@ -1024,6 +1024,91 @@ private void startquery(int forcetext, .pgsql_util.Result portal, string q,
   }
 }
 
+// Replaces the strings in from with those in to in the parts of q
+// outside string literals, quoted identifiers, dollar quotes and
+// comments, so that named parameters are only found in the SQL code.
+private string replace_outside_literals(string q, array(string) from,
+                                        array(string) to) {
+  int len = sizeof(q);
+  if (!has_value(q, "'") && !has_value(q, "\"") && !has_value(q, "$")
+      && !has_value(q, "--") && !has_value(q, "/*"))
+    return replace(q, from, to);
+  string r = proxy.runtimeparameter.standard_conforming_strings;
+  int backslashes = r && r == "off";
+  String.Buffer buf = String.Buffer();
+  int start = 0, i = 0;
+  while (i < len) {
+    int c = q[i], end = i + 1;
+    switch (c) {
+      case '\'':
+      case '"': {
+        int bs = c == '\'' &&
+         (backslashes || i && (q[i - 1] | 0x20) == 'e' &&
+          (i < 2 || !is_identifier_char(q[i - 2])));
+        while (end < len) {
+          if (bs && q[end] == '\\')
+            end += 2;
+          else if (q[end] != c)
+            end++;
+          else if (end + 1 < len && q[end + 1] == c)
+            end += 2;
+          else {
+            end++;
+            break;
+          }
+        }
+        break;
+      }
+      case '$': {
+        if (i && is_identifier_char(q[i - 1]))
+          break;
+        int e = i + 1;
+        while (e < len && is_identifier_char(q[e]) && q[e] != '$'
+               && !(e == i + 1 && q[e] >= '0' && q[e] <= '9'))
+          e++;
+        if (e >= len || q[e] != '$')
+          break;
+        string tag = q[i .. e];
+        int close = search(q, tag, e + 1);
+        end = close < 0 ? len : close + sizeof(tag);
+        break;
+      }
+      case '-':
+        if (end < len && q[end] == '-') {
+          end = search(q, "\n", end);
+          end = end < 0 ? len : end;
+        }
+        break;
+      case '/':
+        if (end < len && q[end] == '*') {
+          int depth = 1;
+          end++;
+          while (depth && end < len) {
+            if (q[end] == '*' && end + 1 < len && q[end + 1] == '/')
+              depth--, end += 2;
+            else if (q[end] == '/' && end + 1 < len && q[end + 1] == '*')
+              depth++, end += 2;
+            else
+              end++;
+          }
+        }
+        break;
+    }
+    if (end > i + 1) {
+      buf->add(replace(q[start .. i - 1], from, to), q[i .. end - 1]);
+      start = end;
+    }
+    i = end;
+  }
+  buf->add(replace(q[start ..], from, to));
+  return buf->get();
+}
+
+private int(0..1) is_identifier_char(int c) {
+  return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
+   || c >= '0' && c <= '9' || c == '$' || c >= 0x80;
+}
+
 //! This is the only provided direct interface which allows you to query the
 //! database.  A simpler synchronous interface can be used through @[query()].
 //!
@@ -1153,11 +1238,12 @@ private void startquery(int forcetext, .pgsql_util.Result portal, string q,
       }
       if (pi--) {
         paramValues = paramValues[.. pi];
-        q = replace(q, litfrom += from = from[.. pi], litto += to = to[.. pi]);
+        q = replace_outside_literals(q, litfrom += from = from[.. pi],
+                                     litto += to = to[.. pi]);
       } else {
         paramValues = ({});
         if (sizeof(litfrom))
-          q = replace(q, litfrom, litto);
+          q = replace_outside_literals(q, litfrom, litto);
       }
       from = ({from, to, paramValues});
     }

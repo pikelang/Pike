@@ -2186,8 +2186,10 @@ static void f_string_filter_non_unicode( INT32 args )
   if( (max < 0 || min > 0x10ffff) || (max < 0xe000 && min > 0xd7ff) )
   {
       /* All invalid. Could probably be optimized. */
-      debug_make_shared_binary_pcharp( repl_char, 1 );
-      push_int( in->len );
+      ptrdiff_t len = in->len;
+      pop_n_elems( args );
+      push_string( make_shared_binary_pcharp( repl_char, 1 ) );
+      push_int( len );
       o_multiply();
   }
   else
@@ -2210,6 +2212,7 @@ static void f_string_filter_non_unicode( INT32 args )
           else
               string_builder_putchar( &out, c );
       }
+      pop_n_elems( args );
       push_string( finish_string_builder( &out ) );
   }
 }

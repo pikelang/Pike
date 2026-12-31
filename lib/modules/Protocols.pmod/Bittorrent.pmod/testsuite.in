@@ -36,7 +36,50 @@ test_equal( d("d3:cow3:moo4:spam4:eggsex"), ([ "cow":"moo", "spam":"eggs" ]) )
 test_equal( d("d3:cow3:moo4:spam4:eggs"), ([ "cow":"moo", "spam":"eggs" ]) )
 test_equal( d("d4:spaml1:a1:bee"), ([ "spam" : ({ "a", "b" }) ]) )
 test_eval_error( d("x") )
+dnl Nesting is limited.
+test_any([[
+  array a = ({});
+  for (int i = 1; i < 100; i++) a = ({ a });
+  return equal(d("l" * 100 + "e" * 100), a);
+]], 1)
+test_eval_error( d("l" * 101 + "e" * 101) )
+test_eval_error( d("d1:a" * 101 + "e" * 101) )
+test_eval_error( d("l" * 100000 + "e" * 100000) )
 test_do( add_constant("d") )
+
+dnl Target names from the metainfo stay in the base directory.
+test_do([[
+  add_constant("targets", lambda(mapping info, string|void base) {
+    object t = Protocols.Bittorrent.Torrent();
+    info = ([ "piece length": 16384, "pieces": "\0" * 20 ]) + info;
+    t->decode_metainfo(Stdio.Buffer(Protocols.Bittorrent.Bencoding.encode(
+      ([ "announce": "http://127.0.0.1:1/", "info": info ]))));
+    // Allocation -1 only opens existing files, so nothing is created
+    // and the open fails.
+    mixed err = catch { t->fix_targets(-1, base); };
+    if (err && !has_prefix(describe_error(err), "failed to open target"))
+      throw(err);
+    return t->targets->filename;
+  });
+]])
+test_equal( targets(([ "name": "n", "length": 5 ])), ({ "n" }) )
+test_equal( targets(([ "name": "n", "files": ({
+              ([ "length": 5, "path": ({ "a", "b" }) ]) }) ])),
+            ({ "n/a/b" }) )
+test_equal( targets(([ "name": "../n", "length": 5 ]), "/tmp/base"),
+            ({ "/tmp/base" }) )
+test_eval_error( targets(([ "name": "../n", "length": 5 ])) )
+test_eval_error( targets(([ "name": "..", "length": 5 ])) )
+test_eval_error( targets(([ "name": "/tmp/n", "length": 5 ])) )
+test_eval_error( targets(([ "name": "n", "files": ({
+                   ([ "length": 5, "path": ({ "..", "..", "x" }) ]) }) ])) )
+test_eval_error( targets(([ "name": "n", "files": ({
+                   ([ "length": 5, "path": ({ "/tmp/x" }) ]) }) ])) )
+test_eval_error( targets(([ "name": "n", "files": ({
+                   ([ "length": 5, "path": ({ "a\\..\\..\\x" }) ]) }) ])) )
+test_eval_error( targets(([ "name": "n", "files": ({
+                   ([ "length": 5, "path": ({ }) ]) }) ])) )
+test_do( add_constant("targets") )
 
 
 END_MARKER
