@@ -2284,6 +2284,9 @@ o Protocols.SMTP
   - Addresses with characters above U+00FF in the domain can be sent
     to; they threw an error.
 
+  - Client()->send_message() sends addresses with a domain literal,
+    such as user@[192.0.2.1], as they are. The domain was quoted.
+
 o Protocols.SNMP
 
   The protocol methods that take OIDs as strings now throw an error
