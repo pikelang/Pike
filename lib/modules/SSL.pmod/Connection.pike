@@ -273,12 +273,39 @@ int verify_certificate_chain(array(string) certs)
   return [int(0..1)](result->verified);
 }
 
-// Whether cert, the peer's own certificate, is for name: one of its
-// commonNames or dNSName subjectAltNames matches it, label by label,
-// where a label may be a glob.
+// The address in name as the bytes of an iPAddress subjectAltName, if
+// name is an IPv4 address in dotted decimal or an IPv6 address.
+private string(8bit) address_bytes(string name)
+{
+  if (has_prefix(name, "[") && has_suffix(name, "]"))
+    name = name[1..<1];
+  if (has_value(name, ":")) {
+    array(int) fields = Protocols.IPv6.parse_addr(name);
+    return fields && sprintf("%@2c", fields);
+  }
+  array(string) parts = name / ".";
+  if (sizeof(parts) != 4) return 0;
+  string(8bit) res = "";
+  foreach (parts, string part) {
+    int n = (int)part;
+    if ((string)n != part || n > 255) return 0;
+    res += sprintf("%c", n);
+  }
+  return res;
+}
+
+// Whether cert, the peer's own certificate, is for name. An IP
+// address must be one of its iPAddress subjectAltNames, as in RFC
+// 6125 6.2. Any other name must match one of its commonNames or
+// dNSName subjectAltNames, label by label, where a label may be a
+// glob.
 protected int(0..1) certificate_has_name(Standards.X509.TBSCertificate cert,
                                          string name)
 {
+  string(8bit) address = address_bytes(name);
+  if (address)
+    return has_value(cert->ext_subjectAltName_iPAddress || ({}), address);
+
   array(string) globs = Standards.PKCS.Certificate.
     decode_distinguished_name(cert->subject)->commonName - ({ 0 });
   if (cert->ext_subjectAltName_dNSName) {

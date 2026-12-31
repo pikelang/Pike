@@ -291,6 +291,12 @@ o SSL
   - A client no longer resumes a session whose server certificate
     isn't for the server name. A full handshake is done instead.
 
+  - The server name check now matches an IP address only against
+    the certificate's iPAddress subjectAltNames, so verified HTTPS,
+    ldaps and wss connections to an IP address work with certificates
+    issued for it. A commonName or dNSName that spells the address no
+    longer matches it.
+
 o Image.PS
 
   Ghostscript is run with -dSAFER, which versions before 9.50 don't
