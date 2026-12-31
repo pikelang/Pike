@@ -369,7 +369,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/String.pmod/HTML.pmod mixed_indent
 /lib/modules/String.pmod/module.pmod mixed_indent
 /lib/modules/String.pmod/testsuite.in mixed_indent
-/lib/modules/System.pmod/Inotify.pmod mixed_indent
 /lib/modules/Thread.pmod mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/BMMLParser.pike mixed_indent
 /lib/modules/Tools.pmod/AutoDoc.pmod/CExtractor.pmod mixed_indent

@@ -114,4 +114,95 @@ test_any([[
 ]], 0)
 ]])
 
+dnl Run code with a directory that contains the file "old".
+define(test_inotify,[[
+cond_resolv(System.Inotify, [[
+test_any([[
+  string dir = combine_path(getcwd(), sprintf("inotify_test_%d", getpid()));
+  mkdir(dir);
+  Stdio.write_file(dir + "/old", "");
+  array events = ({});
+  void spin(int n) {
+    for (int i = 0; i < 100 && sizeof(events) < n; i++)
+      Pike.DefaultBackend(0.02);
+  };
+  object|zero in;
+  mixed res;
+  spin(0);
+  mixed err = catch { res = lambda() { $1 }(); };
+  if (in) destruct(in);
+  Stdio.recursive_rm(dir);
+  if (err) throw(err);
+  return res;
+]], $2)
+]])
+]])
+
+dnl Simulated events that were added before set_nonblocking().
+test_inotify([[
+  in = System.Inotify._Instance();
+  in->set_event_callback(lambda(mixed ... args) { events += ({ args }); });
+  in->add_watch(dir, System.Inotify.IN_CREATE);
+  in->set_nonblocking();
+  spin(1);
+  return sizeof(events) == 1 && events[0][3] == "old" &&
+    events[0][2] == 0x7fffffff;
+]], 1)
+
+test_inotify([[
+  in = System.Inotify._Instance();
+  return !!catch(in->add_watch(dir + "\0/old", System.Inotify.IN_MODIFY));
+]], 1)
+
+dnl Failed watches must not be registered; -1 is used for overflows.
+test_inotify([[
+  in = System.Inotify.Instance();
+  int wd = in->add_watch(dir + "/missing", System.Inotify.IN_MODIFY,
+                         lambda(mixed ... args) { events += ({ args }); });
+  in->event_callback(-1, System.Inotify.IN_Q_OVERFLOW, 0, "");
+  return wd == -1 && !sizeof(events);
+]], 1)
+
+dnl Paths and extra arguments, for the directory itself and files in it.
+test_inotify([[
+  in = System.Inotify.Instance();
+  in->add_watch(dir, System.Inotify.IN_ATTRIB,
+                lambda(int event, int cookie, string path, mixed ... extra) {
+                  events += ({ ({ path, @extra }) });
+                }, "x", 17);
+  chmod(dir, 0700);
+  spin(1);
+  chmod(dir + "/old", 0600);
+  spin(2);
+  return equal(events, ({ ({ dir, "x", 17 }), ({ dir + "/old", "x", 17 }) }));
+]], 1)
+
+dnl Removing a watch gives IN_IGNORED, and writes nothing to stderr.
+cond_resolv(System.Inotify, [[
+test_any([[
+  mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #{
+    object in = System.Inotify.Instance();
+    int done;
+    int wd = in->add_watch(".", System.Inotify.IN_DELETE_SELF,
+                           lambda(int event) {
+                             done = event & System.Inotify.IN_IGNORED;
+                           });
+    in->rm_watch(wd);
+    for (int i = 0; i < 100 && !done; i++) Pike.DefaultBackend(0.02);
+    destruct(in);
+    return !done;
+  #} }));
+  return r->exitcode == 0 && r->stderr == "";
+]], 1)
+
+dnl The cookie is unsigned, like in poll().
+test_any([[
+  string data = sprintf("%-4c%-4c%-4c%-4c", 1, 2, 0xf0000001, 0);
+  if (Pike.get_runtime_info()->native_byteorder == 4321)
+    data = sprintf("%4c%4c%4c%4c", 1, 2, 0xf0000001, 0);
+  return equal(System.Inotify.parse_event(data),
+               ({ 1, 2, 0xf0000001, 0, 16 }));
+]], 1)
+]])
+
 END_MARKER

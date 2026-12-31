@@ -42,73 +42,154 @@ DECLARATIONS
 /*! @module System */
 
 /*! @module Inotify
- *! This module implements an API to linux inotify. It is available on all
- *! kernels from version 2.6.13 onwards. Inotify offers fast and scalable file
- *! notifications.
+ *! Interface to inotify, which reports changes in the filesystem. It's
+ *! available on Linux, and on other systems that have the same interface,
+ *! either natively or in the library libinotify. The module doesn't exist
+ *! on systems without it.
+ *!
+ *! Use @[Instance] to get a callback for each watch, or @[_Instance] for
+ *! direct access to the events. @[Filesystem.Monitor] is a higher level
+ *! interface that works on all systems, and can handle whole directory
+ *! trees.
+ *!
+ *! The constants are bits, which can be combined with @expr{|@}. See the
+ *! manual page @tt{inotify(7)@} for all details. Some of them may be
+ *! missing on old systems.
+ */
+
+/*! @decl constant IN_ACCESS
+ *! A file was read or executed.
+ */
+
+/*! @decl constant IN_ATTRIB
+ *! The metadata of a file was changed, e.g. permissions, timestamps,
+ *! owner or number of links.
+ */
+
+/*! @decl constant IN_CLOSE_WRITE
+ *! A file that was opened for writing was closed.
+ */
+
+/*! @decl constant IN_CLOSE_NOWRITE
+ *! A file or directory that wasn't opened for writing was closed.
+ */
+
+/*! @decl constant IN_CLOSE
+ *! The same as @expr{IN_CLOSE_WRITE | IN_CLOSE_NOWRITE@}.
+ */
+
+/*! @decl constant IN_CREATE
+ *! A file or directory was created in a watched directory.
+ *!
+ *! @[_Instance()->add_watch()] also adds simulated events of this type.
+ */
+
+/*! @decl constant IN_DELETE
+ *! A file or directory was deleted from a watched directory.
+ */
+
+/*! @decl constant IN_DELETE_SELF
+ *! The watched file or directory was itself deleted.
+ */
+
+/*! @decl constant IN_MODIFY
+ *! A file was modified.
+ */
+
+/*! @decl constant IN_MOVE_SELF
+ *! The watched file or directory was itself moved.
+ */
+
+/*! @decl constant IN_MOVED_FROM
+ *! A file was renamed, and had its old name in a watched directory.
+ */
+
+/*! @decl constant IN_MOVED_TO
+ *! A file was renamed, and has its new name in a watched directory.
+ */
+
+/*! @decl constant IN_MOVE
+ *! The same as @expr{IN_MOVED_FROM | IN_MOVED_TO@}.
+ */
+
+/*! @decl constant IN_OPEN
+ *! A file or directory was opened.
  */
 
 /*! @decl constant IN_ALL_EVENTS
- *! This is a derived constant that is not part of the standard inotify API. It
- *! is the union of all other constants.
- *!
- *! @decl constant IN_ACCESS
- *! @decl constant IN_ATTRIB
- *! @decl constant IN_CLOSE
- *! @decl constant IN_CLOSE_WRITE
- *! @decl constant IN_CLOSE_NOWRITE
- *! @decl constant IN_CREATE
- *! @decl constant IN_DELETE
- *! @decl constant IN_DELETE_SELF
- *! @decl constant IN_MODIFY
- *! @decl constant IN_MOVE_SELF
- *! @decl constant IN_MOVED_FROM
- *! @decl constant IN_MOVED_TO
- *! @decl constant IN_OPEN
- *! @decl constant IN_MOVE
- *! @decl constant IN_CLOSE
- *! @decl constant IN_DONT_FOLLOW
- *! @decl constant IN_MASK_ADD
- *! @decl constant IN_ONESHOT
- *! @decl constant IN_ONLYDIR
- *! @decl constant IN_IGNORED
- *! @decl constant IN_ISDIR
- *! @decl constant IN_Q_OVERFLOW
- *! @decl constant IN_UNMOUNT
- *! 	Please have a look at the inotify(7) manpage for information about
- *!	these constants.
- *! @note
- *! 	Some constants may not be available when the module has been
- *!	compiled on a machine with linux kernel before 2.6.15. See the
- *!	manpage for more details.
+ *! All the events above.
  */
 
-/*! @decl array(string|int) parse_event(string data)
- *! Parses one inotify_event struct from @expr{data@}.
+/*! @decl constant IN_DONT_FOLLOW
+ *! Flag for @[_Instance()->add_watch()]: Watch a symbolic link itself,
+ *! instead of what it points to.
+ */
+
+/*! @decl constant IN_MASK_ADD
+ *! Flag for @[_Instance()->add_watch()]: Add the events to those of an
+ *! already existing watch for the same file, instead of replacing them.
+ */
+
+/*! @decl constant IN_ONESHOT
+ *! Flag for @[_Instance()->add_watch()]: Remove the watch after one
+ *! event.
+ */
+
+/*! @decl constant IN_ONLYDIR
+ *! Flag for @[_Instance()->add_watch()]: Fail if the path isn't a
+ *! directory.
+ */
+
+/*! @decl constant IN_IGNORED
+ *! Set in events: The watch was removed, either with
+ *! @[_Instance()->rm_watch()], or because the file was deleted, its
+ *! filesystem was unmounted, or @[IN_ONESHOT] was used.
+ */
+
+/*! @decl constant IN_ISDIR
+ *! Set in events: The event is about a directory.
+ */
+
+/*! @decl constant IN_Q_OVERFLOW
+ *! Set in events: Events have been lost because there were too many. The
+ *! watch descriptor is @expr{-1@}.
+ */
+
+/*! @decl constant IN_UNMOUNT
+ *! Set in events: The filesystem of the watched file was unmounted.
+ */
+
+/*! @decl array(string|int) parse_event(string(8bit) data)
+ *! Parses one inotify event from data that has been read from the file
+ *! descriptor of an @[_Instance]. This isn't needed when
+ *! @[_Instance()->poll()] is used.
+ *!
+ *! @param data
+ *!     Data that starts with an event.
+ *!
  *! @returns
- *! 	Returns an array consisting of
- *! 	@array
- *!	    @elem int 0
- *! 		The watch descriptor returned by @[_Instance()->add_watch()]
- *!		when the watch for this file was added.
- *!	    @elem int 1
- *! 		An integer that describes the event that occured. See
- *!		the inotify manpage for a list of possible events and
- *!		their numerical identifiers.
- *!	    @elem int 2
- *! 		An integer cookie that can be used to group together
- *!		different events that were triggered by moving a file
- *!		from one location to another.
- *! 	    @elem string 3
- *! 		The name of the file. This will only be present if the
- *!		event happened to a file in a directory that was
- *!		watched, e.g. with @[System.Inotify.IN_CREATE].
- *! 		Otherwise this will be 0.
- *!	    @elem int 4
- *! 		The length of the data that has been parsed. If the @[data]
- *!		string contains more than one inotify event, this parse
- *!		function needs to be called again with the remainder as
- *!		an argument.
- *! 	@endarray
+ *!     Returns an array consisting of
+ *!     @array
+ *!         @elem int 0
+ *!             The watch descriptor returned by @[_Instance()->add_watch()].
+ *!         @elem int 1
+ *!             The event, as @expr{IN_*@} constants.
+ *!         @elem int 2
+ *!             A cookie, which is the same for the @[IN_MOVED_FROM] and
+ *!             @[IN_MOVED_TO] events of a file that is renamed.
+ *!         @elem string|int(0..0) 3
+ *!             The name of the file, if the event is about a file in a
+ *!             watched directory, and otherwise @expr{0@}.
+ *!         @elem int 4
+ *!             The number of bytes that the event takes up in @[data]. The
+ *!             next event, if any, starts there.
+ *!     @endarray
+ *!
+ *! @throws
+ *!     Throws an error if @[data] doesn't contain a whole event.
+ *!
+ *! @seealso
+ *!     @[_Instance()->query_fd()]
  */
 PIKEFUN array(string|int) parse_event(string data) {
     struct inotify_event event;
@@ -126,8 +207,8 @@ PIKEFUN array(string|int) parse_event(string data) {
     memcpy(&event, d, sizeof(struct inotify_event));
 
     push_int(event.wd);
-    push_int((int)event.mask);
-    push_int((int)event.cookie);
+    push_int(event.mask);
+    push_int(event.cookie);
 
     if (event.len) {
         if (event.len > data->len - sizeof(struct inotify_event))
@@ -146,15 +227,22 @@ PIKEFUN array(string|int) parse_event(string data) {
 }
 
 /*! @class _Instance
- *! 	Simple wrapper class that gives direct access to the @tt{inotify(7)@}
- *!	interface. On create an inotify instance is initiated by calling
- *!	@tt{inotify_init(2)@}. Every object of this class has its own inotify
- *!	file descriptor. Use this class only if you want direct access to
- *!	the file descriptor to read from it manually. For a more user
- *!	friendly interface use @[System.Inotify.Instance].
+ *!     Direct interface to an inotify instance, with one callback for all
+ *!     events. Every object has its own file descriptor. @[Instance] is
+ *!     easier to use.
+ *!
+ *!     Events are delivered to the function set with
+ *!     @[set_event_callback()], either by the backend after
+ *!     @[set_nonblocking()] has been called, or when @[poll()] is called.
+ *!     It's also possible to read from @[query_fd()] and use
+ *!     @[parse_event()].
+ *!
+ *! @note
+ *!     The backend keeps a reference to the object in nonblocking mode, so
+ *!     it isn't freed until @[set_blocking()] or @[destruct()] is called.
  *!
  *! @seealso
- *!     @[System.Inotify.Instance]
+ *!     @[Instance]
  */
 PIKECLASS _Instance {
     CVAR struct fd_callback_box box;
@@ -204,59 +292,57 @@ PIKECLASS _Instance {
       }
     }
 
-    /*! @decl int add_watch(string path, int mask)
+    /*! @decl int add_watch(string(8bit) path, int mask)
      *!
-     *! Add a watch for a certain file or directory and specific events.
-     *!
-     *! Adding more than one watch for a path will overwrite the
-     *! previous watch unless @[System.Inotify.IN_MASK_ADD] is contained
-     *! in the mask.
+     *! Add a watch for a file or directory.
      *!
      *! @param path
-     *!	    Path of the file or directory.
+     *!     Path of the file or directory. Files in a directory are
+     *!     included, but not those in its subdirectories, which need
+     *!     watches of their own.
      *!
      *! @param mask
-     *!	    Integer mask specifying the event type. This can be a
-     *!	    combination of different event types using bitwise OR.
-     *!	    See the inotify manpage for possible values and their
-     *!	    description. The values defined by the inotify header
-     *!	    file are exported by @[System.Inotify] as constants
-     *!	    using the same names (e.g. @[System.Inotify.IN_CREATE]).
+     *!     The events to watch for, as one or more of the @expr{IN_*@}
+     *!     constants combined with @expr{|@}. The flags
+     *!     @[IN_DONT_FOLLOW], @[IN_MASK_ADD], @[IN_ONESHOT] and
+     *!     @[IN_ONLYDIR] can also be included.
      *!
      *! @returns
-     *!     Returns a watch descriptor on success, and @expr{-1@}
-     *!     on filesystem-related failures, in which case @[errno()]
-     *!     will indicate the cause. These typically indicate time of
-     *!     check, time of use race conditions. For other failures
-     *!     errors are thrown.
+     *!     Returns a watch descriptor on success, and @expr{-1@} if the
+     *!     file doesn't exist, can't be accessed or isn't a directory when
+     *!     it has to be. The reason is then given by @[errno()]. These
+     *!     failures can be caused by changes in the filesystem at the same
+     *!     time. Other failures throw errors, e.g. when there are too many
+     *!     watches.
      *!
      *! @note
-     *!	    Subdirectories are not watched. If you want to watch
-     *!	    subdirectories as well, you need to add watches for
-     *!	    them individually.
+     *!     There is only one watch for each file, also if it's added with
+     *!     different paths. Adding it again returns the same watch
+     *!     descriptor and replaces the events, unless @[IN_MASK_ADD] is
+     *!     included in @[mask].
      *!
      *! @note
-     *!     At creation of a watch for a directory, simulated
-     *!     @[IN_CREATE]-events with cookie @expr{0x7fffffff@} will
-     *!     be added for the initial contents of the directory.
-     *!     This is to reduce the risk of losing state changes
-     *!     due to races. Note that is is not known whether these
-     *!     paths are in flux or not. Note also that there may
-     *!     be multiple notifications for content that is created
-     *!     at the moment the watch is created.
+     *!     If @[mask] includes @[IN_CREATE] and @[path] is a directory,
+     *!     simulated @[IN_CREATE] events with the cookie
+     *!     @expr{0x7fffffff@} are added for the files that are already in
+     *!     it. This is to not miss files that are created at the same time
+     *!     as the watch. There may be two events for such files. It isn't
+     *!     known whether the files are still being written.
      *!
      *! @note
      *!     In old versions of Pike errors were thrown for
      *!     all failures.
      *!
      *! @seealso
-     *!     @[rm_watch()], @[parse_event()]
+     *!     @[rm_watch()], @[poll()]
      */
     PIKEFUN int add_watch(string file, int mask) {
 	INT32 wd;
 
 	if (file->size_shift)
 	    Pike_error("Widestring filenames are not allowed.\n");
+        if (string_has_null(file))
+            Pike_error("Null characters in filenames are not allowed.\n");
 
 	wd = inotify_add_watch(THIS->box.fd, file->str, mask);
 
@@ -323,16 +409,26 @@ PIKECLASS _Instance {
 
     /*! @decl int query_fd()
      *! @returns
-     *!	    Returns the file descriptor associated with this inotify instance.
+     *!     Returns the file descriptor of this inotify instance. It's
+     *!     nonblocking, and is closed when the object is destructed.
+     *!
+     *! @note
+     *!     Simulated events from @[add_watch()] can't be read from it.
+     *!
+     *! @seealso
+     *!     @[parse_event()]
      */
     PIKEFUN int query_fd() {
 	push_int(THIS->box.fd);
     }
 
-    /*! @decl int rm_watch(int wd)
-     *! Remove a watch.
+    /*! @decl void rm_watch(int wd)
+     *! Remove a watch. This results in an event with @[IN_IGNORED].
+     *!
      *! @param wd
-     *!	    The watch descriptor that was returned by @[add_watch()].
+     *!     The watch descriptor that was returned by @[add_watch()].
+     *!     Nothing happens if there is no such watch, e.g. because it has
+     *!     been removed automatically.
      */
     PIKEFUN void rm_watch(int wd) {
 	INT32 err;
@@ -355,10 +451,11 @@ PIKECLASS _Instance {
 
     /*! @decl void set_event_callback(function(int, int, int, string:void) cb)
      *!
-     *! Set the @[event_callback].
+     *! Set the function to call for each event. See @[poll()] for its
+     *! arguments. Events are kept until there is a callback.
      *!
      *! @seealso
-     *!   @[get_event_callback()], @[event_callback], @[poll()]
+     *!   @[get_event_callback()], @[poll()], @[set_nonblocking()]
      */
     PIKEFUN void set_event_callback(function(int, int, int, string:void) cb)
     {
@@ -399,28 +496,34 @@ PIKECLASS _Instance {
 
     /*! @decl void set_nonblocking()
      *!
-     *! Enable backend callback mode.
+     *! Enable backend callback mode. The backend calls @[poll()] when there
+     *! are events. This is off in new objects.
      *!
-     *! The configured backend will call @[poll()] automatically
-     *! as soon as there are events pending.
+     *! @note
+     *!   The backend keeps a reference to the object in this mode.
      *!
      *! @seealso
-     *!   @[set_blocking()], @[poll()]
+     *!   @[set_blocking()], @[set_backend()], @[poll()]
      */
     PIKEFUN void set_nonblocking()
     {
       set_fd_callback_events(&THIS->box, PIKE_BIT_FD_READ, 0);
+
+      /* Events may have been added to the buffer in blocking mode. */
+      check_schedule_poll();
     }
 
     /*! @decl void set_blocking()
      *!
-     *! Disable backend callback mode.
+     *! Disable backend callback mode. @[poll()] has to be called to get
+     *! events.
      *!
-     *! The configured backend will stop calling @[poll()], so
-     *! @[poll()] will need to be called by hand.
+     *! @note
+     *!   Despite the name, @[poll()] doesn't wait for events in this mode
+     *!   either.
      *!
      *! @seealso
-     *!   @[set_blocking()], @[poll()]
+     *!   @[set_nonblocking()], @[poll()]
      */
     PIKEFUN void set_blocking()
     {
@@ -429,28 +532,28 @@ PIKECLASS _Instance {
 
     /*! @decl void poll()
      *!
-     *! Check for any pending events.
+     *! Read all events that are available, and call the event callback once
+     *! for each of them. Returns at once if there are none.
      *!
-     *! Any pending events will be read and parsed, and @[event_callback] will
-     *! be called once for each event. The arguments to the @[event_callback]
-     *! will be:
+     *! The arguments to the callback are:
      *! @array
+     *!   @elem int 0
+     *!     The watch descriptor, or @expr{-1@} for @[IN_Q_OVERFLOW].
      *!   @elem int 1
-     *!     The watch descriptor that was triggered.
+     *!     The event, as @expr{IN_*@} constants. More than one bit can be
+     *!     set, e.g. @expr{IN_CREATE | IN_ISDIR@}.
      *!   @elem int 2
-     *!     The event that was triggerend (one of @tt{IN_*@}).
-     *!   @elem int 3
-     *!     An integer cookie used to identify grouped events.
-     *!   @elem string 4
-     *!     The name of the path segment (if any).
+     *!     A cookie, which is the same for the @[IN_MOVED_FROM] and
+     *!     @[IN_MOVED_TO] events of a file that is renamed.
+     *!   @elem string 3
+     *!     The name of the file, if the event is about a file in a watched
+     *!     directory, and otherwise @expr{""@}.
      *! @endarray
      *!
-     *! @note
-     *!   This function is called by the backend when there are events
-     *!   pending.
+     *! Errors in the callback are reported, but not thrown.
      *!
      *! @seealso
-     *!   @[set_event_callback()]
+     *!   @[set_event_callback()], @[set_nonblocking()]
      */
     PIKEFUN void poll()
     {

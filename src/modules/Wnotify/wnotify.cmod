@@ -9,8 +9,29 @@
 
 /*! @module Wnotify
  *!
- *! An interface to Windows filesystem change information.
+ *! Interface to the change notifications for directories in Windows. The
+ *! module only exists on Windows.
  *!
+ *! A @[NotificationHandle] describes a directory and the kinds of changes
+ *! to look for. Add one or more of them to an @[EventPoller], and call
+ *! @[EventPoller()->poll()] to wait for changes. It only tells that
+ *! something has changed in the directory, not what.
+ *!
+ *! @[Filesystem.Monitor] is a higher level interface that works on all
+ *! systems, but it doesn't use this module.
+ *!
+ *! @example
+ *!   object handle =
+ *!     System.Wnotify.NotificationHandle("C:\\Temp", 0,
+ *!       System.Wnotify.FILE_NOTIFY_CHANGE_FILE_NAME |
+ *!       System.Wnotify.FILE_NOTIFY_CHANGE_LAST_WRITE);
+ *!   object poller = System.Wnotify.EventPoller();
+ *!   poller->add_handle(handle);
+ *!   while (object changed = poller->poll(10.0))
+ *!     write("Something changed in %s.\n", changed->path);
+ *!
+ *! @seealso
+ *!   @[System.Inotify], @[Filesystem.Monitor]
  */
 
 #include "module.h"
@@ -21,6 +42,8 @@
 #include "builtin_functions.h"
 
 #include "wnotify_config.h"
+
+#include <math.h>
 
 #define ADD_ICONST(name) do {                   \
         add_integer_constant(#name, name, 0);   \
@@ -42,147 +65,226 @@ DECLARATIONS
 #ifdef HAVE_FINDFIRSTCHANGENOTIFICATION
 
 /*! @class NotificationHandle
+ *! A directory to look for changes in.
  */
 
 PIKECLASS NotificationHandle
 {
   CVAR HANDLE handle;
+
+  /*! @decl string(8bit) path
+   *! @decl int watch_subtree
+   *! @decl int filter
+   *! The arguments given to @[create()]. Changing them has no effect.
+   */
   PIKEVAR string path;
   PIKEVAR int watch_subtree;
   PIKEVAR int filter;
+
+  /*! @decl int triggered
+   *! Set to @expr{1@} when @[EventPoller()->poll()] returns this object, and
+   *! to @expr{0@} by @[read_change()].
+   */
   PIKEVAR int triggered;
 
-/*! @decl void create(string path, int watch_subtree, int filter)
- */
+  /*! @decl void create(string(8bit) path, int watch_subtree, int filter)
+   *!
+   *! @param path
+   *!   Path of the directory, at most 255 characters.
+   *! @param watch_subtree
+   *!   @expr{1@} to include all subdirectories, @expr{0@} to only look in
+   *!   the directory itself.
+   *! @param filter
+   *!   The kinds of changes to look for, as one or more of the
+   *!   @expr{FILE_NOTIFY_CHANGE_*@} constants combined with @expr{|@}.
+   *!
+   *! @throws
+   *!   Throws an error if the directory can't be watched, e.g. if it
+   *!   doesn't exist.
+   */
   PIKEFUN void create(string path, int watch_subtree, int filter)
+    flags ID_PROTECTED;
   {
     HANDLE h;
 
-    THIS->path = path;
-    add_ref(path);
-    THIS->watch_subtree = watch_subtree;
-    THIS->filter = filter;
-
-    if(string_has_null(path))
-      Pike_error("NotificationHandle: path cannot contain null.\n");
     if(path->size_shift)
       Pike_error("NotificationHandle: path cannot be a wide string.\n");
-    if(THIS->path->len > MAX_LEN)
+    if(string_has_null(path))
+      Pike_error("NotificationHandle: path cannot contain null.\n");
+    if(path->len > MAX_LEN)
       Pike_error("NotificationHandle: length of path is too long.\n");
 
-    h = FindFirstChangeNotification(path->str, (BOOL)THIS->watch_subtree, (DWORD)THIS->filter);
+    h = FindFirstChangeNotification(path->str, !!watch_subtree, (DWORD)filter);
     if(h == INVALID_HANDLE_VALUE)
-      Pike_error("NotificationHandle: failed to create handle.\n");
-    else
-      THIS->handle = h;
+      Pike_error("NotificationHandle: failed to create handle "
+                 "(Windows error %lu).\n", (unsigned long)GetLastError());
+
+    /* create() may be called more than once. */
+    if(THIS->handle) FindCloseChangeNotification(THIS->handle);
+    THIS->handle = h;
+    if(THIS->path) free_string(THIS->path);
+    copy_shared_string(THIS->path, path);
+    THIS->watch_subtree = watch_subtree;
+    THIS->filter = filter;
+    THIS->triggered = 0;
   }
 
   /*! @decl int get_error()
+   *! Returns the error code from the last call to Windows in this thread
+   *! that failed. It's not specific to this object.
    */
   PIKEFUN int get_error()
   {
     RETURN GetLastError();
   }
 
+  /*! @decl void read_change()
+   *! Mark the change as handled, by setting @[triggered] to @expr{0@}. It's
+   *! not necessary to call this function.
+   *!
+   *! @throws
+   *!   Throws an error if @[triggered] isn't set.
+   *!
+   *! @note
+   *!   There is no information about what has changed.
+   */
   PIKEFUN void read_change()
   {
-/*
-    BOOL res;
-*/
     if(!THIS->triggered)
     {
       Pike_error("NotificationHandle.read_change(): no change event triggered.\n");
     }
-
-/*    res = ReadDirectoryChangesW(THIS->handle, );     */
+    THIS->triggered = 0;
   }
 
   INIT
   {
+    THIS->handle = NULL;
   }
 
   EXIT
   {
-    if(THIS->path) free_string(THIS->path);
+    /* NB: path is freed automatically. */
     if(THIS->handle) FindCloseChangeNotification(THIS->handle);
+    THIS->handle = NULL;
   }
 }
 
 /*! @endclass */
 
+struct Wnotify_EventPoller_struct;
+static void remove_destructed(struct Wnotify_EventPoller_struct *poller);
+
 /*! @class EventPoller
+ *! Waits for changes in one or more directories.
  */
 PIKECLASS EventPoller
 {
-  /* Do not meddle with this array; it must be kept in sync with the handles array. */
   PIKEVAR array phandles
   flags ID_PRIVATE;
 
-  CVAR HANDLE * handles;
-  CVAR int handles_size;
-  CVAR int handles_used;
-
   /*! @decl void add_handle(NotificationHandle handle)
+   *! Add a directory to wait for changes in.
+   *!
+   *! @throws
+   *!   Throws an error if there are too many. Windows only supports 64.
+   *!
+   *! @note
+   *!   There is no function to remove a directory, but it's removed if
+   *!   @[handle] is destructed. That must not be done while another thread
+   *!   is in @[poll()].
    */
   PIKEFUN void add_handle(object handle)
   {
-    void * h;
-    HANDLE nh;
-
-    h = get_storage(handle, Wnotify_NotificationHandle_program);
-    if(!h)
+    struct Wnotify_NotificationHandle_struct *nh =
+      get_storage(handle, Wnotify_NotificationHandle_program);
+    if(!nh)
       Pike_error("add_handle: invalid object type.\n");
+    if(!nh->handle)
+      Pike_error("add_handle: the handle isn't initialized.\n");
+
+    remove_destructed(THIS);
+    if(THIS->phandles->size >= MAXIMUM_WAIT_OBJECTS)
+      Pike_error("add_handle: too many handles, at most %d are supported.\n",
+                 (int)MAXIMUM_WAIT_OBJECTS);
 
     THIS->phandles = append_array(THIS->phandles, &Pike_sp[-args]);
-    nh = OBJ2_WNOTIFY_NOTIFICATIONHANDLE(handle)->handle;
-
-    if(THIS->handles_size <= THIS->handles_used)
-    {
-       int s = THIS->handles_size || 1;
-       THIS->handles = xrealloc(THIS->handles, sizeof(HANDLE) * s * 2);
-    }
-
-    THIS->handles[THIS->handles_used++] = nh;
   }
 
-  /*! @decl NotificationHandle|zero poll(void|float timeout)
+  /*! @decl NotificationHandle|zero poll(void|int|float timeout)
+   *! Wait for a change in any of the directories. Other threads can run
+   *! meanwhile.
+   *!
+   *! @param timeout
+   *!   The longest time to wait, in seconds. Waits forever if it's left out
+   *!   or the integer @expr{0@}. Use @expr{0.0@} to not wait at all.
+   *!
+   *! @returns
+   *!   Returns the object for the directory that has changed, or
+   *!   @expr{0@} if nothing changed within @[timeout] seconds. If several
+   *!   directories have changed, the others are returned by the next calls.
+   *!
+   *! @throws
+   *!   Throws an error if no directories have been added.
    */
-  PIKEFUN object|zero poll(void|float timeout)
+  PIKEFUN object|zero poll(void|int|float timeout)
   {
+    HANDLE handles[MAXIMUM_WAIT_OBJECTS];
+    struct Wnotify_NotificationHandle_struct *nh;
+    struct array *a;
     DWORD res;
-    DWORD to;
+    DWORD to = INFINITE;
+    DWORD err = 0;
+    DWORD n;
 
-    if(THIS->handles_used < 1)
+    if(timeout && !(TYPEOF(*timeout) == PIKE_T_INT && !timeout->u.integer))
+    {
+      double t = TYPEOF(*timeout) == PIKE_T_INT ?
+        (double)timeout->u.integer : (double)timeout->u.float_number;
+      if(!(t >= 0.0))
+        Pike_error("poll: invalid timeout.\n");
+      t = ceil(t * 1000.0);
+      /* The largest value means forever. */
+      to = t < (double)(INFINITE - 1) ? (DWORD)t : INFINITE - 1;
+    }
+
+    remove_destructed(THIS);
+    n = THIS->phandles->size;
+    if(n < 1)
       Pike_error("poll: no paths to monitor.\n");
 
-    if(!timeout || SAFE_IS_ZERO(timeout))
+    /* Keep the objects while waiting, also if this object is changed by
+     * another thread. */
+    push_array(a = copy_array(THIS->phandles));
+    for(res = 0; res < n; res++)
     {
-       to = INFINITE;
-    }
-    else if(TYPEOF(*timeout) == PIKE_T_FLOAT)
-    {
-      to = (DWORD)timeout->u.float_number * 1000;
-    }
-    else
-    {
-      Pike_error("poll: invalid timeout.\n");
+      nh = get_storage(ITEM(a)[res].u.object,
+                       Wnotify_NotificationHandle_program);
+      handles[res] = nh->handle;
     }
 
-    pop_n_elems(args);
+    THREADS_ALLOW();
+    res = WaitForMultipleObjects(n, handles, FALSE, to);
+    if(res == WAIT_FAILED) err = GetLastError();
+    THREADS_DISALLOW();
 
-    res = WaitForMultipleObjects(THIS->handles_used, THIS->handles, FALSE, to);
-
-    if(res >= WAIT_OBJECT_0 && res <= (WAIT_OBJECT_0 + THIS->handles_used - 1))
+    if(res < WAIT_OBJECT_0 + n)
     {
+      struct object *o = NULL;
       /* we have a hit. */
-      struct svalue * sv;
-      sv = THIS->phandles->item+res;
-      /* TODO: proper value checking of the items in the array! */
-      OBJ2_WNOTIFY_NOTIFICATIONHANDLE(sv->u.object)->triggered = 1;
-      push_svalue(&ITEM(THIS->phandles)[res]);
-      FindNextChangeNotification(THIS->handles[res]);
+      res -= WAIT_OBJECT_0;
+      if(TYPEOF(ITEM(a)[res]) == T_OBJECT)
+        o = ITEM(a)[res].u.object;
+      if(o && (nh = get_storage(o, Wnotify_NotificationHandle_program)))
+      {
+        nh->triggered = 1;
+        if(nh->handle) FindNextChangeNotification(nh->handle);
+        ref_push_object(o);
+      }
+      else
+        push_int(0);
     }
-    else if(res >= WAIT_ABANDONED_0 && res <= (WAIT_ABANDONED_0 + THIS->handles_used - 1))
+    else if(res >= WAIT_ABANDONED_0 && res < WAIT_ABANDONED_0 + n)
     {
       /* don't think this applies to us, so let's flag an exception. */
       Pike_error("poll: unexpected result (WAIT_ABANDONED)\n");
@@ -194,29 +296,43 @@ PIKECLASS EventPoller
     else if(res == WAIT_FAILED)
     {
       Pike_error("poll: wait failed (Windows error %lu).\n",
-                 (unsigned long)GetLastError());
+                 (unsigned long)err);
     }
     else
     {
       Pike_error("poll: unexpected wait result %lu.\n", (unsigned long)res);
     }
+    stack_pop_keep_top();
   }
 
   INIT
   {
+    /* NB: Freed automatically. */
     THIS->phandles = allocate_array(0);
-  }
-
-  EXIT
-  {
-    if(THIS->handles)
-      free(THIS->handles);
-    if(THIS->phandles)
-      free_array(THIS->phandles);
   }
 }
 
 /*! @endclass */
+
+/* Destructed objects have closed their handles. */
+static void remove_destructed(struct Wnotify_EventPoller_struct *poller)
+{
+  struct array *a = poller->phandles;
+  int i, n = 0;
+
+  for(i = 0; i < a->size; i++)
+  {
+    if(TYPEOF(ITEM(a)[i]) == T_OBJECT && ITEM(a)[i].u.object->prog)
+    {
+      push_svalue(&ITEM(a)[i]);
+      n++;
+    }
+  }
+  f_aggregate(n);
+  poller->phandles = Pike_sp[-1].u.array;
+  Pike_sp--;
+  free_array(a);
+}
 
 #endif /* HAVE_FINDFIRSTCHANGENOTIFICATION */
 
@@ -224,21 +340,29 @@ PIKE_MODULE_INIT
 {
   INIT;
 /*! @decl constant FILE_NOTIFY_CHANGE_FILE_NAME
+ *! A file was created, renamed or deleted.
  */
 
 /*! @decl constant FILE_NOTIFY_CHANGE_DIR_NAME
+ *! A directory was created, renamed or deleted.
  */
 
 /*! @decl constant FILE_NOTIFY_CHANGE_ATTRIBUTES
+ *! The attributes of a file or directory were changed.
  */
 
 /*! @decl constant FILE_NOTIFY_CHANGE_SIZE
+ *! The size of a file was changed. This may not be noticed until the file
+ *! has been written to disk.
  */
 
 /*! @decl constant FILE_NOTIFY_CHANGE_LAST_WRITE
+ *! The time of the last write to a file was changed. This may not be
+ *! noticed until the file has been written to disk.
  */
 
 /*! @decl constant FILE_NOTIFY_CHANGE_SECURITY
+ *! The security descriptor of a file or directory was changed.
  */
 
 #ifdef HAVE_FINDFIRSTCHANGENOTIFICATION

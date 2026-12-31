@@ -1,1 +1,69 @@
+START_MARKER
 
+dnl This module only exists on Windows.
+cond_resolv(System.Wnotify.EventPoller, [[
+
+define(test_wnotify,[[
+test_any([[
+  string dir = combine_path(getcwd(), sprintf("wnotify_test_%d", getpid()));
+  mkdir(dir);
+  object|zero handle, poller;
+  mixed res;
+  mixed err = catch {
+    handle = System.Wnotify.NotificationHandle(dir, 0,
+      System.Wnotify.FILE_NOTIFY_CHANGE_FILE_NAME);
+    poller = System.Wnotify.EventPoller();
+    res = lambda() { $1 }();
+  };
+  if (handle) destruct(handle);
+  Stdio.recursive_rm(dir);
+  if (err) throw(err);
+  return res;
+]], $2)
+]])
+
+test_eval_error(System.Wnotify.EventPoller()->poll(0.0))
+test_eval_error(System.Wnotify.NotificationHandle("wnotify_missing", 0,
+                  System.Wnotify.FILE_NOTIFY_CHANGE_FILE_NAME))
+
+test_wnotify([[
+  poller->add_handle(handle);
+  if (poller->poll(0.0)) return "changed too early";
+  if (handle->triggered) return "triggered too early";
+  Stdio.write_file(dir + "/a", "");
+  if (poller->poll(5) != handle) return "no change";
+  if (!handle->triggered) return "not triggered";
+  handle->read_change();
+  return handle->triggered;
+]], 0)
+
+dnl The timeout isn't rounded to whole seconds.
+test_wnotify([[
+  poller->add_handle(handle);
+  int t = gethrtime();
+  poller->poll(0.5);
+  t = gethrtime() - t;
+  return t > 400000 && t < 5000000;
+]], 1)
+test_wnotify([[
+  poller->add_handle(handle);
+  return !!catch(poller->poll(-1.0));
+]], 1)
+
+dnl Many handles, and too many.
+test_wnotify([[
+  array handles = ({});
+  for (int i = 0; i < 64; i++) {
+    handles += ({ System.Wnotify.NotificationHandle(dir, 0,
+                    System.Wnotify.FILE_NOTIFY_CHANGE_FILE_NAME) });
+    poller->add_handle(handles[-1]);
+  }
+  if (!catch(poller->add_handle(handle))) return "too many accepted";
+  destruct(handles[10]);
+  poller->add_handle(handle);
+  return poller->poll(0.0);
+]], 0)
+
+]])
+
+END_MARKER
