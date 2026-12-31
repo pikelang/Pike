@@ -8760,6 +8760,24 @@ cond([[ all_constants()->kill && Process.search_path("sh") ]], [[
   ]], 0)
 ]])
 
+dnl A process that exits shortly before its "timeout" fires still
+dnl gets its read_callback called.
+cond([[ all_constants()->kill && Process.search_path("sh") ]], [[
+  test_any_equal([[
+    int r, t;
+    Process.Process p =
+      Process.Process(({ "sh", "-c", "exit 0" }),
+                      ([ "timeout": 0.05,
+                         "read_callback": lambda() { r++; },
+                         "timeout_callback": lambda() { t++; } ]));
+    p->wait();
+    sleep(0.2);
+    int t0 = time();
+    while (time() - t0 < 2) Pike.DefaultBackend(0.1);
+    return ({ r, t });
+  ]], ({ 1, 0 }))
+]])
+
 dnl Process.locate_binary() and search_path() only find executable
 dnl files, by plain names.
 cond([[ has_value(cpp("__NT__"), "__NT__") ]], [[
