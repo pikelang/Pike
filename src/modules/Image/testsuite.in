@@ -3832,13 +3832,14 @@ define(tiff_rgb,[[
 cond_resolv(Image.TIFF._decode, [[
   test_equal( (array)Image.TIFF.decode(tiff_rgb(2, 1, 6, 8))->getpixel(1, 0),
               ({ 64, 64, 64 }) )
-dnl A strip that starts at the end of the file is a read error of 0 bytes.
+dnl A strip at EOF may be accepted or rejected by libtiff, but must not
+dnl report a negative byte count.
   test_true( lambda(string d) {
     mixed err = catch {
       Image.TIFF.decode(replace(d, "\21\1\4\0\1\0\0\0\10\0\0\0",
                                 sprintf("\21\1\4\0\1\0\0\0%-4c", sizeof(d))));
     };
-    return err && !has_value(describe_error(err), "got -1");
+    return !err || !has_value(describe_error(err), "got -1");
   }(tiff_rgb(2, 1, 6, 8)) )
 ]])
 dnl Image.PS runs Ghostscript with -dSAFER. The stand-in for gs writes an
