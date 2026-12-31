@@ -1865,7 +1865,11 @@ cond([[ !all_constants()->OMIT_SLOW_TESTS ]], [[
 test_any([[
   // Stress the evaluator stack where the descriptor limit allows it.
   // Keep the Windows case bounded; duplicating 150000 handles is too slow.
-  int wanted = has_value(cpp("__NT__"), "__NT__") ? 150000 : 1024;
+#ifdef __NT__
+  int wanted = 1024;
+#else
+  int wanted = 150000;
+#endif
   function getrlimit = System["getrlimit"], setrlimit = System["setrlimit"];
   array(int) lim = getrlimit && setrlimit && getrlimit("nofile");
   if (lim && (lim[0] >= 0) && (lim[0] < wanted + 100) &&
@@ -1873,7 +1877,7 @@ test_any([[
     setrlimit("nofile", wanted + 100, lim[1]);
   Stdio.File f = Stdio.File();
   Stdio.File p = f->pipe();
-  int base = sizeof(Stdio.get_all_active_fd());
+  array(int) base = Stdio.get_all_active_fd();
   array(Stdio.File) dups = allocate(wanted);
   int n;
   catch {
@@ -1884,13 +1888,21 @@ test_any([[
     }
   };
   array(int) active = Stdio.get_all_active_fd();
-  int res = (sizeof(active) == base + n) &&
-    (!n || has_value(active, dups[n-1]->query_fd()));
+  array(int) added = n ? map(dups[..n-1], lambda(Stdio.File d) {
+    return d->query_fd();
+  }) : ({});
+  array(int) missing = added - active;
   if (n) dups[..n-1]->close();
   f->close();
   p->close();
   if (lim) setrlimit("nofile", @lim);
-  return res;
+  if (sizeof(missing))
+    return sprintf("Missing %d of %d duplicated descriptors, first: %d.\n",
+                   sizeof(missing), n, missing[0]);
+  if (sizeof(active) != sizeof(base) + n)
+    return sprintf("Expected %d active descriptors, found %d.\n",
+                   sizeof(base) + n, sizeof(active));
+  return 1;
 ]], 1)
 ]])
 
