@@ -4662,6 +4662,27 @@ array test_dh_parameter_checks()
 // the client is still handshaking, the size of the ticket it kept, the
 // days it keeps it for, and whether a new ClientConnection() with the
 // session threw an error.
+// An IP address matches only the iPAddress subjectAltNames.
+array(int) test_ip_names()
+{
+  class T {
+    inherit SSL.ClientConnection;
+    int(0..1) has(Standards.X509.TBSCertificate c, string n)
+    {
+      return certificate_has_name(c, n);
+    }
+  };
+  Standards.X509.TBSCertificate c = Standards.X509.TBSCertificate();
+  c->subject = Standards.PKCS.Certificate.build_distinguished_name(
+    ([ "commonName": "10.0.0.1" ]));
+  c->ext_subjectAltName_iPAddress = ({ "\177\0\0\1", "\0" * 15 + "\1" });
+  c->ext_subjectAltName_dNSName = ({ "www.example.com", "1.2.3.4" });
+  T t = T(SSL.Context());
+  return map(({ "127.0.0.1", "127.0.0.2", "::1", "[::1]", "10.0.0.1",
+                "1.2.3.4", "www.example.com", "example.com" }),
+             lambda(string n) { return t->has(c, n); });
+}
+
 array test_ticket_limits(ProtocolVersion version)
 {
   class TicketCtx {
@@ -5121,6 +5142,8 @@ int main()
   test_equal("ChangeCipherSpec inside a handshake message",
              test_ccs_inside_handshake_message,
              ({ "done", ALERT_unexpected_message }));
+  test_equal("IP address names", test_ip_names,
+             ({ 1, 0, 1, 1, 0, 0, 1, 0 }));
 
   report_result(successes, failures, skipped);
   return 0;
