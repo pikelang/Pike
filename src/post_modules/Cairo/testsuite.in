@@ -15,6 +15,7 @@ test_any([[
   array d = ctx->get_dash();
   return sizeof(d[0]) == 150000 && d[0][-1] == 1.0 && d[1] == 0.5;
 ]], 1)
+cond([[ Cairo.cairo_version() >= 10800 ]], [[
 test_any([[
   // More glyphs than fit on the evaluator stack
   object face = Cairo.ToyFontFace("sans", Cairo.FONT_SLANT_NORMAL,
@@ -25,6 +26,7 @@ test_any([[
   // Font backends may group several glyphs into one text cluster.
   return sizeof(r[0]) == 150000 && sizeof(r[1]) > 0;
 ]], 1)
+]])
 
 cond_end // Cairo.cairo_version
 END_MARKER
