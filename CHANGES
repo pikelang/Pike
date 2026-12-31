@@ -296,9 +296,11 @@ o Locale.Gettext.dgettext() and Locale.Gettext.dcgettext()
   cause compiler warnings. Use Locale.Gettext.gettext() instead. Note
   that it takes the message before the domain.
 
+o Image.TTF
 
-Removed features and modules
-----------------------------
+  The module FreeType 1 has been discontinued since 2011, and has been
+  replaced by FreeType 2. Use Image.Fonts or Image.FreeType
+  instead. The class Image.Fonts.TTFont has also been removed.
 
 
 C-level API changes

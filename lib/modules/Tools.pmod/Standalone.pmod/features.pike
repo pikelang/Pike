@@ -246,7 +246,6 @@ int main(int num, array(string) args) {
   M(Image.PNG.decode);
   M(Image.SVG.decode);
   M(Image.TIFF.decode);
-  f("Image.TTF->`()","Image.TTF"); // FIXME: Does this work? Fix _Image.Fonts
   M(Image.WebP.decode);
   M(Image.XFace.decode);
 

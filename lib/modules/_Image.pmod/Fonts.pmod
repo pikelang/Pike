@@ -2,7 +2,7 @@
 
 //! @appears Image.Fonts
 //! Abstracted Font-handling support. Should be used instead of
-//! accessing @[Image.FreeType], @[Image.TTF] and @[Image.Font] directly.
+//! accessing @[Image.FreeType] and @[Image.Font] directly.
 
 constant ITALIC = 1;
 //! The font is/should be italic.
@@ -176,85 +176,6 @@ class FTFont
 }
 #endif
 
-#if constant(Image.TTF)
-//! FreeType 1.x font.
-class TTFont
-{
-  constant driver = "FreeType 1";
-
-  protected object real;
-  protected int size;
-
-  protected int translate_ttf_style( string style )
-  {
-    switch( lower_case( (style-"-")-" " ) )
-    {
-      case "roman":
-      case "normal": case "regular":        return 0;
-      case "italic":                        return ITALIC;
-      case "oblique":                       return ITALIC;
-      case "bold":                          return BOLD;
-      case "bolditalic":case "italicbold":  return ITALIC|BOLD;
-      case "black":                         return BLACK;
-      case "blackitalic":case "italicblack":return BLACK|ITALIC;
-      case "light":                         return 0;
-      case "lightitalic":case "italiclight":return ITALIC;
-    }
-    if(has_value(lower_case(style), "oblique"))
-      return ITALIC; // for now.
-    return 0;
-  }
-
-  mapping(string:mixed) info()
-  {
-    mapping in = real->face()->names();
-    in->style = translate_ttf_style( in->style );
-    return in;
-  }
-
-  int height() { return size; }
-
-  void set_xspacing( int x ) { }
-
-  array text_extents( string ... what )
-  {
-    Image.Image o = write( @what );
-    return ({ o->xsize(), o->ysize() });
-  }
-
-  Image.Image write( string ... what )
-  {
-    if( !sizeof( what ) )
-      return Image.Image( 1,height() );
-
-    what = map( (array(string))what, replace, "\240", "" );
-
-    // cannot write "" with Image.TTF.
-    what = replace( what, "", " " );
-
-    array(Image.Image) res = map( what, real->write );
-
-    Image.Image rr = Image.Image( max(0,@res->xsize()),
-                                  abs(`+(0,@res->ysize())));
-
-    int start = 0;
-    foreach( res, object r )
-    {
-      rr->paste_alpha_color( r, 255,255,255, 0, (int)start );
-      start += r->ysize();
-    }
-    return rr;
-  }
-
-  protected void create( object _r, int _s )
-  {
-    real = _r;
-    size = _s;
-    real->set_height( size );
-  }
-}
-#endif
-
 
 class Font( protected string file,
 	    protected int size )
@@ -306,9 +227,6 @@ class Font( protected string file,
 	  catch(font=FTFont(Image.FreeType.Face( file ),size,file));
 #endif
 
-#if constant(Image.TTF)
-	if(!font) catch( font = TTFont( Image.TTF( file )(), size ) );
-#endif
 	if( !font )
         {
           // NB: Image.Font( file ) doesn't fail for other files.
@@ -388,8 +306,8 @@ class Font( protected string file,
   //!     @member int "size"
   //!       Size specified when the font was opened.
   //!     @member string "driver"
-  //!       What renders the font: @expr{"FreeType 2"@},
-  //!       @expr{"FreeType 1"@} or @expr{"bitmap"@}.
+  //!       What renders the font: @expr{"FreeType 2"@}
+  //!       or @expr{"bitmap"@}.
   //!     @member string "family"
   //!       Family name. This is the filename for bitmap fonts.
   //!     @member int "line-height"
@@ -400,7 +318,7 @@ class Font( protected string file,
   //!   @endmapping
   //!
   //!   There may be more members, depending on the driver. See
-  //!   @[Image.FreeType.Face.info] and @[Image.TTF].
+  //!   @[Image.FreeType.Face.info].
   {
     if( !font) open_font();
     return ([

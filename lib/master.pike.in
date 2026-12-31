@@ -4416,9 +4416,6 @@ void _main(array(string(0..255)) orig_argv)
         {
           switch( feature )
           {
-           case "ttf":
-             no_resolv[ "_Image_TTF" ] = 1;
-             break;
            case "zlib":
              no_resolv[ "Gz" ] = 1;
              break;

@@ -89,7 +89,6 @@ CFARGS=$(CFARGSEXTRA) \
        --with-poll \
        --with-zlib \
        --with-freetype \
-       --with-ttflib \
        --with-libnettle \
        --without-libpdf \
        --without-libpanda \

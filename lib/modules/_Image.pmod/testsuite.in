@@ -242,18 +242,6 @@ cond([[ master()->resolv("Image.Fonts.FTFont") ]],
          ({ "afm" }), ({ "afm" }), ({ "afm" }), 2 }))
 ]])
 
-cond([[ master()->resolv("Image.Fonts.TTFont") ]],
-[[
-  test_any_equal([[
-    object real = class {
-        void set_height(int h) {}
-        Image.Image write(string s) { return Image.Image(sizeof(s), 5); }
-      }();
-    return master()->resolv("Image.Fonts.TTFont")(real, 5)
-      ->text_extents("a", "bcd");
-  ]], ({ 3, 10 }))
-]])
-
 test_do([[
   add_constant("TIFF_II");
   add_constant("TIFF_MM");
