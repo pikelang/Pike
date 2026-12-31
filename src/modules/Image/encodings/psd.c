@@ -509,7 +509,7 @@ static void push_planes( struct buffer src, int compression, int depth,
   switch( compression )
   {
     case 1:
-      if( src.len/entry < (size_t)h*planes )
+      if( src.len/entry < (unsigned INT64)h*planes )
         Pike_error("Not enough space for %ld line lengths.\n",
                    (long)h*planes);
       break;
