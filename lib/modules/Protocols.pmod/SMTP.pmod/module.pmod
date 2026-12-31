@@ -224,6 +224,14 @@ class Client
     // tokenized as UTF-8, and the words are decoded again.
     array(string|int) tokens =
       MIME.decode_words_tokenized_remapped(string_to_utf8(address));
+    // A domain literal (RFC 5321 4.1.3), such as [192.0.2.1], is sent
+    // as it is. MIME.quote() would quote it.
+    string literal = "";
+    if ((sizeof(tokens) >= 2) && (tokens[-2] == '@') &&
+        stringp(tokens[-1]) && has_prefix(tokens[-1], "[")) {
+      literal = tokens[-1];
+      tokens = tokens[..<1];
+    }
     int in_hostname;
     foreach(tokens; int i; string|int token) {
       if (token == '@') in_hostname = 1;
@@ -240,7 +248,7 @@ class Client
       tokens[i] = token;
     }
 
-    return MIME.quote(tokens);
+    return MIME.quote(tokens) + literal;
   }
 
   //! Sends a mail message from @[from] to the mail addresses listed

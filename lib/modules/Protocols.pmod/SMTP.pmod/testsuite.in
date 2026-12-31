@@ -163,6 +163,16 @@ test_any([[
   return (SMTP_SENT(c, b) / "\r\n")[1..3] * ",";
 ]], [["MAIL FROM: <a@xn--bcher-kva.example>,RCPT TO: <x@xn--r8jz45g.example>,RCPT TO: <y@xn--r8jz45g.example>"]])
 
+dnl Domain literals are sent as they are; they were quoted.
+test_any([[
+  [object c, Stdio.File b] =
+    SMTP_CLIENT("220 x\r\n250 ok\r\n250 ok\r\n250 ok\r\n250 ok\r\n"
+                "354 go\r\n250 ok\r\n221 bye\r\n");
+  c->send_message("a@[192.0.2.1]", ({ "x@[IPv6:2001:db8::1]",
+                                      "\"y z\"@[192.0.2.2]" }), "x\r\n");
+  return (SMTP_SENT(c, b) / "\r\n")[1..3] * ",";
+]], [["MAIL FROM: <a@[192.0.2.1]>,RCPT TO: <x@[IPv6:2001:db8::1]>,RCPT TO: <\"y z\"@[192.0.2.2]>"]])
+
 dnl Remove the helper constants.
 test_do([[
   add_constant("SMTP_CLIENT");
