@@ -251,4 +251,127 @@ cond_resolv(Thread.Thread, [[
 ]])
 ]])
 
+dnl Readline with a simulated terminal. $1 is an array with the results of
+dnl the calls to read() in the input, where 0 is a read error. $2 is code
+dnl that has the Readline object in r and the output in out->data.
+define(test_readline, [[
+test_any([[
+  class Term {
+    array(string) aliases = ({ "test" });
+    mapping(string:string) caps = ([ "cr":"\r", "do":"\n", "mb":"<blink>",
+                                     "md":"<bold>", "me":"<off>" ]);
+    string|zero put(string cap, mixed ... args) { return caps[cap]; }
+    string|zero tgetstr(string cap) { return caps[cap]; }
+    int tgetnum(string cap) { return 80; }
+    int tgetflag(string cap) { return 0; }
+  };
+  class In(array(string|int) input) {
+    string charset;
+    function read_cb;
+    int reads;
+    string|int read(int len, int partial) {
+      if (++reads > 100) error("Reading forever.\n");
+      if (!sizeof(input)) return "";
+      string|int res = input[0];
+      input = input[1..];
+      return res;
+    }
+    string get_charset() { return charset; }
+    void tcsetattr(mapping attrs) { }
+    mapping tcgetattr() { return ([]); }
+    void set_blocking() { }
+    void set_read_callback(function f) { read_cb = f; }
+    void set_close_callback(function f) { }
+  };
+  class Out {
+    string data = "";
+    int write(string s) { data += s; return sizeof(s); }
+    void tcsetattr(mapping attrs) { }
+    mapping tcgetattr() { return ([]); }
+  };
+  object in = In($1);
+  object out = Out();
+  object r = Stdio.Readline(in, Term(), out);
+  mixed res;
+  mixed err = catch { res = lambda() { $2 }(); };
+  destruct(r);
+  if (err) throw(err);
+  return res;
+]], $3)
+]])
+
+test_readline([[ ({ "ab\n" }) ]], [[ return r->read() == "ab"; ]], 1)
+dnl Characters above 255.
+test_readline([[ ({ "a\x142\x20ac\n" }) ]],
+              [[ return r->read() == "a\x142\x20ac"; ]], 1)
+dnl Charset decoding with callbacks, also of divided characters.
+test_readline([[ ({}) ]], [[
+  string line;
+  in->charset = "utf8";
+  r->set_nonblocking(lambda(string s) { line = s; });
+  in->read_cb(0, "\303");
+  in->read_cb(0, "\245\342\202\254\n");
+  return line == "\345\x20ac";
+]], 1)
+dnl An incomplete key sequence at the end, and read errors.
+test_readline([[ ({ "ab\033" }) ]], [[ return r->read(); ]], 0)
+test_readline([[ ({ "ab", 0 }) ]], [[ return r->read(); ]], 0)
+dnl The last line may lack a newline if the input isn't a terminal.
+test_readline([[ ({ "a\nb" }) ]], [[
+  r->get_input_controller()->dumb = 1;
+  return r->read() == "a" && r->read() == "b" && !r->read();
+]], 1)
+dnl Hidden text must not be saved.
+test_readline([[ ({ "secret\033[A\n", "secret\025\n", "\031\n" }) ]], [[
+  r->enable_history(({ "old" }));
+  r->set_echo(0);
+  if (r->read() != "secret") return "history was used";
+  r->read();
+  r->set_echo(1);
+  if (r->read() != "") return "kill ring was used";
+  if (has_value(out->data, "secret")) return "shown";
+  return has_value(r->get_history()->encode(), "secret");
+]], 0)
+dnl Lines are added after the given history, which isn't modified.
+test_readline([[ ({}) ]], [[
+  array(string) hist = ({ "one", "two" });
+  r->enable_history(hist);
+  r->set_nonblocking(lambda(string s) { });
+  in->read_cb(0, "new\n");
+  return equal(hist, ({ "one", "two" })) &&
+    r->get_history()->encode() == "one\ntwo\nnew\n";
+]], 1)
+test_readline([[ ({ "^0\n" }) ]], [[ return r->read() == "^0"; ]], 1)
+test_readline([[ ({ "ab\0cd\027\n" }) ]], [[ return r->read() == "ab"; ]], 1)
+dnl Prompt attributes.
+test_readline([[ ({ "\n", "\n", "\n" }) ]], [[
+  r->set_prompt("P", ({ "bold" }));
+  r->read();
+  r->read("Q");
+  if (!has_value(out->data, "<bold>P<off>")) return "default";
+  if (!has_value(out->data, "<bold>Q<off>")) return "local prompt";
+  r->read("R", ({ "blink" }));
+  if (!has_value(out->data, "<blink>R<off>")) return "local attributes";
+  return r->get_prompt() != "P";
+]], 0)
+dnl Attributes are turned off when the cursor is moved, and then on again.
+test_readline([[ ({}) ]], [[
+  object o = r->get_output_controller();
+  o->turn_on("blink");
+  o->write("a");
+  o->newline();
+  o->write("b");
+  return has_value(out->data, "<blink>a<off>\r\n<blink>b");
+]], 1)
+test_readline([[ ({}) ]], [[
+  object o = r->get_output_controller();
+  o->turn_on();
+  return o->get_charset();
+]], 0)
+test_readline([[ ({}) ]], [[
+  object i = r->get_input_controller();
+  return i->getbinding("^A") && i->getbinding("^A") == i->unbind("^A") &&
+    !i->getbinding("^A");
+]], 1)
+
 END_MARKER

@@ -2482,7 +2482,7 @@ class StdinHilfe
       if(string home=getenv("HOME")||getenv("USERPROFILE")) {
 	rm(home+"/.hilfe_history~");
 	if(object f=Stdio.File(home+"/.hilfe_history~","wct")) {
-	  f->write(readline->get_history()->encode());
+          f->write(string_to_utf8(readline->get_history()->encode()));
 	  f->close();
 	}
 	rm(home+"/.hilfe_history");
@@ -2497,8 +2497,11 @@ class StdinHilfe
   void load_history() {
     catch {
       if(string home=getenv("HOME")||getenv("USERPROFILE"))
-	if(string s=Stdio.read_file(home+"/.hilfe_history"))
-	  readline->enable_history(s/"\n");
+        if(string s=Stdio.read_file(home+"/.hilfe_history")) {
+          // Older versions of Pike didn't encode the file.
+          catch { s = utf8_to_string(s); };
+          readline->enable_history(s/"\n");
+        }
     };
   }
 

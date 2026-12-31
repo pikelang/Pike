@@ -24,18 +24,35 @@
 //!   readline->set_prompt("> ");
 //!
 //!   // Read some input.
-//!   string command = readline->read();
+//!   string|zero command = readline->read();
 //!
 //!   // Save the history.
 //!   Stdio.write_file(history_file, readline->get_history()->encode());
+//!
+//! If the input isn't a terminal, e.g. if it's a file or a pipe, lines are
+//! read without any editing.
+//!
+//! @note
+//!   The object isn't freed until the program exits, even if there are no
+//!   other references to it. Use @[destruct()] to restore the settings of the
+//!   terminal earlier.
 //!
 //! @seealso
 //!   @[enable_history()], @[get_history()], @[get_input_controller()],
 //!   @[message()], @[read()], @[set_prompt()]
 
+//! Handles output to the terminal: text, attributes and cursor movement.
 //!
-//! @fixme
-//!   Ought to have support for charset conversion.
+//! Text is converted to the charset of the terminal if the output file
+//! supports it, like @[Stdio.FILE] does. The charset is then detected from
+//! the environment, see @[Stdio.FILE()->set_charset()]. Other files are
+//! given the text as it is.
+//!
+//! @note
+//!   All characters are assumed to be one column wide.
+//!
+//! @seealso
+//!   @[get_output_controller()], @[InputController]
 class OutputController
 {
   private .File outfd;
@@ -56,7 +73,7 @@ class OutputController
 
   protected int low_attribute_mask(array(string) atts)
   {
-    return `|(@rows(([
+    return `|(0, @rows(([
       "blink":BLINK,
       "bold":BOLD,
       "dim":DIM,
@@ -114,7 +131,7 @@ class OutputController
 	string cap = ({"mb","md","mh","mr","ZH","so","us"})[i];
 	if(cap && (cap = term->put(cap))) {
 	  s += cap;
-	  active_attributes |= i;
+          active_attributes |= 1<<i;
 	}
 	add &= ~(1<<i);
       }
@@ -122,19 +139,31 @@ class OutputController
       outfd->write(s);
   }
 
-  //! Set the provided attributes to on.
+  //! Set the provided attributes to on for text written after this.
+  //!
+  //! @param atts
+  //!   One or more of @expr{"blink"@}, @expr{"bold"@}, @expr{"dim"@},
+  //!   @expr{"reverse"@}, @expr{"italic"@}, @expr{"standout"@} and
+  //!   @expr{"underline"@}. Others are ignored, as are those that the
+  //!   terminal doesn't support.
   void turn_on(string ... atts)
   {
     low_set_attributes(low_attribute_mask(atts), ~0);
   }
 
-  //! Set the provided attributes to off.
+  //! Set the provided attributes to off for text written after this.
+  //!
+  //! @param atts
+  //!   One or more of @expr{"blink"@}, @expr{"bold"@}, @expr{"dim"@},
+  //!   @expr{"reverse"@}, @expr{"italic"@}, @expr{"standout"@} and
+  //!   @expr{"underline"@}. Others are ignored, as are those that the
+  //!   terminal doesn't support.
   void turn_off(string ... atts)
   {
     low_set_attributes(low_attribute_mask(atts), 0);
   }
 
-  //!
+  //! Restore the terminal settings for output that @[enable()] changed.
   void disable()
   {
     catch{
@@ -147,7 +176,12 @@ class OutputController
     };
   }
 
+  //! Prepare the terminal for output from this class, by turning off its own
+  //! processing of the output if possible. Other output will then need
+  //! @expr{"\r\n"@} instead of @expr{"\n"@}.
   //!
+  //! @seealso
+  //!   @[disable()]
   void enable()
   {
     if(term->put("cr") && term->put("do"))
@@ -245,7 +279,16 @@ class OutputController
   // FIXME: Ought to buffer output.
   // FIXME: Ought to support nonblocking output.
 
+  //! Write a string that has no control characters. Long strings continue on
+  //! the next line.
   //!
+  //! @param s
+  //!   The string to write.
+  //! @param word_break
+  //!   If this is @expr{1@}, lines are broken at spaces when possible.
+  //!
+  //! @seealso
+  //!   @[write()]
   void low_write(string s, void|int word_break)
   {
     int n = width(s);
@@ -299,13 +342,21 @@ class OutputController
       outfd->write(" "+le);
   }
 
+  //! Write a string. Control characters are shown in a readable form, e.g.
+  //! @expr{"^A"@} for @expr{"\1"@}. Use @[newline()] to start a new line.
   //!
+  //! @param s
+  //!   The string to write.
+  //! @param word_break
+  //!   If this is @expr{1@}, lines are broken at spaces when possible.
+  //! @param hide
+  //!   If this is @expr{1@}, a @expr{"*"@} is written for each character.
   void write(string s,void|int word_break,void|int hide)
   {
     low_write(escapify(s,hide),word_break);
   }
 
-  //!
+  //! Move the cursor down @[n] lines.
   void low_move_downward(int n)
   {
     if(n<=0)
@@ -315,7 +366,7 @@ class OutputController
     outfd->write(term->put("DO", n) || (term->put("do")||"")*n);
   }
 
-  //!
+  //! Move the cursor up @[n] lines.
   void low_move_upward(int n)
   {
     if(n<=0)
@@ -325,7 +376,8 @@ class OutputController
     outfd->write(term->put("UP", n) || (term->put("up")||"")*n);
   }
 
-  //!
+  //! Move the cursor forward @[n] columns, continuing on the next line if
+  //! needed.
   void low_move_forward(int n)
   {
     if(n<=0)
@@ -347,7 +399,8 @@ class OutputController
     }
   }
 
-  //!
+  //! Move the cursor backward @[n] columns, continuing on the previous line
+  //! if needed.
   void low_move_backward(int n)
   {
     if(n<=0)
@@ -368,7 +421,8 @@ class OutputController
     }
   }
 
-  //!
+  //! Erase @[n] characters from the cursor and forward, without moving the
+  //! cursor.
   void low_erase(int n)
   {
     string e = term->put("ec", n);
@@ -383,25 +437,28 @@ class OutputController
     }
   }
 
-  //!
+  //! Move the cursor forward past the string @[s], which has been written
+  //! there with @[write()].
   void move_forward(string s)
   {
     low_move_forward(escapified_width(s));
   }
 
-  //!
+  //! Move the cursor backward to the start of the string @[s], which has been
+  //! written before it with @[write()].
   void move_backward(string s)
   {
     low_move_backward(escapified_width(s));
   }
 
-  //!
+  //! Erase the string @[s], which has been written after the cursor with
+  //! @[write()].
   void erase(string s)
   {
     low_erase(escapified_width(s));
   }
 
-  //!
+  //! Move the cursor to the start of the next line.
   void newline()
   {
     string cr = term->put("cr");
@@ -418,7 +475,7 @@ class OutputController
     xpos = 0;
   }
 
-  //!
+  //! Move the cursor to the beginning of the line on the screen.
   void bol()
   {
     if(active_attributes && !term->tgetflag("ms"))
@@ -427,7 +484,11 @@ class OutputController
     xpos = 0;
   }
 
+  //! Clear the screen, and move the cursor to the top left corner.
   //!
+  //! @param partial
+  //!   If this is @expr{1@}, only what is after the cursor is cleared, and the
+  //!   cursor isn't moved.
   void clear(int|void partial)
   {
     string s;
@@ -445,19 +506,28 @@ class OutputController
     outfd->write(term->put("cd")||"");
   }
 
-  //!
+  //! Sound the bell of the terminal, if it has one.
   void beep()
   {
     outfd->write(term->put("bl")||"");
   }
 
+  //! Returns the name of the charset that the output is converted to, e.g.
+  //! @expr{"utf8"@}, or @expr{0@} if the output file doesn't handle charsets.
   //!
-  string get_charset()
+  //! @seealso
+  //!   @[Stdio.FILE()->get_charset()]
+  string|zero get_charset()
   {
-    return outfd->get_charset();
+    return outfd->get_charset && outfd->get_charset();
   }
 
-  //!
+  //! @param _outfd
+  //!   The file to write to. Defaults to standard output. If it can convert
+  //!   charsets, its charset is set from the environment.
+  //! @param _term
+  //!   The type of the terminal, as a name or an object. Defaults to the
+  //!   result of @[Stdio.Terminfo.getTerm()].
   protected void create(.File|void _outfd,
 			.Terminfo.Termcap|string|void _term)
   {
@@ -471,9 +541,20 @@ class OutputController
   }
 }
 
+//! Reads keys from the terminal, and calls the functions that are bound to
+//! them.
 //!
-//! @fixme
-//!   Ought to have support for charset conversion.
+//! The default input file converts the input from the charset of the
+//! terminal, which is detected from the environment, see
+//! @[Stdio.FILE()->set_charset()]. If another input file is used, its
+//! charset has to be set by the caller.
+//!
+//! @note
+//!   Characters that aren't bound to a function are ignored.
+//!   Those above 255 can be handled with @[set_wide_binding()].
+//!
+//! @seealso
+//!   @[get_input_controller()], @[OutputController]
 class InputController
 {
   private object infd, term;
@@ -484,6 +565,12 @@ class InputController
   private function|zero grab_binding = 0;
   private mapping|zero oldattrs = 0;
 
+  private function|zero wide_binding = 0;
+  private object|zero decoder;
+  private string|zero decoder_charset;
+
+  //! Set to @expr{1@} if the terminal can't be controlled, e.g. because the
+  //! input is a file or a pipe. No editing is then possible.
   int dumb=0;
 
   protected void _destruct()
@@ -505,6 +592,8 @@ class InputController
       if (!enabled)
 	return s[i..];
       function|mapping(string:function) b = grab_binding || bindings[s[i]];
+      if (!b && s[i] > 255)
+        b = wide_binding;
       grab_binding = 0;
       if (!b)
 	/* do nothing */;
@@ -533,10 +622,25 @@ class InputController
     return "";
   }
 
+  // Stdio.FILE only decodes the charset in read(), and not in callbacks.
+  private string decode(string s)
+  {
+    string|zero charset = infd->get_charset && infd->get_charset();
+    if (!charset || (< "iso88591", "iso-8859-1", "ascii" >)[charset])
+      return s;
+    if (charset != decoder_charset)
+    {
+      decoder = Pike.Lazy.Charset.decoder(charset);
+      decoder_charset = charset;
+    }
+    return decoder->feed(s)->drain();
+  }
+
   private void read_cb(mixed _, string s)
   {
     if (!s || s=="")
       return;
+    s = decode(s);
     if (sizeof(prefix))
     {
       s = prefix+s;
@@ -585,13 +689,22 @@ class InputController
       return enabled;
   }
 
-  //!
+  //! Returns @expr{1@} if input is being handled, and otherwise @expr{0@}.
   int isenabled()
   {
     return enabled;
   }
 
+  //! Start handling input with callbacks from the backend.
   //!
+  //! @param e
+  //!   If this is @expr{0@}, input is stopped instead, like with @[disable()].
+  //!
+  //! @returns
+  //!   Returns @expr{1@} if input was already enabled, and otherwise @expr{0@}.
+  //!
+  //! @seealso
+  //!   @[disable()], @[run_blocking()]
   int enable(int ... e)
   {
     if (sizeof(e))
@@ -600,13 +713,25 @@ class InputController
       return set_enabled(1);
   }
 
+  //! Stop handling input. This also makes @[run_blocking()] return. Input
+  //! that has already been read is kept until input is enabled again.
   //!
+  //! @returns
+  //!   Returns @expr{1@} if input was enabled before, and otherwise @expr{0@}.
+  //!
+  //! @seealso
+  //!   @[enable()]
   int disable()
   {
     return set_enabled(0);
   }
 
+  //! Read and handle input until @[disable()] is called, which has to be done
+  //! by a function that is bound to a key.
   //!
+  //! @returns
+  //!   Returns @expr{0@} after a call to @[disable()], and @expr{-1@} at the
+  //!   end of the input or after a read error.
   int run_blocking()
   {
     disable();
@@ -618,36 +743,73 @@ class InputController
       prefix = process_input(data);
       if (!enabled)
 	return 0;
-      data = prefix+infd->read(1024, 1);
-      prefix = "";
-      if(!data || !sizeof(data)) {
-	disable();
+      string|zero new_data = infd->read(1024, 1);
+      if(!new_data || !sizeof(new_data)) {
+        // End of file or error. Forget any incomplete key sequence.
+        prefix = "";
+        disable();
 	return -1;
       }
+      data = prefix+new_data;
+      prefix = "";
     }
   }
 
+  //! Set a function to call when the input is closed while input is handled by
+  //! the backend, i.e. after @[enable()].
   //!
+  //! @param ccb
+  //!   This object is destructed if the function returns @expr{0@}, or if there
+  //!   is no function.
   void set_close_callback(function (:int) ccb)
   {
     close_callback = ccb;
   }
 
-  //! Clears the bindings.
+  //! Removes all bindings.
   void nullbindings()
   {
     bindings = ([]);
+    wide_binding = 0;
   }
 
+  //! Set the function to call for characters above 255 that aren't bound.
   //!
+  //! @param f
+  //!   The function, which gets the character as a string, or @expr{0@} to
+  //!   ignore such characters.
+  void set_wide_binding(function|zero f)
+  {
+    wide_binding = f;
+  }
+
+  //! Call @[g] for the next character, instead of the function that it is
+  //! bound to. The argument is the character as a string.
   void grabnextkey(function g)
   {
     if(functionp(g))
       grab_binding = g;
   }
 
+  //! Bind a function to a key.
   //!
-  function bindstr(string str, function|zero f)
+  //! @param str
+  //!   The characters that the key sends. Use @[bind()] for keys written in a
+  //!   readable form.
+  //! @param f
+  //!   The function to call when the key is pressed. It gets @[str] as its
+  //!   argument. Use @expr{0@} to remove the binding.
+  //!
+  //! @returns
+  //!   Returns the function that the key was bound to before, if any.
+  //!
+  //! @note
+  //!   If some binding starts with the characters of another one, nothing is
+  //!   called for the shorter one until the next character is received.
+  //!
+  //! @seealso
+  //!   @[unbindstr()], @[getbindingstr()], @[bind()], @[bindtc()]
+  function|zero bindstr(string str, function|zero f)
   {
     function|zero oldf = 0;
     if (mappingp(f))
@@ -688,13 +850,22 @@ class InputController
     return oldf;
   }
 
+  //! Remove the binding for a key.
   //!
-  function unbindstr(string str)
+  //! @returns
+  //!   Returns the function that it was bound to, if any.
+  //!
+  //! @seealso
+  //!   @[bindstr()]
+  function|zero unbindstr(string str)
   {
     return bindstr(str, 0);
   }
 
+  //! Returns the function that a key is bound to, or @expr{0@}.
   //!
+  //! @seealso
+  //!   @[bindstr()]
   function|zero getbindingstr(string str)
   {
     switch (sizeof(str||""))
@@ -709,25 +880,72 @@ class InputController
     }
   }
 
+  //! Bind a function to a key given by its termcap or terminfo name.
   //!
-  function bindtc(string cap, function f)
+  //! @param cap
+  //!   The name, e.g. @expr{"ku"@} or @expr{"kcuu1"@} for the up arrow. Nothing
+  //!   happens if the terminal doesn't have the key.
+  //! @param f
+  //!   The function to call when the key is pressed.
+  //!
+  //! @returns
+  //!   Returns the function that the key was bound to before, if any.
+  //!
+  //! @seealso
+  //!   @[unbindtc()], @[getbindingtc()], @[bindstr()]
+  function|zero bindtc(string cap, function f)
   {
     return bindstr(term->tgetstr(cap), f);
   }
 
+  //! Remove the binding for a key given by its termcap or terminfo name.
   //!
-  function unbindtc(string cap)
+  //! @returns
+  //!   Returns the function that it was bound to, if any.
+  //!
+  //! @seealso
+  //!   @[bindtc()]
+  function|zero unbindtc(string cap)
   {
     return unbindstr(term->tgetstr(cap));
   }
 
+  //! Returns the function that a key given by its termcap or terminfo name is
+  //! bound to, or @expr{0@}.
   //!
-  function getbindingtc(string cap)
+  //! @seealso
+  //!   @[bindtc()]
+  function|zero getbindingtc(string cap)
   {
     return getbindingstr(term->tgetstr(cap));
   }
 
+  //! Convert a key from a readable form to the characters that it sends.
   //!
+  //! @param k
+  //!   A string where the following have a special meaning:
+  //!   @dl
+  //!     @item @expr{^@}@i{c@}
+  //!       A control character, e.g. @expr{^A@} for Ctrl-A. Only upper case
+  //!       letters can be used. @expr{^[@} is escape and @expr{^?@} is delete.
+  //!     @item @expr{\e@}, @expr{\E@}
+  //!       Escape.
+  //!     @item @expr{\n@}, @expr{\r@}, @expr{\t@}, @expr{\b@}, @expr{\f@}
+  //!       The same as in Pike strings.
+  //!     @item @expr{\@}@i{digits@}
+  //!       The character with this octal number.
+  //!     @item @expr{\@}@i{c@}
+  //!       The character @i{c@} itself, for other characters.
+  //!     @item @expr{\!@}@i{name@}
+  //!       The key with this termcap or terminfo name, e.g. @expr{\!ku@} for
+  //!       the up arrow. Nothing else can be in the string, except @expr{^[@}
+  //!       first.
+  //!   @enddl
+  //!   Note that each backslash has to be doubled in a Pike string literal.
+  //!
+  //! @returns
+  //!   Returns the characters, or @expr{0@} if the terminal doesn't have the
+  //!   key.
   string parsekey(string k)
   {
     if (k[..1]=="\\!")
@@ -790,25 +1008,52 @@ class InputController
     return k;
   }
 
+  //! Bind a function to a key.
   //!
-  function bind(string k, function f)
+  //! @param k
+  //!   The key, e.g. @expr{"^A"@} for Ctrl-A or @expr{"^[x"@} for escape
+  //!   followed by x. See @[parsekey()] for the format.
+  //! @param f
+  //!   The function to call when the key is pressed. It gets the characters of
+  //!   the key as its argument.
+  //!
+  //! @returns
+  //!   Returns the function that the key was bound to before, if any.
+  //!
+  //! @seealso
+  //!   @[unbind()], @[getbinding()], @[parsekey()], @[bindstr()]
+  function|zero bind(string k, function f)
   {
     return bindstr(parsekey(k), f);
   }
 
+  //! Remove the binding for a key. See @[parsekey()] for the format of @[k].
   //!
-  function unbind(string k)
+  //! @returns
+  //!   Returns the function that it was bound to, if any.
+  //!
+  //! @seealso
+  //!   @[bind()]
+  function|zero unbind(string k)
   {
     return unbindstr(parsekey(k));
   }
 
+  //! Returns the function that a key is bound to, or @expr{0@}.
   //!
-  function getbinding(string k, string cap)
+  //! @param k
+  //!   The key. See @[parsekey()] for the format.
+  //! @param cap
+  //!   Not used.
+  //!
+  //! @seealso
+  //!   @[bind()]
+  function|zero getbinding(string k, string|void cap)
   {
     return getbindingstr(parsekey(k));
   }
 
-  //!
+  //! Returns all bindings, with the characters of the keys as indices.
   mapping(string:function) getbindings()
   {
     mapping(int:function) bb = bindings-Array.filter(bindings, mappingp);
@@ -818,7 +1063,11 @@ class InputController
 	      @Array.filter(values(bindings), mappingp));
   }
 
-  //!
+  //! @param _infd
+  //!   The file to read from. Defaults to standard input.
+  //! @param _term
+  //!   The type of the terminal, as a name or an object. Defaults to the
+  //!   result of @[Stdio.Terminfo.getTerm()].
   protected void create(object|void _infd, object|string|void _term)
   {
     infd = _infd;
@@ -848,51 +1097,62 @@ class InputController
 
 }
 
+//! The default key bindings, and the functions that they call. The keys are
+//! similar to those in Emacs.
 //!
+//! Creating an object of this class replaces all bindings in the input
+//! controller of a @[Readline] object with the default ones. This is done
+//! for all new @[Readline] objects. Use @[InputController()->bind()] to
+//! change them.
+//!
+//! Killed text is text that has been deleted and added to the kill ring, see
+//! @[kill()]. A word is a sequence of characters other than whitespace and
+//! most punctuation.
 class DefaultEditKeys
 {
   private multiset word_break_chars =
     mkmultiset("\t \n\r/*?_-.[]~&;!#$%^(){}<>\"'`"/"");
   protected object _readline;
 
-  //!
+  //! Insert @[str] at the cursor. Bound to all printable characters.
   void self_insert_command(string str)
   {
     _readline->insert(str, _readline->getcursorpos());
   }
 
-  //!
+  //! Insert the next character as it is, also if it's bound to something else.
+  //! Bound to Ctrl-V.
   void quoted_insert()
   {
     _readline->get_input_controller()->grabnextkey(self_insert_command);
   }
 
-  //!
+  //! Finish the line. Bound to return.
   void newline()
   {
     _readline->newline();
   }
 
-  //!
+  //! Go to the previous line in the history. Bound to the up arrow and Ctrl-P.
   void up_history()
   {
     _readline->delta_history(-1);
   }
 
-  //!
+  //! Go to the next line in the history. Bound to the down arrow and Ctrl-N.
   void down_history()
   {
     _readline->delta_history(1);
   }
 
-  //!
+  //! Delete the character before the cursor. Bound to backspace.
   void backward_delete_char()
   {
     int p = _readline->getcursorpos();
     _readline->delete(p-1,p);
   }
 
-  //!
+  //! Delete the character at the cursor. Bound to the delete key.
   void delete_char()
   {
     int p = _readline->getcursorpos();
@@ -900,7 +1160,8 @@ class DefaultEditKeys
       _readline->delete(p,p+1);
   }
 
-  //!
+  //! Delete the character at the cursor, or end the input if the line is
+  //! empty. Bound to Ctrl-D.
   void delete_char_or_eof()
   {
     int p = _readline->getcursorpos();
@@ -910,31 +1171,34 @@ class DefaultEditKeys
       _readline->eof();
   }
 
-  //!
+  //! Move the cursor one character forward. Bound to the right arrow and
+  //! Ctrl-F.
   void forward_char()
   {
     _readline->setcursorpos(_readline->getcursorpos()+1);
   }
 
-  //!
+  //! Move the cursor one character backward. Bound to the left arrow and
+  //! Ctrl-B.
   void backward_char()
   {
     _readline->setcursorpos(_readline->getcursorpos()-1);
   }
 
-  //!
+  //! Move the cursor to the beginning of the line. Bound to Home and Ctrl-A.
   void beginning_of_line()
   {
     _readline->setcursorpos(0);
   }
 
-  //!
+  //! Move the cursor to the end of the line. Bound to End and Ctrl-E.
   void end_of_line()
   {
     _readline->setcursorpos(sizeof(_readline->gettext()));
   }
 
-  //!
+  //! Swap the characters before and at the cursor, and move the cursor past
+  //! them. Bound to Ctrl-T.
   void transpose_chars()
   {
     int p = _readline->getcursorpos();
@@ -961,26 +1225,35 @@ class DefaultEditKeys
     return ({ line[p..ep-1], p });
   }
 
+  //! Change the word from the cursor and forward to have a capital first
+  //! letter and the rest in lower case. Bound to escape c.
   //!
+  //! If the cursor isn't in a word, the next one is used.
   void capitalize_word()
   {
-    [string word, string pos]= find_word_to_manipulate();
+    [string word, int pos] = find_word_to_manipulate();
     if(word)
       _readline->insert(String.capitalize(lower_case(word)), pos);
   }
 
+  //! Change the word from the cursor and forward to upper case. Bound to
+  //! escape u.
   //!
+  //! If the cursor isn't in a word, the next one is used.
   void upcase_word()
   {
-    [string word, string pos]= find_word_to_manipulate();
+    [string word, int pos] = find_word_to_manipulate();
     if(word)
       _readline->insert(upper_case(word), pos);
   }
 
+  //! Change the word from the cursor and forward to lower case. Bound to
+  //! escape l.
   //!
+  //! If the cursor isn't in a word, the next one is used.
   void downcase_word()
   {
-    [string word, string pos]= find_word_to_manipulate();
+    [string word, int pos] = find_word_to_manipulate();
     if(word)
       _readline->insert(lower_case(word), pos);
   }
@@ -1013,25 +1286,29 @@ class DefaultEditKeys
     return p;
   }
 
-  //!
+  //! Move the cursor to the end of the word. Bound to escape f and escape
+  //! followed by the right arrow.
   void forward_word()
   {
     _readline->setcursorpos(forward_find_word());
   }
 
-  //!
+  //! Move the cursor to the beginning of the word. Bound to escape b and
+  //! escape followed by the left arrow.
   void backward_word()
   {
     _readline->setcursorpos(backward_find_word());
   }
 
-  //!
+  //! Kill the text from the cursor to the end of the word. Bound to escape d
+  //! and escape followed by delete.
   void kill_word()
   {
     _readline->kill(_readline->getcursorpos(), forward_find_word());
   }
 
-  //!
+  //! Kill the text from the beginning of the word to the cursor. Bound to
+  //! escape followed by backspace.
   void backward_kill_word()
   {
     int sp = backward_find_word();
@@ -1041,44 +1318,47 @@ class DefaultEditKeys
     _readline->kill(sp, ep);
   }
 
-  //!
+  //! Kill the text from the cursor to the end of the line. Bound to Ctrl-K.
   void kill_line()
   {
     _readline->kill(_readline->getcursorpos(), sizeof(_readline->gettext()));
   }
 
-  //!
+  //! Kill the whole line. Bound to Ctrl-U.
   void kill_whole_line()
   {
     _readline->kill(0, sizeof(_readline->gettext()));
   }
 
-  //!
+  //! Insert the text that was last killed, and set the mark at its start.
+  //! Bound to Ctrl-Y.
   void yank()
   {
     _readline->setmark(_readline->getcursorpos());
     _readline->insert(_readline->kill_ring_yank(),_readline->getcursorpos());
   }
 
-  //!
+  //! Add the text between the cursor and the mark to the kill ring, without
+  //! deleting it. Bound to escape w.
   void kill_ring_save()
   {
     _readline->add_to_kill_ring(_readline->region());
   }
 
-  //!
+  //! Kill the text between the cursor and the mark. Bound to Ctrl-W.
   void kill_region()
   {
     _readline->kill(@_readline->pointmark());
   }
 
-  //!
+  //! Set the mark at the cursor. Bound to Ctrl-@@, which many terminals send
+  //! for Ctrl-space.
   void set_mark()
   {
     _readline->setmark(_readline->getcursorpos());
   }
 
-  //!
+  //! Swap the positions of the cursor and the mark. Bound to Ctrl-X Ctrl-X.
   void swap_mark_and_point()
   {
     int p=_readline->getcursorpos();
@@ -1086,13 +1366,13 @@ class DefaultEditKeys
     _readline->setmark(p);
   }
 
-  //!
+  //! Draw the line again. Bound to Ctrl-R.
   void redisplay()
   {
     _readline->redisplay(0);
   }
 
-  //!
+  //! Clear the screen and draw the line again. Bound to Ctrl-L.
   void clear_screen()
   {
     _readline->redisplay(1);
@@ -1121,7 +1401,7 @@ class DefaultEditKeys
     ({ "^[b", backward_word }),
     ({ "^[w", kill_ring_save }),
     ({ "^[W", kill_ring_save }),
-    ({ "^0", set_mark }),
+    ({ "^@", set_mark }),
     ({ "^A", beginning_of_line }),
     ({ "^B", backward_char }),
     ({ "^D", delete_char_or_eof }),
@@ -1174,7 +1454,8 @@ class DefaultEditKeys
     ({ "\\!home", beginning_of_line }),
   });
 
-  //!
+  //! Remove all bindings and add the default ones. If the terminal can't be
+  //! controlled, only printable characters and newline are bound.
   protected void set_default_bindings()
   {
     object ic = _readline->get_input_controller();
@@ -1183,6 +1464,7 @@ class DefaultEditKeys
       ic->bindstr(sprintf("%c", i), self_insert_command);
     for(int i='\240'; i<='\377'; i++)
       ic->bindstr(sprintf("%c", i), self_insert_command);
+    ic->set_wide_binding(self_insert_command);
 
     if(ic->dumb) {
       ic->bind("^J", newline);
@@ -1193,7 +1475,7 @@ class DefaultEditKeys
       ic->bind(@b);
   }
 
-  //!
+  //! Bind the default keys in the input controller of @[readline].
   protected void create(object readline)
   {
     _readline = readline;
@@ -1202,26 +1484,47 @@ class DefaultEditKeys
 
 }
 
+//! The lines that have been entered.
 //!
+//! The last line is the one that is being edited.
+//!
+//! @seealso
+//!   @[enable_history()], @[get_history()]
 class History
 {
   private array(string) historylist;
   private mapping(int:string) historykeep=([]);
   private int minhistory, maxhistory, historynum;
 
+  //! Returns all lines separated by newlines, e.g. to save them in a file.
+  //! Split the string at the newlines to get an array for
+  //! @[enable_history()].
   //!
+  //! @note
+  //!   The last line is the one being edited, which is empty between lines.
   string encode()
   {
     return historylist*"\n";
   }
 
-  //!
+  //! Returns the number of the current line. Lines are numbered from
+  //! @expr{0@}, and keep their numbers when older lines are discarded.
   int get_history_num()
   {
     return historynum;
   }
 
+  //! Go to another line.
   //!
+  //! @param n
+  //!   The number of the line to go to. The closest one is used if there is no
+  //!   line with this number.
+  //! @param text
+  //!   The text of the current line, which is stored so that it's possible to
+  //!   go back to it. If it's an older line, it's restored by @[finishline()].
+  //!
+  //! @returns
+  //!   Returns the text of line @[n].
   string history(int n, string text)
   {
     if (n<minhistory)
@@ -1236,7 +1539,8 @@ class History
     return historylist[(historynum=n)-minhistory];
   }
 
-  //!
+  //! Start a new, empty line at the end of the history, and make it the
+  //! current one. The oldest lines are discarded if there are too many.
   void initline()
   {
     if (sizeof(historylist)==0 || historylist[-1]!="") {
@@ -1252,7 +1556,8 @@ class History
     historykeep = ([]);
   }
 
-  //!
+  //! Finish the current line and store @[text] as the last line, unless it's
+  //! the same as the line before. Changes to older lines are undone.
   void finishline(string text)
   {
     foreach(indices(historykeep), int n)
@@ -1263,7 +1568,9 @@ class History
       historylist = historylist[..<1];
   }
 
-  //!
+  //! Set the maximum number of lines, or @expr{0@} for no limit. This includes
+  //! the line being edited, so one finished line less is kept. Lines aren't
+  //! discarded until the next line is started.
   void set_max_history(int maxhist)
   {
     maxhistory = maxhist;
@@ -1280,12 +1587,17 @@ class History
     return 1;
   }
 
-  //!
+  //! @param maxhist
+  //!   The maximum number of lines, see @[set_max_history()].
+  //! @param hist
+  //!   Lines to start with, oldest first.
   protected void create(int maxhist, void|array(string) hist)
   {
-    historylist = hist || ({ "" });
-    minhistory = historynum = 0;
+    historylist = hist ? copy_value(hist) : ({});
+    minhistory = 0;
     maxhistory = maxhist;
+    // The last entry is the line that is being edited.
+    initline();
   }
 }
 
@@ -1326,11 +1638,15 @@ string get_prompt()
   return prompt;
 }
 
-//!   Set the prompt string.
+//! Set the prompt string.
+//!
 //! @param newp
 //!   New prompt string
 //! @param newattrs
-//!   Terminal attributes
+//!   Terminal attributes, see @[OutputController()->turn_on()].
+//!
+//! @returns
+//!   Returns the old prompt string.
 string set_prompt(string newp, array(string)|void newattrs)
 {
 //  werror("READLINE: Set prompt: %O\n",newp);
@@ -1345,30 +1661,47 @@ string set_prompt(string newp, array(string)|void newattrs)
   return oldp;
 }
 
-//!   Set text echo on or off.
+//! Set text echo on or off.
+//!
 //! @param onoff
-//! 1 for echo, 0 for no echo.
+//!   @expr{1@} to show the text, or @expr{0@} to show a @expr{"*"@} for each
+//!   character, e.g. for passwords. The text is then not added to the history
+//!   or the kill ring, and the history can't be used.
 void set_echo(int onoff)
 {
   hide=!onoff;
 }
 
-//! @fixme
-//!   Document this function
+//! Returns the text of the line that is being edited, without the prompt.
+//!
+//! @seealso
+//!   @[getcursorpos()], @[insert()], @[delete()]
 string gettext()
 {
   return text;
 }
 
-//! @fixme
-//!   Document this function
+//! Returns the position of the cursor in the text, where @expr{0@} is
+//! before the first character.
+//!
+//! @seealso
+//!   @[setcursorpos()], @[gettext()]
 int getcursorpos()
 {
   return cursorpos;
 }
 
-//! @fixme
-//!   Document this function
+//! Move the cursor.
+//!
+//! @param p
+//!   The new position in the text. It's limited to the start and the end of
+//!   the text.
+//!
+//! @returns
+//!   Returns the new position.
+//!
+//! @seealso
+//!   @[getcursorpos()]
 int setcursorpos(int p)
 {
   if (p<0)
@@ -1390,9 +1723,16 @@ int setcursorpos(int p)
   return cursorpos;
 }
 
-//! @fixme
-//!   Document this function
-int setmark(int p)
+//! Set the mark, which together with the cursor selects a region of the
+//! text. The mark is moved when text is inserted or deleted before it.
+//!
+//! @param p
+//!   The new position in the text. It's limited to the start and the end of
+//!   the text.
+//!
+//! @seealso
+//!   @[getmark()], @[pointmark()], @[region()]
+void setmark(int p)
 {
   if (p<0)
     p = 0;
@@ -1401,15 +1741,26 @@ int setmark(int p)
   mark=p;
 }
 
-//! @fixme
-//!   Document this function
+//! Returns the position of the mark.
+//!
+//! @seealso
+//!   @[setmark()], @[pointmark()]
 int getmark()
 {
   return mark;
 }
 
-//! @fixme
-//!   Document this function
+//! Insert text in the line. The cursor is moved to the end of the inserted
+//! text.
+//!
+//! @param s
+//!   The text to insert.
+//! @param p
+//!   The position to insert it at. It's limited to the start and the end of
+//!   the text.
+//!
+//! @seealso
+//!   @[delete()], @[gettext()]
 void insert(string s, int p)
 {
   if (p<0)
@@ -1431,8 +1782,11 @@ void insert(string s, int p)
   if (mark>p) mark+=sizeof(s);
 }
 
-//! @fixme
-//!   Document this function
+//! Delete the text from position @[p1] up to, but not including, position
+//! @[p2]. The cursor is moved to @[p1].
+//!
+//! @seealso
+//!   @[insert()], @[kill()]
 void delete(int p1, int p2)
 {
   if (p1<0)
@@ -1455,8 +1809,11 @@ void delete(int p1, int p2)
   setcursorpos(p1);
 }
 
-//! @fixme
-//!   Document this function
+//! Returns the positions of the cursor (the point) and the mark, with the
+//! smallest one first.
+//!
+//! @seealso
+//!   @[getcursorpos()], @[getmark()], @[region()]
 array(int) pointmark() // returns point and mark in numeric order
 {
    int p1,p2;
@@ -1465,8 +1822,15 @@ array(int) pointmark() // returns point and mark in numeric order
    return ({p1,p2});
 }
 
-//! @fixme
-//!   Document this function
+//! Returns a part of the text.
+//!
+//! @param args
+//!   The start and end positions. The character at the end position isn't
+//!   included. If they are left out, the text between the cursor and the
+//!   mark is returned.
+//!
+//! @seealso
+//!   @[pointmark()], @[gettext()]
 string region(int ... args) /* p1, p2 or point-mark */
 {
    int p1,p2;
@@ -1475,8 +1839,11 @@ string region(int ... args) /* p1, p2 or point-mark */
    return text[p1..p2-1];
 }
 
-//! @fixme
-//!   Document this function
+//! Delete the text from position @[p1] up to, but not including, position
+//! @[p2], and add it to the kill ring, unless echo is off.
+//!
+//! @seealso
+//!   @[delete()], @[add_to_kill_ring()], @[kill_ring_yank()]
 void kill(int p1, int p2)
 {
   if (p1<0)
@@ -1485,31 +1852,53 @@ void kill(int p1, int p2)
     p2 = sizeof(text);
   if (p1>=p2)
     return;
-  add_to_kill_ring(text[p1..p2-1]);
+  if (!hide)
+    add_to_kill_ring(text[p1..p2-1]);
   delete(p1,p2);
 }
 
-//! @fixme
-//!   Document this function
+//! Add a string to the kill ring, which holds the last 30 strings that have
+//! been killed. It's kept between lines.
+//!
+//! @seealso
+//!   @[kill()], @[kill_ring_yank()]
 void add_to_kill_ring(string s)
 {
    kill_ring+=({s});
    if (sizeof(kill_ring)>kill_ring_size) kill_ring=kill_ring[1..];
 }
 
-//! @fixme
-//!   Document this function
+//! Returns the string that was last added to the kill ring, or @expr{""@} if
+//! it's empty. The string isn't removed, nor inserted in the line.
+//!
+//! @seealso
+//!   @[add_to_kill_ring()], @[insert()]
 string kill_ring_yank()
 {
    if (!sizeof(kill_ring)) return "";
    return kill_ring[-1];
 }
 
-//! @fixme
-//!   Document this function
+//! Replace the line with line number @[n] in the history. The cursor is
+//! moved to the end of the line.
+//!
+//! @param n
+//!   The number of the line. Lines are numbered from @expr{0@}, and keep
+//!   their numbers when older lines are discarded. The closest line is used
+//!   if there is no line with this number.
+//!
+//! @note
+//!   Only effective if you have a history object, and echo is on.
+//!
+//! @note
+//!   Changes to the current line are remembered until the line is finished,
+//!   so it's possible to go back to it.
+//!
+//! @seealso
+//!   @[delta_history()], @[enable_history()], @[History()->history()]
 void history(int n)
 {
-  if(historyobj) {
+  if(historyobj && !hide) {
     string h = historyobj->history(n, text);
     delete(0, sizeof(text)+sizeof(prompt));
     insert(h, 0);
@@ -1527,8 +1916,21 @@ void delta_history(int d)
     history(historyobj->get_history_num()+d);
 }
 
-//! @fixme
-//!   Document this function
+//! Draw the prompt and the text again.
+//!
+//! @param clear
+//!   If this is @expr{1@} the whole screen is cleared first. Otherwise only
+//!   the current line and everything below it is.
+//! @param nobackup
+//!   If this is @expr{1@}, nothing is cleared, and the line is drawn where
+//!   the cursor is. This is used after something else has been written. It's
+//!   ignored if @[clear] is set.
+//!
+//! @note
+//!   The prompt is only drawn while a line is being read.
+//!
+//! @seealso
+//!   @[message()], @[write()]
 void redisplay(int clear, int|void nobackup)
 {
   int p = cursorpos;
@@ -1563,9 +1965,13 @@ private void initline()
     historyobj->initline();
 }
 
-//! @fixme
-//!   Document this function
-string newline()
+//! Finish the line, as when the user presses return. The text is added to the
+//! history, unless echo is off, and given to the callback from
+//! @[set_nonblocking()], or returned from @[read()] or @[edit()].
+//!
+//! @seealso
+//!   @[eof()], @[set_echo()]
+void newline()
 {
   setcursorpos(sizeof(text));
   if(!input_controller->dumb)
@@ -1580,18 +1986,24 @@ string newline()
     newline_func(data);
 }
 
-//! @fixme
-//!   Document this function
+//! End the input, as when the user presses Ctrl-D on an empty line. The
+//! callback from @[set_nonblocking()] is called with @expr{0@}, or @[read()]
+//! or @[edit()] returns @expr{0@}. Any text in the line is lost, except that
+//! it's added to the history, unless echo is off.
+//!
+//! @seealso
+//!   @[newline()]
 void eof()
 {
-  if (historyobj)
+  if (historyobj && !hide)
     historyobj->finishline(text);
   initline();
   if(newline_func)
     newline_func(0);
 }
 
-//! Print a message to the output device.
+//! Print a message to the output device, on lines of its own after the line
+//! that is being edited. The prompt and the text are then drawn again.
 //!
 //! @seealso
 //!   @[write()]
@@ -1608,7 +2020,16 @@ void message(string msg)
   setcursorpos(p);
 }
 
-//! Print a message to the output device with optional word wrap.
+//! Print a message to the output device with optional word wrap. The prompt
+//! and the text are then drawn again.
+//!
+//! It's written where the cursor is, and no newline is added after it. Use
+//! @[message()] if a line may be being edited.
+//!
+//! @param msg
+//!   The message to print.
+//! @param word_wrap
+//!   If this is @expr{1@}, lines are broken at spaces when possible.
 //!
 //! @seealso
 //!   @[message()]
@@ -1628,8 +2049,15 @@ void write(string msg,void|int word_wrap)
   setcursorpos(p);
 }
 
-//! @fixme
-//!   Document this function
+//! Show a list of strings in columns from top to bottom, and then draw the
+//! prompt and the text again. It's meant for functions that complete what the
+//! user has written, see @[InputController()->bind()].
+//!
+//! @param c
+//!   The strings, which are shown in the given order.
+//!
+//! @seealso
+//!   @[message()]
 void list_completions(array(string) c)
 {
   message(sprintf("%-*#s",output_controller->get_number_of_columns(),
@@ -1648,6 +2076,10 @@ private void read_newline(string s)
 //!   Function to call when a line is completed, or @expr{0@} (zero) to
 //!   disable. It will be called with a string when a line is completed,
 //!   and @expr{0@} (zero) when @[eof()] is called.
+//!
+//! @note
+//!   The function isn't called when the input is closed. Use
+//!   @[InputController()->set_close_callback()] for that.
 //!
 //! @seealso
 //!   @[set_blocking()], @[read()]
@@ -1696,6 +2128,14 @@ void set_blocking()
 //!   Alternative prompt attributes. Defaults to the attributes set
 //!   by @[set_prompt()].
 //!
+//! @returns
+//!   Returns the line without the newline, or @expr{0@} at the end of the
+//!   input or if another call to @[read()] or @[edit()] is in progress.
+//!
+//! @note
+//!   If the input isn't a terminal, @[data] can't be edited. It's shown in
+//!   brackets, and is returned if the line is empty.
+//!
 //! @seealso
 //!   @[read()]
 string|zero edit(string data, string|void local_prompt,
@@ -1706,25 +2146,21 @@ string|zero edit(string data, string|void local_prompt,
     string ret=edit("", (local_prompt || get_prompt()) +"["+data+"] ", attrs);
     return (!ret || !sizeof(ret))?data:ret;
   }
-  string old_prompt;
-  array(string) old_attrs;
-
   if(newline_func == read_newline)
     return 0;
 
-  if(local_prompt)
-  {
-    old_prompt = get_prompt();
-    old_attrs = prompt_attrs;
-    set_prompt(local_prompt, attrs);
-  }
+  string old_prompt = prompt;
+  array(string)|zero old_attrs = prompt_attrs;
+
+  if(local_prompt || attrs)
+    set_prompt(local_prompt || prompt, attrs || prompt_attrs);
 
   function oldnl = newline_func;
-  if(attrs)
-      output_controller->turn_on(@attrs);
-  output_controller->write(local_prompt||prompt);
-  if(attrs)
-      output_controller->turn_off(@attrs);
+  if(prompt_attrs)
+    output_controller->turn_on(@prompt_attrs);
+  output_controller->write(prompt);
+  if(prompt_attrs)
+    output_controller->turn_off(@prompt_attrs);
   initline();
   newline_func = read_newline;
   readtext = "";
@@ -1732,10 +2168,14 @@ string|zero edit(string data, string|void local_prompt,
   insert(data, 0);
   int res = input_controller->run_blocking();
 
+  // The last line of a file may lack a newline.
+  if(res < 0 && input_controller->dumb && sizeof(text))
+    newline();
+
 
   set_nonblocking(oldnl);
 
-  if(local_prompt)
+  if(local_prompt || attrs)
     set_prompt(old_prompt, old_attrs);
 
   return (res>=0 || sizeof(readtext)) && readtext;
@@ -1750,12 +2190,17 @@ string|zero edit(string data, string|void local_prompt,
 //!   Alternative prompt attributes. Defaults to the attributes set
 //!   by @[set_prompt()].
 //!
-//! This function is essentially a short hand for
-//! @expr{edit("", prompt, attrs)@}.
+//! @returns
+//!   Returns the line without the newline, or @expr{0@} at the end of the
+//!   input or if another call to @[read()] or @[edit()] is in progress.
+//!
+//! @note
+//!   This function is essentially a short hand for
+//!   @expr{edit("", prompt, attrs)@}.
 //!
 //! @seealso
 //!   @[edit()]
-string read(string|void prompt, array(string)|void attrs)
+string|zero read(string|void prompt, array(string)|void attrs)
 {
   return edit("", prompt, attrs);
 }
@@ -1767,10 +2212,12 @@ string read(string|void prompt, array(string)|void attrs)
 //!     @type zero
 //!       Disable history.
 //!     @type int(1..)
-//!       Enable history of max @[hist] lines. If history is already enabled
-//!       it is kept and the maximum number of lines adjusted.
+//!       Enable history of max @[hist] lines, including the one that is
+//!       being edited. If history is already enabled it is kept and the
+//!       maximum number of lines adjusted.
 //!     @type array(string)
-//!       Set the history to this array of lines. The maximum number of lines
+//!       Set the history to this array of lines, with the oldest one first.
+//!       The array isn't changed. The maximum number of lines
 //!       is set to 512.
 //!     @type History
 //!       Use this @[History] object.
@@ -1790,7 +2237,7 @@ void enable_history(array(string)|History|int hist)
 }
 
 //! Get the currently active @[History] object (if any).
-History get_history()
+History|zero get_history()
 {
   return historyobj;
 }
