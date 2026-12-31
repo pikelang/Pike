@@ -24,17 +24,36 @@ test_do([[
   });
   add_constant("SMTP_ASYNC", lambda(string replies) {
     string sent = "";
+    array(string) responses = replies / "\r\n" - ({ "" });
+    string pending = "";
+    int next_reply = 1;
+    int reading_body;
     Stdio.Port p = Stdio.Port();
+    Stdio.File peer;
     p->bind(0, lambda() {
-        Stdio.File c = p->accept();
-        c->write(replies);
-        c->set_nonblocking(lambda(mixed id, string d) { sent += d; }, 0, 0);
+        peer = p->accept();
+        peer->write(responses[0] + "\r\n");
+        peer->set_nonblocking(lambda(mixed id, string d) {
+            sent += d;
+            pending += d;
+            int end;
+            while ((end = search(pending, "\r\n")) >= 0) {
+              string line = pending[..end-1];
+              pending = pending[end+2..];
+              if (reading_body && line != ".") continue;
+              reading_body = line == "DATA";
+              if (next_reply < sizeof(responses))
+                peer->write(responses[next_reply++] + "\r\n");
+            }
+          }, 0, 0);
       }, "127.0.0.1");
     object ac = Protocols.SMTP.AsyncClient("127.0.0.1",
                                            (int)(p->query_address() / " ")[1]);
     return ({ ac, lambda(function(:int) done) {
         for (int i = 0; i < 100 && !done(); i++) Pike.DefaultBackend(0.05);
-        destruct(p);
+        ac->close();
+        if (peer) peer->close();
+        p->close();
         return sent;
       } });
   });
