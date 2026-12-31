@@ -799,6 +799,17 @@ cond_begin([[ master()->resolv("Gmp.mpf") ]])
     for (int i = 0; i < 1000; i++) catch { mixed x = big / o; };
     return _memory_usage()->num_objects - before < 500;
   ]], 1)
+  test_eval_error(Gmp.mpf(1) + class {}())
+  test_eq(Gmp.mpf(1) == class {}(), 0)
+  dnl The temporary Gmp.mpf object was lost when the argument was invalid.
+  test_any([[
+    object o = class {}();
+    object f = Gmp.mpf(1);
+    int before = _memory_usage()->num_objects;
+    for (int i = 0; i < 1000; i++) catch { mixed x = f + o; };
+    for (int i = 0; i < 1000; i++) catch { mixed x = f < o; };
+    return _memory_usage()->num_objects - before < 500;
+  ]], 1)
   test_eval_error((1<<70) & class {}())
 
   // Conversion to mpq is exact.
