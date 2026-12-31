@@ -1467,6 +1467,8 @@ protected void add_mysql_value (String.Buffer buf, string col_name, mixed val)
   }
   else if (val == Val.null)
     buf->add ("NULL");
+  else if (val == Val.true || val == Val.false)
+    buf->add ((string) (int) val);
   else if (floatp (val) ||
            (objectp (val) && (Program.inherits (object_program (val), Gmp.mpq) ||
                               Program.inherits (object_program (val), Gmp.mpz) ||
