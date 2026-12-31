@@ -45,6 +45,8 @@ class Layer
   //!     The transparency is protected.
   //!   @value 2
   //!     The layer is hidden.
+  //!   @value 16
+  //!     The pixels don't matter for how the image looks.
   //! @endint
 
   int xoffset;

@@ -1337,7 +1337,9 @@ void init_image_psd(void)
    *! @decl constant LAYER_FLAG_BIT4
    *! @decl constant LAYER_FLAG_NOPIX
    *!
-   *! Bits in the flags of a layer.
+   *! Bits in the flags of a layer. @[LAYER_FLAG_NOPIX] means that the
+   *! pixels of the layer don't matter for how the image looks, which is
+   *! normal for groups and adjustment layers.
    */
   add_integer_constant("LAYER_FLAG_PRESERVE_TRANSPARENCY", 0x01, 0 );
 
@@ -1345,7 +1347,7 @@ void init_image_psd(void)
 
   add_integer_constant("LAYER_FLAG_BIT4", 0x04, 0 );
 
-  add_integer_constant("LAYER_FLAG_NOPIX", 0x08, 0 );
+  add_integer_constant("LAYER_FLAG_NOPIX", 0x10, 0 );
 
 #define STRING(X) PIKE_CONCAT(s_, X) = \
   make_shared_binary_string(#X,sizeof( #X )-sizeof(""))
