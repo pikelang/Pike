@@ -2668,6 +2668,291 @@ array test_x25519mlkem768_key_shares()
 }
 #endif
 
+#if constant(Crypto.ECC.Curve25519)
+// A client and a server that send a KeyUpdate with request_update 2.
+class BadKeyUpdateClient
+{
+  inherit AlertClient;
+  SSL.Packet key_update_packet(int(0..1) request_update)
+  {
+    return handshake_packet(HANDSHAKE_key_update, "\2");
+  }
+}
+
+class BadKeyUpdateServer
+{
+  inherit AlertServer;
+  SSL.Packet key_update_packet(int(0..1) request_update)
+  {
+    return handshake_packet(HANDSHAKE_key_update, "\2");
+  }
+}
+
+// RFC 8446 4.6.3: a KeyUpdate changes the sender's write keys and the
+// receiver's read keys, and with update_requested the receiver sends
+// one back. RFC 9846 4.7.3: at most 2^48-1 KeyUpdates are sent.
+array test_key_update_1_3()
+{
+  object key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  SSL.Context server_ctx = SSL.Context();
+  server_ctx->add_cert(key, ({ Standards.X509.make_selfsigned_certificate(
+                                 key, 3600, ([ "commonName": "*" ])) }));
+  array(object) connect(program c, program s,
+                        SSL.Context|void client_ctx) {
+    AlertClient client = c(client_ctx || SSL.Context(), "localhost");
+    AlertServer server = s(server_ctx);
+    exchange(client, server);
+    return ({ client, server });
+  };
+  // Sends @[data] from @[from] to @[to], and what @[to] answers back.
+  // Returns what @[to] received, or else its outcome.
+  string|int send(object from, object to, string(8bit) data) {
+    from->send_streaming_data(data);
+    string(8bit)|int(-1..1) got = to->got_data(drain(from));
+    string(8bit) answer = drain(to);
+    if (sizeof(answer)) from->got_data(answer);
+    return stringp(got) ? got : outcome(to);
+  };
+  array res = ({});
+
+  // Updates from the client and from the server, without and with
+  // update_requested.
+  foreach(({ 0, 1 }), int(0..1) from_server) {
+    foreach(({ KEY_UPDATE_not_requested, KEY_UPDATE_requested }),
+            int(0..1) requested) {
+      [AlertClient client, AlertServer server] =
+        connect(AlertClient, AlertServer);
+      object from = from_server ? server : client;
+      object to = from_server ? client : server;
+      from->update_keys(requested);
+      res += ({ ({ send(from, to, "1"), send(to, from, "2"),
+                   send(from, to, "3"),
+                   from->key_update_count, to->key_update_count }) });
+    }
+  }
+
+  // Two KeyUpdates in one flight, and one in each of two flights.
+  [AlertClient client, AlertServer server] =
+    connect(AlertClient, AlertServer);
+  client->update_keys(KEY_UPDATE_requested);
+  client->update_keys(KEY_UPDATE_requested);
+  res += ({ ({ send(client, server, "1"), send(server, client, "2"),
+               client->key_update_count, server->key_update_count }) });
+  [client, server] = connect(AlertClient, AlertServer);
+  array r = ({});
+  for (int i = 0; i < 2; i++) {
+    client->update_keys(KEY_UPDATE_not_requested);
+    r += ({ send(client, server, "1") });
+    server->update_keys(KEY_UPDATE_not_requested);
+    r += ({ send(server, client, "2") });
+  }
+  res += ({ r + ({ client->key_update_count, server->key_update_count }) });
+
+  // A lost KeyUpdate: the server can't read what follows.
+  [client, server] = connect(AlertClient, AlertServer);
+  client->update_keys(KEY_UPDATE_not_requested);
+  drain(client);
+  res += ({ send(client, server, "1") });
+
+  // An invalid request_update, from the client and from the server.
+  [client, server] = connect(BadKeyUpdateClient, AlertServer);
+  client->update_keys(KEY_UPDATE_not_requested);
+  res += ({ send(client, server, "1") });
+  [client, server] = connect(AlertClient, BadKeyUpdateServer);
+  server->update_keys(KEY_UPDATE_not_requested);
+  res += ({ send(server, client, "1") });
+
+  // At the limit a request isn't answered, and update_keys() fails.
+  [client, server] = connect(AlertClient, AlertServer);
+  server->key_update_count = (1<<48) - 1;
+  client->update_keys(KEY_UPDATE_requested);
+  res += ({ ({ send(client, server, "1"), send(server, client, "2"),
+               server->key_update_count == (1<<48) - 1,
+               !!catch { server->update_keys(KEY_UPDATE_not_requested); },
+               send(server, client, "3") }) });
+
+  // A KeyUpdate in TLS 1.2.
+  SSL.Context tls12_ctx = SSL.Context();
+  tls12_ctx->max_version = PROTOCOL_TLS_1_2;
+  [client, server] = connect(AlertClient, AlertServer, tls12_ctx);
+  client->send_packet(client->key_update_packet(KEY_UPDATE_not_requested));
+  res += ({ client->version, send(client, server, "1") });
+  return res;
+}
+#endif
+
+#if constant(Crypto.ECC.Curve25519)
+// A client and a server that remember the first fatal alert they
+// send. Unlike AlertClient and AlertServer, alerts that are made but
+// not sent, like those of early data skipped by the server, don't
+// count.
+class SentAlertClient
+{
+  inherit SSL.ClientConnection;
+  int sent_alert = -1;
+  void send_packet(SSL.Packet packet, int|void priority)
+  {
+    if (packet->is_alert && (packet->level == ALERT_fatal) &&
+        (sent_alert < 0))
+      sent_alert = packet->description;
+    ::send_packet(packet, priority);
+  }
+}
+
+class SentAlertServer
+{
+  inherit SSL.ServerConnection;
+  int sent_alert = -1;
+  void send_packet(SSL.Packet packet, int|void priority)
+  {
+    if (packet->is_alert && (packet->level == ALERT_fatal) &&
+        (sent_alert < 0))
+      sent_alert = packet->description;
+    ::send_packet(packet, priority);
+  }
+}
+
+// RFC 8446 2.3, 4.2.10: 0-RTT early data. It is only sent on a ticket
+// that allows it, at most max_early_data_size bytes, and only read
+// when the server accepts it. A declined offer is skipped, a ticket is
+// used for 0-RTT only once (RFC 8446 8.1), and not after a
+// HelloRetryRequest or with a wrong ticket age.
+array test_early_data_1_3()
+{
+  object key = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  string cert = Standards.X509.make_selfsigned_certificate(
+    key, 3600, ([ "commonName": "*" ]));
+  SSL.Context make_server_ctx(int(0..1) accept, int max_size) {
+    SSL.Context ctx = SSL.Context();
+    ctx->add_cert(key, ({ cert }));
+    ctx->accept_early_data = accept;
+    ctx->max_early_data_size = max_size;
+    return ctx;
+  };
+  // A session with a ticket from @[server_ctx].
+  SSL.Session ticket(SSL.Context server_ctx, SSL.Context client_ctx) {
+    SentAlertClient client = SentAlertClient(client_ctx, "localhost");
+    exchange(client, SSL.ServerConnection(server_ctx));
+    return client->session;
+  };
+  // Like exchange(), but returns the application data that @[server]
+  // read, and stops after @[server]'s @[max_flights] reads.
+  string(8bit) run(SSL.ClientConnection client, SSL.ServerConnection server,
+                   int|void max_flights) {
+    string(8bit) got = "";
+    for (int i = 0; i < (max_flights || 10); i++) {
+      string(8bit) data = drain(client);
+      int(0..1) sent = sizeof(data) > 0;
+      if (sent) {
+        string(8bit)|int(-1..1) res = server->got_data(data);
+        if (!stringp(res)) break;
+        got += res;
+      }
+      data = drain(server);
+      if (sizeof(data) && !stringp(client->got_data(data))) break;
+      if (!sent && !sizeof(data)) break;
+    }
+    return got;
+  };
+  // The early data that a server read, whether both sides saw it as
+  // accepted, and the outcome of both sides.
+  array result(SentAlertClient client, SentAlertServer server, string(8bit) got) {
+    return ({ got, client->early_data_sent_1_3,
+              client->early_data_accepted_1_3,
+              server->early_data_accepted_1_3,
+              outcome(client), outcome(server) });
+  };
+  array res = ({});
+
+  // Accepted, and again on the ticket from that connection.
+  SSL.Context server_ctx = make_server_ctx(1, 1024);
+  SSL.Context client_ctx = SSL.Context();
+  SSL.Session session = ticket(server_ctx, client_ctx);
+  res += ({ session->tls13_max_early_data_size });
+  SentAlertClient client = SentAlertClient(client_ctx, "localhost", session, "early");
+  SentAlertServer server = SentAlertServer(server_ctx);
+  res += ({ result(client, server, run(client, server)) });
+  client = SentAlertClient(client_ctx, "localhost", session, "again");
+  server = SentAlertServer(server_ctx);
+  res += ({ result(client, server, run(client, server)) });
+
+  // A replayed first flight is not read.
+  session = ticket(server_ctx, client_ctx);
+  client = SentAlertClient(client_ctx, "localhost", session, "early");
+  string(8bit) flight = drain(client);
+  server = SentAlertServer(server_ctx);
+  string|int first = server->got_data(flight);
+  server = SentAlertServer(server_ctx);
+  string|int replay = server->got_data(flight);
+  res += ({ ({ first, replay, server->early_data_accepted_1_3 }) });
+
+  // Data over the ticket's limit isn't sent.
+  session = ticket(server_ctx, client_ctx);
+  client = SentAlertClient(client_ctx, "localhost", session, "x" * 2000);
+  server = SentAlertServer(server_ctx);
+  res += ({ sizeof(run(client, server)), outcome(server) });
+
+  // No early data on a ticket that doesn't allow it.
+  SSL.Context no_ctx = make_server_ctx(1, 0);
+  session = ticket(no_ctx, client_ctx);
+  client = SentAlertClient(client_ctx, "localhost", session, "early");
+  server = SentAlertServer(no_ctx);
+  res += ({ result(client, server, run(client, server)) });
+
+  // Declined by the server: skipped, and the handshake completes.
+  session = ticket(server_ctx, client_ctx);
+  server_ctx->accept_early_data = 0;
+  client = SentAlertClient(client_ctx, "localhost", session, "early");
+  server = SentAlertServer(server_ctx);
+  res += ({ result(client, server, run(client, server)),
+            client->session == session });
+  // ... but no more of it than max_early_data_size.
+  server_ctx->accept_early_data = 1;
+  session = ticket(server_ctx, client_ctx);
+  server_ctx->accept_early_data = 0;
+  session->tls13_max_early_data_size = 4096;
+  client = SentAlertClient(client_ctx, "localhost", session, "x" * 4096);
+  server = SentAlertServer(server_ctx);
+  res += ({ result(client, server, run(client, server)) });
+  server_ctx->accept_early_data = 1;
+
+  // More than max_early_data_size accepted.
+  session = ticket(server_ctx, client_ctx);
+  session->tls13_max_early_data_size = 4096;
+  client = SentAlertClient(client_ctx, "localhost", session, "x" * 4096);
+  server = SentAlertServer(server_ctx);
+  res += ({ result(client, server, run(client, server)) });
+
+  // A wrong ticket age: resumed without early data.
+  session = ticket(server_ctx, client_ctx);
+  session->tls13_ticket_issue_time -= 60;
+  client = SentAlertClient(client_ctx, "localhost", session, "early");
+  server = SentAlertServer(server_ctx);
+  res += ({ result(client, server, run(client, server)),
+            client->session == session });
+
+  // A HelloRetryRequest.
+  SSL.Context hrr_ctx = make_server_ctx(1, 1024);
+  session = ticket(hrr_ctx, client_ctx);
+  hrr_ctx->kem_groups = ({});
+  hrr_ctx->ecc_curves = ({ GROUP_secp256r1 });
+  client = SentAlertClient(client_ctx, "localhost", session, "early");
+  server = SentAlertServer(hrr_ctx);
+  res += ({ result(client, server, run(client, server)) });
+  // ... and too much of it.
+  hrr_ctx->kem_groups = SSL.Context()->kem_groups;
+  hrr_ctx->ecc_curves = SSL.Context()->ecc_curves;
+  session = ticket(hrr_ctx, client_ctx);
+  hrr_ctx->kem_groups = ({});
+  hrr_ctx->ecc_curves = ({ GROUP_secp256r1 });
+  session->tls13_max_early_data_size = 4096;
+  client = SentAlertClient(client_ctx, "localhost", session, "x" * 4096);
+  server = SentAlertServer(hrr_ctx);
+  res += ({ result(client, server, run(client, server)) });
+  return res;
+}
+#endif
+
 // Certificates signed with sha512WithRSAEncryption are recognized as
 // such, and a TLS 1.2 server gives each client the certificate signed
 // with the algorithm it lists, whatever order they were added in.
@@ -4507,6 +4792,33 @@ int main()
                 1, 0 }));
 #endif
 #if constant(Crypto.ECC.Curve25519)
+#if constant(Crypto.ECC.Curve25519)
+  test_equal("TLS 1.3 KeyUpdate", test_key_update_1_3,
+             ({ ({ "1", "2", "3", 1, 0 }), ({ "1", "2", "3", 1, 1 }),
+                ({ "1", "2", "3", 1, 0 }), ({ "1", "2", "3", 1, 1 }),
+                ({ "1", "2", 2, 2 }),
+                ({ "1", "2", "1", "2", 2, 2 }),
+                ALERT_bad_record_mac,
+                ALERT_illegal_parameter, ALERT_illegal_parameter,
+                ({ "1", "2", 1, 1, "3" }),
+                PROTOCOL_TLS_1_2, ALERT_unexpected_message }));
+#endif
+#if constant(Crypto.ECC.Curve25519)
+  test_equal("TLS 1.3 early data", test_early_data_1_3,
+             ({ 1024,
+                ({ "early", 1, 1, 1, "done", "done" }),
+                ({ "again", 1, 1, 1, "done", "done" }),
+                ({ "early", "", 0 }),                // Replayed
+                1024, "done",                        // Over the limit
+                ({ "", 0, 0, 0, "done", "done" }),   // Not allowed
+                ({ "", 1, 0, 0, "done", "done" }), 1, // Declined
+                ({ "", 1, 0, 0, "handshaking", ALERT_bad_record_mac }),
+                ({ "", 1, 0, 1, "handshaking", ALERT_unexpected_message }),
+                ({ "", 1, 0, 0, "done", "done" }), 1, // Wrong age
+                ({ "", 1, 0, 0, "done", "done" }),   // HelloRetryRequest
+                ({ "", 1, 0, 0, "handshaking",
+                   ALERT_unexpected_message }) }));
+#endif
   test_equal("Handshake messages over several records",
              test_handshake_reassembly,
              ({ "done", "done", "done",

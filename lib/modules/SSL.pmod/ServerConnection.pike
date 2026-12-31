@@ -726,6 +726,12 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
                ALERT_handshake_failure,
                "No supported group in key_share, and no group left "
                "to retry with.\n");
+    if (client_offered_early_data) {
+      // RFC 8446 4.2.10: skip the early data, up to the size we
+      // allow, until the second ClientHello.
+      skip_undecryptable_early_data_1_3 = 1;
+      early_data_skip_budget_1_3 = context->max_early_data_size;
+    }
     return send_hello_retry_request_1_3(session_id, suite, retry_group);
   }
 
@@ -768,12 +774,18 @@ protected int(-1..0) reply_new_session_1_3(array(int) cipher_suites,
                                   "c e traffic", ch_hash);
     current_read_state = new_traffic_state(client_early_traffic_secret, 0);
     early_data_accepted_1_3 = 1;
+    reading_early_data_1_3 = 1;
+    early_data_left_1_3 = min(context->max_early_data_size,
+                              [int]psk_session->tls13_max_early_data_size);
     // Single-use ticket (RFC 8446 8.1): only purge now, after the
     // binder has already validated (try_resume_psk_1_3(), above) --
     // never before, since the ticket identity travels in cleartext
     // and a pre-validation purge would let an attacker burn a real
     // client's ticket with a forged ClientHello.
     context->purge_session(psk_session);
+  } else if (sent_hello_retry_request) {
+    // The early data, if any, came before the second ClientHello.
+    skip_undecryptable_early_data_1_3 = 0;
   } else if (client_offered_early_data) {
     // RFC 8446 2.3: we're declining 0-RTT, but the client may already
     // have queued early-data records optimistically -- tolerate (by
@@ -1710,6 +1722,7 @@ int(-1..1) handle_handshake(int type, Buffer input, Stdio.Buffer raw)
         current_read_state =
           new_traffic_state(
             [string(8bit)]key_schedule->client_handshake_traffic_secret, 0);
+        reading_early_data_1_3 = 0;
         return 0;
       }
 

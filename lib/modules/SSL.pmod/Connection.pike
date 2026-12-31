@@ -114,6 +114,15 @@ protected int(0..1) skip_undecryptable_early_data_1_3;
 //! declared @expr{max_early_data_size@} when 0-RTT is declined.
 protected int early_data_skip_budget_1_3;
 
+//! TLS 1.3 and later, server side: set while accepted 0-RTT early
+//! data is read, until the client's @[HANDSHAKE_end_of_early_data].
+protected int(0..1) reading_early_data_1_3;
+
+//! TLS 1.3 and later, server side: the number of bytes of early data
+//! that the client may still send while @[reading_early_data_1_3] is
+//! set (@rfc{8446:4.6.1@}).
+protected int early_data_left_1_3;
+
 //! TLS 1.3 and later: set once a ChangeCipherSpec record has been
 //! received and dropped (@rfc{8446:5@}).
 protected int(0..1) got_change_cipher_spec_1_3;
@@ -1067,6 +1076,18 @@ protected object(Packet)|int(0..1) recv_record()
       // another early-data record we can't read" rather than a real
       // protocol error, up to our skip budget.
       int ciphertext_len = sizeof(packet->fragment || "");
+      if (!current_read_state->crypt) {
+        // RFC 8446 4.2.10: after a HelloRetryRequest there are no
+        // keys to try before the second ClientHello, which isn't
+        // application_data, so every such record is early data.
+        early_data_skip_budget_1_3 -= ciphertext_len;
+        if (early_data_skip_budget_1_3 < 0) {
+          skip_undecryptable_early_data_1_3 = 0;
+          return alert(ALERT_fatal, ALERT_unexpected_message,
+                       "Too much early data.\n");
+        }
+        return 1;
+      }
       // decrypt_packet() unconditionally advances current_read_state's
       // own AEAD sequence number on every attempt, success or failure
       // -- but a discarded stray early-data record was never actually
@@ -2039,6 +2060,12 @@ string(8bit)|int(-1..1) got_data(string(8bit) data)
                  !early_data_accepted_1_3,
                  ALERT_unexpected_message,
                  "Handshake not finished yet!\n");
+      if (reading_early_data_1_3) {
+        // RFC 8446 4.6.1: no more than max_early_data_size.
+        early_data_left_1_3 -= sizeof(packet->fragment);
+        COND_FATAL(early_data_left_1_3 < 0, ALERT_unexpected_message,
+                   "Too much early data.\n");
+      }
 
       res += packet->fragment;
       break;
