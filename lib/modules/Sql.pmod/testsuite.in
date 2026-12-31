@@ -105,28 +105,58 @@ dnl doesn't offer SSL.
 cond([[master()->resolv("Mysql.mysql") && master()->resolv("Thread.Thread")]], [[
   test_any([[
     Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
+    Pike.Backend backend = Pike.Backend();
+    port->set_backend(backend);
+    port->set_accept_callback(lambda() {});
     int portno = (int)(port->query_address() / " ")[1];
     string got = "";
+    int greeted;
+    int finished;
     Thread.Thread t = Thread.Thread(lambda() {
-        Stdio.File c = port->accept();
+        Stdio.File c;
+        int deadline = gethrtime() + 10000000;
+        while (!finished && !(c = port->accept()) && gethrtime() < deadline)
+          sleep(0.01);
+        if (!c) return;
         // A greeting without CLIENT_SSL.
         int caps = 0x1|0x4|0x8|0x200|0x2000|0x8000|0x20000|0x80000;
         string greet = "\x0a" "8.0.99-fake\0" "\1\0\0\0" "abcdefgh" "\0"
           + sprintf("%-2c", caps & 0xffff) + "\x21" "\2\0"
           + sprintf("%-2c", caps >> 16) + "\x15" + "\0" * 10
           + "ijklmnopqrst\0" + "mysql_native_password\0";
-        c->write(sprintf("%-3c%c", sizeof(greet), 0) + greet);
-        got = c->read(1000, 1) || "";
-        string deny = "\xff\x15\x04#28000Access denied";
-        catch { c->write(sprintf("%-3c%c", sizeof(deny), 2) + deny); };
+        string packet = sprintf("%-3c%c", sizeof(greet), 0) + greet;
+        greeted = c->write(packet) == sizeof(packet);
+        // Read a packet in bounded steps. The client can be waiting
+        // for its reply, so a blocking read(1000) can deadlock here.
+        int wanted = 4;
+        deadline = gethrtime() + 10000000;
+        while (greeted && sizeof(got) < wanted) {
+          int remaining = deadline - gethrtime();
+          if (remaining <= 0 || c->peek(remaining / 1000000.0, 1) != 1)
+            break;
+          string chunk = c->read(wanted - sizeof(got), 1);
+          if (!sizeof(chunk || "")) break;
+          got += chunk;
+          if (wanted == 4 && sizeof(got) == 4) {
+            sscanf(got, "%-3c", int size);
+            wanted += min(size, 1000);
+          }
+        }
         c->close();
       });
     mixed err = catch {
       Mysql.mysql("127.0.0.1:" + portno, "db", "alice", "secret",
-                  ([ "ssl_cipher": "ECDHE-RSA-AES256-GCM-SHA384" ]));
+                  ([ "ssl_cipher": "ECDHE-RSA-AES256-GCM-SHA384",
+                     "timeout": 10 ]));
     };
+    finished = 1;
     t->wait();
-    return err && !has_value(got, "alice");
+    port->close();
+    if (!err) return 0;
+    if (!greeted)
+      return has_value(describe_error(err),
+                       "This MySQL client cannot require SSL.");
+    return !has_value(got, "alice");
   ]], 1)
 ]])
 
