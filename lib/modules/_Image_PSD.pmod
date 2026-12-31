@@ -118,6 +118,12 @@ Layer decode_layer(mapping layer, mapping i)
   if( i->mode == Multichannel && has_value( layer->channels->id, 2 ) )
     planes = 3;
 
+  // The planes are put together in one string, as for the merged
+  // image, which has the same limits.
+  if( l->width > 300000 || l->height > 300000 ||
+      l->width * l->height * planes > 0x7fffffff )
+    error( "Too large layer in PSD file.\n" );
+
   array(string(8bit)) colors = allocate( planes );
 
   foreach(layer->channels, mapping c)
