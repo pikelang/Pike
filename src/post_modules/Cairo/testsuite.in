@@ -17,6 +17,15 @@ test_any([[
 ]], 1)
 cond([[ Cairo.cairo_version() >= 10800 ]], [[
 test_any([[
+  // A clip region of more rectangles than fit on the evaluator stack
+  object ctx = Cairo.Context(Cairo.ImageSurface(Cairo.FORMAT_A1, 2000, 302));
+  for (int i = 0; i < 150000; i++)
+    ctx->rectangle(2*(i%1000), 2*(i/1000), 1, 1);
+  ctx->clip();
+  array r = ctx->copy_clip_rectangle_list();
+  return sizeof(r) == 150000 && r[-1]->x == 1998.0 && r[-1]->y == 298.0;
+]], 1)
+test_any([[
   // More glyphs than fit on the evaluator stack
   object face = Cairo.ToyFontFace("sans", Cairo.FONT_SLANT_NORMAL,
                                   Cairo.FONT_WEIGHT_NORMAL);
