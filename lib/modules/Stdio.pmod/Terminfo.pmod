@@ -758,7 +758,10 @@ class TerminfoDB {
   {
     Terminfo ti;
 
-    if (!sizeof(term))
+    // The name may come from an untrusted source, and must not be used
+    // to get files outside of the directory.
+    if (!sizeof(term) || term[0] == '.' || String.width(term) > 8 ||
+        sizeof((array)term & ({ '/', '\\', 0 })))
       return 0;
     LOCK;
     if (!(ti = cache[term]))

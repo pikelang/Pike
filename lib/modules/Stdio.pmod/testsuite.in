@@ -251,4 +251,29 @@ cond_resolv(Thread.Thread, [[
 ]])
 ]])
 
+dnl Terminal names must not lead to files outside of the database.
+test_any([[
+  string dir = combine_path(getcwd(), sprintf("terminfo_test_%d", getpid()));
+  string names = "tst|Test terminal\0";
+  string data = sprintf("%-2c%-2c%-2c%-2c%-2c%-2c%s\0\1%-2c",
+                        0432, sizeof(names), 2, 1, 0, 0, names, 80);
+  mixed res;
+  mixed err = catch {
+    foreach (({ "", "/db", "/db/t" }), string d)
+      mkdir(dir + d);
+    Stdio.write_file(dir + "/db/t/tst", data);
+    Stdio.write_file(dir + "/secret", data);
+    object db = Stdio.Terminfo.TerminfoDB(dir + "/db");
+    if (!db["tst"] || db["tst"]->tgetnum("co") != 80)
+      res = "tst not found";
+    foreach (({ "../../secret", "../secret", "t/../../../secret",
+                "t/../../db/t/tst", ".", "..", "", "t\0", "\x1234",
+                "nosuch" }), string name)
+      if (db[name]) res = name;
+  };
+  Stdio.recursive_rm(dir);
+  if (err) throw(err);
+  return res;
+]], 0)
+
 END_MARKER
