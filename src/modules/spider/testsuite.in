@@ -33,6 +33,13 @@ test_spider([[parse_html("<bar X y=z \"\">", (["bar":lambda(string s, mapping(st
 dnl More attributes and quoted pieces than fit on the evaluator stack
 test_spider([[parse_html("<bar" + map(indices(allocate(150000)), lambda(int i) { return " a" + i; }) * "" + ">", (["bar":lambda(string s, mapping(string:string) attr) { return sizeof(attr) + attr->a149999; }]), ([]))]], "150000a149999")
 test_spider([[parse_html("<bar a=" + "\"x\"" * 150000 + ">", (["bar":lambda(string s, mapping(string:string) attr) { return (string)sizeof(attr->a); }]), ([]))]], "150000")
+dnl More pieces of the result than fit on the evaluator stack
+test_spider([[parse_html("y<br>" * 150000, ([ "br":"x" ]), ([]))]], "yx" * 150000)
+test_spider([[parse_html("y<c>z</c>" * 150000, ([]), ([ "c":"x" ]))]], "yx" * 150000)
+test_spider([[parse_html("y<br>" * 150000, ([ "br":lambda(){return ({"x"});} ]), ([]))]], "yx" * 150000)
+test_spider([[parse_html("y<br>" * 150000, ([ "br":lambda(){return "x";} ]), ([]))]], "yx" * 150000)
+test_spider([[parse_html_lines("y<br>\n" * 150000, ([ "br":"x" ]), ([]))]], "yx\n" * 150000)
+test_spider([[parse_html_lines("y<c>z</c>\n" * 150000, ([]), ([ "c":lambda(){return ({"x"});} ]))]], "yx\n" * 150000)
 
 dnl discdate
 dnl stardate

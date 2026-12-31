@@ -507,6 +507,17 @@ ptrdiff_t find_endtag(struct pike_string *tag, char *s, ptrdiff_t len,
   return j;
 }
 
+/* The parts of the result are pushed on the stack and joined at the
+ * end. Join them every now and then, to keep the stack bounded. At
+ * the start of each step only those parts are on top of the stack.
+ */
+#define JOIN_STRINGS() do {                     \
+    if (*strings > 32) {                        \
+      f_add(*strings);                          \
+      *strings = 1;                             \
+    }                                           \
+  } while(0)
+
 void do_html_parse(struct pike_string *ss,
 		   struct mapping *cont,struct mapping *single,
 		   int *strings,int recurse_left,
@@ -536,6 +547,7 @@ void do_html_parse(struct pike_string *ss,
   last=0;
   for (i=0; i<len-1;)
   {
+    JOIN_STRINGS();
     if (s[i]=='<')
     {
       ptrdiff_t n;
@@ -831,6 +843,7 @@ void do_html_parse_lines(struct pike_string *ss,
 
   for (i=0; i<len-1;)
   {
+    JOIN_STRINGS();
     if (s[i]==10)
     {
       line++;
