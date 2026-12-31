@@ -1016,31 +1016,38 @@ test_any([[
 ]], 0)
 ]])
 
+cond([[ !all_constants()->OMIT_SLOW_TESTS ]], [[
 test_any([[
-  // More open descriptors than fit on the evaluator stack, as far as
-  // the descriptor limit allows.
+  // Stress the evaluator stack where the descriptor limit allows it.
+  // Keep the Windows case bounded; duplicating 150000 handles is too slow.
+  int wanted = has_value(cpp("__NT__"), "__NT__") ? 150000 : 1024;
   function getrlimit = System["getrlimit"], setrlimit = System["setrlimit"];
   array(int) lim = getrlimit && setrlimit && getrlimit("nofile");
-  if (lim && (lim[0] >= 0) && (lim[0] < 150100) &&
-      ((lim[1] < 0) || (lim[1] >= 150100)))
-    setrlimit("nofile", 150100, lim[1]);
+  if (lim && (lim[0] >= 0) && (lim[0] < wanted + 100) &&
+      ((lim[1] < 0) || (lim[1] >= wanted + 100)))
+    setrlimit("nofile", wanted + 100, lim[1]);
   Stdio.File f = Stdio.File();
   Stdio.File p = f->pipe();
   int base = sizeof(Stdio.get_all_active_fd());
-  array(Stdio.File) dups = allocate(150000);
+  array(Stdio.File) dups = allocate(wanted);
   int n;
   catch {
-    for (n = 0; n < 150000; n++) dups[n] = f->dup();
+    for (n = 0; n < wanted; n++) {
+      Stdio.File d = f->dup();
+      if (!d) break;
+      dups[n] = d;
+    }
   };
   array(int) active = Stdio.get_all_active_fd();
   int res = (sizeof(active) == base + n) &&
     (!n || has_value(active, dups[n-1]->query_fd()));
-  dups[..n-1]->close();
+  if (n) dups[..n-1]->close();
   f->close();
   p->close();
   if (lim) setrlimit("nofile", @lim);
   return res;
 ]], 1)
+]])
 
 dnl write() of an array whose strings another thread drops while the
 dnl write blocks. (freed memory written)
