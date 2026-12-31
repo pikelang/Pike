@@ -309,13 +309,35 @@ void pike_mysql_set_ssl(struct mapping *options)
     if (use_ssl) {
       /* Fail rather than connect without SSL, and check the server
        * certificate when a CA is given. */
-#if defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_SSL_MODE)
-      unsigned int mode =
-        (ssl_ca || ssl_capath) ? SSL_MODE_VERIFY_CA : SSL_MODE_REQUIRED;
-      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_MODE, &mode);
-#elif defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_SSL_ENFORCE)
-      my_bool enforce = 1;
-      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_ENFORCE, &enforce);
+#if defined(HAVE_MYSQL_OPTIONS) && \
+    defined(HAVE_MYSQL_OPT_SSL_MODE) && \
+    defined(HAVE_SSL_MODE_REQUIRED)
+      unsigned int mode = SSL_MODE_REQUIRED;
+#ifdef HAVE_SSL_MODE_VERIFY_CA
+      if (ssl_ca || ssl_capath) mode = SSL_MODE_VERIFY_CA;
+#elif !defined(HAVE_MYSQL_OPT_SSL_VERIFY_SERVER_CERT)
+      if (ssl_ca || ssl_capath)
+        Pike_error("This MySQL client cannot verify the server certificate.\n");
+#endif
+      if (mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_SSL_MODE, &mode))
+        Pike_error("Failed to require SSL for MySQL connection.\n");
+#if !defined(HAVE_SSL_MODE_VERIFY_CA) && \
+    defined(HAVE_MYSQL_OPT_SSL_VERIFY_SERVER_CERT)
+      if (ssl_ca || ssl_capath) {
+        my_bool verify = 1;
+        if (mysql_options(PIKE_MYSQL->mysql,
+                          MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify))
+          Pike_error("Failed to verify MySQL server certificate.\n");
+      }
+#endif
+#elif defined(HAVE_MYSQL_OPTIONS) && \
+      defined(HAVE_MYSQL_OPT_SSL_VERIFY_SERVER_CERT)
+      my_bool verify = 1;
+      if (mysql_options(PIKE_MYSQL->mysql,
+                        MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify))
+        Pike_error("Failed to require SSL for MySQL connection.\n");
+#else
+      Pike_error("This MySQL client cannot require SSL.\n");
 #endif
     }
 #endif /* HAVE_MYSQL_SSL_SET */

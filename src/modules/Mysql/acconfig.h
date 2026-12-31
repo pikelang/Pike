@@ -22,8 +22,14 @@
 /* Define if your mysql.h defines MYSQL_OPT_SSL_MODE */
 #undef HAVE_MYSQL_OPT_SSL_MODE
 
-/* Define if your mysql.h defines MYSQL_OPT_SSL_ENFORCE */
-#undef HAVE_MYSQL_OPT_SSL_ENFORCE
+/* Define if mysql.h defines SSL_MODE_REQUIRED */
+#undef HAVE_SSL_MODE_REQUIRED
+
+/* Define if mysql.h defines SSL_MODE_VERIFY_CA */
+#undef HAVE_SSL_MODE_VERIFY_CA
+
+/* Define if mysql.h defines MYSQL_OPT_SSL_VERIFY_SERVER_CERT */
+#undef HAVE_MYSQL_OPT_SSL_VERIFY_SERVER_CERT
 
 /* Return type of mysql_fetch_lengths(). Usually unsigned long. */
 #undef FETCH_LENGTHS_TYPE
