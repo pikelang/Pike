@@ -188,6 +188,8 @@ test_do([[
       // Program.defined() can include a source line after the filename.
       if (sscanf(path, "%s.pmod:%d", string stem, int line) == 2)
         path = stem + ".pmod";
+      if (master()->relocate_module)
+        path = master()->relocate_module(path);
       string source = Stdio.read_file(path);
       if (!source) error("Could not read DNS fixture source %O.\n", path);
       dns = compile_string(source, path, this)();
