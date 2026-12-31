@@ -3715,6 +3715,7 @@ test_any([[
 ]], 150000)
 
 dnl An XCF file with many layers.
+cond([[ !all_constants()->OMIT_SLOW_TESTS ]], [[
 test_any([[
   string layer = sprintf("%4c%4c%4c%4c\0%4c%4c%4c%4c", 1, 1, 0, 1, 0, 0, 0, 0);
   string data = "gimp xcf file\0" + sprintf("%4c%4c%4c%4c%4c", 4, 4, 0, 0, 0);
@@ -3722,6 +3723,7 @@ test_any([[
     layer;
   return sizeof(Image.XCF.___decode(data)->layers);
 ]], 150000)
+]])
 
 dnl A PSD file with many resources.
 test_any([[
