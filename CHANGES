@@ -2331,6 +2331,10 @@ o Runtime
   - glob() now matches a [class] or a backslash escape directly after
     a "*". Before, glob("*[ab]", "xa") was false.
 
+  - A [class] in a glob() pattern no longer matches past the end of
+    the string. Before, glob("[^a]*", "") was true, and a pattern with
+    many classes could read far past the string and crash.
+
   - sprintf() now throws an error for a field width, precision or
     argument position outside the 32-bit range, instead of truncating
     it.
