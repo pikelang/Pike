@@ -514,4 +514,14 @@ cond([[System["openlog"] && System["syslog"] && master()->resolv("Thread.Thread"
 ]])
 ]])
 
+dnl chroot() doesn't cut paths at a NUL, nor take wide strings as
+dnl raw memory. Not as root: chroot("/") would work.
+cond([[ System.chroot && System.getuid && System.getuid() ]], [[
+  test_any_equal([[
+    int r = System.chroot("/\0x");
+    return ({ r, errno() == System.ENOENT });
+  ]], ({ 0, 1 }))
+  test_eval_error( System.chroot("/\x2000") )
+]])
+
 END_MARKER

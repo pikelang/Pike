@@ -2198,6 +2198,12 @@ PIKEFUN int(0..1) cd(string(8bit)|void relpath)
     Pike_error("File not open.\n");
   }
 
+  if (relpath && string_has_null(relpath)) {
+    /* Filenames with NUL are not supported. */
+    ERRNO = errno = ENOENT;
+    RETURN 0;
+  }
+
   THREADS_ALLOW_UID();
 #ifdef HAVE_OPENAT
   /* NB: Several OSes (eg Solaris 8, MacOS X 10.5, Linux/glibc 2.3.x)
@@ -4237,6 +4243,12 @@ PIKEFUN void hardlinkat(string(8bit) from, string(8bit) to, object|void tofd)
   int tfd = FD;
   int err;
 
+  /* Filenames with NUL are not supported. */
+  if (string_has_null(from))
+    SIMPLE_ARG_ERROR("hardlinkat", 1, "NUL in string.");
+  if (string_has_null(to))
+    SIMPLE_ARG_ERROR("hardlinkat", 2, "NUL in string.");
+
   if (tofd) {
     struct my_file *tfds = get_file_storage(tofd);
 
@@ -4279,6 +4291,12 @@ PIKEFUN void symlinkat(string(8bit) from, string(8bit) to)
   int fd = FD;
   int err;
 
+  /* Filenames with NUL are not supported. */
+  if (string_has_null(from))
+    SIMPLE_ARG_ERROR("symlinkat", 1, "NUL in string.");
+  if (string_has_null(to))
+    SIMPLE_ARG_ERROR("symlinkat", 2, "NUL in string.");
+
   do {
     THREADS_ALLOW_UID();
     err = symlinkat(from->str, fd, to->str);
@@ -4312,6 +4330,10 @@ PIKEFUN string(8bit) readlinkat(string(8bit) path)
   char *buf;
   ptrdiff_t buflen = 100;
   ptrdiff_t err = 0;
+
+  /* Filenames with NUL are not supported. */
+  if (string_has_null(path))
+    SIMPLE_ARG_ERROR("readlinkat", 1, "NUL in string.");
 
   do {
     buflen *= 2;
@@ -5696,8 +5718,7 @@ static void file_open_socket(INT32 args)
   else if (args > 2 && TYPEOF(Pike_sp[2-args]) == PIKE_T_STRING &&
 	   !Pike_sp[2-args].u.string->size_shift) {
     PIKE_SOCKADDR addr;
-    get_inet_addr(&addr, (char *) STR0(Pike_sp[2-args].u.string),
-                  NULL, -1, 0);
+    get_inet_addr_str(&addr, Pike_sp[2-args].u.string, NULL, -1, 0);
     family = SOCKADDR_FAMILY(addr);
     INVALIDATE_CURRENT_TIME();
   }
@@ -5713,7 +5734,7 @@ static void file_open_socket(INT32 args)
   if (args) {
     PIKE_SOCKADDR addr;
     int addr_len;
-    char *name;
+    struct pike_string *name;
     int o;
 
     if (TYPEOF(Pike_sp[-args]) != PIKE_T_INT &&
@@ -5726,13 +5747,13 @@ static void file_open_socket(INT32 args)
 	SIMPLE_ARG_TYPE_ERROR("open_socket", 2, "string");
       }
 
-      name = Pike_sp[1-args].u.string->str;
+      name = Pike_sp[1-args].u.string;
     } else {
       name = NULL;
     }
-    addr_len = get_inet_addr(&addr, name,
+    addr_len = get_inet_addr_str(&addr, name,
 			     (TYPEOF(Pike_sp[-args]) == PIKE_T_STRING?
-			      Pike_sp[-args].u.string->str : NULL),
+                              Pike_sp[-args].u.string : NULL),
 			     (TYPEOF(Pike_sp[-args]) == PIKE_T_INT?
 			      Pike_sp[-args].u.integer : -1), 0);
     INVALIDATE_CURRENT_TIME();
@@ -5984,6 +6005,14 @@ static void file_connect_unix( INT32 args )
       (Pike_sp[-args].u.string->size_shift) )
     Pike_error("Illegal argument. Expected string(8bit)\n");
 
+  if (string_has_null(Pike_sp[-args].u.string)) {
+    /* Filenames with NUL are not supported. */
+    ERRNO = errno = ENOENT;
+    pop_n_elems(args);
+    push_int(0);
+    return;
+  }
+
   /* NOTE: Some operating systems (eg Linux 2.6) do not support
    *       paths longer than what fits into a plain struct sockaddr_un.
    */
@@ -6186,9 +6215,9 @@ static void file_connect(INT32 args)
 
 /*   fprintf(stderr, "connect: family: %d\n", SOCKADDR_FAMILY(addr)); */
 
-  addr_len = get_inet_addr(&addr, dest_addr->str,
+  addr_len = get_inet_addr_str(&addr, dest_addr,
 			   (TYPEOF(*dest_port) == PIKE_T_STRING?
-			    dest_port->u.string->str : NULL),
+                            dest_port->u.string : NULL),
 			   (TYPEOF(*dest_port) == PIKE_T_INT?
 			    dest_port->u.integer : -1), 0);
   INVALIDATE_CURRENT_TIME();

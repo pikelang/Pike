@@ -624,20 +624,19 @@ static ptrdiff_t feed_utf_ebcdic(struct pike_string *str,
 
       l -= cl;
 
-#if 0
-      /* FIXME: Detect non-shortest sequence. */
+      /* Single bytes give 0..0x9f, and each trail byte adds 5 bits. */
       switch (cl) {
-	case 1: if (ch >= (1 << 7)) break;
-	case 2: if (ch >= (1 << 11)) break;
-	case 3: if (ch >= (1 << 16)) break;
-	  transcoder_error (str, p - STR0(str) - cl - 1, 0,
-			    "Non-shortest form of character U+%04X.\n", ch);
+        case 1: if (ch >= 0xa0) break;     /* FALLTHRU */
+        case 2: if (ch >= (1 << 10)) break; /* FALLTHRU */
+        case 3: if (ch >= (1 << 14)) break; /* FALLTHRU */
+        case 4: if (ch >= (1 << 18)) break;
+          transcoder_error (str, p - STR0(str) - cl - 1, 0,
+                            "Non-shortest form of character U+%04X.\n", ch);
       }
 
       if ((ch >= 0xd800 && ch <= 0xdfff) || ch > 0x10ffff)
-	transcoder_error (str, p - STR0(str) - cl - 1, 0,
-			  "Character U+%04X is outside the valid range.\n", ch);
-#endif /* 0 */
+        transcoder_error (str, p - STR0(str) - cl - 1, 0,
+                          "Character U+%04X is outside the valid range.\n", ch);
     }
 
     string_builder_putchar(&s->strbuild, ch);
@@ -657,25 +656,35 @@ static ptrdiff_t feed_utf7_5(struct pike_string *str, struct std_cs_stor *s)
 			    -1,-1, 1, 2,-1,-1,-1,-1, };
   static const unsigned INT32 utf7_5of[] = { 0ul, 0x28c0ul, 0xb30c0ul };
 
+  /* The smallest character written with each number of trail bytes. */
+  static const unsigned INT32 utf7_5min[] = { 0ul, 0x80ul, 0x400ul };
+
   const p_wchar0 *p = STR0(str);
   ptrdiff_t l = str->len;
   while(l>0) {
     unsigned INT32 ch = 0;
-    int cl = utf7_5len[(*p)>>4];
-    if(cl>--l)
+    int cl = utf7_5len[(*p)>>4], i;
+    if(cl < 0)
+      transcoder_error (str, p - STR0(str), 0, "Invalid byte.\n");
+    --l;
+    for (i = 1; i <= cl && i <= l; i++)
+      if (p[i] < 0xc0)
+        transcoder_error (str, p - STR0(str), 0,
+                          "Truncated UTF-7.5 sequence.\n");
+    if(cl>l)
       return l+1;
     switch(cl) {
     case 2: ch += *p++; ch<<=6; /* FALLTHRU */
     case 1: ch += *p++; ch<<=6; /* FALLTHRU */
     case 0: ch += *p++;
       break;
-    case -1:
-      /* FIXME: Encoding error if cl < 0. */
-      cl = 0;
-      break;
     }
     l-=cl;
-    string_builder_putchar(&s->strbuild, (ch-utf7_5of[cl])&0x7fffffffl);
+    ch = (ch-utf7_5of[cl])&0x7fffffffl;
+    if (ch < utf7_5min[cl])
+      transcoder_error (str, p - STR0(str) - cl - 1, 0,
+                        "Non-shortest form of character U+%04X.\n", ch);
+    string_builder_putchar(&s->strbuild, ch);
   }
   return l;
 }
@@ -831,6 +840,13 @@ static ptrdiff_t feed_sjis(struct pike_string *str, struct std_cs_stor *s)
 	int lo;
 	if(l<2)
 	  return l;
+        if(*p < 0x40 || *p == 0x7f) {
+          /* Not a trail byte. Don't take an ASCII character with the
+           * invalid lead byte. */
+          string_builder_putchar(&s->strbuild, 0xfffd);
+          --l;
+          continue;
+        }
 	lo = *p++;
 	l -= 2;
 	if(ch > 0xa0)
@@ -876,7 +892,14 @@ static ptrdiff_t feed_euc(struct pike_string *str, struct std_cs_stor *s)
       int lo;
       if(l<2)
 	return l;
-      lo = (*p++)|0x80;
+      if(*p < 0x80) {
+        /* Not a trail byte. Don't take an ASCII character with the
+         * invalid lead byte. */
+        string_builder_putchar(&s->strbuild, 0xfffd);
+        --l;
+        continue;
+      }
+      lo = *p++;
       if(lo > 0xa0 && lo < 0xff)
 	ch = map[(ch-0xa1)*94+(lo-0xa1)];
       else
@@ -886,7 +909,12 @@ static ptrdiff_t feed_euc(struct pike_string *str, struct std_cs_stor *s)
     } else if(ch == 0x8e) {
       if(l<2)
 	return l;
-      ch = (*p++)|0x80;
+      if(*p < 0x80) {
+        string_builder_putchar(&s->strbuild, 0xfffd);
+        --l;
+        continue;
+      }
+      ch = *p++;
       if(map2 && (ch > 0xa0 && ch < 0xff))
 	ch = map2[ch-0xa1];
       else
@@ -895,10 +923,21 @@ static ptrdiff_t feed_euc(struct pike_string *str, struct std_cs_stor *s)
       l -= 2;
     } else if(ch == 0x8f) {
       int lo;
+      if(l >= 2 && p[0] < 0x80) {
+        string_builder_putchar(&s->strbuild, 0xfffd);
+        --l;
+        continue;
+      }
       if(l<3)
 	return l;
-      ch = (*p++)|0x80;
-      lo = (*p++)|0x80;
+      if(p[1] < 0x80) {
+        string_builder_putchar(&s->strbuild, 0xfffd);
+        p++;
+        l -= 2;
+        continue;
+      }
+      ch = *p++;
+      lo = *p++;
       if(map3 && (ch > 0xa0 && ch < 0xff && lo > 0xa0 && lo < 0xff))
 	ch = map3[(ch-0xa1)*94+(lo-0xa1)];
       else
@@ -1018,6 +1057,12 @@ static ptrdiff_t feed_gb18030(const p_wchar0 *p, ptrdiff_t l,
   }
   index *= 10;
   index += p[3] - 0x30;
+
+  /* Only 0..0x99fb (U+0080..U+FFFF) and 0x2e248..0x12e247
+   * (U+10000..U+10FFFF) are assigned. */
+  if (((index > 0x99fb) && (index < 0x2e248)) || (index > 0x12e247)) {
+    return 0;
+  }
 
   /* Convert to Unicode. */
   string_builder_putchar(&s->strbuild, gb18030_to_unicode(index));
@@ -1843,14 +1888,14 @@ static void feed_utf_ebcdice(struct std_cs_stor *cs, struct string_builder *sb,
 	  continue;
 	} else if(c<=0x3ffff) {
 	  if (c <= 0xd7ff || c >= 0xe000) {
-	    string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xe0|(c>>15)]);
+            string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xf0|(c>>15)]);
 	    string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xa0|((c>>10)&0x1f)]);
 	    string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xa0|((c>>5)&0x1f)]);
 	    string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xa0|(c&0x1f)]);
 	    continue;
 	  }
 	} else if(c<=0x10ffff) {
-	  string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xf0|(c>>20)]);
+          string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xf8|(c>>20)]);
 	  string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xa0|((c>>15)&0x1f)]);
 	  string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xa0|((c>>10)&0x1f)]);
 	  string_builder_putchar(sb, i8_to_utf_ebcdic_conv[0xa0|((c>>5)&0x1f)]);

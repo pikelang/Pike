@@ -238,6 +238,8 @@ PIKECLASS Hash
     PIKE_STAT_T st;
     struct pike_string *out;
     const struct nettle_hash *meta = THIS->meta;
+    INT_TYPE bytes_left = -1;
+    int read_errno = 0;
 
     if (!meta)
       Pike_error("HashInfo not properly initialized.\n");
@@ -270,23 +272,34 @@ PIKECLASS Hash
 
     read_buffer=xalloc(8192);
 
+    /* A negative bytes_left means the rest of the file. */
+    if (bytes && bytes->u.integer > -1)
+      bytes_left = bytes->u.integer;
+
     THREADS_ALLOW();
-    if(bytes && bytes->u.integer>-1) {
-      int bytes_left = bytes->u.integer;
-      int read_bytes = MINIMUM(8192, bytes_left);
-      while(read_bytes>0 && (len=fd_read(fd, read_buffer, read_bytes))>0) {
-        meta->update(ctx, len, read_buffer);
-	bytes_left -= read_bytes;
-	read_bytes = MINIMUM(8192, bytes_left);
+    while (bytes_left) {
+      ptrdiff_t read_len;
+      size_t read_bytes = 8192;
+      if ((bytes_left > 0) && (bytes_left < 8192))
+        read_bytes = bytes_left;
+      read_len = fd_read(fd, read_buffer, read_bytes);
+      if (read_len < 0) {
+        if (errno == EINTR) continue;
+        read_errno = errno;
+        break;
       }
+      if (!read_len) break;
+      meta->update(ctx, read_len, read_buffer);
+      if (bytes_left > 0) bytes_left -= read_len;
     }
-    else
-      while((len=fd_read(fd, read_buffer, 8192))>0)
-        meta->update(ctx, len, read_buffer);
 
     free(read_buffer);
 
     THREADS_DISALLOW();
+
+    if (read_errno)
+      Pike_error("Failed to read file: %s\n", strerror(read_errno));
+
   ret_meta:
     out = begin_shared_string(meta->digest_size);
     meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(meta->digest_size)
@@ -852,6 +865,8 @@ PIKECLASS Hash
     ( ((struct Nettle_Hash_struct *)parent_storage(1, Nettle_Hash_program))->meta )
 
     CVAR void *ctx;
+    /* Set while update() runs without the interpreter lock. */
+    CVAR int busy;
 
     /* FIXME: Create should copy state from the other object, if
      * provided. */
@@ -868,6 +883,7 @@ PIKECLASS Hash
       optflags OPT_SIDE_EFFECT;
       rawtype tFunc(tStr8, tObjImpl_NETTLE_HASH_STATE);
     {
+      struct Nettle_Hash_State_struct *state = THIS;
       void *ctx = THIS->ctx;
       const struct nettle_hash *meta =
 	GET_META(Pike_fp->current_object);
@@ -875,13 +891,18 @@ PIKECLASS Hash
       if (!ctx || !meta)
 	Pike_error("State not properly initialized.\n");
 
+      if (THIS->busy)
+        Pike_error("State in use by another thread.\n");
+
       NO_WIDE_STRING(data);
 
       /* Only thread this block for significant data size */
       if (data->len > HASH_THREADS_ALLOW_THRESHOLD) {
+        state->busy = 1;
 	THREADS_ALLOW();
 	meta->update(ctx, data->len, (const uint8_t *)data->str);
 	THREADS_DISALLOW();
+        state->busy = 0;
       } else {
 	meta->update(ctx, data->len, (const uint8_t *)data->str);
       }
@@ -910,6 +931,9 @@ PIKECLASS Hash
 
       if (!THIS->ctx || !meta)
 	Pike_error("State not properly initialized.\n");
+
+      if (THIS->busy)
+        Pike_error("State in use by another thread.\n");
 
       if (!arg)
 	length = meta->digest_size;

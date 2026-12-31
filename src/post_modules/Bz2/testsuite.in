@@ -152,4 +152,28 @@ test_any([[
 
 cond_end // Bz2.File
 
+dnl File names with a NUL are not cut at the NUL.
+cond_resolv(Bz2.File, [[
+  test_any_equal([[
+    string dir = "bz2_nul_test_" + getpid();
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    Bz2.File f = Bz2.File();
+    int w = f->open(dir + "/nul.bz2\0.txt", "w");
+    if (w) f->close();
+    int ex = Stdio.exist(dir + "/nul.bz2");
+    f = Bz2.File();
+    f->open(dir + "/r.bz2", "w");
+    f->write("x");
+    f->close();
+    f = Bz2.File();
+    int r = f->open(dir + "/r.bz2\0/../x", "r");
+    if (r) f->close();
+    Stdio.recursive_rm(dir);
+    return ({ w, ex, r });
+  ]], ({ 0, 0, 0 }))
+  test_eval_error( Bz2.File()->open("bz2_wide_test\x2000", "w") )
+  test_eval_error( Bz2.File()->open("bz2_wide_test\x2000", "r") )
+]])
+
 END_MARKER

@@ -382,6 +382,26 @@ d5c4507e4743056d4b0341fd27ffac3686b1202d,
 
 test_do([[ rm("hash_me") ]])
 
+dnl hash() of a file: bytes above 2^31 are not cut short, and a read
+dnl error throws an error.
+cond_resolv( Crypto.SHA256, [[
+  test_any_equal([[
+    Stdio.write_file("hash_me", "foo"*1000);
+    string expected = Crypto.SHA256.hash("foo"*1000);
+    int(0..) b31 = 1<<31, b32 = (1<<32) + 5;
+    array res = ({
+      Crypto.SHA256.hash(Stdio.File("hash_me"), b31) == expected,
+      Crypto.SHA256.hash(Stdio.File("hash_me"), b32) == expected,
+      Crypto.SHA256.hash(Stdio.File("hash_me"), 5) ==
+        Crypto.SHA256.hash("foofo"),
+    });
+    // Opened for writing only, so read() fails.
+    res += ({ !!catch(Crypto.SHA256.hash(Stdio.File("hash_me", "w"))) });
+    rm("hash_me");
+    return res;
+  ]], ({ 1, 1, 1, 1 }))
+]])
+
 // PBKDF
 test_eq(S(Crypto.SHA1.pbkdf1("password","salt",1000,20)),
   "4a8fd48e426ed081b535be5769892fa396293efb")

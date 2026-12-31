@@ -32,8 +32,15 @@ DECLARATIONS
 
 static void random_func_wrapper(void *f, pike_nettle_size_t num, uint8_t *out)
 {
+  /* If the random function destructs the object whose method called
+   * Nettle, its key or parameters are freed, and Nettle must not go
+   * on using them.
+   */
+  struct object *o = Pike_fp->current_object;
   push_int(num);
   apply_svalue((struct svalue *)f, 1);
+  if (!o->prog)
+    Pike_error("Object destructed by the random function.\n");
   if(TYPEOF(Pike_sp[-1])!=T_STRING)
     Pike_error("Random function did not return string value.\n");
   if((unsigned)Pike_sp[-1].u.string->len != (unsigned)num ||
@@ -1276,6 +1283,7 @@ PIKECLASS ECC_Curve
     INHERIT "__builtin.Nettle.Sign";
 
     CVAR struct ecc_scalar key;
+    CVAR int has_private_key;
 
     PIKEVAR function(int(0..):string(0..255)) random
       flags ID_PROTECTED;
@@ -1287,6 +1295,8 @@ PIKECLASS ECC_Curve
 	(((const struct Nettle_ECC_Curve_struct *)parent_storage(1, Nettle_ECC_Curve_program))->curve);
       if (!curve) Pike_error("No curve selected.\n");
       ecc_scalar_init(&THIS->key, curve);
+      /* ecc_scalar_init() does not initialize the limbs. */
+      memset(THIS->key.p, 0, ecc_size(curve) * sizeof(mp_limb_t));
 
       random =
 	simple_mapping_string_lookup(get_builtin_constants(), "random_string");
@@ -1300,6 +1310,7 @@ PIKECLASS ECC_Curve
       const struct ecc_curve *curve =
 	(((const struct Nettle_ECC_Curve_struct *)parent_storage(1, Nettle_ECC_Curve_program))->curve);
       if (!curve) return;
+      secure_zero(THIS->key.p, ecc_size(curve) * sizeof(mp_limb_t));
       ecc_scalar_clear(&THIS->key);
     }
 
@@ -1340,6 +1351,9 @@ PIKECLASS ECC_Curve
     /*! @decl Gmp.mpz get_private_key()
      *!
      *! Get the private key.
+     *!
+     *! @returns
+     *!   Returns zero if no private key has been set.
      */
     PIKEFUN object(Gmp.mpz) get_private_key()
     {
@@ -1362,6 +1376,7 @@ PIKECLASS ECC_Curve
       if (!ecc_scalar_set(&THIS->key, (mpz_srcptr)k->u.object->storage)) {
 	SIMPLE_ARG_ERROR("set_private_key", 1, "Invalid key for curve.");
       }
+      THIS->has_private_key = 1;
       /* Set the corresponding public key, */
       pub = &((struct Nettle_ECC_Curve_Point_struct *)
 	      get_inherited_storage(1, Nettle_ECC_Curve_Point_program))->
@@ -1467,12 +1482,18 @@ PIKECLASS ECC_Curve
      *!
      *! Sign the message digest @[digest]. Returns the signature
      *! as two @[Gmp.mpz] objects.
+     *!
+     *! @throws
+     *!   Throws an error if no private key has been set.
      */
     PIKEFUN array(2: object(Gmp.mpz)) raw_sign(string(8bit) digest)
     {
       struct dsa_signature sig;
 
       NO_WIDE_STRING(digest);
+
+      if (!THIS->has_private_key)
+        Pike_error("No private key.\n");
 
       dsa_signature_init(&sig);
 
@@ -1500,6 +1521,7 @@ PIKECLASS ECC_Curve
 	point;
       ecdsa_generate_keypair(pub, &THIS->key,
 			     &THIS->random, random_func_wrapper);
+      THIS->has_private_key = 1;
     }
   }
   /*! @endclass ECDSA
@@ -1575,6 +1597,9 @@ PIKECLASS ECC_Curve
 
       ecdsa = (struct Nettle_ECC_Curve_ECDSA_struct *)
         get_inherited_storage(1, Nettle_ECC_Curve_ECDSA_program);
+
+      if (!ecdsa->has_private_key)
+        Pike_error("No private key.\n");
 
       dsa_signature_init(&sig);
 

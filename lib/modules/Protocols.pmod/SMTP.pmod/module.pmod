@@ -53,17 +53,80 @@ class ClientHelper
 
   //! Parses email addresses as the @[Protocols.SMTP] client classes do.
   //! Useful if emails should only be sent matching certain conditions etc..
+  //!
+  //! A quoted local part stays quoted, as in
+  //! @expr{"\"a@@b\"@@example.com"@}.
+  //!
+  //! @throws
+  //!   Throws an error for an address with a NUL, or with two words
+  //!   separated only by a comment or space, such as
+  //!   @expr{"user@@example.com(x)example.net"@}, since it is not
+  //!   clear which address is meant.
   protected string parse_addr(string addr)
   {
-    array(string|int) tokens = replace(MIME.tokenize(addr), '@', "@");
+    if (has_value(addr, "\0"))
+      error("SMTP: Invalid character in address %O.\n", addr);
+    array(array(string|int)) tokens = MIME.tokenize_labled(addr);
 
     int i;
-    tokens = tokens[search(tokens, '<') + 1..];
+    tokens = tokens[search(tokens[*][1], '<') + 1..];
 
-    if ((i = search(tokens, '>')) != -1) {
+    if ((i = search(tokens[*][1], '>')) != -1) {
       tokens = tokens[..i-1];
     }
-    return tokens*"";
+    tokens = filter(tokens, lambda(array(string|int) t) {
+                              return t[0] != "comment";
+                            });
+    for (i = 1; i < sizeof(tokens); i++)
+      if (tokens[i][0] == "word" && tokens[i - 1][0] == "word")
+        error("SMTP: Ambiguous address %O.\n", addr);
+    foreach (tokens; i; array(string|int) t)
+      if (t[0] == "word" && needs_quotes(t[1]))
+        tokens[i] = ({ "word", "\"" + replace(t[1], ({ "\\", "\"" }),
+                                              ({ "\\\\", "\\\"" })) + "\"" });
+    return replace(tokens[*][1], '@', "@")*"";
+  }
+
+  // True if s is not a dot-atom (RFC 5322 3.2.3), so that it must be a
+  // quoted string in an address.
+  private int(0..1) needs_quotes(string s)
+  {
+    return !sizeof(s) || has_prefix(s, ".") || has_suffix(s, ".") ||
+      has_value(s, "..") ||
+      array_sscanf(s, "%*[^]\0- \x7f\"(),:;<>@[\\]%n")[0] != sizeof(s);
+  }
+
+  // SMTP has no way to send CR, LF or other control characters in a
+  // command, or "<" and ">" in a path: throw for such an address
+  // rather than send a broken or extra command.
+  protected string check_addr(string addr, int(0..1)|void anychars)
+  {
+    if (array_sscanf(addr, anychars ? "%*[^\0-\x1f\x7f]%n" :
+                     "%*[^\0-\x1f\x7f<>]%n")[0] != sizeof(addr))
+      error("SMTP: Invalid character in address %O.\n", addr);
+    return addr;
+  }
+
+  // The DATA block for a message body: all line ends made CRLF first,
+  // then lines that start with "." dot-stuffed (RFC 5321 4.5.2), and
+  // the final ".". Stuffing before the line ends are fixed would miss
+  // a "." after a bare LF or CR, which ends the DATA early.
+  protected string data_block(string body)
+  {
+    body = replace(body, ({ "\r\n", "\r", "\n" }),
+                   ({ "\r\n", "\r\n", "\r\n" }));
+    if (has_prefix(body, "."))
+      body = "." + body;
+    body = replace(body, "\r\n.", "\r\n..");
+
+    // RFC 2821 4.1.1.4:
+    //   An extra <CRLF> MUST NOT be added, as that would cause an empty
+    //   line to be added to the message.
+    if (has_suffix(body, "\r\n"))
+      body += ".";
+    else
+      body += "\r\n.";
+    return body;
   }
 
   //! Return an @rfc{2822@} date-time string suitable for the
@@ -157,16 +220,22 @@ class Client
   {
     // FIXME: Add support RFC5336 and the UTF8SMTP EHLO-extension.
     catch { address = utf8_to_string(address); };
+    // The MIME tokenizer takes 8-bit strings only, so the address is
+    // tokenized as UTF-8, and the words are decoded again.
     array(string|int) tokens =
-      MIME.decode_words_tokenized_remapped(address);
+      MIME.decode_words_tokenized_remapped(string_to_utf8(address));
     int in_hostname;
     foreach(tokens; int i; string|int token) {
       if (token == '@') in_hostname = 1;
       if (!stringp(token)) continue;
+      catch { token = utf8_to_string(token); };
       if (in_hostname) {
-	token = map(token/".", Standards.IDNA.to_ascii) * ".";
+        // The label separators of RFC 3490 3.1.
+        token = replace(token, ({ "\x3002", "\xff0e", "\xff61" }),
+                        ({ ".", ".", "." }));
+        token = map(token/".", Standards.IDNA.to_ascii) * ".";
       } else {
-	token = string_to_utf8(token);
+        token = string_to_utf8(token);
       }
       tokens[i] = token;
     }
@@ -184,42 +253,21 @@ class Client
   //!
   //! @throws
   //!   If the mail server returns any other return code than
-  //!   200-399 an exception will be thrown.
+  //!   200-399 an exception will be thrown. An address with a CR, LF
+  //!   or other control character, or with "<" or ">", also throws,
+  //!   before anything is sent.
   void send_message(string from, array(string) to, string body)
   {
-    cmd("MAIL FROM: <" + punycode_address(from) + ">");
+    // Checked before punycode_address() too, which stops at a NUL.
+    from = check_addr(punycode_address(check_addr(from, 1)));
+    to = map(map(map(to, check_addr, 1), punycode_address), check_addr);
+    cmd("MAIL FROM: <" + from + ">");
     foreach(to, string t) {
-      cmd("RCPT TO: <" + punycode_address(t) + ">");
+      cmd("RCPT TO: <" + t + ">");
     }
     cmd("DATA");
 
-    // Perform quoting according to RFC 2821 4.5.2.
-    // and 2.3.7
-    if (sizeof(body) && body[0] == '.') {
-      body = "." + body;
-    }
-    body = replace(body, ({
-		     "\r\n.",
-		     "\r\n",
-		     "\r",
-		     "\n",
-		   }),
-		   ({
-		     "\r\n..",
-		     "\r\n",
-		     "\r\n",
-		     "\r\n",
-		   }));
-
-    // RFC 2821 4.1.1.4:
-    //   An extra <CRLF> MUST NOT be added, as that would cause an empty
-    //   line to be added to the message.
-    if (has_suffix(body, "\r\n"))
-      body += ".";
-    else
-      body += "\r\n.";
-
-    cmd(body);
+    cmd(data_block(body));
     cmd("QUIT");
   }
 
@@ -283,10 +331,11 @@ class Client
   //!
   //! @throws
   //!   If the mail server returns any other return code than
-  //!   200-399 an exception will be thrown.
+  //!   200-399 an exception will be thrown. An address with a CR, LF
+  //!   or other control character also throws.
   array(int|string) verify(string addr)
   {
-    return ({command("VRFY "+addr),rest});
+    return ({command("VRFY " + check_addr(addr, 1)), rest});
   }
 }
 
@@ -640,11 +689,16 @@ class AsyncClient
   //! where direct will be @expr{1@} if this particular message caused the
   //! error and @expr{0@} otherwise.
   //!
+  //! An address with a CR, LF or other control character, or with "<"
+  //! or ">", throws an error at once.
+  //!
   //! @seealso
   //!   @[simple_mail]
   void send_message(string from, array(string) to, string body,
 		    function|void cb, mixed ... args)
   {
+    check_addr(from);
+    map(to, check_addr);
     add_sequence(cmd, cb, args, "MAIL FROM: <" + from + ">", 0, send_message2,
 		 to, 0, body, cb, @args);
   }
@@ -662,33 +716,7 @@ class AsyncClient
   }
 
   void send_message3(int succ, string body, function|void cb, mixed ... args) {
-    // Perform quoting according to RFC 2821 4.5.2.
-    // and 2.3.7
-    if (sizeof(body) && body[0] == '.') {
-      body = "." + body;
-    }
-    body = replace(body, ({
-		     "\r\n.",
-		     "\r\n",
-		     "\r",
-		     "\n",
-		   }),
-		   ({
-		     "\r\n..",
-		     "\r\n",
-		     "\r\n",
-		     "\r\n",
-		   }));
-
-    // RFC 2821 4.1.1.4:
-    //   An extra <CRLF> MUST NOT be added, as that would cause an empty
-    //   line to be added to the message.
-    if (has_suffix(body, "\r\n"))
-      body += ".";
-    else
-      body += "\r\n.";
-
-    cmd(body, 0, send_message_done, cb, @args);
+    cmd(data_block(body), 0, send_message_done, cb, @args);
   }
 
   void send_message_done(int|array succ, function|void cb, mixed ... args)
@@ -776,6 +804,9 @@ class AsyncClient
   //!   verification queries in order to prevent spammers
   //!   and others to gain information about the mail
   //!   addresses present on the mail server.
+  //!
+  //! An address with a CR, LF or other control character throws an
+  //! error at once.
   void verify(string addr, function cb, mixed ... args)
   {
 #if 0
@@ -786,7 +817,8 @@ class AsyncClient
     };
 #endif
 
-    add_sequence(cmd, cb, args, "VRFY "+addr, 0, verify_cb, cb, @args);
+    add_sequence(cmd, cb, args, "VRFY " + check_addr(addr, 1), 0, verify_cb,
+                 cb, @args);
   }
 
   void verify_cb(int|array result, function cb, mixed ... args) {

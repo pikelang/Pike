@@ -350,11 +350,11 @@ static void port_bind(INT32 args)
       Pike_sp[-args].u.string->size_shift))
     SIMPLE_ARG_TYPE_ERROR("bind", 1, "int|string(8bit)");
 
-  addr_len = get_inet_addr(&addr,
+  addr_len = get_inet_addr_str(&addr,
                            (args > 2 && TYPEOF(Pike_sp[2-args])==PIKE_T_STRING?
-                            Pike_sp[2-args].u.string->str : NULL),
+                            Pike_sp[2-args].u.string : NULL),
                            (TYPEOF(Pike_sp[-args]) == PIKE_T_STRING?
-                            Pike_sp[-args].u.string->str : NULL),
+                            Pike_sp[-args].u.string : NULL),
 			   (TYPEOF(Pike_sp[-args]) == PIKE_T_INT?
 			    Pike_sp[-args].u.integer : -1), 0);
   INVALIDATE_CURRENT_TIME();
@@ -496,6 +496,14 @@ static void bind_unix(INT32 args)
   do_close(p);
 
   get_all_args(NULL, args, "%n.%*", &path, &cb);
+
+  if (string_has_null(path)) {
+    /* Filenames with NUL are not supported. */
+    p->my_errno = ENOENT;
+    pop_n_elems(args);
+    push_int(0);
+    return;
+  }
 
   /* NOTE: Some operating systems (eg Linux 2.6) do not support
    *       paths longer than what fits into a plain struct sockaddr_un.

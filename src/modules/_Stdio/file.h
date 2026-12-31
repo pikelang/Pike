@@ -143,6 +143,9 @@ extern struct program *file_ref_program;
 extern int fd_write_identifier_offset;
 
 /* Note: Implemented in ../system/system.c! */
+extern int get_inet_addr_str(PIKE_SOCKADDR *addr, struct pike_string *name,
+                             struct pike_string *service, INT_TYPE port,
+                             int inet_flags);
 extern int get_inet_addr(PIKE_SOCKADDR *addr,char *name,char *service,
 			 INT_TYPE port, int inet_flags);
 #define PIKE_INET_FLAG_UDP	1

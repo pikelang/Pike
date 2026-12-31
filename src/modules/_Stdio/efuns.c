@@ -1435,6 +1435,32 @@ void f_exece(INT32 args)
     break;
   }
 
+  /* The strings are passed on as C strings. */
+  if (sp[-args].u.string->size_shift)
+    SIMPLE_ARG_TYPE_ERROR("exece", 1, "string(8bit)");
+  if (string_has_null(sp[-args].u.string))
+    SIMPLE_ARG_ERROR("exece", 1, "NUL in string.");
+  for (e = 0; e < sp[1-args].u.array->size; e++) {
+    struct pike_string *s = ITEM(sp[1-args].u.array)[e].u.string;
+    if (s->size_shift)
+      SIMPLE_ARG_TYPE_ERROR("exece", 2, "array(string(8bit))");
+    if (string_has_null(s))
+      SIMPLE_ARG_ERROR("exece", 2, "NUL in string.");
+  }
+  if (en) {
+    INT32 e;
+    struct keypair *k;
+    NEW_MAPPING_LOOP(en->data) {
+      struct pike_string *ind = k->ind.u.string, *val = k->val.u.string;
+      if (ind->size_shift || val->size_shift)
+        SIMPLE_ARG_TYPE_ERROR("exece", 3, "mapping(string(8bit):string(8bit))");
+      if (string_has_null(ind) || string_has_null(val))
+        SIMPLE_ARG_ERROR("exece", 3, "NUL in string.");
+      if (memchr(ind->str, '=', ind->len))
+        SIMPLE_ARG_ERROR("exece", 3, "Invalid environment variable name.");
+    }
+  }
+
   argv=xalloc((2+sp[1-args].u.array->size) * sizeof(char *));
 
   argv[0]=sp[0-args].u.string->str;

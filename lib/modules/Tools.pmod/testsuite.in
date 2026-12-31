@@ -378,4 +378,99 @@ test_eval_error(Tools.AutoDoc.ProcessXML.makeIllustration("error(\"x\\n\");", ".
 ]])
 
 
+dnl pmar_install saves downloads in new private files with random names
+dnl (in a child pike, with TMP set to a directory of the test).
+cond([[ all_constants()->getuid ]], [[
+  test_any_equal([[
+    string dir = combine_path(getcwd(), "pmar_tmp_test_" + getpid());
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #"
+      object pi = Tools.Standalone.pmar_install();
+      write(\"%s\\n%s\\n\", pi->savetemp_pmar(\"A\", \"x-1.0.pmar\"),
+            pi->savetemp_pmar(\"B\", \"x-1.0.pmar\"));" }),
+                            ([ "env": getenv() + ([ "TMP": dir ]) ]));
+    array(string) f = r->stdout / "\n";
+    array res = ({ r->exitcode, sizeof(f) == 3 && dirname(f[0]) == dir,
+                   f[0] != f[1], Stdio.read_file(f[0]),
+                   Stdio.read_file(f[1]), (file_stat(f[0]) || ([]))->mode & 0777 });
+    Stdio.recursive_rm(dir);
+    return res;
+  ]], ({ 0, 1, 1, "A", "B", 0600 }))
+]])
+
+dnl Tools.Monger.MongerUser()->get_file() only uses plain file names
+dnl from the repository, and doesn't give URLs to git as options.
+test_any_equal([[
+  object mu = Tools.Monger.MongerUser();
+  array res = ({});
+  foreach(({ "../x.pmar", "a/x.pmar", "..", "" }), string fn) {
+    mixed err = catch {
+      mu->get_file(([ "download": "http://127.0.0.1:1/x.pmar",
+                      "filename": fn, "version": "1.0" ]),
+                   "monger_test_dl", Tools.Monger.MongerUser.SOURCE_PACKAGE);
+    };
+    res += ({ err && has_prefix(describe_error(err), "Invalid file name") });
+  }
+  mixed err = catch {
+    mu->get_file(([ "source_control_type": "git",
+                    "source_control_url": "x", "name": "../m" ]),
+                 0, Tools.Monger.MongerUser.SOURCE_CONTROL);
+  };
+  res += ({ err && has_prefix(describe_error(err), "Invalid module name") });
+  return res;
+]], ({ 1, 1, 1, 1, 1 }))
+cond([[ Process.search_path("sh") ]], [[
+  test_any_equal([[
+    string dir = combine_path(getcwd(), "monger_git_test_" + getpid());
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    Stdio.write_file(dir + "/git", "#!/bin/sh\n"
+                     "{ for a; do printf '%s\\n' \"$a\"; done; echo ---; } >> " +
+                     dir + "/args\n");
+    chmod(dir + "/git", 0755);
+    string old_path = getenv("PATH");
+    putenv("PATH", dir + ":" + old_path);
+    mixed err = catch {
+      Tools.Monger.MongerUser()->
+        get_file(([ "source_control_type": "git",
+                    "source_control_url": "--upload-pack=x", "name": "m" ]),
+                 dir, Tools.Monger.MongerUser.SOURCE_CONTROL);
+    };
+    putenv("PATH", old_path);
+    string args = Stdio.read_file(dir + "/args");
+    Stdio.recursive_rm(dir);
+    return args && replace(args, dir, "D") / "\n";
+  ]], ({ "clone", "--", "--upload-pack=x", "D/m-source", "---", "" }))
+]])
+
+dnl get_file() pulls git updates from the repository's URL.
+cond([[ Process.search_path("sh") ]], [[
+  test_any_equal([[
+    string dir = combine_path(getcwd(), "monger_pull_test_" + getpid());
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    mkdir(dir + "/m-source");
+    Stdio.write_file(dir + "/git", "#!/bin/sh\n"
+                     "{ for a; do printf '%s\\n' \"$a\"; done; echo ---; } >> " +
+                     dir + "/args\n");
+    chmod(dir + "/git", 0755);
+    string old_path = getenv("PATH");
+    putenv("PATH", dir + ":" + old_path);
+    object mu = Tools.Monger.MongerUser();
+    mu->use_force = 1;
+    mixed err = catch {
+      mu->get_file(([ "source_control_type": "git",
+                      "source_control_url": "https://example.com/m.git",
+                      "name": "m" ]),
+                   dir, Tools.Monger.MongerUser.SOURCE_CONTROL);
+    };
+    putenv("PATH", old_path);
+    string args = Stdio.read_file(dir + "/args");
+    Stdio.recursive_rm(dir);
+    return args && args / "\n";
+  ]], ({ "pull", "--", "https://example.com/m.git", "---",
+         "clean", "-d", "---", "" }))
+]])
+
 END_MARKER

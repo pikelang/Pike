@@ -540,10 +540,20 @@ string savetemp_pmar(string data, string filename)
   // fallback to the current directory.
   if(!dir) dir = getcwd();
 
-  fn = md5hash((string)random(1000) + filename + " " + (string)time());
-  path = combine_path(dir , fn);
-
-  Stdio.write_file(path, data);
+  // Create a new file with a random name, so that nothing is written
+  // through a file or link that someone else has put there.
+  Stdio.File f = Stdio.File();
+  for (int i = 0; i < 10; i++) {
+    fn = String.string2hex(random_string(16));
+    path = combine_path(dir , fn);
+    if (f->open(path, "wcx", 0600)) break;
+    path = 0;
+  }
+  if (!path)
+    error("Failed to create a temporary file in %O: %s.\n",
+          dir, strerror(f->errno()));
+  f->write(data);
+  f->close();
 //  write("Temp file: " + path + "\n");
   return path;
 }

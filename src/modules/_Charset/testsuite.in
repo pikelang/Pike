@@ -129,6 +129,47 @@ test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\x3f")->drain())
 test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\x7f")->drain())
 test_eval_error(return Charset.decoder ("utf-8")->feed ("\xcf\xff")->drain())
 
+// UTF-EBCDIC
+test_eq([[Charset.decoder("utf-ebcdic")->feed("\x4c\x80\x41\xee\x42\x73\x73\x73")->drain()]],
+        "<\xa0\U0010ffff")
+test_any([[
+  string s = "<\x9f\xa0\u03ff\u0400\u3fff\u4000\ud7ff\ue000\uffff";
+  return Charset.decoder("utf-ebcdic")->
+    feed(Charset.encoder("utf-ebcdic")->feed(s)->drain())->drain() == s;
+]], 1)
+test_eq([[Charset.encoder("utf-ebcdic")->feed("\U00010000\U0003ffff\U00040000\U0010ffff")->drain()]],
+        "\xde\x41\x41\x41\xec\x73\x73\x73\xed\x49\x41\x41\x41\xee\x42\x73\x73\x73")
+test_any([[
+  string s = "a\U00010000\U0003ffff\U00040000\U0010ffff\uffff";
+  return Charset.decoder("utf-ebcdic")->
+    feed(Charset.encoder("utf-ebcdic")->feed(s)->drain())->drain() == s;
+]], 1)
+dnl Non-shortest forms: "<" and U+009F in two bytes, U+03FF in three.
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\x75\x70")->drain())
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\x78\x73")->drain())
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\xb7\x73\x73")->drain())
+dnl Surrogates and characters above U+10FFFF.
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\xdd\x65\x41\x41")->drain())
+test_eval_error(return Charset.decoder("utf-ebcdic")->feed("\xee\x43\x41\x41\x41")->drain())
+
+// UTF-7.5
+test_eq([[Charset.decoder("utf75")->feed("a\xa2\xc0\xaf\xff\xb0\xd0\xc0\xbf\xff\xff")->drain()]],
+        "a\x80\u03ff\u0400\uffff")
+test_eq([[Charset.decoder("utf75")->feed("\xb0\xd0")->feed("\xc0")->drain()]],
+        "\u0400")
+test_eq([[Charset.decoder("utf75")->feed(Charset.encoder("utf75")->feed("<\xe5\u3042")->drain())->drain()]],
+        "<\xe5\u3042")
+dnl Non-shortest forms.
+test_eval_error(return Charset.decoder("utf75")->feed("\xa0\xfc")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xb0\xc0\xfc")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xb0\xcf\xff")->drain())
+dnl Invalid lead and trail bytes.
+test_eval_error(return Charset.decoder("utf75")->feed(" \x80<x>")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xc0")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xa1<")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xb1\xc0<")->drain())
+test_eval_error(return Charset.decoder("utf75")->feed("\xb1<")->drain())
+
 // Charset.UTF16
 test_eq([[Charset.decoder("utf-16")->feed("\0h\0e\0j")->drain()]],"hej")
 test_eq([[Charset.encoder("utf-16")->feed("hej")->drain()]],"\0h\0e\0j")
@@ -136,6 +177,30 @@ test_eq([[Charset.decoder("utf-16BE")->feed("\0h\0e\0j")->drain()]],"hej")
 test_eq([[Charset.encoder("utf-16BE")->feed("hej")->drain()]],"\0h\0e\0j")
 test_eq([[Charset.decoder("utf-16LE")->feed("h\0e\0j\0")->drain()]],"hej")
 test_eq([[Charset.encoder("utf-16LE")->feed("hej")->drain()]],"h\0e\0j\0")
+dnl A surrogate pair split between feeds is decoded as one character.
+test_any([[
+  object d = Charset.decoder("utf16");
+  string res = d->feed("\xd8\x3d")->drain();
+  return res + d->feed("\xde\0\0b")->drain();
+]], "\U0001f600b")
+test_any([[
+  object d = Charset.decoder("utf16le");
+  string res = d->feed("a\0=\xd8")->drain();
+  return res + d->feed("\0\xde")->drain();
+]], "a\U0001f600")
+test_any([[
+  object d = Charset.decoder("utf16");
+  string res = d->feed("\xff\xfe=")->drain();
+  res += d->feed("\xd8")->drain();
+  return res + d->feed("\0\xde")->drain();
+]], "\U0001f600")
+test_any([[
+  object d = Charset.decoder("utf16");
+  string res = "";
+  foreach ("\0a\xd8\x3d\xde\0\0b" / "", string c)
+    res += d->feed(c)->drain();
+  return res;
+]], "a\U0001f600b")
 
 // Multichar
 test_eq([[Charset.decoder("gbk")->feed("hej\x81\x40")->drain()]],"hej\x4e02")
@@ -333,9 +398,38 @@ test_any([[
   return 0;
 ]], 0)
 
+dnl Four-byte codes outside the assigned ranges are refused.
+test_eq([[Charset.decoder("gb18030")->feed("\x84\x31\xa4\x39")->drain()]],
+        "\uffff")
+test_eq([[Charset.decoder("gb18030")->feed("\x90\x30\x81\x30")->drain()]],
+        "\U00010000")
+test_eq([[Charset.decoder("gb18030")->feed("\xe3\x32\x9a\x35")->drain()]],
+        "\U0010ffff")
+test_eval_error(return Charset.decoder("gb18030")->feed("\x84\x31\xa5\x30")->drain())
+test_eval_error(return Charset.decoder("gb18030")->feed("\x8f\x39\xfe\x39")->drain())
+test_eval_error(return Charset.decoder("gb18030")->feed("\xe3\x32\x9a\x36")->drain())
+test_eval_error(return Charset.decoder("gb18030")->feed("\xfe\x39\xfe\x39")->drain())
+
 // EUC-JP
 test_eq([[Charset.decoder("euc-jp")->feed("\xa1\xd8\x8f\xb0\xa2\x8f\xb0\xa3\xa1\xd9\x8e\xb6\x8e\xc5")->drain()]],"\x300e\x4e04\x4e05\x300f\xff76\xff85")
 test_eq([[Charset.encoder("euc-jp")->feed("\x300e\x4e04\x4e05\x300f\xff76\xff85")->drain()]],"\xa1\xd8\x8f\xb0\xa2\x8f\xb0\xa3\xa1\xd9\x8e\xb6\x8e\xc5")
+dnl An ASCII byte after a lead byte isn't taken as its trail byte.
+test_eq([[Charset.decoder("euc-jp")->feed("\x8e<script>")->drain()]],
+        "\ufffd<script>")
+test_eq([[Charset.decoder("euc-jp")->feed("\xa4<a\xa4\xa2")->drain()]],
+        "\ufffd<a\u3042")
+test_eq([[Charset.decoder("euc-jp")->feed("\x8f<a")->drain()]], "\ufffd<a")
+test_eq([[Charset.decoder("euc-jp")->feed("\x8f\xb0<a")->drain()]],
+        "\ufffd<a")
+test_eq([[Charset.decoder("euc-jp")->feed("\xa4\xa1\xa4")->feed("\xa2")->drain()]],
+        "\u3041\u3042")
+test_eq([[Charset.decoder("euc-kr")->feed("\xb0<")->drain()]], "\ufffd<")
+test_eq([[Charset.decoder("shift_jis")->feed("\x81<script>")->drain()]],
+        "\ufffd<script>")
+test_eq([[Charset.decoder("shift_jis")->feed("\x82\x7f\x82\xa0")->drain()]],
+        "\ufffd\x7f\u3042")
+test_eq([[Charset.decoder("shift_jis")->feed("\x82\xa0\x83\x41")->drain()]],
+        "\u3042\u30a2")
 
 // Find codecs for all IANA names
 define(test_codec,[[

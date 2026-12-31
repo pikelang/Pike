@@ -1994,4 +1994,101 @@ test_any([[
 ]], -1)
 ]])
 
+dnl A Unix socket path with a NUL is not cut at the NUL.
+cond([[ Stdio.Port()->bind_unix && Stdio.File()->connect_unix ]], [[
+  test_any_equal([[
+    string dir = "nul_socket_test_" + getpid();
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    Stdio.Port p = Stdio.Port();
+    int r1 = p->bind_unix(dir + "/a.sock\0/x");
+    int e1 = p->errno();
+    int ex = Stdio.exist(dir + "/a.sock");
+    p->close();
+    int r2 = p->bind_unix("\0nul_socket_test_" + getpid());
+    p->close();
+    Stdio.Port q = Stdio.Port();
+    q->bind_unix(dir + "/b.sock");
+    Stdio.File f = Stdio.File();
+    int r3 = f->connect_unix(dir + "/b.sock\0.x");
+    int e3 = f->errno();
+    f->close();
+    q->close();
+    Stdio.recursive_rm(dir);
+    return ({ r1, e1 == System.ENOENT, ex, r2, r3, e3 == System.ENOENT });
+  ]], ({ 0, 1, 0, 0, 0, 1 }))
+]])
+
+dnl cd() and the *at() link functions don't cut names at a NUL.
+cond([[ Stdio.File()->symlinkat && Stdio.File()->readlinkat ]], [[
+cond([[ Stdio.File()->hardlinkat && Stdio.File()->cd ]], [[
+  test_any_equal([[
+    string dir = "nul_at_test_" + getpid();
+    Stdio.recursive_rm(dir);
+    mkdir(dir);
+    mkdir(dir + "/sub");
+    Stdio.write_file(dir + "/f", "F");
+    symlink("sub", dir + "/sym");
+    Stdio.File d = Stdio.File(dir, "r");
+    string old = getcwd();
+    int cd_res = d->cd("sub\0/nonexistent");
+    int cd_errno = d->errno();
+    cd(old);
+    array res = ({
+      !!catch(d->symlinkat("sub", "sym2\0.x")),
+      Stdio.exist(dir + "/sym2"),
+      !!catch(d->hardlinkat("f\0.x", "hard")),
+      !!catch(d->hardlinkat("f", "hard\0.x")),
+      Stdio.exist(dir + "/hard"),
+      !!catch(d->readlinkat("sym\0.x")),
+      cd_res, cd_errno == System.ENOENT,
+    });
+    d->close();
+    Stdio.recursive_rm(dir);
+    return res;
+  ]], ({ 1, 0, 1, 1, 0, 1, 0, 1 }))
+]])
+]])
+
+dnl exece() doesn't pass strings with NUL on as C strings.
+cond([[ all_constants()->exece && Process.search_path("sh") ]], [[
+  test_any_equal([[
+    string sh = Process.search_path("sh");
+    array(int) res = ({});
+    foreach(({ sprintf("exece(%q, ({ %q }), ([]));", sh, "-c\0exit 3"),
+               sprintf("exece(%q, ({ %q, %q }), ([]));", sh, "-c",
+                       "exit 3\0; exit 5"),
+               sprintf("exece(%q, ({ %q, %q }), ([ %q: %q ]));", sh, "-c",
+                       "exit 3", "A=B", "C"),
+               sprintf("exece(%q, ({ %q, %q }), ([ %q: %q ]));", sh, "-c",
+                       "exit 3", "A", "B\0C=D"),
+               sprintf("exece(%q, ({ %q, %q }), ([]));", sh + "\0x", "-c",
+                       "exit 3"),
+            }), string code) {
+      mapping r = Process.run(RUNPIKE_ARRAY +
+                              ({ "-e", "exit(catch {" + code + "} ? 7 : 9);" }));
+      res += ({ r->exitcode });
+    }
+    return res;
+  ]], ({ 7, 7, 7, 7, 7 }))
+]])
+
+dnl Host names with a NUL are not cut at the NUL.
+test_eval_error( Stdio.File()->connect("127.0.0.1\0.example.com", 9) )
+test_eval_error( Stdio.File()->connect("127.0.0.1", "9\0x") )
+test_eval_error( Stdio.Port(0, 0, "127.0.0.1\0.example.com") )
+test_eval_error( Stdio.UDP()->bind(0, "127.0.0.1\0.example.com") )
+test_eval_error([[
+  Stdio.UDP u = Stdio.UDP()->bind(0, "127.0.0.1");
+  mixed err = catch { u->send("127.0.0.1\0.example.com", 9, "x"); };
+  u->close();
+  if (err) throw(err);
+]])
+test_eval_error([[
+  Stdio.UDP u = Stdio.UDP()->bind(0, "127.0.0.1");
+  mixed err = catch { u->connect("127.0.0.1\0.example.com", 9); };
+  u->close();
+  if (err) throw(err);
+]])
+
 END_MARKER

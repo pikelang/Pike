@@ -326,6 +326,12 @@ private class UTF16dec
        default:
 	 check_bom=0;
       }
+    if (sizeof(s) && (s[le ? -1 : -2] & 0xfc) == 0xd8) {
+      // Keep a high surrogate at the end until the rest of the pair
+      // has arrived.
+      buf->unread(2);
+      s = s[..<2];
+    }
     if(le)
       s = [string(8bit)](map(s/2, reverse)*"");
     return unicode_to_string(s);
