@@ -76,9 +76,15 @@ DECLARATIONS
  */
 
 /*! @module Transforms
+ *! Transforms that use the FFTW library.
  */
 
 /*! @class FFT
+ *! Fast Fourier transform of real numbers.
+ *!
+ *! @note
+ *!   This class is only available if Pike was compiled with support for
+ *!   FFTW.
  */
 
 PIKECLASS FFT
@@ -101,7 +107,7 @@ PIKECLASS FFT
    *!   The nonempty array of floats and/or ints to transform.
    *!
    *! @note
-   *!   rIFFT(rFFT()) returns the input array scaled by n=sizeof(input array).
+   *!   @expr{rIFFT(rFFT(x))@} returns the input array multiplied by its size.
    *!   This is due to the nature of the DFT algorithm.
    *!
    *! @seealso
@@ -169,7 +175,7 @@ PIKECLASS FFT
    *!   The real and imaginary arrays of floats and/or ints to transform.
    *!
    *! @note
-   *!   rIFFT(rFFT()) returns the input array scaled by n=sizeof(input array).
+   *!   @expr{rIFFT(rFFT(x))@} returns the input array multiplied by its size.
    *!   This is due to the nature of the DFT algorithm.
    *!
    *! @seealso

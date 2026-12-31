@@ -5,39 +5,64 @@
 
 inherit @module@;
 
+//! The number of degrees, radians, gons and strecks in a full turn.
+//!
+//! @note
+//!   A streck is the Swedish unit, with 6300 in a turn. It isn't the same
+//!   as the NATO mil, which has 6400.
 final constant deg_turn = 360;
 final constant rad_turn = 2.0*pi;
 final constant gon_turn = 400;
 final constant str_turn = 6300;
 
-//! This function converts between degrees, radians and gons. The
-//! @[from] and @[to] arguments may be any of the follwoing
-//! strings: "deg", "rad", "gon" and "str" for degrees, radians, gon
-//! and streck respectivly. The output is not guaranteed to be within
-//! the first turn, e.g. converting 10 radians yields almost 573
-//! degrees as output.
+//! This function converts between degrees, radians, gons and strecks.
+//!
+//! @param from
+//! @param to
+//!   The units.
+//!   @string
+//!     @value "deg"
+//!       Degrees
+//!     @value "rad"
+//!       Radians
+//!     @value "gon"
+//!       Gons
+//!     @value "str"
+//!       Strecks, see @[str_turn].
+//!   @endstring
+//!
+//! @returns
+//!   The angle in the unit @[to]. It's not guaranteed to be within the
+//!   first turn, e.g. converting 10 radians yields almost 573 degrees.
+//!
+//! @throws
+//!   Throws an error if a unit is unknown.
 int|float convert_angle(int|float angle, string from, string to) {
-  if(from==to) return angle;
   float from_v = (float)this[from+"_turn"];
   float to_v = (float)this[to+"_turn"];
   if( from_v==0.0 )
     error("Unknown angle from type %s.\n", from);
   if( to_v==0.0 )
-    error("Unknown angle to type %s.\n", from);
+    error("Unknown angle to type %s.\n", to);
   if(from==to)
     return angle;
   return angle * to_v/from_v;
 }
 
-//! Represents an angle.
+//! Represents an angle. The value is kept in the unit that it was set
+//! in, and is normalized to be within one turn, i.e. never negative.
+//!
+//! The functions that change the angle also return the object, except
+//! for @[normalize], @[about_face], @[right_face] and @[left_face].
 class Angle {
 
   // --- Constants
 
-  //! The actual keeper of the angle value.
+  //! The value of the angle, in the unit @[type].
   int|float angle;
 
-  //! The type of the angle value. Is either "deg", "rad", "gon" or "str".
+  //! The unit of the angle value. Is either @expr{"deg"@}, @expr{"rad"@},
+  //! @expr{"gon"@} or @expr{"str"@}. See @[convert_angle].
   string type;
 
   // --- Basic general functions
@@ -47,7 +72,7 @@ class Angle {
   //! @decl void create(int|float angle, string type)
   //!
   //! If an angle object is created without arguments it
-  //! will have the value 0 radians.
+  //! will have the value 0 radians. See @[convert_angle] for the types.
   protected void create(void|int|float angle, void|string type) {
     if(type)
       set(type, angle);
@@ -60,7 +85,7 @@ class Angle {
     return Angle(angle, type);
   }
 
-  //! Gets the value in the provided type.
+  //! Gets the value in the provided type, see @[convert_angle].
   int|float get(string type) {
     switch(type) {
     case "deg": return degree();
@@ -110,36 +135,48 @@ class Angle {
     return convert_angle(angle, type, "deg");
   }
 
-  //! Returns the number of minute.
-  int minute() {
-    float angle = (float)degree();
-    if(angle - floor(angle) == 0.0) return 0;
-    return (int)floor(60.0*(angle-floor(angle)));
+  // The whole angle in seconds. Values that are a whole number of
+  // seconds, except for rounding errors, are rounded.
+  protected float total_seconds() {
+    float s = degree()*3600.0;
+    float whole = round(s);
+    return abs(s-whole) < max(1e-6, s*8*Float.EPSILON) ? whole : s;
   }
 
-  //! Returns the number of seconds.
+  //! Returns the minutes of the angle in degrees, minutes and seconds,
+  //! i.e. a value from 0 to 59.
+  int minute() {
+    return (int)floor(total_seconds()/60.0) % 60;
+  }
+
+  //! Returns the seconds of the angle in degrees, minutes and seconds,
+  //! including decimals.
   float second() {
-    float angle = (float)degree();
-    if(angle - floor(angle) == 0.0) return 0;
-    return 3600.0*(angle-floor(60.0*angle)/60.0);
+    return total_seconds() % 60.0;
   }
 
   //! @decl Angle set_dms(int degrees)
   //! @decl Angle set_dms(int degrees, int minutes)
   //! @decl Angle set_dms(int degrees, int minutes, float seconds)
-  //! Set degrees, minues and seconds. Returns the current angle object.
+  //! Set degrees, minutes and seconds. Alters the type to degrees.
+  //! Returns the current angle object.
+  //!
+  //! @note
+  //!   The minutes and seconds are always added to the degrees. All three
+  //!   have to be negative for a negative angle.
   Angle set_dms(int degrees, void|int minutes, void|float seconds) {
     set_degree( degrees + minutes/60.0 + seconds/3600.0 );
     return this;
   }
 
   //! Returns degrees, minutes and seconds as a string, e.g.
-  //! 47°6'36.00".
+  //! 47°6'36.00". It's rounded to hundredths of a second.
   string format_dms() {
-    return sprintf("%d°%d'%.2f\"", (int)degree(), minute(), second());
+    int t = (int)round(degree()*360000.0) % (360*360000);
+    return sprintf("%d°%d'%d.%02d\"", t/360000, t/6000%60, t/100%60, t%100);
   }
 
-  //! Sets the angle to the provided degree. Alters the type to degrees.
+  //! Sets the angle to the provided degrees. Alters the type to degrees.
   //! Returns the current object.
   Angle set_degree(int|float degree) {
     angle = degree;
@@ -184,12 +221,12 @@ class Angle {
 
   // --- Streck related functions
 
-  //! Returns the number of strecks.
+  //! Returns the number of strecks, see @[str_turn].
   float|int streck() {
     return convert_angle(angle, type, "str");
   }
 
-  //! Set the angle to the provided strecks. Alters the type to streck.
+  //! Set the angle to the provided strecks. Alters the type to strecks.
   //! Returns the current angle object.
   Angle set_streck(int|float str) {
     angle = str;
@@ -218,22 +255,24 @@ class Angle {
     add(90, "deg");
   }
 
-  //! Returns the sinus for the angle.
+  //! Returns the sine of the angle.
   float sin() {
     return predef::sin(rad());
   }
 
-  //! Returns the cosinus for the angle.
+  //! Returns the cosine of the angle.
   float cos() {
     return predef::cos(rad());
   }
 
-  //! Returns the tangen for the angle.
+  //! Returns the tangent of the angle. Throws an error if there is none,
+  //! e.g. for 90 degrees.
   float tan() {
     return predef::tan(rad());
   }
 
-  //! An angle can be casted to float, int and string.
+  //! An angle can be cast to float, int and string. The result is the
+  //! value in the current type.
   protected float|int|string cast(string to) {
     switch(to) {
     case "float": return (float)angle;
@@ -243,8 +282,10 @@ class Angle {
     return UNDEFINED;
   }
 
-  //! Returns the sum of this angle and what it is added with. If
-  //! added with an angle, a new angle object is returnes.
+  //! Returns the sum of this angle and the provided value. The result is
+  //! a new angle object if the value is an angle. If it's a number, it's
+  //! added to the value in the current type, and the result is a number
+  //! that isn't normalized.
   protected float|int|Angle `+ (float|int|Angle _angle) {
     if(objectp(_angle)) return Angle( angle + _angle->get(type), type );
     return angle + _angle;
@@ -253,8 +294,9 @@ class Angle {
   //! @decl Angle add(float|int angle)
   //! @decl Angle add(float|int angle, string type)
   //! @decl Angle add(Angle angle)
-  //! Adds the provided angle to the current angle. The result is
-  //! normalized within 360 degrees.
+  //! Adds the provided angle to the current angle. A number without a
+  //! type is in the current type. The result is normalized within one
+  //! turn.
   Angle add(float|int|Angle _angle, void|string _type) {
     if(objectp(_angle)) return add( _angle->angle, _type||_angle->type);
     if(!_type)
@@ -266,7 +308,7 @@ class Angle {
   }
 
   //! Returns the difference between this angle and the provided value.
-  //! If differenced with an angle, a new angle object is returned.
+  //! The result is of the same kind as for @[`+].
   protected float|int|Angle `- (float|int|Angle _angle) {
     if(objectp(_angle)) return Angle( angle - _angle->get(type), type );
     return angle - _angle;
@@ -275,8 +317,9 @@ class Angle {
   //! @decl Angle subtract(float|int angle)
   //! @decl Angle subtract(float|int angle, string type)
   //! @decl Angle subtract(Angle angle)
-  //! Subtracts the provided angle from the current angle. The result is
-  //! normalized within 360 degrees.
+  //! Subtracts the provided angle from the current angle. A number
+  //! without a type is in the current type. The result is normalized
+  //! within one turn.
   Angle subtract(float|int|Angle _angle, void|string _type) {
     if(objectp(_angle)) return subtract( _angle->angle, _type||_angle->type);
     if(!_type)
@@ -287,43 +330,52 @@ class Angle {
     return this;
   }
 
-  //! Returns the product between this angle and the provided value.
-  //! If differenced with an angle, a new angle object is returned.
+  //! Returns the product of this angle and the provided value. The
+  //! result is of the same kind as for @[`+]. For two angles, it's the
+  //! product of their values in the type of this angle.
   protected float|int|Angle `* (float|int|Angle _angle) {
     if(objectp(_angle)) return Angle( angle * _angle->get(type), type );
     return angle * _angle;
   }
 
-  //! Returns the fraction between this angle and the provided value.
-  //! If differenced with an angle, a new angle object is returned.
+  //! Returns this angle divided by the provided value. The result is of
+  //! the same kind as for @[`+]. For two angles, it's the quotient of
+  //! their values, as an angle in the type of this one.
   protected float|int|Angle `/ (float|int|Angle _angle) {
     if(objectp(_angle)) return Angle( angle / _angle->get(type), type );
     return angle / _angle;
   }
 
-  //! Returns this result of this angle modulo the provided value.
-  //! If differenced with an angle, a new angle object is returned.
+  //! Returns this angle modulo the provided value. The result is of the
+  //! same kind as for @[`+].
   protected float|int|Angle `% (float|int|Angle _angle) {
     if(objectp(_angle)) return Angle( angle % _angle->get(type), type );
     return angle % _angle;
   }
 
-  //!
+  //! Angles that are equal have the same hash value, so they can be used
+  //! as indices in mappings.
   protected int __hash() {
     return array_sscanf(sprintf("%8F", rad()),"%8c")[0];
   }
 
-  //! Compares the unnormalized angle of two Angle objects.
-  protected int `== (Angle _angle) {
-    return _angle->rad() == rad();
+  //! Compares the angles in radians. An angle is never equal to anything
+  //! that isn't an @[Angle].
+  //!
+  //! @note
+  //!   Angles in different types may differ because of rounding errors.
+  protected int `== (mixed _angle) {
+    return objectp(_angle) && functionp(_angle->rad) && _angle->rad() == rad();
   }
 
-  //! Compares the unnormalized angle of two Angle objects.
+  //! Compares the angles in radians. Only possible with another
+  //! @[Angle].
   protected int `< (Angle _angle) {
     return rad() < _angle->rad();
   }
 
-  //! Compares the unnormalized angle of two Angle objects.
+  //! Compares the angles in radians. Only possible with another
+  //! @[Angle].
   protected int `> (Angle _angle) {
     return rad() > _angle->rad();
   }
@@ -346,7 +398,8 @@ class Angle {
 
 //! Calculate the binomial coefficient @[n] choose @[k].
 //!
-//! This is equal to @tt{@[n]!/(@[k]!*(@[n]-@[k])!)@}.
+//! This is equal to @tt{@[n]!/(@[k]!*(@[n]-@[k])!)@}, or @expr{0@} if
+//! @[k] is larger than @[n].
 int(0..) choose(int(0..) n, int(0..) k)
 {
   if (k*2 > n) k = n-k;
@@ -360,17 +413,34 @@ int(0..) choose(int(0..) n, int(0..) k)
   return val;
 }
 
-//! The 10-logarithm of @[x].
-float log10(int|float x) { return log(x)/log(10.0); }
+// Rounds the logarithm x of value to an integer if that's the exact answer.
+protected float exact_log(float x, float base, int|float value) {
+  float whole = round(x);
+  return pow(base, whole) == (float)value ? whole : x;
+}
 
-//! The 2-logarithm of @[x].
-float log2(int|float x) { return log(x)/log(2.0); }
+//! The 10-logarithm of @[x]. Throws an error if @[x] is zero or negative.
+//! @seealso
+//!   @[predef::log()], @[log2()], @[logn()]
+float log10(int|float x) { return exact_log(log(x)/log(10.0), 10.0, x); }
 
-//! The @[n]-logarithm of @[x].
+//! The 2-logarithm of @[x]. Throws an error if @[x] is zero or negative.
+//! @seealso
+//!   @[predef::log()], @[log10()], @[logn()]
+float log2(int|float x) { return exact_log(log(x)/log(2.0), 2.0, x); }
+
+//! The @[n]-logarithm of @[x]. Throws an error if @[x] or @[n] is zero or
+//! negative, or if @[n] is @expr{1@}.
+//! @seealso
+//!   @[predef::log()], @[log2()], @[log10()]
 float logn(int|float n, int|float x) { return log(x)/log(n); }
 
 //! Factorize the integer @[x]. The returned list of factors will
-//! be sorted biggest to smallest factor.
+//! be sorted biggest to smallest factor. @expr{0@} and @expr{1@} give an
+//! array with just that number.
+//!
+//! @note
+//!   This is slow for numbers with more than one large prime factor.
 //!
 //! @note
 //!   Support for negative inputs was added in Pike 9.1. For a negative
@@ -392,15 +462,15 @@ array(int(-1..)) factor(int x) {
       return ({ x });
     }
     array(int) ret = ({});
-    int p = 8161;	/* The largest prime known by small_factor(). */
+    int p = 8161;       /* The largest prime known by small_factor(). */
     while (x > p) {
       p = p->next_prime();
       if (!(x % p)) {
-	while (!(x % p)) {
-	  ret = ({ p }) + ret;
-	  x /= p;
-	}
-	if (x->probably_prime_p()) break;
+        while (!(x % p)) {
+          ret = ({ p }) + ret;
+          x /= p;
+        }
+        if (x->probably_prime_p()) break;
       }
     }
     if (x != 1) ret = ({ x }) + ret;

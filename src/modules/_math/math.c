@@ -18,9 +18,19 @@
 
 #define sp Pike_sp
 #define TRIM_STACK(X) if(args>(X)) pop_n_elems(args-(X));
-#define ARG_CHECK(X) if(args!=1) SIMPLE_WRONG_NUM_ARGS_ERROR(X, 1); \
-  if(TYPEOF(sp[-args]) == T_INT) SET_SVAL(sp[-1],T_FLOAT,0,float_number,(FLOAT_TYPE)(sp[-1].u.integer)); \
-  else if(TYPEOF(sp[-args]) != T_FLOAT) SIMPLE_ARG_TYPE_ERROR(X, 1, "float");
+/* Converts the argument to a float. */
+static void arg_check(const char *name, INT32 args)
+{
+  if (args != 1)
+    SIMPLE_WRONG_NUM_ARGS_ERROR(name, 1);
+  if (TYPEOF(sp[-1]) == T_INT)
+    SET_SVAL(sp[-1], T_FLOAT, 0, float_number, (FLOAT_TYPE)sp[-1].u.integer);
+  else if (is_bignum_object_in_svalue(sp-1))
+    o_cast(float_type_string, T_FLOAT);
+  if (TYPEOF(sp[-1]) != T_FLOAT)
+    SIMPLE_ARG_TYPE_ERROR(name, 1, "int|float");
+}
+#define ARG_CHECK(X) arg_check(X, args)
 
 /*! @module _static_modules
  */
@@ -105,7 +115,8 @@ void f_sin(INT32 args)
 /*! @decl float asin(int|float f)
  *!
  *! Return the arcus sine value for @[f].
- *! The result will be in radians.
+ *! The result will be in radians, between @expr{-pi/2@} and @expr{pi/2@}.
+ *! It's @[Math.nan] if @[f] isn't between @expr{-1@} and @expr{1@}.
  *!
  *! @seealso
  *!   @[sin()], @[acos()]
@@ -138,7 +149,8 @@ void f_cos(INT32 args)
 /*! @decl float acos(int|float f)
  *!
  *! Return the arcus cosine value for @[f].
- *! The result will be in radians.
+ *! The result will be in radians, between @expr{0@} and @expr{pi@}.
+ *! It's @[Math.nan] if @[f] isn't between @expr{-1@} and @expr{1@}.
  *!
  *! @seealso
  *!   @[cos()], @[asin()]
@@ -158,6 +170,11 @@ void f_acos(INT32 args)
  *!
  *! Returns the tangent value for @[f].
  *! @[f] should be specified in radians.
+ *!
+ *! @throws
+ *!   Throws an error if there is no tangent, i.e. for
+ *!   @expr{pi/2 + n*pi@}. This also happens if @[f] is so large that the
+ *!   precision isn't enough to tell.
  *!
  *! @seealso
  *!   @[atan()], @[sin()], @[cos()]
@@ -179,7 +196,7 @@ void f_tan(INT32 args)
 /*! @decl float atan(int|float f)
  *!
  *! Returns the arcus tangent value for @[f].
- *! The result will be in radians.
+ *! The result will be in radians, between @expr{-pi/2@} and @expr{pi/2@}.
  *!
  *! @seealso
  *!   @[tan()], @[asin()], @[acos()], @[atan2()]
@@ -194,7 +211,7 @@ void f_atan(INT32 args)
  *!
  *! Returns the arcus tangent value for @[f1]/@[f2], and uses
  *! the signs of @[f1] and @[f2] to determine the quadrant.
- *! The result will be in radians.
+ *! The result will be in radians, between @expr{-pi@} and @expr{pi@}.
  *!
  *! @seealso
  *!   @[tan()], @[asin()], @[acos()], @[atan()]
@@ -253,7 +270,8 @@ void f_cosh(INT32 args)
 
 /*! @decl float acosh(int|float f)
  *!
- *! Return the hyperbolic arcus cosine value for @[f].
+ *! Return the hyperbolic arcus cosine value for @[f]. It's @[Math.nan]
+ *! if @[f] is less than @expr{1@}.
  *!
  *! @seealso
  *!   @[cosh()], @[asinh()]
@@ -279,7 +297,9 @@ void f_tanh(INT32 args)
 
 /*! @decl float atanh(int|float f)
  *!
- *! Returns the hyperbolic arcus tangent value for @[f].
+ *! Returns the hyperbolic arcus tangent value for @[f]. It's infinite if
+ *! @[f] is @expr{-1@} or @expr{1@}, and @[Math.nan] if it's outside of
+ *! that range.
  *!
  *! @seealso
  *!   @[tanh()], @[asinh()], @[acosh()]
@@ -297,6 +317,9 @@ void f_atanh(INT32 args)
  *! Returns the square root of @[f], or in the integer case, the square root
  *! truncated to the closest lower integer. If the argument is an object,
  *! the lfun _sqrt in the object will be called.
+ *!
+ *! @throws
+ *!   Throws an error for negative numbers.
  *!
  *! @seealso
  *!   @[pow()], @[log()], @[exp()], @[floor()], @[lfun::_sqrt]
@@ -358,11 +381,18 @@ void f_sqrt(INT32 args)
 
 /*! @decl float log(int|float f)
  *!
- *! Return the natural logarithm of @[f].
- *! @expr{exp( log(x) ) == x@} for x > 0.
+ *! Return the natural logarithm of @[f]. This is the inverse of
+ *! @[exp()], except for rounding errors.
+ *!
+ *! @throws
+ *!   Throws an error if @[f] is zero or negative.
+ *!
+ *! @note
+ *!   The result is infinite for integers that are too large for a
+ *!   @expr{float@}, i.e. above about @expr{1e308@}.
  *!
  *! @seealso
- *!   @[pow()], @[exp()]
+ *!   @[pow()], @[exp()], @[Math.log2()], @[Math.log10()], @[Math.logn()]
  */
 void f_log(INT32 args)
 {
@@ -375,8 +405,9 @@ void f_log(INT32 args)
 
 /*! @decl float exp(float|int f)
  *!
- *! Return the natural exponential of @[f].
- *! @expr{log( exp( x ) ) == x@} as long as exp(x) doesn't overflow.
+ *! Return the natural exponential of @[f]. This is the inverse of
+ *! @[log()], except for rounding errors. The result is infinite if it's
+ *! too large for a @expr{float@}.
  *!
  *! @seealso
  *!   @[pow()], @[log()]
@@ -391,7 +422,10 @@ void f_exp(INT32 args)
  *! @decl mixed pow(object n, float|int|object x)
  *!
  *! Return @[n] raised to the power of @[x]. If both @[n]
- *! and @[x] are integers the result will be an integer.
+ *! and @[x] are integers the result will be exact: an integer, or a
+ *! @[Gmp.mpq] object if @[x] is negative and the result isn't an integer.
+ *! The result is @[Math.nan] if @[n] is a negative @expr{float@} and @[x]
+ *! isn't an integer value.
  *! If @[n] is an object its pow method will be called with
  *! @[x] as argument.
  *!
@@ -435,7 +469,9 @@ void f_ceil(INT32 args)
 
 /*! @decl float round(int|float f)
  *!
- *! Return the closest integer value to @[f].
+ *! Return the closest integer value to @[f]. Halfway cases are rounded to
+ *! the closest even value, so both @expr{round(1.5)@} and
+ *! @expr{round(2.5)@} are @expr{2.0@}.
  *!
  *! @note
  *!   @[round()] does @b{not@} return an @expr{int@}, merely an integer value

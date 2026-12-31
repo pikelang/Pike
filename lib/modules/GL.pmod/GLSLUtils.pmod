@@ -927,7 +927,7 @@ class vec
 
     float dot( vec x )
     {
-	return v->dot( x->v );
+        return v->dot_product( x->v );
     }
 
     this_program cross( vec x )
@@ -938,7 +938,7 @@ class vec
     protected this_program ``*( object x )
     {
 	if( x->v ) x = x->v;
-	return this_program( Math.Matrix(@column( (array)(x*v), 0 )) );
+        return this_program( Math.Matrix(column( (array)(x*v->transpose()), 0 )) );
     }
 
     float length()

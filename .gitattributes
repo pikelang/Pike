@@ -616,7 +616,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/Math/math_matrix.c mixed_indent
 /src/modules/Math/math_module.c mixed_indent
 /src/modules/Math/matrix_code.h mixed_indent
-/src/modules/Math/module.pmod.in mixed_indent
 /src/modules/Math/testsuite.in mixed_indent
 /src/modules/Math/transforms.cmod mixed_indent
 /src/modules/Msql/configure.in mixed_indent

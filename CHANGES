@@ -254,6 +254,34 @@ o strptime()
   - The return type now includes zero, which is returned on failure. This
     may cause new warnings with strict types.
 
+o Math.Matrix, Math.FMatrix, Math.IMatrix, Math.LMatrix and Math.SMatrix
+
+  - Multiplication now follows the mathematical rule for all sizes: the
+    width of the left matrix must be the same as the height of the right
+    one. Other sizes were accepted before, while many valid ones were
+    refused, and the result was wrong. E.g. a row multiplied by a column
+    now gives a 1x1 matrix. Products of square matrices are unchanged.
+
+  - ``*() only accepts numbers. When a matrix is multiplied by some other
+    object that has ``*(), that function is called.
+
+  - The declared return type of dot_product() is now a number instead of
+    an object, which may cause new warnings with strict types.
+
+o Math.convert_angle()
+
+  - Unknown units now cause an error also when both units are the same.
+    The angle used to be returned.
+
+o Math.Angle
+
+  - second() now always returns a float. It used to return the integer 0
+    for whole degrees.
+
+  - format_dms() now rounds the whole angle to hundredths of a second, so
+    that it never shows 60 seconds. An angle just below a full turn may
+    be shown as 0 degrees.
+
 o Protocols.HTTP.Server.Proxy()
 
   - The first argument is now the hosts that clients may connect to, as

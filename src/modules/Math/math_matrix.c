@@ -30,6 +30,15 @@
 
 /*! @class Matrix
  *! Matrix representation with double precision floating point values.
+ *!
+ *! The functions return new objects, and never change the matrix. When
+ *! two matrices are used together, both have to be of the same class,
+ *! i.e. a @[Matrix] can't be added to an @[IMatrix].
+ *!
+ *! @note
+ *!   Matrices with the same contents aren't equal according to
+ *!   @[predef::`==()] and @[equal()]. Compare the arrays from @[cast]
+ *!   instead.
  */
 
 static struct pike_string *s__clr;
@@ -160,108 +169,141 @@ extern PMOD_EXPORT struct object *mpi_ex_op(struct op_info (*create)(void *),
 
 /*! @decl void create(array(array(int|float)) matrix_2d)
  *! @decl void create(array(int|float) matrix_1d)
- *!  Initializes the matrix as a 1D or 2D matrix, e.g.
- *!  @expr{Math.Matrix( ({({1,2}),({3,4})}) )@}.
+ *!  Initializes the matrix from an array of rows, that all must have the
+ *!  same size, e.g. @expr{Math.Matrix( ({({1,2}),({3,4})}) )@}. An array
+ *!  of numbers gives a matrix with one row.
  */
 
-/*! @decl void create(int n,int m)
- *! @decl void create(int n,int m,string type)
- *! @decl void create(int n,int m,float|int init)
- *! Initializes the matrix as to be a @[n]*@[m] matrix with @[init] in
- *! every value. If no third argument is given, or the third argument
- *! is @expr{"identity"@}, the matrix will be initialized with all
- *! zeroes except for the diagonal which will be @expr{1@}.
+/*! @decl void create(int(1..) width, int(1..) height)
+ *! @decl void create(int(1..) width, int(1..) height, string type)
+ *! @decl void create(int(1..) width, int(1..) height, float|int init)
+ *! Initializes the matrix with @[init] in every element. If no third
+ *! argument is given, or the third argument is @expr{"identity"@}, the
+ *! matrix will be initialized with all zeroes except for the diagonal
+ *! which will be @expr{1@}.
+ *!
+ *! @note
+ *!   The width comes first, unlike how the size of a matrix usually is
+ *!   written in mathematics.
  */
 
-/*! @decl void create(string type,int size)
- *! When @[type] is @expr{"identity"@} the matrix is initializes as a
+/*! @decl void create(string type, int size)
+ *! When @[type] is @expr{"identity"@} the matrix is initialized as a
  *! square identity matrix.
  */
 
-/*! @decl void create(string type,int size,float rads,Matrix axis)
- *! @decl void create(string type,int size,float rads,float x,float y,float z)
+/*! @decl void create(string type, int(2..) size, float rads, Matrix axis)
+ *! @decl void create(string type, int(2..) size, float rads, @
+ *!                   int|float x, int|float y, int|float z)
  *!
  *! When @[type] is @expr{"rotate"@} the matrix is initialized as a
- *! rotation matrix.
+ *! square matrix for rotation around an axis, by the angle @[rads] in
+ *! radians. It should be multiplied with a matrix that has a vector in
+ *! each column. Only the first three rows and columns are used for the
+ *! rotation, and the rest is the same as in an identity matrix.
+ *!
+ *! The axis must have the length @expr{1@}, or the result isn't a
+ *! rotation. Use @[normv()] to get that.
  */
 
-/* ---------------------------------------------------------------- */
-
-/*! @decl array(array(float)) cast(string to_what)
- *! @decl array(array(float)) cast(string to_what)
+/*! @decl array(array(int|float)) cast(string to_what)
  *!
- *! It is possible to cast the matrix to an array and get back a
- *! double array of floats with the matrix values.
+ *! It is possible to cast the matrix to an array, which gives an array
+ *! with the rows of the matrix.
  *! @seealso
  *!   @[vect]
  */
 
-/*! @decl array vect()
- *! Return all the elements of the matrix as an array of numbers
+/*! @decl array(int|float) vect()
+ *! Return all the elements of the matrix as a single array, row by row.
+ *! @seealso
+ *!   @[cast]
  */
 
 /*! @decl Matrix transpose()
- *! Returns the transpose of the matrix as a new object.
+ *! @decl Matrix t()
+ *! Returns the transpose of the matrix, i.e. with the rows and columns
+ *! exchanged.
  */
 
 /*! @decl float norm()
  *! @decl float norm2()
  *! @decl Matrix normv()
- *! 	Norm of the matrix, and the square of the norm
- *!	of the matrix. (The later method is because you
- *!	may skip a square root sometimes.)
+ *!     The norm (length) of a vector, the square of the norm, and a
+ *!     vector with the same direction and the norm @expr{1@}. (@[norm2()]
+ *!     is there because you may skip a square root sometimes.)
  *!
- *!	This equals |A| or sqrt( A@sub{0@}@sup{2@} +
- *!	A@sub{1@}@sup{2@} + ... + A@sub{n@}@sup{2@} ).
+ *!     The norm equals |A| or sqrt( A@sub{0@}@sup{2@} +
+ *!     A@sub{1@}@sup{2@} + ... + A@sub{n@}@sup{2@} ).
  *!
- *!	It is only usable with 1xn or nx1 matrices.
+ *!     @[normv()] returns the zero vector for the zero vector. The
+ *!     decimals are dropped in the integer classes, so it isn't very
+ *!     useful there.
  *!
- *!	@expr{m->normv()@} is equal to @expr{m*(1.0/m->norm())@},
- *!	with the exception that the zero vector will still be
- *!	the zero vector (no error).
+ *! @throws
+ *!   Throws an error if the matrix has more than one row and more than
+ *!   one column.
  */
 
-/*! @decl Matrix `+(object with)
- *! @decl Matrix ``+(object with)
- *! @decl Matrix add(object with)
- *! 	Add this matrix to another matrix. A new matrix is returned.
- *!	The matrices must have the same size.
- *!
- *! @decl Matrix `-()
- *! @decl Matrix `-(object with)
- *! @decl Matrix ``-(object with)
- *! @decl Matrix sub(object with)
- *!	Subtracts this matrix from another. A new matrix is returned.
- *!	@expr{-m@} is equal to @expr{-1*m@}.
+/*! @decl Matrix `+(Matrix with)
+ *! @decl Matrix add(Matrix with)
+ *!     Add this matrix to another matrix.
+ *!     The matrices must have the same size.
  */
 
-/*! @decl Matrix sum()
- *!	Produces the sum of all the elements in the matrix.
+/*! @decl Matrix `-()
+ *! @decl Matrix `-(Matrix with)
+ *! @decl Matrix sub(Matrix with)
+ *!     Subtracts another matrix from this one. The matrices must have the
+ *!     same size. Without an argument all elements are negated.
  */
 
-/*! @decl Matrix max()
- *! @decl Matrix min()
- *! Produces the maximum or minimum value of all the elements in the
+/*! @decl int|float sum()
+ *!     Returns the sum of all the elements in the matrix.
+ */
+
+/*! @decl int|float max()
+ *! @decl int|float min()
+ *! Returns the maximum or minimum value of all the elements in the
  *! matrix.
  */
 
-/*! @decl Matrix `*(object with)
- *! @decl Matrix ``*(object with)
- *! @decl Matrix mult(object with)
- *!	Matrix multiplication.
+/*! @decl Matrix `*(Matrix|int|float with)
+ *! @decl Matrix ``*(int|float with)
+ *! @decl Matrix mult(Matrix|int|float with)
+ *!     Matrix multiplication, or multiplication of every element with a
+ *!     number.
+ *!
+ *!     The width of this matrix must be the same as the height of
+ *!     @[with]. The result has the height of this matrix and the width of
+ *!     @[with].
+ *!
+ *!     If @[with] is some other object that has @[lfun::``*()], that
+ *!     function is called with this matrix, and its result is returned.
+ *!
+ *! @note
+ *!   The integer classes convert the number to an integer first, so
+ *!   multiplying them with @expr{0.5@} gives only zeroes.
+ *!
+ *! @note
+ *!   Prior to Pike 9.1 only square matrices were multiplied correctly.
  */
 
-/*! @decl Matrix cross(object with)
- *!	Matrix cross-multiplication.
+/*! @decl Matrix cross(Matrix with)
+ *!     The cross product of two vectors with three elements.
+ *!     The result has the same shape as this matrix.
  */
 
 
-/*! @decl float dot_product(object with)
- *!	Matrix dot product.
+/*! @decl int|float dot_product(Matrix with)
+ *!     The dot product of two vectors. They must have the same size, and
+ *!     be either rows or columns.
  */
 
-/*! @decl Matrix convolve(object with)
- *!	Convolve called matrix with the argument.
+/*! @decl Matrix convolve(Matrix with)
+ *!     The full two-dimensional convolution of the matrices. The width of
+ *!     the result is the sum of the widths minus one, and the same goes
+ *!     for the height.
  */
 
 /*! @decl int xsize()
@@ -273,7 +315,8 @@ extern PMOD_EXPORT struct object *mpi_ex_op(struct op_info (*create)(void *),
  */
 
 /*! @decl MPI.Sentinel get_sentinel()
- *!     Returns an @[MPI.Sentinel] representing the matrix.
+ *!     Returns an @[MPI.Sentinel] representing the matrix. Only available
+ *!     if Pike has support for MPI.
  */
 
 /*! @endclass
@@ -287,19 +330,22 @@ extern PMOD_EXPORT struct object *mpi_ex_op(struct op_info (*create)(void *),
 
 /*! @class LMatrix
  *! @inherit Matrix
- *! Matrix representation with 64 bit integer values.
+ *! Matrix representation with 64 bit integer values. Decimals are dropped,
+ *! and the values wrap around if they are too large.
  *! @endclass
  */
 
 /*! @class IMatrix
  *! @inherit Matrix
- *! Matrix representation with 32 bit integer values.
+ *! Matrix representation with 32 bit integer values. Decimals are dropped,
+ *! and the values wrap around if they are too large.
  *! @endclass
  */
 
 /*! @class SMatrix
  *! @inherit Matrix
- *! Matrix representation with 16 bit integer values.
+ *! Matrix representation with 16 bit integer values. Decimals are dropped,
+ *! and the values wrap around if they are too large.
  *! @endclass
  */
 

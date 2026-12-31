@@ -50,6 +50,17 @@ static void Xmatrix(exit_)(struct object *UNUSED(o))
 }
 
 
+/* Allocates the zeroed elements, and sets the size. */
+static FTYPE *matrixX(_alloc)(int xs, int ys)
+{
+   if (xs < 0 || ys < 0 || (ys && xs > INT_MAX/ys))
+      Pike_error("Invalid matrix size %dx%d.\n", xs, ys);
+   THIS->m = xcalloc(MAXIMUM(xs*ys, 1), sizeof(FTYPE));
+   THIS->xsize = xs;
+   THIS->ysize = ys;
+   return THIS->m;
+}
+
 static void matrixX(_create)(INT32 args)
 {
    int ys=0,xs=0;
@@ -64,12 +75,12 @@ static void matrixX(_create)(INT32 args)
 
    if (TYPEOF(Pike_sp[-args]) == T_ARRAY)
    {
-      ys=THIS->ysize=Pike_sp[-args].u.array->size;
+      ys=Pike_sp[-args].u.array->size;
 
       if (ys<1 || TYPEOF(Pike_sp[-args].u.array->item[0]) != T_ARRAY)
       {
 	 push_svalue(Pike_sp-args);
-	 f_aggregate(THIS->ysize=ys=1);
+         f_aggregate(ys=1);
 	 free_svalue(Pike_sp-args-1);
 	 Pike_sp[-args-1]=Pike_sp[-1];
 	 Pike_sp--;
@@ -83,10 +94,7 @@ static void matrixX(_create)(INT32 args)
 	 if (i==0)
 	 {
 	    xs=Pike_sp[-args].u.array->item[i].u.array->size;
-	    THIS->m=m=calloc(xs*ys, sizeof(FTYPE));
-	    if (!m)
-	       SIMPLE_OUT_OF_MEMORY_ERROR(PNAME,
-					  sizeof(FTYPE)*xs*ys);
+            m = matrixX(_alloc)(xs, ys);
 	 }
 	 else
 	    if (xs!=Pike_sp[-args].u.array->item[i].u.array->size)
@@ -133,7 +141,6 @@ static void matrixX(_create)(INT32 args)
                                       "array(array(int|float))");
 	    }
       }
-      THIS->xsize=xs;
    }
    else if (TYPEOF(Pike_sp[-args]) == T_INT)
    {
@@ -144,12 +151,15 @@ static void matrixX(_create)(INT32 args)
       if (TYPEOF(Pike_sp[1-args]) != T_INT)
 	 SIMPLE_ARG_TYPE_ERROR(PNAME,2,"int");
 
-      if ((THIS->xsize=xs=Pike_sp[-args].u.integer)<=0)
-	 SIMPLE_ARG_TYPE_ERROR(PNAME,1,"int(1..)");
-      if ((THIS->ysize=ys=Pike_sp[1-args].u.integer)<=0)
-	 SIMPLE_ARG_TYPE_ERROR(PNAME,2,"int(1..)");
+      if (Pike_sp[-args].u.integer <= 0 || Pike_sp[-args].u.integer > INT_MAX)
+         SIMPLE_ARG_TYPE_ERROR(PNAME,1,"int(1..)");
+      if (Pike_sp[1-args].u.integer <= 0 ||
+          Pike_sp[1-args].u.integer > INT_MAX)
+         SIMPLE_ARG_TYPE_ERROR(PNAME,2,"int(1..)");
+      xs = Pike_sp[-args].u.integer;
+      ys = Pike_sp[1-args].u.integer;
 
-      THIS->m=m=xcalloc(sizeof(FTYPE),xs*ys);
+      m = matrixX(_alloc)(xs, ys);
 
       if (args>2) {
 	 if (TYPEOF(Pike_sp[2-args]) == T_INT)
@@ -193,21 +203,17 @@ done_made:
    else if (TYPEOF(Pike_sp[-args]) == T_STRING)
    {
       char *dummy;
-      INT_TYPE side,n;
+      INT_TYPE side;
 
       if (Pike_sp[-args].u.string==s_identity)
       {
          get_all_args(NULL,args,"%c%i",&dummy,&side);
 
-	 THIS->xsize=THIS->ysize=side;
-	 THIS->m=m=calloc(side*side, sizeof(FTYPE));
-	 if (!m) SIMPLE_OUT_OF_MEMORY_ERROR(PNAME,sizeof(FTYPE)*side*side);
-
-  	 n=side*side;
-         while (n--) *(m++) = (FTYPE)0.0;
-	 n=side*side;
-	 for (i=0; i<n; i+=side+1)
-            THIS->m[i] = (FTYPE)1.0;
+         if (side < 0 || side > INT_MAX)
+            SIMPLE_ARG_TYPE_ERROR(PNAME,2,"int(0..)");
+         m = matrixX(_alloc)(side, side);
+         for (i=0; i<side; i++)
+            m[i*(side+1)] = (FTYPE)1.0;
       }
       else if (Pike_sp[-args].u.string==s_rotate)
       {
@@ -234,15 +240,10 @@ done_made:
             get_all_args(NULL,args,"%c%i%F%F%F%F",
 			 &dummy,&side,&r,&x,&y,&z);
 
-	 if (side<2)
-	    SIMPLE_ARG_TYPE_ERROR(PNAME,2,"int(2..)");
+         if (side < 2 || side > INT_MAX)
+            SIMPLE_ARG_TYPE_ERROR(PNAME,2,"int(2..)");
+         matrixX(_alloc)(side, side);
 
-	 THIS->xsize=THIS->ysize=side;
-	 THIS->m=m=calloc(side*side, sizeof(FTYPE));
-	 if (!m) SIMPLE_OUT_OF_MEMORY_ERROR(PNAME,sizeof(FTYPE)*side*side);
-
-	 n=side*side;
-         while (n--) *(m++) = (FTYPE)0.0;
 	 for (i=3; i<side; i++)
             THIS->m[i*(side) + i] = (FTYPE)1.0;
 	 c = cos(r);
@@ -277,6 +278,7 @@ void matrixX(_cast)(INT32 args)
    {
       pop_n_elems(args);
       push_int(0);
+      return;
    }
 
    if( !args || TYPEOF(Pike_sp[-1]) != T_STRING )
@@ -461,19 +463,23 @@ static void matrixX(_norm2)(INT32 args)
 
 static void matrixX(_normv)(INT32 args)
 {
+   struct matrixX(_storage) *dmx;
+   double z;
+   int i, n = THIS->xsize*THIS->ysize;
+
    pop_n_elems(args);
-   matrix_norm(0);
-   if (Pike_sp[-1].u.float_number==0.0 || Pike_sp[-1].u.float_number==-0.0)
+   matrixX(_norm)(0);
+   z = Pike_sp[-1].u.float_number;
+   pop_stack();
+   if (z == 0.0)
    {
-      pop_stack();
       ref_push_object(THISOBJ);
+      return;
    }
-   else
-   {
-      Pike_sp[-1].u.float_number =
-        (FLOAT_TYPE)(1.0/Pike_sp[-1].u.float_number);
-      matrixX(_mult)(1);
-   }
+
+   dmx = matrixX(_push_new_)(THIS->xsize, THIS->ysize);
+   for (i=0; i<n; i++)
+      dmx->m[i] = (FTYPE)(THIS->m[i]/z);
 }
 
 
@@ -549,7 +555,7 @@ static void matrixX(_sub)(INT32 args)
       if (mx->xsize != THIS->xsize ||
 	  mx->ysize != THIS->ysize)
          math_error("`-",args,0,
-		    "Cannot add matrices of different size.\n");
+                    "Cannot subtract matrices of different size.\n");
 
       s2=mx->m;
    }
@@ -633,8 +639,8 @@ static void matrixX(_mult)(INT32 args)
 {
    struct matrixX(_storage) *mx=NULL;
    struct matrixX(_storage) *dmx;
-   int n,i,j,k,m,p;
-   FTYPE *s1,*s2,*d,*st;
+   int n,i,j,k,rows,cols,inner;
+   FTYPE *s1,*s2,*d;
    FTYPE z;
 
    if (args<1)
@@ -675,35 +681,60 @@ scalar_mult:
       return;
    }
 
+   /* Let other kinds of objects do the multiplication, if they can. */
+   if (TYPEOF(Pike_sp[-1]) == T_OBJECT && Pike_sp[-1].u.object->prog &&
+       !get_storage(Pike_sp[-1].u.object, XmatrixY(math_,_program)))
+   {
+      int fun = FIND_LFUN(Pike_sp[-1].u.object->prog, LFUN_RMULTIPLY);
+      if (fun >= 0)
+      {
+         ref_push_object(THISOBJ);
+         apply_low(Pike_sp[-2].u.object, fun, 1);
+         stack_swap();
+         pop_stack();
+         return;
+      }
+   }
+
    if (TYPEOF(Pike_sp[-1]) != T_OBJECT ||
        !((mx=get_storage(Pike_sp[-1].u.object,XmatrixY(math_,_program)))))
       SIMPLE_ARG_TYPE_ERROR("`*",1,"object(Math.Matrix)");
 
-   if (mx->xsize != THIS->ysize)
+   if (THIS->xsize != mx->ysize)
       math_error("`*",args,0,
-		 "Incompatible matrices.\n");
+                 "Incompatible matrices.\n");
 
-   m=THIS->xsize;
-   n=THIS->ysize; /* == mx->xsize */
-   p=mx->ysize;
+   rows = THIS->ysize;
+   cols = mx->xsize;
+   inner = THIS->xsize;
 
-   dmx=matrixX(_push_new_)(p,m);
+   dmx=matrixX(_push_new_)(cols,rows);
 
-   s1=mx->m;
-   s2=THIS->m;
    d=dmx->m;
-   for (k=0; k<p; k++)
-      for (i=0; i<m; i++)
+   for (i=0; i<rows; i++)
+      for (j=0; j<cols; j++)
       {
-	 z=(FTYPE)0;
-	 st=s2+k*n;
-	 for (j=i; j<i+m*n; j+=m)
-	    z += s1[ j ] * *(st++);
-	 *(d++)=z;
+         s1 = THIS->m + i*inner;
+         s2 = mx->m + j;
+         z=(FTYPE)0;
+         for (k=0; k<inner; k++)
+            z += s1[k] * s2[k*cols];
+         *(d++)=z;
       }
 
    stack_swap();
    pop_stack();
+}
+
+
+/* Only for numbers, since the order matters for matrices. */
+static void matrixX(_rmult)(INT32 args)
+{
+   if (args != 1)
+      SIMPLE_WRONG_NUM_ARGS_ERROR("``*",1);
+   if (TYPEOF(Pike_sp[-1]) != T_INT && TYPEOF(Pike_sp[-1]) != T_FLOAT)
+      SIMPLE_ARG_TYPE_ERROR("``*",1,"int|float");
+   matrixX(_mult)(1);
 }
 
 
@@ -810,7 +841,7 @@ static void matrixX(_dot)(INT32 args)
 	       "Matrices must be the same sizes, and one-dimensional.\n");
 
   res=(FTYPE)0;
-  num=THIS->xsize+THIS->ysize;
+  num=THIS->xsize*THIS->ysize;
   a=THIS->m;
   b=mx->m;
 
@@ -1037,19 +1068,18 @@ void Xmatrix(init_math_)(void)
    ADD_FUNCTION("max",matrixX(_max), tFunc(tNone,PTYPE), 0);
    ADD_FUNCTION("min",matrixX(_min), tFunc(tNone,PTYPE), 0);
 
-   ADD_FUNCTION("add",matrixX(_add), tFunc(tObj, tObj), 0);
-   ADD_FUNCTION("`+",matrixX(_add), tFunc(tObj, tObj), 0);
-   ADD_FUNCTION("sub",matrixX(_sub), tFunc(tObj, tObj), 0);
-   ADD_FUNCTION("`-",matrixX(_sub), tFunc(tObj, tObj), 0);
+   ADD_FUNCTION("add",matrixX(_add), tFuncV(tObj, tObj, tObj), 0);
+   ADD_FUNCTION("`+",matrixX(_add), tFuncV(tObj, tObj, tObj), 0);
+   ADD_FUNCTION("sub",matrixX(_sub), tFuncV(tNone, tObj, tObj), 0);
+   ADD_FUNCTION("`-",matrixX(_sub), tFuncV(tNone, tObj, tObj), 0);
 
    ADD_FUNCTION("mult",matrixX(_mult),
 		tFunc(tOr3(tObj,tFloat,tInt), tObj), 0);
    ADD_FUNCTION("`*",matrixX(_mult),
 		tFunc(tOr3(tObj,tFloat,tInt), tObj), 0);
-   ADD_FUNCTION("``*",matrixX(_mult),
-		tFunc(tOr3(tObj,tFloat,tInt), tObj), 0);
+   ADD_FUNCTION("``*",matrixX(_rmult), tFunc(tOr(tFloat,tInt), tObj), 0);
 
-   ADD_FUNCTION("dot_product",matrixX(_dot), tFunc(tObj, tObj), 0);
+   ADD_FUNCTION("dot_product",matrixX(_dot), tFunc(tObj, PTYPE), 0);
 
    ADD_FUNCTION("convolve",matrixX(_convolve), tFunc(tObj, tObj), 0);
 

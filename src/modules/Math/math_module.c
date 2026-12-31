@@ -37,7 +37,7 @@ static const struct math_class
    {"Transforms",init_math_transforms,&math_transforms_program},
 };
 
-/*! @module ___Math */
+/*! @module Math */
 
 /*! @decl constant pi
  *! The constant pi (3.14159265358979323846).
@@ -48,11 +48,12 @@ static const struct math_class
  */
 
 /*! @decl constant inf
- *! Floating point infinity.
+ *! Floating point infinity. Use @expr{-Math.inf@} for negative infinity.
  */
 
 /*! @decl constant nan
- *! Floating point not-a-number (e.g. inf/inf).
+ *! Floating point not-a-number (e.g. inf/inf). It isn't equal to
+ *! anything, not even itself.
  *! @seealso
  *!   @[Float.isnan()]
  */

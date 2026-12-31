@@ -237,6 +237,17 @@ dnl exarg(abs)
 test_eq(abs(Math.inf),Math.inf)
 test_eq(abs(-Math.inf),Math.inf)
 
+dnl Integers that are larger than the native ones.
+test_eq(floor(1<<70), (float)(1<<70))
+test_eq(round(-(1<<70)), -(float)(1<<70))
+test_eq(sin(1<<70), sin((float)(1<<70)))
+test_eq(log(1<<70), log((float)(1<<70)))
+test_eq(exp(-(1<<70)), 0.0)
+test_any([[ mixed x = "1"; return !!catch(floor(x)); ]], 1)
+test_any([[ mixed x = this; return !!catch(floor(x)); ]], 1)
+test_eq(round(2.5), 2.0)
+test_eq(round(3.5), 4.0)
+
 dnl - sgn
 test_eq(sgn(1),1)
 test_eq(sgn(0),0)
