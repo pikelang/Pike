@@ -693,6 +693,8 @@ test_do( img()->phasehv() )
 
 test_do( Image.Image(100,100)->setcolor(255,0,0,128)->
   polyfill( ({20,20, 80,20, 80,80 }) ) )
+dnl polyfill() returns the image also without vertices.
+test_true( objectp(Image.Image(4, 4)->polyfill()) )
 
 test_true( img()->random() != img()->random() )
 test_eq( (string)Image.Image(4,4)->random(42),
