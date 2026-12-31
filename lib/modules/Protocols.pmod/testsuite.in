@@ -551,7 +551,7 @@ dnl Protocols.DNS, so the global client is replaced by one that
 dnl answers 127.0.0.1 until close(). done(c) closes a client
 dnl connection; close() also closes those left in the pool.
 test_do([[
-#if constant(Thread.Thread) && constant(SSL.File)
+#if constant(Thread.Thread) && constant(SSL.File) && constant(Crypto.ECC.SECP_256R1)
   add_constant("LDAPFake", class {
     Stdio.Port port = Stdio.Port(0, 0, "127.0.0.1");
     int portno = (int)(port->query_address() / " ")[1];
