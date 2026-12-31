@@ -2383,6 +2383,34 @@ test_any_equal([[
 ]], ({ ({ "done", 1 }),
        ({ SSL.Constants.ALERT_bad_certificate, 0 }) }))
 
+dnl A client refuses DH parameters in a ServerKeyExchange with an even
+dnl p, or with g outside 1 < g < p - 1, which also made the
+dnl ClientKeyExchange throw an error.
+test_any_equal([[
+  import SSL.Constants;
+  SSL.Context ctx = SSL.Context();
+  SSL.Session session = SSL.Session();
+  session->cipher_spec =
+    SSL.Cipher.lookup(TLS_dhe_rsa_with_aes_128_cbc_sha, PROTOCOL_TLS_1_2,
+                      ctx->signature_algorithms, 512);
+  object conn = class { mixed ke; }();
+  int accepted(Gmp.mpz p, Gmp.mpz g) {
+    object ke = SSL.Cipher.KeyExchangeDHE(ctx, session, conn,
+                                          PROTOCOL_TLS_1_2);
+    ADT.struct s = ADT.struct();
+    s->put_bignum(p);
+    s->put_bignum(g);
+    s->put_bignum(Gmp.mpz(4));
+    return !!ke->parse_server_key_exchange(ADT.struct(s->pop_data()));
+  };
+  Gmp.mpz p = Crypto.DH.FFDHE2048->p;
+  Gmp.mpz p2 = Crypto.DH.MODPGroup14->p;
+  return ({ accepted(p, Gmp.mpz(2)), accepted(p2, Gmp.mpz(2)),
+            accepted(p + 1, Gmp.mpz(2)), accepted(p2 + 1, Gmp.mpz(2)),
+            accepted(p, Gmp.mpz(0)), accepted(p, Gmp.mpz(1)),
+            accepted(p, p - 1), accepted(p, p) });
+]], ({ 1, 1, 0, 0, 0, 0, 0, 0 }))
+
 test_do( add_constant("S") )
 
 dnl An IP address matches only the iPAddress subjectAltNames.

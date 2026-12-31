@@ -33,6 +33,13 @@ protected mapping(Gmp.mpz:mapping(Gmp.mpz:int)) make_valid_dh()
 
 protected bool validate_dh(Crypto.DH.Parameters dh, object session)
 {
+  // p must be an odd prime, and 1 < g < p - 1: 0, 1 and p - 1
+  // generate groups of at most two elements. Other values also make
+  // Crypto.DH.Parameters()->generate_keypair() throw.
+  if ((dh->p < 3) || ((dh->p & 1) != 1) ||
+      (dh->g <= 1) || (dh->g >= dh->p - 1))
+    return 0;
+
   if( !valid_dh || valid_dh_count > 1000 )
   {
     valid_dh = make_valid_dh();
@@ -868,7 +875,8 @@ class KeyExchangeDHE
       return 0;
     }
     Crypto.DH.Parameters params = Crypto.DH.Parameters(p, g);
-    if( !validate_dh(params, session) )
+    // Crypto.DH.Parameters() takes a g of 0 as the default 2.
+    if ((params->g != g) || !validate_dh(params, session) )
     {
       SSL3_DEBUG_MSG("DH parameters not correct or not secure.\n");
       return 0;
