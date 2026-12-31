@@ -3549,7 +3549,8 @@ test_any_equal([[
       ::send_packet(packet, priority);
     }
   };
-  int suite = TLS_ecdhe_rsa_with_aes_128_gcm_sha256;
+  // Use the same broadly available suite as the other handshake tests.
+  int suite = TLS_rsa_with_aes_128_cbc_sha;
   array res = ({});
   foreach(({ 0, 1 }), int split) {
     object sctx = tls_server_ctx(suite);
