@@ -1,0 +1,113 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+
+// Requests that are too large or can't be parsed get an error response
+// and the connection is closed, instead of being buffered or left
+// without a response. All cases are run at the same time, each on its
+// own connection.
+
+constant TIMEOUT = 5;
+constant PAUSE = 0.2;
+
+int good, bad, running;
+
+class Case
+{
+  string name;
+  array(string) data;       // Sent with a pause between the elements.
+  array(string) expected;   // "status line:body" for each response.
+  array(string) expected_seen; // "method path:body" for each request served.
+
+  array(string) responses = ({});
+  array(string) seen = ({});
+  string received = "";
+  Stdio.File client = Stdio.File();
+
+  protected void create(string name, array(string) data,
+                        array(string) expected, array(string) expected_seen)
+  {
+    this::name = name;
+    this::data = data;
+    this::expected = expected;
+    this::expected_seen = expected_seen;
+    running++;
+
+    Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
+    client->set_nonblocking(got_data, 0, done);
+    Protocols.HTTP.Server.Request()->attach_fd(server, 0, got_request);
+    call_out(done, TIMEOUT);
+    send();
+  }
+
+  void send()
+  {
+    client->write(data[0]);
+    data = data[1..];
+    if (sizeof(data))
+      call_out(send, PAUSE);
+  }
+
+  void got_request(Protocols.HTTP.Server.Request r)
+  {
+    seen += ({ r->request_type + " " + r->not_query + ":" +
+               (r->body_raw || "") });
+    mapping m = ([ "data": r->not_query + ":" + (r->body_raw || "") + "|" +
+                   sprintf("%{%s=%s,%}", sort((array)r->variables)),
+                   "type": "text/plain" ]);
+    r->response_and_finish(m);
+  }
+
+  void got_data(mixed id, string s)
+  {
+    received += s;
+    while (array v = _Roxen.HeaderParser()->feed(received)) {
+      int len = (int)v[2]["content-length"];
+      if (sizeof(v[0]) < len)
+        break;
+      responses += ({ v[1] + ":" + v[0][..len-1] });
+      received = v[0][len..];
+    }
+    if (sizeof(responses) >= sizeof(expected)) {
+      // Wait a bit, to notice any extra responses.
+      remove_call_out(done);
+      call_out(done, PAUSE);
+    }
+  }
+
+  void done()
+  {
+    remove_call_out(done);
+    remove_call_out(send);
+    client->set_blocking();
+    client->close();
+
+    if (equal(responses, expected) && equal(seen, expected_seen) &&
+        received == "")
+      good++;
+    else {
+      bad++;
+      werror("\n%s: Got %O, expected %O.\n", name, responses, expected);
+      if (!equal(seen, expected_seen))
+        werror("Served %O, expected %O.\n", seen, expected_seen);
+      if (received != "")
+        werror("Trailing data: %O\n", received);
+    }
+
+    if (!--running) {
+      Tools.Testsuite.report_result(good, bad);
+      exit(0);
+    }
+  }
+}
+
+int main()
+{
+  Tools.Testsuite.log_status("Test Protocols.HTTP.Server limits and errors");
+
+  Case("Headers too long", ({ "GET / HTTP/1.1\r\nX: " + "y" * 20000 }),
+       ({ "HTTP/1.1 431 Request Header Fields Too Large:" }), ({}));
+  Case("Headers too long, in parts",
+       ({ "GET / HTTP/1.1\r\n", "X: " + "y" * 10000, "y" * 10000 }),
+       ({ "HTTP/1.1 431 Request Header Fields Too Large:" }), ({}));
+
+  return -1;
+}
