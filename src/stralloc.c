@@ -2754,7 +2754,8 @@ const unsigned char hexdecode[256] =
   16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
 };
 
-#define DIGIT(x)	( (x)<256 ? hexdecode[x] : 16 )
+/* NB: Wide characters may be negative. */
+#define DIGIT(x)	( (unsigned INT32)(x)<256 ? hexdecode[x] : 16 )
 #define MBASE	('z' - 'a' + 1 + 10)
 
 PMOD_EXPORT long STRTOL_PCHARP(PCHARP str, PCHARP *ptr, int base)
