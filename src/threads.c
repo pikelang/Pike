@@ -114,7 +114,7 @@ static void *resend_io_interrupt(void *arg)
   struct io_interrupt_resend *resend = arg;
   long delay = 1000;  /* Microseconds, doubled up to 64 ms. */
 
-  pthread_mutex_lock(&resend->lock);
+  mt_lock(&resend->lock);
   while (!resend->stop) {
     struct timeval now;
     struct timespec until;
@@ -124,10 +124,10 @@ static void *resend_io_interrupt(void *arg)
     until.tv_nsec = (now.tv_usec % 1000000) * 1000;
     pthread_cond_timedwait(&resend->wakeup, &resend->lock, &until);
     if (resend->stop) break;
-    pthread_kill(resend->target, SIGCHLD);
+    th_kill(resend->target, SIGCHLD);
     if (delay < 64000) delay *= 2;
   }
-  pthread_mutex_unlock(&resend->lock);
+  mt_unlock(&resend->lock);
   return NULL;
 }
 
@@ -135,14 +135,14 @@ static void stop_io_interrupt_resend(struct thread_state *ts)
 {
   struct io_interrupt_resend *resend = ts->io_resend;
   if (!resend) return;
-  pthread_mutex_lock(&resend->lock);
+  mt_lock(&resend->lock);
   resend->stop = 1;
-  pthread_cond_signal(&resend->wakeup);
-  pthread_mutex_unlock(&resend->lock);
+  co_signal(&resend->wakeup);
+  mt_unlock(&resend->lock);
   /* Wait so that the helper cannot signal a thread which has exited. */
   pthread_join(resend->worker, NULL);
-  pthread_cond_destroy(&resend->wakeup);
-  pthread_mutex_destroy(&resend->lock);
+  co_destroy(&resend->wakeup);
+  mt_destroy(&resend->lock);
   free(resend);
   ts->io_resend = NULL;
 }
@@ -163,13 +163,13 @@ static void resend_io_interrupts(struct thread_state *ts)
     return;
   }
   if (pthread_cond_init(&resend->wakeup, NULL)) {
-    pthread_mutex_destroy(&resend->lock);
+    mt_destroy(&resend->lock);
     free(resend);
     return;
   }
   if (pthread_create(&resend->worker, NULL, resend_io_interrupt, resend)) {
-    pthread_cond_destroy(&resend->wakeup);
-    pthread_mutex_destroy(&resend->lock);
+    co_destroy(&resend->wakeup);
+    mt_destroy(&resend->lock);
     free(resend);
     return;
   }

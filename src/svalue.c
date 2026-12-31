@@ -1522,10 +1522,6 @@ static void low_describe_svalue(const struct svalue *s, int indent,
 	    dsv_add_string_to_buf(name);
 	    break;
 	  }
-	  else if (!prog) {
-	    my_strcat("0");
-	    break;
-	  }
 	  else if (id && id->func.offset != -1) {
 	    char *file;
 	    INT_TYPE line;
