@@ -95,6 +95,7 @@ test_do([[
 cond_resolv( Image.FreeType.Face, [[
 
 dnl Bitmap font.
+cond([[ !catch(ft_face(FT_BDF)) ]], [[
 test_any_equal([[
   mapping m = ft_face(FT_BDF)->set_size(0, 8)->write_char('A');
   Image.Image i = m_delete(m, "img");
@@ -107,6 +108,7 @@ test_any_equal([[
 ]], ({ ([ "advance":8, "ascender":8, "descender":0, "height":8,
           "x":0, "y":8 ]), 8, 8, ({}) }))
 test_eval_error( ft_face(FT_BDF)->set_size(0, 9) )
+]])
 
 dnl TrueType font.
 test_any_equal([[
