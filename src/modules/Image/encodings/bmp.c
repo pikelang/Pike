@@ -586,7 +586,9 @@ static int decode_rows(const unsigned char *s, size_t len,
                        size_t xsize, size_t ysize, int top_down, int bpp,
                        const rgb_group *palette, const struct bmp_mask *masks)
 {
-   size_t row_bytes = (xsize * bpp + 31) / 32 * 4;
+   /* Computed in 64 bits, since the product may not fit in a 32-bit
+    * size_t. The result does, since the image has been allocated. */
+   size_t row_bytes = (size_t)(((UINT64)xsize * bpp + 31) / 32 * 4);
    size_t x, y;
    int seen_alpha = 0;
 
