@@ -96,6 +96,17 @@ class Server(program request, function(object:void) handler,
 
 Thread.Queue results = Thread.Queue();
 
+// File objects for reply() that make it fail.
+class NoFd { int query_fd() { return -1; } }
+class ReplyingFd(object request)
+{
+  int query_fd()
+  {
+    request->reply(ok_reply);
+    return 1;
+  }
+}
+
 void run_tests()
 {
   void reply(object r) { r->reply(ok_reply); };
@@ -213,6 +224,31 @@ void run_tests()
         HTTPAccept.Loop(Stdio.Port(), invalid, reply, 0, 0, 0, 0);
       };
     }, 1);
+
+  // A reply() that fails keeps the request, so that it can be answered.
+  // The requests used to be lost, and the connections were never closed.
+  string reply_within(Server s)
+  {
+    Stdio.File f = s->connect();
+    f->write(simple);
+    string res = f->peek(5.0) ? f->read(sizeof(ok_reply)) : "no reply";
+    f->close();
+    return res;
+  };
+  Server retry = Server(Request, lambda(object r) {
+      results->write(!!catch { r->reply("HTTP/1.0 200 OK\r\n\r\n",
+                                        NoFd(), 2); });
+      r->reply(ok_reply);
+    }, 0, 0, 0);
+  test("failed reply", lambda() {
+      return ({ reply_within(retry), results->read() });
+    }, ({ ok_reply, 1 }));
+  Server nested = Server(Request, lambda(object r) {
+      results->write(!!catch { r->reply("", ReplyingFd(r), 2); });
+    }, 0, 0, 0);
+  test("reply from query_fd", lambda() {
+      return ({ reply_within(nested), results->read() });
+    }, ({ ok_reply, 1 }));
 
   // Without a log.
   Stdio.File null = Stdio.File();

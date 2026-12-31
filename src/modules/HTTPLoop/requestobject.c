@@ -627,7 +627,8 @@ static void actually_send(struct send_args *a)
 
 void f_aap_reply(INT32 args)
 {
-  int reply_string=0, reply_object=0;
+  int reply_string=0, reply_object=0, from_fd=0;
+  ptrdiff_t len=0;
   struct send_args *q;
   if(!THIS->request)
     Pike_error("reply already called.\n");
@@ -645,28 +646,31 @@ void f_aap_reply(INT32 args)
     reply_object = 1;
   }
 
+  /* NB: The request is kept until the arguments have been checked, so
+   *     that the caller can still reply if this fails. */
+  if(reply_object)
+  {
+    safe_apply(sp[-2].u.object, "query_fd", 0);
+    if((TYPEOF(sp[-1]) != T_INT) || (sp[-1].u.integer <= 0))
+      Pike_error("Bad fileobject to request_object->reply()\n");
+    if((from_fd = fd_dup(sp[-1].u.integer)) == -1)
+      Pike_error("Bad file object to request_object->reply()\n");
+    pop_stack();
+    len = sp[-1].u.integer;
+
+    /* query_fd() may have replied, or destructed the request. */
+    if(!Pike_fp->current_object->prog || !THIS->request)
+    {
+      fd_close(from_fd);
+      Pike_error("reply already called.\n");
+    }
+  }
+
   q = new_send_args();
   q->to = THIS->request;
   THIS->request = 0;
-
-  if(reply_object)
-  {
-    /* safe_apply() needed to avoid leak of q */
-    safe_apply(sp[-2].u.object, "query_fd", 0);
-    if((TYPEOF(sp[-1]) != T_INT) || (sp[-1].u.integer <= 0))
-    {
-      free(q);
-      Pike_error("Bad fileobject to request_object->reply()\n");
-    }
-    if((q->from_fd = fd_dup(sp[-1].u.integer)) == -1)
-      Pike_error("Bad file object to request_object->reply()\n");
-    pop_stack();
-
-    q->len = sp[-1].u.integer;
-  } else {
-    q->from_fd = 0;
-    q->len = 0;
-  }
+  q->from_fd = from_fd;
+  q->len = len;
 
   if(reply_string)
   {
