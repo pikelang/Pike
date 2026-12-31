@@ -14387,4 +14387,12 @@ cond([[ has_value(cpp("__NT__"), "__NT__") && Process.search_path("sh") ]], [[
                                   ([ "env": ([ "A": "3" ]) ]))->wait(), 3 )
 ]])
 
+test_eval_error([[
+  string s = "\x10000" + "";
+  return s * 4611686018427387904.0;
+]])
+test_eval_error([[
+  string s = "a" + "";
+  return s * 1e300;
+]])
 END_MARKER

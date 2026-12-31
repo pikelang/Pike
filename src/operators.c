@@ -3637,7 +3637,15 @@ PMOD_EXPORT void o_multiply(void)
 	if(sp[-1].u.float_number < 0)
 	  SIMPLE_BAD_ARG_ERROR("`*", 2, "float(0..)");
 	src = sp[-2].u.string;
-	len = (ptrdiff_t)floor(src->len * sp[-1].u.float_number + 0.5);
+        {
+          double f = floor(src->len * sp[-1].u.float_number + 0.5);
+          /* Leave room for the shift and terminator in
+           * begin_wide_shared_string(), as for an int count.
+           */
+          if (!(f < (double)(((size_t)-1) >> 3)))
+            Pike_error("String is too large.\n");
+          len = (ptrdiff_t)f;
+        }
 	ret = begin_wide_shared_string(len, src->size_shift);
 	len <<= src->size_shift;
 	delta = src->len << src->size_shift;
