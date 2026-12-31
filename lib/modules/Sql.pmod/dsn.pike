@@ -28,6 +28,8 @@ protected string check_value(string what, string val)
   } else if (!has_value(val, ";")) {
     return val;
   }
+  // The value may be the password. Don't leave it in the backtrace.
+  val = "CENSORED";
   predef::error("Unsupported characters in the %s "
                 "for the connection string.\n", what);
 }
