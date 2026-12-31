@@ -401,6 +401,7 @@
 #include "pike_float.h"
 #include "stack_allocator.h"
 #include <ctype.h>
+#include <errno.h>
 #include "module_support.h"
 #include "bitvector.h"
 
@@ -774,6 +775,22 @@ static int check_format_number(struct format_stack *fs, INT_TYPE num)
     sprintf_error(fs, "Number %"PRINTPIKEINT"d out of range in format.\n",
                   num);
   return (int)num;
+}
+
+static long read_format_number(struct format_stack *fs, PCHARP *p)
+{
+  int saved_errno = errno;
+  long num;
+  int overflow;
+
+  errno = 0;
+  num = STRTOL_PCHARP(*p, p, 10);
+  overflow = errno == ERANGE;
+  errno = saved_errno;
+  /* A 32-bit long saturates at the largest valid field width. */
+  if (overflow)
+    sprintf_error(fs, "Number out of range in format.\n");
+  return num;
 }
 
 static void mapping_to_format_info(struct format_stack *fs,
@@ -1331,7 +1348,7 @@ cont_2:
       case '1': case '2': case '3':
       case '4': case '5': case '6':
       case '7': case '8': case '9':
-        num=STRTOL_PCHARP(a,&a,10);
+        num=read_format_number(fs, &a);
 	INC_PCHARP(a,-1);
 	goto got_arg;
 
@@ -1445,7 +1462,7 @@ cont_2:
           GET_INT(num);
 	  INC_PCHARP(a,1);
 	} else
-          num=STRTOL_PCHARP(a,&a,10);
+          num=read_format_number(fs, &a);
 	if(EXTRACT_PCHARP(a)!=']')
 	  sprintf_error(fs, "Expected ] in format string, not %c.\n",
 			EXTRACT_PCHARP(a));
