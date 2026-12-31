@@ -16525,6 +16525,36 @@ test_any([[
   };
   return C()->run();
 ]], 1)
+test_any([[
+  // _equal() in a variable destructing one of the objects compared.
+  class Inner {
+    object owner;
+    protected int _equal(mixed o) { destruct(owner); return 1; }
+  };
+  class Outer {
+    mixed m1 = Inner();
+    mixed m2 = 1;
+    mixed m3 = 2;
+  };
+  Outer a = Outer(), b = Outer();
+  a->m1->owner = a;
+  return equal(a, b);
+]], 0)
+test_any([[
+  // The same for the second object.
+  class Inner {
+    object owner;
+    protected int _equal(mixed o) { destruct(owner); return 1; }
+  };
+  class Outer {
+    mixed m1 = Inner();
+    mixed m2 = 1;
+    mixed m3 = 2;
+  };
+  Outer a = Outer(), b = Outer();
+  a->m1->owner = b;
+  return equal(a, b);
+]], 0)
 
 // - errno
 
