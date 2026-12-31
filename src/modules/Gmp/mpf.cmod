@@ -580,8 +580,14 @@ PIKECLASS mpf
 	    break;
 	  }
 
-	  if(!throw_error && s->u.object->prog) return 0;
-	  break;
+          if (s->u.object->prog) {
+            /* Fail before the result object is created, as it would
+             * otherwise leak when get_new_mpf() throws the error. */
+            if (!throw_error) return 0;
+            Pike_error("Wrong type of object (id:%d), cannot convert to "
+                       "Gmp.mpf.\n", s->u.object->prog->id);
+          }
+          break;
 
 	case T_INT:
 	  prec=sizeof(s->u.integer)*CHAR_BITS;
