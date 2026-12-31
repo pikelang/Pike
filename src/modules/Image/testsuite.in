@@ -3948,7 +3948,7 @@ cond_resolv(Image.DWG.decode, [[
   test_true(has_value(describe_error(catch(
     Image.DWG.decode(dwg_file(15, ({ 2, dwg_bmp }))[..50]))), "Truncated"))
   test_eval_error(Image.DWG.decode(""))
-  test_eq(Image._decode(dwg_file(27, ({ 2, dwg_bmp })))->format, "DWG")
+  test_eq([[ Image._decode(dwg_file(27, ({ 2, dwg_bmp })))->format ]], "DWG")
 ]])
 cond_resolv(Image.PNG.decode, [[
   test_true(Image.DWG.decode(dwg_file(27, ({ 6, Image.PNG.encode(dwg_image) })))
