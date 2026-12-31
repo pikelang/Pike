@@ -2785,6 +2785,9 @@ test_eval_error( Image.PSD.decode(psd(({1,1,1,1,7,1}), "", "0000 01")) )
 test_eval_error( Image.PSD.decode(psd(({1,1,1,1,8,2}), "", "0000 01", "x")) )
 test_eval_error( Image.PSD.decode(psd(({1,1,1,1,8,1}), "", "0004 01")) )
 test_eval_error( Image.PSD.decode(psd(({3,1,1,1,8,1}), "", "0000 01")) )
+dnl Too few line lengths for many channels, where the number of lengths
+dnl is 2^32 and wrapped to zero in 32 bits.
+test_eval_error( Image.PSD.decode(psd(({1,32768,1,131072,8,3}), "", "0001")) )
 
 cond_resolv( Gz.deflate, [[
   test_any([[
