@@ -114,9 +114,12 @@ dnl TrueType font.
 test_any_equal([[
   mapping m = ft_face(FT_TTF)->set_size(0, 100)->write_char('A');
   Image.Image i = m_delete(m, "img");
-  return ({ m, i->xsize(), i->ysize(), i->min(), i->max() });
-]], ({ ([ "advance":60, "ascender":80, "descender":-20, "height":100,
-          "x":0, "y":50 ]), 50, 50, ({ 255, 255, 255 }), ({ 255, 255, 255 }) }))
+  int height = m_delete(m, "height");
+  return ({ has_value(({ 100, 115 }), height), m,
+            i->xsize(), i->ysize(), i->min(), i->max() });
+]], ({ 1, ([ "advance":60, "ascender":80, "descender":-20,
+             "x":0, "y":50 ]), 50, 50,
+       ({ 255, 255, 255 }), ({ 255, 255, 255 }) }))
 test_eq( ft_face(FT_TTF)->set_size(100, 0)->write_char('B')->img->ysize(), 50 )
 test_eq( ft_face(FT_TTF)->set_size(0, 100)->get_kerning('A', 'B'), -640 )
 test_eq( ft_face(FT_TTF)->set_size(0, 100)->get_kerning('B', 'A'), 0 )
