@@ -875,6 +875,7 @@ void low_image_tiff_decode( struct buffer *buf,
 #endif
   tsize_t bytes_needed;
   rgb_group *di, *da=NULL;
+  ONERROR tif_err, raster_err;
   tif = TIFFClientOpen("memoryfile", "r", (thandle_t) buf,
 		       read_buffer, write_buffer,
 		       seek_buffer, close_buffer,
@@ -882,6 +883,7 @@ void low_image_tiff_decode( struct buffer *buf,
 		       unmap_buffer);
   if(!tif)
     Pike_error("Failed to 'open' tiff image: %s\n", last_tiff_error);
+  SET_ONERROR(tif_err, TIFFClose, tif);
 
   /* All TIFF images have a width and a height...
    *
@@ -891,7 +893,6 @@ void low_image_tiff_decode( struct buffer *buf,
   (void)TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &h);
 
   if (!w || !h) {
-    TIFFClose(tif);
     Pike_error("Image.TIFF: The image is empty.\n");
   }
 
@@ -899,7 +900,6 @@ void low_image_tiff_decode( struct buffer *buf,
       || pixels > 0x7fffffff / sizeof(rgb_group)) {
     /* There is no need to continue, Image.Image does not support
      * images of 2G bytes or more. */
-    TIFFClose(tif);
     Pike_error("Image.TIFF: Image too large (%u x %u)\n", w, h);
   }
 
@@ -913,7 +913,6 @@ void low_image_tiff_decode( struct buffer *buf,
       || pixels > INT_MAX)) {
     bytes_needed = pixels;
   } else {
-    TIFFClose(tif);
     Pike_error("Image.TIFF: Cannot allocate buffer for %u x %u image.\n",
                w, h);
   }
@@ -921,10 +920,10 @@ void low_image_tiff_decode( struct buffer *buf,
 
   s = raster = (uint32 *)_TIFFmalloc(bytes_needed);
   if (raster == NULL) {
-    TIFFClose (tif);
     Pike_error("Malloc failed to allocate buffer for %ux%u image\n",
                w, h);
   }
+  SET_ONERROR(raster_err, _TIFFfree, raster);
 
   _TIFFmemset(raster, 0, bytes_needed);
 
@@ -978,8 +977,6 @@ void low_image_tiff_decode( struct buffer *buf,
   }
 
   if (!ok) {
-    TIFFClose (tif);
-    _TIFFfree (raster);
     Pike_error("Failed to read TIFF data: %s\n", last_tiff_error);
   }
 
@@ -1021,7 +1018,7 @@ void low_image_tiff_decode( struct buffer *buf,
       if(!image_only)
         da[pos].r = da[pos].g = da[pos].b = (unsigned char)((p>>24) & 255);
     }
-  _TIFFfree(raster);
+  CALL_AND_UNSET_ONERROR(raster_err);
   if(!image_only)
   {
     char *stmp;
@@ -1247,7 +1244,7 @@ void low_image_tiff_decode( struct buffer *buf,
     }
 #endif
   }
-  TIFFClose(tif);
+  CALL_AND_UNSET_ONERROR(tif_err);
 }
 
 
