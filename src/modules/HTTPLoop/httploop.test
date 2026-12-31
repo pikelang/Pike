@@ -255,6 +255,11 @@ void run_tests()
       };
     }, 1);
 
+  // A loop that hasn't been started.
+  class Unstarted { inherit HTTPAccept.Loop; protected void create() {} };
+  test("unstarted status",
+       lambda() { return Unstarted()->cache_status()->max_size; }, 0);
+
   // A reply() that fails keeps the request, so that it can be answered.
   // The requests used to be lost, and the connections were never closed.
   string reply_within(Server s)

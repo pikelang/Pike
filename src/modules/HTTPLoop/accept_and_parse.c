@@ -969,21 +969,27 @@ static void exit_accept_loop(struct object *UNUSED(o))
 static void f_cache_status(INT32 args)
 {
   struct cache *c = LTHIS->cache;
-  UINT64 hits, misses, stale, size, entries, sent, requests, received;
+  UINT64 hits = 0, misses = 0, stale = 0, size = 0, entries = 0;
+  UINT64 max_size = 0, sent = 0, requests = 0, received = 0;
   pop_n_elems(args);
 
-  mt_lock(&c->mutex);
-  hits = c->hits;
-  misses = c->misses;
-  stale = c->stale;
-  size = c->size;
-  entries = c->entries;
-  /* Relative from last call */
-  sent = c->sent_data;
-  requests = c->num_requests;
-  received = c->received_data;
-  c->sent_data = c->num_requests = c->received_data = 0;
-  mt_unlock(&c->mutex);
+  /* NB: There is no cache if create() hasn't been called. */
+  if(c)
+  {
+    mt_lock(&c->mutex);
+    hits = c->hits;
+    misses = c->misses;
+    stale = c->stale;
+    size = c->size;
+    entries = c->entries;
+    max_size = c->max_size;
+    /* Relative from last call */
+    sent = c->sent_data;
+    requests = c->num_requests;
+    received = c->received_data;
+    c->sent_data = c->num_requests = c->received_data = 0;
+    mt_unlock(&c->mutex);
+  }
 
   push_static_text("hits");
   push_int64(hits);
@@ -996,7 +1002,7 @@ static void f_cache_status(INT32 args)
   push_static_text("entries");
   push_int64(entries);
   push_static_text("max_size");
-  push_int64(c->max_size);
+  push_int64(max_size);
   push_static_text("sent_bytes");
   push_int64(sent);
   push_static_text("num_request");
