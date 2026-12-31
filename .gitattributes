@@ -687,7 +687,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/_Gz/configure.in mixed_indent
 /src/modules/_Gz/zlibmod.c mixed_indent
 /src/modules/_Image_FreeType/configure.in mixed_indent
-/src/modules/_Image_FreeType/freetype.c mixed_indent
 /src/modules/_Image_GIF/gif_lzw.c mixed_indent
 /src/modules/_Image_GIF/image_gif.c mixed_indent
 /src/modules/_Image_JPEG/README mixed_indent

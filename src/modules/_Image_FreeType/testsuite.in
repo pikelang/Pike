@@ -74,7 +74,7 @@ test_do([[
 test_do([[
   mapping(string:string) font_files = ([]);
   int next_font_file = 0;
-  add_constant("ft_face", lambda(string data) {
+  function ft_file = lambda(string data) {
       string fn = font_files[data];
       if (!fn) {
         fn = combine_path(getcwd(), "freetype_test_" + getpid() + "_" +
@@ -82,7 +82,11 @@ test_do([[
         Stdio.write_file(fn, data);
         font_files[data] = fn;
       }
-      return Image.FreeType.Face(fn);
+      return fn;
+    };
+  add_constant("ft_file", ft_file);
+  add_constant("ft_face", lambda(string data) {
+      return Image.FreeType.Face(ft_file(data));
     });
   add_constant("ft_cleanup", lambda() {
       gc();
@@ -108,6 +112,27 @@ test_any_equal([[
 ]], ({ ([ "advance":8, "ascender":8, "descender":0, "height":8,
           "x":0, "y":8 ]), 8, 8, ({}) }))
 test_eval_error( ft_face(FT_BDF)->set_size(0, 9) )
+test_equal( ft_face(FT_BDF)->info()->sizes, ({ ({ 8, 8 }) }) )
+test_eq( ft_face(FT_BDF)->info()->face_flags &
+         (Image.FreeType.FACE_FLAG_SCALABLE |
+          Image.FreeType.FACE_FLAG_FIXED_SIZES |
+          Image.FreeType.FACE_FLAG_COLOR),
+         Image.FreeType.FACE_FLAG_FIXED_SIZES )
+
+dnl Bitmap fonts with 2, 4 and 8 bits per pixel.
+define(test_bpp,[[
+  test_any_equal([[
+    string data = replace(FT_BDF, "SIZE 8 75 75\n", "SIZE 8 75 75 $1\n");
+    sscanf(data, "%sBITMAP\n%*sENDCHAR%s", string pre, string post);
+    data = pre + "BITMAP\n" + "$2\n"*8 + "ENDCHAR" + post;
+    Image.Image i = ft_face(data)->set_size(0, 8)->write_char('A')->img;
+    return ({ i->xsize(), i->ysize() }) +
+      map(enumerate(8), lambda(int x) { return i->getpixel(x, 7)[0]; });
+  ]], ({ 8, 8, $3 }))
+]])
+test_bpp(2, 1BE4, [[0, 85, 170, 255, 255, 170, 85, 0]])
+test_bpp(4, 01278EF0, [[0, 17, 34, 119, 136, 238, 255, 0]])
+test_bpp(8, 0001027F80FEFF00, [[0, 1, 2, 127, 128, 254, 255, 0]])
 ]])
 
 dnl TrueType font.
@@ -176,6 +201,16 @@ test_true([[
   has_value(describe_error(catch(ft_face(FT_TTF)->write_char('A'))), "set_size")
 ]])
 
+dnl The reason is included when a font can't be loaded.
+test_true([[
+  has_value(describe_error(catch(Image.FreeType.Face("/nonexistent/file"))),
+            "/nonexistent/file: ")
+]])
+test_true([[
+  has_value(describe_error(catch(ft_face(FT_TTF)->create(ft_file(FT_TTF), 7))),
+            "no face number 7")
+]])
+
 dnl create() can be called again, and keeps the old font if it fails.
 test_any_equal([[
   string fn = combine_path(getcwd(), "freetype_test2_" + getpid());
@@ -221,6 +256,7 @@ test_no_font([[select_encoding("unic")]])
 test_do(ft_cleanup())
 test_do(add_constant("ft_cleanup"))
 test_do(add_constant("ft_face"))
+test_do(add_constant("ft_file"))
 test_do(add_constant("FT_BDF"))
 test_do(add_constant("FT_TTF"))
 

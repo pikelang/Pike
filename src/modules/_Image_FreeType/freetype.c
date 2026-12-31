@@ -43,7 +43,7 @@
 
 /* Restore the Pike TYPEOF() macro. */
 #undef TYPEOF
-#define TYPEOF(SVAL)	PIKE_TYPEOF(SVAL)
+#define TYPEOF(SVAL)    PIKE_TYPEOF(SVAL)
 #endif /* HAVE_LIBFT2 */
 
 
@@ -51,8 +51,13 @@
 
 #if !defined(FT_ENC_TAG) && defined(FT_MAKE_TAG)
 #define FT_ENC_TAG( value, _x1, _x2, _x3, _x4) \
-	value = FT_MAKE_TAG( _x1, _x2, _x3, _x4 )
+        value = FT_MAKE_TAG( _x1, _x2, _x3, _x4 )
 #endif /* !defined(FT_ENC_TAG) && defined(FT_MAKE_TAG) */
+
+/* Not in older versions of FreeType. */
+#ifndef FT_FACE_FLAG_COLOR
+#define FT_FACE_FLAG_COLOR      ( 1L << 14 )
+#endif
 
 #define sp Pike_sp
 #define fp Pike_fp
@@ -73,15 +78,15 @@ struct face
 #define TFACE   ((struct face*)Pike_fp->current_storage)->face
 
 #undef __FTERRORS_H__
-#define FT_ERROR_START_LIST				\
-  static const struct image_ft_error_lookup {		\
-    const char *sym;					\
-    FT_Error code;					\
-    const char *msg;					\
+#define FT_ERROR_START_LIST                             \
+  static const struct image_ft_error_lookup {           \
+    const char *sym;                                    \
+    FT_Error code;                                      \
+    const char *msg;                                    \
   } image_ft_error_lookup[] = {
 #define FT_ERRORDEF(SYM, VAL, MSG) { TOSTR(SYM), VAL, MSG },
-#define FT_ERROR_END_LIST			\
-  { NULL, 0, NULL },				\
+#define FT_ERROR_END_LIST                       \
+  { NULL, 0, NULL },                            \
     };
 #ifdef FT_ERRORS_H
 #include FT_ERRORS_H
@@ -89,18 +94,21 @@ struct face
 #include <freetype/fterrors.h>
 #endif
 
-static void image_ft_error(const char *msg, FT_Error errcode)
+static const char *image_ft_error_message(FT_Error errcode)
 {
-  const char *errmsg = NULL;
   if (errcode) {
     const struct image_ft_error_lookup *entry;
     for (entry = image_ft_error_lookup; entry->sym; entry++) {
-      if (entry->code == errcode) {
-	errmsg = entry->msg;
-	break;
-      }
+      if (entry->code == errcode)
+        return entry->msg;
     }
   }
+  return NULL;
+}
+
+static void image_ft_error(const char *msg, FT_Error errcode)
+{
+  const char *errmsg = image_ft_error_message(errcode);
   if (!errmsg) Pike_error("%s\n", msg);
   Pike_error("%s: %s\n", msg, errmsg);
 }
@@ -132,6 +140,8 @@ static FT_UInt get_char_index( INT64 c )
 /*! @class Face
  *! A FreeType font face. We recommend using the more generic font handling
  *! interfaces in @[Image.Fonts] instead.
+ *!
+ *! Characters are always drawn in shades of gray, also with color fonts.
  *!
  *! @example
  *!   Image.FreeType.Face face = Image.FreeType.Face("DejaVuSans.ttf");
@@ -217,7 +227,12 @@ static void image_ft_face_write_char( INT32 args )
 
   if( (errcode = FT_Load_Glyph( TFACE, get_char_index( c ),
                                 FT_LOAD_RENDER )) )
+  {
+    /* Some bitmap fonts, e.g. in TrueType files, do need a size. */
+    if( !TFACE->size->metrics.x_ppem && !TFACE->size->metrics.y_ppem )
+      Pike_error("The size must be set with set_size() first.\n");
     image_ft_error("Failed to render the character", errcode);
+  }
   slot = TFACE->glyph;
   pop_n_elems( args );
 
@@ -256,6 +271,24 @@ static void image_ft_face_write_char( INT32 args )
           d->b = pv;
           d++;
         }
+  } else if( slot->bitmap.pixel_mode == ft_pixel_mode_pal2 ||
+             slot->bitmap.pixel_mode == ft_pixel_mode_pal4 ) {
+    /* Bitmap fonts with 2 or 4 bits per pixel. */
+    int bits = slot->bitmap.pixel_mode == ft_pixel_mode_pal2 ? 2 : 4;
+    int per_byte = 8 / bits, max = (1 << bits) - 1;
+    int p = slot->bitmap.pitch;
+    unsigned char *s = slot->bitmap.buffer;
+    if( s )
+      for( y = 0; y<i->ysize; y++ )
+        for( x = 0; x<i->xsize; x++ )
+        {
+          int shift = 8 - bits*(x % per_byte + 1);
+          int pv = ((s[ x/per_byte + y*p ] >> shift) & max) * 255 / max;
+          d->r = pv;
+          d->g = pv;
+          d->b = pv;
+          d++;
+        }
   } else
     Pike_error("Unhandled bitmap format received from renderer\n");
 
@@ -273,7 +306,7 @@ static void image_ft_face_write_char( INT32 args )
  *!
  *! Get the kerning between two characters, i.e. how much the distance
  *! between them should be adjusted. The size must have been set with
- *! @[set_size] first.
+ *! @[set_size] first, or the result is always @expr{0@}.
  *!
  *! @param l
  *! @param r
@@ -284,11 +317,13 @@ static void image_ft_face_write_char( INT32 args )
  *!   The value to add to @expr{"advance"@} from @[write_char] for the left
  *!   character, in 1/64 pixels. It's negative if the characters should be
  *!   closer to each other, and @expr{0@} if the font has no kerning for
- *!   them.
+ *!   them. For scalable fonts it's rounded to whole pixels, so it's often
+ *!   @expr{0@} for small sizes.
  *!
  *! @note
- *!   FreeType doesn't support kerning from the @tt{GPOS@} table, which is
- *!   the only kerning in many OpenType fonts.
+ *!   FreeType normally doesn't support kerning from the @tt{GPOS@} table,
+ *!   which is the only kerning in many OpenType fonts. Newer versions can
+ *!   be built with basic support for it.
  *!
  *! @seealso
  *!   @[attach_file], @[FACE_FLAG_KERNING]
@@ -341,18 +376,20 @@ static void image_ft_face_attach_file( INT32 args )
  *! @param width
  *! @param height
  *!   The nominal size of a character in pixels. If one of them is
- *!   @expr{0@}, the value of the other is used for both. Characters may
- *!   be larger than this size.
+ *!   @expr{0@}, the value of the other is used for both. If both are
+ *!   @expr{0@}, the size of a scalable font is set to one pixel.
+ *!   Characters may be larger than this size.
  *!
  *! @returns
  *!   The object itself.
  *!
  *! @throws
  *!   An error is thrown if the font doesn't have the size. This happens
- *!   for bitmap fonts, which only have some fixed sizes.
+ *!   for bitmap fonts, which only have some fixed sizes. They are listed
+ *!   in @expr{"sizes"@} in the result from @[info].
  *!
  *! @seealso
- *!   @[FACE_FLAG_SCALABLE]
+ *!   @[info], @[FACE_FLAG_SCALABLE]
  */
 static void image_ft_face_set_size( INT32 args )
 {
@@ -411,7 +448,9 @@ static void image_ft_face_list_encodings( INT32 args )
 /*! @decl void select_encoding(string(8bit)|int encoding)
  *!
  *! Select the encoding of the character codes given to @[write_char] and
- *! @[get_kerning]. Unicode is selected from the start if the font has it.
+ *! @[get_kerning]. Unicode is selected from the start if the font has it,
+ *! and otherwise Latin 1. If the font has neither, the first encoding that
+ *! isn't for symbols is selected, if there is one.
  *!
  *! @param encoding
  *!   One of the values from @[list_encodings]. A name can also be given
@@ -429,7 +468,7 @@ static void image_ft_face_select_encoding( INT32 args )
   FT_Encoding e = 0;
   FT_Error er;
   if( args != 1 || (TYPEOF(sp[-args]) != PIKE_T_INT &&
-		    TYPEOF(sp[-args]) != PIKE_T_STRING) )
+                    TYPEOF(sp[-args]) != PIKE_T_STRING) )
     Pike_error("Illegal arguments to select_encoding\n");
   CHECK_FACE();
   if( TYPEOF(sp[-args]) == PIKE_T_INT ) {
@@ -450,7 +489,7 @@ static void image_ft_face_select_encoding( INT32 args )
   pop_n_elems( args );
 }
 
-/*! @decl mapping(string:string|int) info()
+/*! @decl mapping(string:string|int|array(array(int))) info()
  *!
  *! Get information about the font.
  *!
@@ -472,7 +511,12 @@ static void image_ft_face_select_encoding( INT32 args )
  *!       set.
  *!     @member int "style_flags"
  *!       The style of the font. A bitwise or of @[STYLE_FLAG_ITALIC] and
- *!       @[STYLE_FLAG_BOLD]. Other bits may also be set.
+ *!       @[STYLE_FLAG_BOLD]. For variable fonts, bits 16 and up are the
+ *!       number of named styles in the font. See @[create].
+ *!     @member array(array(int)) "sizes"
+ *!       The fixed sizes in the font. Each one is an array with the width
+ *!       and the height to give to @[set_size]. Only present if the font
+ *!       has fixed sizes, see @[FACE_FLAG_FIXED_SIZES].
  *!   @endmapping
  */
 static void image_ft_face_info( INT32 args )
@@ -504,6 +548,28 @@ static void image_ft_face_info( INT32 args )
     element_count += 2;
   }
 
+  if( TFACE->num_fixed_sizes > 0 )
+  {
+    int i;
+    push_static_text( "sizes" );
+    for( i = 0; i < TFACE->num_fixed_sizes; i++ )
+    {
+      FT_Bitmap_Size *size = TFACE->available_sizes + i;
+      check_stack( 3 );
+#if FREETYPE_MAJOR*10000 + FREETYPE_MINOR*100 + FREETYPE_PATCH >= 20200
+      /* The same rounding as when FreeType looks for a size. */
+      push_int( (size->x_ppem + 32) >> 6 );
+      push_int( (size->y_ppem + 32) >> 6 );
+#else
+      push_int( size->width );
+      push_int( size->height );
+#endif
+      f_aggregate( 2 );
+    }
+    f_aggregate( TFACE->num_fixed_sizes );
+    element_count += 2;
+  }
+
   f_aggregate_mapping( element_count );
 }
 
@@ -520,6 +586,12 @@ static void image_ft_face_info( INT32 args )
  *!   TrueType collection (@tt{.ttc@}). The first face is @expr{0@}, which
  *!   is the default. The number of faces is @expr{"face_count"@} in the
  *!   result from @[info].
+ *!
+ *!   For variable fonts, bits 16 and up select one of the named styles in
+ *!   the font, e.g. @expr{1<<16@} for the first one and @expr{2<<16@} for
+ *!   the second one. @expr{0@} there gives the default style. The number
+ *!   of styles is in the same bits in @expr{"style_flags"@} in the result
+ *!   from @[info].
  *!
  *! @throws
  *!   An error is thrown if the file can't be read, if the format isn't
@@ -545,8 +617,14 @@ static void image_ft_face_create( INT32 args )
   er = FT_New_Face( library, font, (FT_Long)face_number, &face );
   if( er == FT_Err_Unknown_File_Format )
     Pike_error("Failed to parse the font file %s\n", font);
-  else if( er )
-    Pike_error("Failed to open the font file %s\n", font);
+  else if( er == FT_Err_Invalid_Argument && face_number )
+    Pike_error("There is no face number %ld in the font file %s\n",
+               (long)face_number, font);
+  else if( er ) {
+    const char *errmsg = image_ft_error_message(er);
+    Pike_error("Failed to open the font file %s: %s\n", font,
+               errmsg ? errmsg : "unknown error");
+  }
   for(enc_no=0; enc_no<face->num_charmaps; enc_no++) {
     switch(face->charmaps[enc_no]->encoding) {
     case ft_encoding_symbol: enc_score = -1; break;
@@ -599,6 +677,14 @@ PIKE_MODULE_EXIT
 /*! @decl constant FACE_FLAG_SCALABLE
  *! The font has outlines, and can be used in any size. Bitmap fonts don't
  *! have this flag.
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
+/*! @decl constant FACE_FLAG_FIXED_SIZES
+ *! The font has bitmaps in some fixed sizes. If it's also
+ *! @[FACE_FLAG_SCALABLE], other sizes can be used as well.
  *!
  *! @seealso
  *!   @[Face.info]
@@ -662,6 +748,14 @@ PIKE_MODULE_EXIT
  *!   @[Face.info]
  */
 
+/*! @decl constant FACE_FLAG_COLOR
+ *! The font has characters in color. They are drawn in shades of gray by
+ *! @[Face.write_char].
+ *!
+ *! @seealso
+ *!   @[Face.info]
+ */
+
 /*! @decl constant STYLE_FLAG_ITALIC
  *! The font is italic or oblique.
  *!
@@ -699,7 +793,7 @@ PIKE_MODULE_INIT
     ADD_FUNCTION("list_encodings",image_ft_face_list_encodings,tFunc(tNone,tArr(tOr(tStr8, tZero))),0);
     ADD_FUNCTION("select_encoding",image_ft_face_select_encoding,tFunc(tOr(tStr8,tInt),tVoid),0);
     ADD_FUNCTION("info",image_ft_face_info,
-                 tFunc(tNone,tMap(tStr,tOr(tStr,tInt))),0);
+                 tFunc(tNone,tMap(tStr,tOr3(tStr,tInt,tArr(tArr(tInt))))),0);
     ADD_FUNCTION("write_char",image_ft_face_write_char,
                  tFunc(tInt,tMap(tStr,tOr(tInt,tObjImpl_IMAGE_IMAGE))),0);
     ADD_FUNCTION("get_kerning",image_ft_face_get_kerning,
@@ -713,6 +807,7 @@ PIKE_MODULE_INIT
     face_program = end_program();
     add_program_constant("Face", face_program, 0 );
     add_integer_constant( "FACE_FLAG_SCALABLE", FT_FACE_FLAG_SCALABLE, 0 );
+    add_integer_constant( "FACE_FLAG_FIXED_SIZES", FT_FACE_FLAG_FIXED_SIZES, 0 );
     add_integer_constant( "FACE_FLAG_FIXED_WIDTH", FT_FACE_FLAG_FIXED_WIDTH ,0);
     add_integer_constant( "FACE_FLAG_SFNT", FT_FACE_FLAG_SFNT, 0 );
     add_integer_constant( "FACE_FLAG_HORIZONTAL", FT_FACE_FLAG_HORIZONTAL, 0 );
@@ -721,7 +816,7 @@ PIKE_MODULE_INIT
     add_integer_constant( "FACE_FLAG_FAST_GLYPHS", FT_FACE_FLAG_FAST_GLYPHS, 0 );
     add_integer_constant( "FACE_FLAG_MULTIPLE_MASTERS", FT_FACE_FLAG_MULTIPLE_MASTERS, 0 );
     add_integer_constant( "FACE_FLAG_GLYPH_NAMES", FT_FACE_FLAG_GLYPH_NAMES, 0 );
-
+    add_integer_constant( "FACE_FLAG_COLOR", FT_FACE_FLAG_COLOR, 0 );
 
     add_integer_constant( "STYLE_FLAG_ITALIC", FT_STYLE_FLAG_ITALIC, 0 );
     add_integer_constant( "STYLE_FLAG_BOLD", FT_STYLE_FLAG_BOLD, 0 );
