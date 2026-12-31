@@ -163,6 +163,20 @@ test_any([[
   return (SMTP_SENT(c, b) / "\r\n")[1..3] * ",";
 ]], [["MAIL FROM: <a@xn--bcher-kva.example>,RCPT TO: <x@xn--r8jz45g.example>,RCPT TO: <y@xn--r8jz45g.example>"]])
 
+dnl The AsyncClient sends them punycoded too. It sent the Latin-1
+dnl domain as it was, and the wide one threw from the backend.
+test_any([[
+  int done;
+  [object ac, function(function:string) run] =
+    SMTP_ASYNC("220 x\r\n250 ok\r\n250 ok\r\n250 ok\r\n250 ok\r\n"
+               "354 go\r\n250 ok\r\n");
+  ac->send_message("a@b\xfc" "cher.example",
+                   ({ "x@\x4f8b\x3048.example",
+                      string_to_utf8("y@\x4f8b\x3048\x3002" "example") }),
+                   "x\r\n", lambda(mixed r) { done = 1; });
+  return (run(lambda() { return done; }) / "\r\n")[1..3] * ",";
+]], [["MAIL FROM: <a@xn--bcher-kva.example>,RCPT TO: <x@xn--r8jz45g.example>,RCPT TO: <y@xn--r8jz45g.example>"]])
+
 dnl Domain literals are sent as they are; they were quoted.
 test_any([[
   [object c, Stdio.File b] =
@@ -172,6 +186,17 @@ test_any([[
                                       "\"y z\"@[192.0.2.2]" }), "x\r\n");
   return (SMTP_SENT(c, b) / "\r\n")[1..3] * ",";
 ]], [["MAIL FROM: <a@[192.0.2.1]>,RCPT TO: <x@[IPv6:2001:db8::1]>,RCPT TO: <\"y z\"@[192.0.2.2]>"]])
+
+dnl The AsyncClient still sends domain literals as they are.
+test_any([[
+  int done;
+  [object ac, function(function:string) run] =
+    SMTP_ASYNC("220 x\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n"
+               "250 ok\r\n");
+  ac->send_message("a@[192.0.2.1]", ({ "x@[IPv6:2001:db8::1]" }), "x\r\n",
+                   lambda(mixed r) { done = 1; });
+  return (run(lambda() { return done; }) / "\r\n")[1..2] * ",";
+]], [["MAIL FROM: <a@[192.0.2.1]>,RCPT TO: <x@[IPv6:2001:db8::1]>"]])
 
 dnl Remove the helper constants.
 test_do([[

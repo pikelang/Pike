@@ -2287,6 +2287,11 @@ o Protocols.SMTP
   - Client()->send_message() sends addresses with a domain literal,
     such as user@[192.0.2.1], as they are. The domain was quoted.
 
+  - AsyncClient()->send_message() sends international domain names
+    punycoded, as Client()->send_message() does. It sent them as they
+    were, and a domain with characters above U+00FF threw an error
+    from the backend.
+
 o Protocols.SNMP
 
   The protocol methods that take OIDs as strings now throw an error
