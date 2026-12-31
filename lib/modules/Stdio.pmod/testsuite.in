@@ -374,4 +374,102 @@ test_readline([[ ({}) ]], [[
     !i->getbinding("^A");
 ]], 1)
 
+dnl Terminfo parameters. The operators must have the right order, and so on.
+define(test_tparam, [[
+  test_eq([[ Stdio.Terminfo.Termcap("a:am:")->tparam($1) ]], [[$2]])
+]])
+test_tparam([["%p1%p2%-%d", 5, 3]], "2")
+test_tparam([["%p1%p2%/%d", 7, 2]], "3")
+test_tparam([["%p1%p2%/%d", 7, 0]], "0")
+test_tparam([["%p1%p2%m%d", 7, 4]], "3")
+test_tparam([["%p1%p2%>%d", 5, 3]], "1")
+test_tparam([["%p1%p2%<%d", 5, 3]], "0")
+test_tparam([["\33[%i%p1%dG", 5]], "\33[6G")
+test_tparam([["\33[%i%p1%d;%p2%dH", 5, 10]], "\33[6;11H")
+test_tparam([["%p1%d%%", 5]], "5%")
+test_tparam([["%p1%d%% x", 5]], "5% x")
+test_tparam([["%p1%03d|%p1%:-4d|%p1%X", 10]], "010|10  |A")
+test_tparam([["%p1%l%d%p1%s", "abc"]], "3abc")
+test_tparam([["%p1%'a'%+%c%{12}%d", 1]], "b12")
+test_tparam([["%'\\101'%c%'%'%c"]], "A%")
+test_tparam([["%p1%PZ%gZ%gZ%*%d", 3]], "9")
+define(test_tparam_cond, [[
+  test_tparam([["%?%p1%{1}%=%tA%e%p1%{2}%=%t%?%p2%tB%eC%;%eD%;!", $1]], $2)
+]])
+test_tparam_cond([[1, 0]], "A!")
+test_tparam_cond([[2, 1]], "B!")
+test_tparam_cond([[2, 0]], "C!")
+test_tparam_cond([[3, 1]], "D!")
+test_eval_error(Stdio.Terminfo.Termcap("a:am:")->tparam("%p1%z", 1))
+
+dnl Termcap parameters.
+test_tparam([["\33=%+ %+ ", 5, 10]], "\33=%*")
+test_tparam([["%.%.", 65, 66]], "AB")
+test_tparam([["%r%d,%d", 1, 2]], [["2,1"]])
+test_tparam([["%i%2,%3", 5, 10]], [["06,011"]])
+test_eq(Stdio.Terminfo.Termcap("a:ch=\\E[%i%dG:")->put("ch", 5), "\33[6G")
+test_eq(Stdio.Terminfo.Termcap("a:cl=5.5*\\E[J:")->put("cl"), "\33[J")
+test_eq(Stdio.Terminfo.Termcap("a:cl=5:")->put("cm", 1), 0)
+test_eq([[ Stdio.Terminfo.Termcap("a:am:")
+           ->tgoto("\33[%i%d;%dH", 10, 5) ]], "\33[6;11H")
+
+dnl Termcap entries.
+test_equal([[ Stdio.Terminfo.Termcap(
+  "a|b|some name:co#80:am:nx@:@7=\\EOF:k;=^A:kD=^?:x1=a\\072\\:b\\\\:"
+  "\\\n\t:k1=\\E[\\061~:x2=^\\:x3=\\^A:")->map ]],
+  ([ "co":80, "am":1, "nx":0, "@7":"\33OF", "k;":"\1", "kD":"\177",
+     "x1":"a::b\\", "k1":"\33[1~", "x2":"\34", "x3":"^A" ]))
+test_equal([[ Stdio.Terminfo.Termcap("a|b|some name:am:")->aliases ]],
+           ({ "a", "b", "some name" }))
+
+dnl Databases.
+define(test_terminfo_db, [[
+test_any([[
+  string dir = combine_path(getcwd(), sprintf("terminfo_test_%d", getpid()));
+  // Two booleans, one number and three strings.
+  string names = "tst|Test terminal\0";
+  string strs = "\7\0a$<5/>b$<10*/>c$<x>\0";
+  string data = sprintf("%-2c%-2c%-2c%-2c%-2c%-2c%s\0\1%-2c%-2c%-2c%-2c%s",
+                        0432, sizeof(names), 2, 1, 3, sizeof(strs), names,
+                        80, 0, 2, 0xffff, strs);
+  mixed res;
+  mixed err = catch {
+    foreach (({ "", "/1", "/1/t", "/2", "/2/74" }), string d)
+      mkdir(dir + d);
+    Stdio.write_file(dir + "/1/t/tst", data);
+    Stdio.write_file(dir + "/2/74/tst2", data);
+    Stdio.write_file(dir + "/2/secret", data);
+    res = lambda() { $1 }();
+  };
+  Stdio.recursive_rm(dir);
+  if (err) throw(err);
+  return res;
+]], $2)
+]])
+test_terminfo_db([[
+  object t = Stdio.Terminfo.TerminfoDB(dir + "/1")["tst"];
+  return !t->tgetflag("bw") && t->tgetflag("am") && !t->tgetflag("xb") &&
+    t->tgetnum("co") == 80 && t->put("bl") == "abc$<x>" &&
+    t->tgetstr("bt") == "\7" && !t->put("cr") && t->aliases[0] == "tst";
+]], 1)
+dnl The layout with hexadecimal names, and several directories.
+test_terminfo_db([[
+  object db = Stdio.Terminfo.TerminfoDB(dir + "/2");
+  object meta = Stdio.Terminfo.MetaTerminfoDB(({ dir + "/1", dir + "/2",
+                                                 dir + "/missing" }));
+  return equal(indices(db), ({ "tst2" })) && sizeof(values(db)) == 1 &&
+    values(db)[0]->tgetnum("co") == 80 &&
+    equal(indices(meta), ({ "tst", "tst2" })) &&
+    sizeof(values(meta) - ({ 0 })) == 2;
+]], 1)
+dnl Names must not lead to files outside of the database.
+test_terminfo_db([[
+  object db = Stdio.Terminfo.TerminfoDB(dir + "/2");
+  foreach (({ "../secret", "7/../../secret", "tst2/../../secret", ".", "..",
+              "", "t\0", "\x1234", "nosuch" }), string name)
+    if (db[name]) return name;
+  return 0;
+]], 0)
+test_true(Stdio.Terminfo.getTerm("../nosuch")->aliases)
+
 END_MARKER

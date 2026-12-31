@@ -56,7 +56,7 @@
 class OutputController
 {
   private .File outfd;
-  private .Terminfo.Termcap term;
+  private .Terminfo.TermMachine term;
   private int xpos = 0, columns = 0;
   private mapping oldattrs = 0;
 
@@ -529,7 +529,7 @@ class OutputController
   //!   The type of the terminal, as a name or an object. Defaults to the
   //!   result of @[Stdio.Terminfo.getTerm()].
   protected void create(.File|void _outfd,
-			.Terminfo.Termcap|string|void _term)
+                        .Terminfo.TermMachine|string|void _term)
   {
     outfd = _outfd || Stdio.FILE( "stdout", "w" );
     if( outfd->set_charset )
