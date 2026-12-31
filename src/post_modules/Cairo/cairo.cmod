@@ -7002,9 +7002,12 @@ PIKECLASS Context
       check_status(status);
     } else {
       int i;
-      for (i=0; i<rects->num_rectangles; i++)
-        push_object(rectangle_to_object(&rects->rectangles[i]));
-      f_aggregate(rects->num_rectangles);
+      BEGIN_AGGREGATE_ARRAY(rects->num_rectangles) {
+        for (i=0; i<rects->num_rectangles; i++) {
+          push_object(rectangle_to_object(&rects->rectangles[i]));
+          DO_AGGREGATE_ARRAY(120);
+        }
+      } END_AGGREGATE_ARRAY;
       cairo_rectangle_list_destroy(rects);
     }
   }
