@@ -11928,8 +11928,8 @@ test_eval_error([[
   int n = (int)"4611686018427387905";
   return ({ 1, 2, 3, 4 }) * n;
 ]])
-test_eq([[ "" * (int)"4611686018427387904" ]], "")
-test_equal([[ ({}) * (int)"4611686018427387904" ]], ({}))
+test_eq([[ "" * Int.NATIVE_MAX ]], "")
+test_equal([[ ({}) * Int.NATIVE_MAX ]], ({}))
 
 test_equal( ({1,2,3})*1.5, ({1,2,3,1,2}))
 test_equal( ({1,2,3})*1.4, ({1,2,3,1}))
