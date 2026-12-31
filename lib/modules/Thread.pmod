@@ -28,6 +28,21 @@ constant THREAD_RUNNING = __builtin.THREAD_RUNNING;
 constant THREAD_EXITED = __builtin.THREAD_EXITED;
 constant THREAD_ABORTED = __builtin.THREAD_ABORTED;
 
+//! Recognition constant for interrupting threads blocked in I/O.
+//!
+//! If nonzero, the thread implementation can send a signal to wake a
+//! thread blocked in an interruptible system call. This allows
+//! @[Thread()->interrupt()] and @[Thread()->kill()] to take effect without
+//! waiting for the I/O to complete. Some system calls cannot be interrupted.
+//!
+//! If zero, interrupts are handled when the thread resumes Pike code.
+#if constant(__builtin.THREAD_SUPPORTS_IO_INTERRUPTS)
+constant THREAD_SUPPORTS_IO_INTERRUPTS =
+  __builtin.THREAD_SUPPORTS_IO_INTERRUPTS;
+#else
+constant THREAD_SUPPORTS_IO_INTERRUPTS = 0;
+#endif
+
 private local void unlock(MutexKey key)
 {
   // NB: Work-around in case the key has been used in a function call

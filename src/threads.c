@@ -3798,6 +3798,11 @@ void th_init(void)
   add_integer_constant("THREAD_RUNNING", THREAD_RUNNING, 0);
   add_integer_constant("THREAD_EXITED", THREAD_EXITED, 0);
   add_integer_constant("THREAD_ABORTED", THREAD_ABORTED, 0);
+#ifdef HAVE_TH_KILL
+  add_integer_constant("THREAD_SUPPORTS_IO_INTERRUPTS", 1, 0);
+#else
+  add_integer_constant("THREAD_SUPPORTS_IO_INTERRUPTS", 0, 0);
+#endif
 
   original_interpreter = Pike_interpreter_pointer;
   backend_thread_obj = fast_clone_object(thread_id_prog);

@@ -962,7 +962,7 @@ test_any([[
   return sizeof(a) == 150000 && a[-1] == 0x0101010101010101;
 ]], 1)
 
-cond([[all_constants()->thread_create]], [[
+cond([[Thread["THREAD_SUPPORTS_IO_INTERRUPTS"]]], [[
 test_any([[
   class ReceivingFile {
     inherit Stdio.File;

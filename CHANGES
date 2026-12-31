@@ -6,6 +6,9 @@ Bug Fixes
 
 o Runtime
 
+  Thread.THREAD_SUPPORTS_IO_INTERRUPTS reports whether threads can
+  interrupt blocking I/O. The _Stdio interruption tests use it.
+
   NetBSD configure now finds paxctl in sbin directories to allow
   executable memory in machine-code builds. Without paxctl, it
   defaults to the bytecode interpreter unless machine code is
