@@ -326,7 +326,8 @@ test_do([[
     string target = BASE + "/symlink_probe_target";
     string link = BASE + "/symlink_probe";
     mkdir(target);
-    can_symlink = make_link("symlink_probe_target", link);
+    // symlink() returns nothing, and throws if it cannot make the link.
+    can_symlink = !catch(make_link("symlink_probe_target", link));
     Stdio.Stat st = file_stat(link, 1);
     can_symlink = can_symlink && st && st->islnk && Stdio.is_dir(link) &&
       Stdio.write_file(link + "/probe", "x");
