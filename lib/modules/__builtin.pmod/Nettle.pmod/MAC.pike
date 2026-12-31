@@ -120,10 +120,8 @@ class State
     if (!alg) return 0;
     // A JWS has three segments. Check that before splitting it,
     // which makes an array as long as the number of dots.
-    int dot = search(jws, ".", search(jws, ".") + 1);
-    if ((dot < 0) || (search(jws, ".", dot + 1) >= 0)) return 0;
+    if (String.count(jws, ".") != 2) return 0;
     array(string(7bit)) segments = [array(string(7bit))](jws/".");
-    if (sizeof(segments) != 3) return 0;
     catch {
       mapping(string(7bit):string(7bit)|int) headers =
         [mapping(string(7bit):string(7bit)|int)]
