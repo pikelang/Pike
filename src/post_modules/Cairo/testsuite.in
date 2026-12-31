@@ -22,7 +22,8 @@ test_any([[
   object sf = Cairo.ScaledFont(face, Cairo.Matrix(), Cairo.Matrix(),
                                Cairo.FontOptions());
   array r = sf->text_to_glyphs(0, 0, "a" * 150000);
-  return sizeof(r[0]) == 150000 && sizeof(r[1]) == 150000;
+  // Font backends may group several glyphs into one text cluster.
+  return sizeof(r[0]) == 150000 && sizeof(r[1]) > 0;
 ]], 1)
 
 cond_end // Cairo.cairo_version
