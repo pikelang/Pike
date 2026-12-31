@@ -462,9 +462,9 @@ class _Tar
   //!
   //! Nothing is written outside @[dest_dir] through a symbolic link:
   //! an entry whose path goes through a link that leads out of it is
-  //! an error, and an existing symbolic link, or a file with other
-  //! hard links, in the place of a file entry is replaced instead of
-  //! written to.
+  //! an error, and an existing symbolic link or file in the place of a
+  //! file entry is removed and replaced instead of written to, so that
+  //! other hard links to that file keep their contents.
   //!
   //! The mode, time and owner of @[dest_dir] itself are not changed,
   //! even if the archive has an entry for it, such as @expr{"./"@}.
