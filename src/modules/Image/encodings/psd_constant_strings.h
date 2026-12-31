@@ -40,3 +40,4 @@ STRING(resources);
 STRING(version);
 STRING(transparency);
 STRING(section);
+STRING(unicode_name);

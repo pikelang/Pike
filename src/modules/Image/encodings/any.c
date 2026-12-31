@@ -346,6 +346,11 @@ void image_any_decode_header(INT32 args)
         call_resolved("Image.WebP.decode_header");
         return;
 
+      case CHAR2('8','B'):
+        /* Photoshop (8BPS) */
+        call_resolved("Image.PSD.decode_header");
+        return;
+
       case CHAR2('B','M'):
 	 /* BMP */
 	 img_bmp_decode_header(1);

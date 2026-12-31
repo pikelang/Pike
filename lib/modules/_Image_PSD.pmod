@@ -2,54 +2,89 @@
 
 
 //! @appears Image.PSD
-//! PhotoShop Document image format. Both PSD files and the PSB variant
-//! for large documents can be decoded.
+//! Adobe Photoshop image format. Both PSD files and the PSB variant
+//! for large documents can be decoded. There is no encoder.
+//!
+//! Photoshop normally saves a merged image in the file, i.e. what all
+//! of the layers look like together. @[decode] and @[_decode] use it if
+//! they can. Use @[decode_layers] to get the layers.
+//!
+//! All images are converted to 8 bits per channel. ICC profiles are
+//! ignored, so CMYK images in particular can differ from how Photoshop
+//! shows them.
 
 inherit Image._PSD;
 
-//!
+//! A layer in the result of @[__decode].
 class Layer
 {
 
-  string mode, name;
-  //!
+  string mode;
+  //! The blend mode, as four characters. See @[translate_mode].
 
-  int opacity;
-  //!
+  string name;
+  //! The name of the layer. If the file only has the old kind of name,
+  //! it's a string of bytes in the character set of the system that the
+  //! file was written on.
 
-  object image;
-  //!
+  int(0..255) opacity;
+  //! 0 is transparent and 255 is opaque.
 
-  object alpha;
-  //!
+  Image.Image|zero image;
+  //! The colors, or zero if the layer has no pixels. Groups and
+  //! adjustment layers don't have any.
+
+  Image.Image|zero alpha;
+  //! The transparency combined with the layer mask, or zero if all
+  //! pixels are opaque. @[opacity] isn't included.
 
   int flags;
-  //!
+  //! A bit field with these values, and others that are undocumented.
+  //! @int
+  //!   @value 1
+  //!     The transparency is protected.
+  //!   @value 2
+  //!     The layer is hidden.
+  //! @endint
 
-  int xoffset, yoffset;
-  //!
+  int xoffset;
+  int yoffset;
+  //! The position of the layer in the image. It can be negative.
 
-  int width, height;
-  //!
+  int width;
+  int height;
+  //! The size of the layer. It can be larger than the image.
 
   int mask_flags;
-  //!
+  //! A bit field with these values, and others that aren't used here.
+  //! @int
+  //!   @value 1
+  //!     The position of the mask in the file is relative to the layer.
+  //!     @[mask_xoffset] and @[mask_yoffset] have been adjusted for it.
+  //!   @value 2
+  //!     The mask is disabled, and isn't included in @[alpha].
+  //!   @value 4
+  //!     The mask is inverted. It has been inverted back in @[alpha].
+  //! @endint
 
-  int mask_xoffset, mask_yoffset;
-  //!
+  int mask_xoffset;
+  int mask_yoffset;
+  //! The position of the layer mask in the image.
 
-  int mask_width, mask_height;
-  //!
+  int mask_width;
+  int mask_height;
+  //! The size of the layer mask.
 
   int mask_default_color;
-  //!
+  //! The value of the mask outside of its area, 0 or 255.
 
   int section;
+  //! The type of group.
   //! @int
   //!   @value 0
   //!     An ordinary layer.
   //!   @value 1
-  //!     An open group. The layers in the group are below it.
+  //!     An open group. The layers in the group come after it.
   //!   @value 2
   //!     A closed group.
   //!   @value 3
@@ -77,9 +112,33 @@ protected string(8bit) inflate_channel(string(8bit) data)
   return data;
 }
 
-Layer decode_layer(mapping layer, mapping i)
+// Returns the Unicode name if there is one, and otherwise the old one.
+protected string layer_name(mapping layer)
 {
-//   int stt = gethrtime();
+  string(8bit) raw = layer->unicode_name || "";
+  if( sscanf( raw, "%4c%s", int len, raw ) == 2 && len > 0 &&
+      sizeof( raw ) >= len*2 )
+  {
+    string name = unicode_to_string( raw[..len*2-1] );
+    while( has_suffix( name, "\0" ) )
+      name = name[..<1];
+    return name;
+  }
+  return layer->name;
+}
+
+//! Decode one layer.
+//!
+//! @param layer
+//!   One of the layers in the result of @[___decode].
+//!
+//! @param i
+//!   The whole result of @[___decode].
+//!
+//! @seealso
+//!   @[__decode]
+Layer decode_layer(mapping(string:mixed) layer, mapping(string:mixed) i)
+{
   Layer l = Layer();
   l->opacity = layer->opacity;
   l->width = layer->right-layer->left;
@@ -88,7 +147,7 @@ Layer decode_layer(mapping layer, mapping i)
   l->yoffset = layer->top;
   l->mode = layer->mode;
   l->flags = layer->flags;
-  l->name = layer->name;
+  l->name = layer_name( layer );
   l->mask_flags = layer->mask_flags;
   l->mask_default_color = layer->mask_default_color;
   l->section = layer->section;
@@ -106,11 +165,7 @@ Layer decode_layer(mapping layer, mapping i)
 
   // Groups, adjustment layers etc have no pixels.
   if( l->width <= 0 || l->height <= 0 )
-  {
-    foreach( layer->channels, mapping c )
-      c->data = 0;
     return l;
-  }
 
   int depth = i->depth || 8;
   int version = i->version || 1;
@@ -172,7 +227,6 @@ Layer decode_layer(mapping layer, mapping i)
        break;
      /* -3 is the user mask without the vector mask. */
     }
-    c->data = 0;
   }
 
   foreach( colors; int n; string|zero plane )
@@ -184,10 +238,16 @@ Layer decode_layer(mapping layer, mapping i)
   return l;
 }
 
-//! @decl mapping __decode(string|mapping data)
+//! @decl mapping(string:mixed) __decode(@
+//!            string(8bit)|mapping(string:mixed) data)
 //!
-//! Decodes a PSD image to a mapping, defined as follows.
+//! Decode the layers of a PSD image, and get all other information
+//! about it.
 //!
+//! @param data
+//!   The contents of the file, or the result of @[___decode].
+//!
+//! @returns
 //! @mapping
 //!   @member int(1..2) "version"
 //!     1 for PSD files, 2 for PSB files.
@@ -235,154 +295,102 @@ Layer decode_layer(mapping layer, mapping i)
 //!         Lab
 //!     @endint
 //!   @member string "color_data"
-//!     Raw color data.
+//!     The palette for indexed images: 256 red, 256 green and 256 blue
+//!     values. Information about the inks for duotone images. Normally
+//!     empty for other images.
 //!   @member string "image_data"
-//!     Raw data of the merged image.
-//!   @member  mapping(string|int:mixed) "resources"
-//!     Additional image data. See mappping below.
+//!     Raw data of the merged image. Use @[decode_background] to decode it.
+//!   @member mapping(string|int:mixed) "resources"
+//!     Additional image data. See the mapping below.
 //!   @member array(Layer) "layers"
-//!     An array with the layers of the image. See mapping below.
+//!     The layers of the image, with the topmost layer first.
 //! @endmapping
 //!
-//! The resources mapping. Unknown resources will be identified
-//! by their ID number (as an int).
+//! The resources mapping has these members, if they are in the file.
+//! Most other resources are included as raw data, with their ID number
+//! as an integer index.
 //! @mapping
 //!   @member string "caption"
 //!     Image caption.
 //!   @member string "url"
 //!     Image associated URL.
 //!   @member int "active_layer"
-//!     Which layer is active.
+//!     The layer that was selected. It's counted from the bottom, so 0 is
+//!     the last one in @expr{"layers"@}.
 //!   @member array(mapping(string:int)) "guides"
 //!     An array with all guides stored in the image file.
 //!     @mapping
 //!       @member int "pos"
-//!         The position of the guide.
+//!         The position of the guide in pixels, from the left or the top.
 //!       @member int(0..1) "vertical"
 //!         1 if the guide is vertical, 0 if it is horizontal.
 //!     @endmapping
 //!   @member mapping(string:int) "resinfo"
-//!     Resolution information
+//!     The resolution for printing.
 //!     @mapping
 //!       @member int "hres"
-//!       @member int "hres_unit"
-//!       @member int "width_unit"
 //!       @member int "vres"
+//!         The horizontal and vertical resolution in pixels per inch,
+//!         multiplied by 65536.
+//!       @member int "hres_unit"
 //!       @member int "vres_unit"
+//!         The unit that Photoshop shows the resolution in. 1 is pixels
+//!         per inch and 2 is pixels per cm.
+//!       @member int "width_unit"
 //!       @member int "height_unit"
-//!         FIXME: Document these.
+//!         The unit that Photoshop shows the size in. 1 is inches, 2 is
+//!         cm, 3 is points, 4 is picas and 5 is columns.
 //!     @endmapping
 //! @endmapping
 //!
-//! The layer members:
-//! @mapping
-//!   @member int "top"
-//!   @member int "left"
-//!   @member int "right"
-//!   @member int "bottom"
-//!     The rectangle containing the contents of the layer.
-//!   @member int "mask_top"
-//!   @member int "mask_left"
-//!   @member int "mask_right"
-//!   @member int "mask_bottom"
-//!   @member int "mask_flags"
-//!     FIXME: Document these
-//!   @member int(0..255) "opacity"
-//!     0=transparent, 255=opaque.
-//!   @member int "clipping"
-//!     0=base, 1=non-base.
-//!   @member int "flags"
-//!     bit 0=transparency protected
-//!     bit 1=hidden
-//!   @member string "mode"
-//!     Blend mode.
-//!     @string
-//!       @value "norm"
-//!         Normal
-//!       @value "dark"
-//!         Darken
-//!       @value "lite"
-//!         Lighten
-//!       @value "hue "
-//!         Hue
-//!       @value "sat "
-//!         Saturation
-//!       @value "colr"
-//!         Color
-//!       @value "lum "
-//!         Luminosity
-//!       @value "mul "
-//!         Multiply
-//!       @value "scrn"
-//!         Screen
-//!       @value "diss"
-//!         Dissolve
-//!       @value "over"
-//!         Overlay
-//!       @value "hLit"
-//!         Hard light
-//!       @value "sLit"
-//!         Soft light
-//!       @value "diff"
-//!         Difference
-//!     @endstring
-//!   @member string "extra_data"
-//!     Raw extra data.
-//!   @member string "name"
-//!     The name of the layer
-//!   @member int(0..3) "section"
-//!     Group type, see @[Layer.section].
-//!   @member array(mapping(string:int|string)) "channels"
-//!     The channels of the layer. Each array element is a
-//!     mapping as follows
-//!     @mapping
-//!       @member int "id"
-//!         The ID of the channel
-//!         @int
-//!           @value -3
-//!             User supplied layer mask, if there is a vector mask too
-//!           @value -2
-//!             User supplied layer mask, combined with the vector mask
-//!           @value -1
-//!             Transparency mask
-//!           @value 0
-//!             Red, or the first color in other color modes
-//!           @value 1
-//!             Green
-//!           @value 2
-//!             Blue
-//!         @endint
-//!       @member string "data"
-//!         The image data
-//!     @endmapping
-//! @endmapping
-mapping __decode( mapping|string what, mapping|void options )
+//! @throws
+//!   An error is thrown if the data is invalid or can't be decoded.
+//!
+//! @seealso
+//!   @[decode_layers], @[decode_background]
+mapping(string:mixed) __decode( mapping(string:mixed)|string what,
+                                mapping|void options )
 {
-  mapping data = ([]);
-  if(mappingp(what))
-    data = what;
-  else
-    data = ___decode( what );
-  what = "";
-  array rl = ({});
-  foreach( data->layers, mapping l )
-    rl += ({ decode_layer( l, data ) });
-
-  data->layers = rl;
-  return data;
+  if( mappingp( what ) )
+    return decode_all_layers( what );
+  return decode_all_layers( ___decode( what ), 1 );
 }
 
-//! Decodes the merged image, ie the image that the program that wrote
-//! the file made of the layers.
+// Replaces the raw layers with Layer objects, in a copy of the mapping.
+// The raw data is freed along the way if the caller has no use for it.
+protected mapping(string:mixed) decode_all_layers( mapping(string:mixed) data,
+                                                   int(0..1)|void destructive )
+{
+  array(Layer) layers = ({});
+  foreach( data->layers || ({}), mapping(string:mixed)|Layer l )
+  {
+    if( !mappingp( l ) )
+    {
+      layers += ({ l });
+      continue;
+    }
+    layers += ({ decode_layer( l, data ) });
+    if( destructive )
+      l->channels = l->extra_data = 0;
+  }
+  return data + ([ "layers":layers ]);
+}
+
+//! Decodes the merged image, i.e. the image that the program that wrote
+//! the file made of the layers. It may be blank if the file was saved
+//! without the option "Maximize Compatibility" in Photoshop.
+//!
+//! @param data
+//!   The result of @[__decode] or @[___decode].
 //!
 //! @returns
 //!   @array
-//!     @elem Image.Image 0
-//!       The image.
+//!     @elem Image.Image|zero 0
+//!       The image, or zero if @[data] has no merged image.
 //!     @elem Image.Image|zero 1
 //!       The alpha channel, or zero if there is none.
 //!   @endarray
-array(object) decode_background( mapping data )
+array(Image.Image|zero) decode_background( mapping(string:mixed) data )
 {
   if( !data->image_data )
     return ({ 0, 0 });
@@ -432,17 +440,15 @@ protected array(Image.Image) low_decode( string|mapping what, mapping opts )
 {
   // The layers aren't decoded unless they are needed.
   mapping data = mappingp( what )? what : ___decode( what );
-  int decoded = mappingp( what );
+  int(0..1) destructive = !mappingp( what );
   what = "";
 
   if( !sizeof( opts ) )
     if( array res = decode_merged( data ) )
       return res;
 
-  if( !decoded )
-    data = __decode( data );
-
-  array(Image.Layer) layers = decode_layers( data, opts );
+  array(Image.Layer) layers =
+    decode_layers( decode_all_layers( data, destructive ), opts );
   if( sizeof( layers ) )
   {
     Image.Layer res = Image.lay( layers, 0, 0, data->width, data->height );
@@ -455,7 +461,52 @@ protected array(Image.Image) low_decode( string|mapping what, mapping opts )
             Image.Image( data->width, data->height, 0, 0, 0 ) });
 }
 
-//! Convert a photoshop mode name to pike @[Image.lay] mode names
+//! Convert the name of a blend mode in Photoshop to the one that
+//! @[Image.lay] uses.
+//!
+//! @param mode
+//!   @string
+//!     @value "norm"
+//!       Normal
+//!     @value "dark"
+//!       Darken
+//!     @value "lite"
+//!       Lighten
+//!     @value "mul "
+//!       Multiply
+//!     @value "scrn"
+//!       Screen
+//!     @value "diss"
+//!       Dissolve
+//!     @value "over"
+//!       Overlay
+//!     @value "hLit"
+//!       Hard light
+//!     @value "diff"
+//!       Difference
+//!     @value "hue "
+//!       Hue
+//!     @value "add "
+//!     @value "sub "
+//!     @value "div "
+//!       Add, subtract and divide. Photoshop uses other names for these.
+//!     @value "sat "
+//!       Saturation. Not quite the same as in Photoshop.
+//!     @value "colr"
+//!       Color. Not quite the same as in Photoshop.
+//!     @value "lum "
+//!       Luminosity. Not quite the same as in Photoshop.
+//!     @value "sLit"
+//!       Soft light. Hard light is used instead. @[decode_layers] also
+//!       reduces the opacity to a third.
+//!     @value "idiv"
+//!       Color burn. Multiply is used instead.
+//!     @value "smud"
+//!       Exclusion. Difference is used instead.
+//!   @endstring
+//!
+//! @returns
+//!   Returns zero for other modes, and writes a warning to stderr.
 string|zero translate_mode( string mode )
 {
   switch( mode )
@@ -497,45 +548,65 @@ string|zero translate_mode( string mode )
   }
 }
 
-//! @decl array(Image.Layer) decode_layers( string data, mapping|void options )
+//! @decl array(Image.Layer) decode_layers(@
+//!            string(8bit)|mapping(string:mixed) data, @
+//!            mapping(string:mixed)|void options)
 //!
-//! Decodes a PSD image to an array of Image.Layer objects
+//! Decodes a PSD image to an array of @[Image.Layer] objects, with the
+//! bottom layer first, as @[Image.lay] wants them.
 //!
 //! Only layers with pixels are returned, so there are no layers for
 //! groups and adjustment layers. A layer in a hidden group is hidden.
-//! If the file has no layers, the merged image is returned as a layer.
+//! Layers with a blend mode that isn't supported are skipped, see
+//! @[translate_mode]. If the file has no layers, the merged image is
+//! returned as a layer.
+//!
+//! @param data
+//!   The contents of the file, or the result of @[__decode] or
+//!   @[___decode].
+//!
+//! @param options
+//!   @mapping
+//!     @member bool "draw_all_layers"
+//!       Include the hidden layers.
+//!     @member bool "crop_to_bounds"
+//!       Make all layers the same size as the image. Parts outside of the
+//!       image are removed, and layers that don't cover it get
+//!       transparent areas.
+//!     @member Image.Color|array(int) "background"
+//!       Add a solid layer with this color at the bottom. Arrays should
+//!       have the format @expr{({ r, g, b })@}. Not used if the file has no
+//!       layers.
+//!   @endmapping
+//!
+//! @returns
+//!   The layers have these extra values, that can be read with
+//!   @[Image.Layer()->get_misc_value]:
+//!   @string
+//!     @value "name"
+//!       The name of the layer. The background color and the merged image
+//!       are named @expr{"Background"@}.
+//!     @value "visible"
+//!       1 if the layer is visible and 0 if it's hidden.
+//!     @value "image_guides"
+//!       An array with the guides, see @expr{"guides"@} in @[__decode], or
+//!       zero if there are none.
+//!     @value "size"
+//!       The size of the whole image, as @expr{({ width, height })@}.
+//!   @endstring
 //!
 //! @note
 //!   Effects, adjustment layers, clipping, and the opacity, mask and
 //!   blend mode of groups aren't supported.
 //!
-//! The layer object have the following extra variables (to be queried
-//! using @[Image.Layer()->get_misc_value]):
-//!
-//! @string
-//!   @value "image_guides"
-//!     Returns array containing guide definitions.
-//!   @value "name"
-//!     Returns string containing the name of the layer.
-//!   @value "visible"
-//!     Is 1 of the layer is visible and 0 if it is hidden.
-//! @endstring
-//!
-//! Accepts these options:
-//! @mapping
-//! @member bool "draw_all_layers"
-//!   If included, all layers will be decoded, even the non-visible ones.
-//! @member bool "crop_to_bounds"
-//!   Remove areas that are outside the image boundaries in all layers
-//! @member Image.Color "background"
-//!   If included, include a solid background layer with the given color
-//! @endmapping
-array decode_layers( string|mapping what, mapping|void opts )
+//! @seealso
+//!   @[Image.lay], @[_decode]
+array(Image.Layer) decode_layers( string|mapping(string:mixed) what,
+                                  mapping(string:mixed)|void opts )
 {
   if(!opts) opts = ([]);
 
-  if(!mappingp( what ) )
-    what = __decode( what );
+  what = __decode( what );
 
   mapping lopts = ([ "tiled":1, ]);
 
@@ -594,19 +665,19 @@ array decode_layers( string|mapping what, mapping|void opts )
     {
       if( string m = translate_mode( l->mode ) )
       {
-	lay = Image.Layer( l->image, l->alpha, m );
+        lay = Image.Layer( l->image, l->alpha, m );
 
         lay->set_misc_value( "visible", !hidden[l] );
         lay->set_misc_value( "name",      l->name );
         lay->set_misc_value( "image_guides", what->resources->guides );
-	if( l->mode == "sLit" )
-	  l->opacity /= 3;
 
-	l->image = 0; l->alpha = 0;
+        int opacity = l->opacity;
+        if( l->mode == "sLit" )
+          opacity /= 3;
 
-	if( l->opacity != 255 )
+        if( opacity != 255 )
         {
-	  float lo =  l->opacity / 255.0;
+          float lo = opacity / 255.0;
           if( lay->alpha() )
             lay->set_image( lay->image(), lay->alpha()*lo );
           else
@@ -617,79 +688,69 @@ array decode_layers( string|mapping what, mapping|void opts )
                                                        (int)(255*lo)));
         }
 
-	if (opts->crop_to_bounds && lay->image()) {
-	  //  Crop/expand this layer so it matches the image bounds.
-	  //  This will lose data which extends beyond the image bounds
-	  //  but keeps the image dimensions consistent.
-	  int x0 = -l->xoffset, y0 = -l->yoffset;
-	  int x1 = x0 + what->width - 1, y1 = y0 + what->height - 1;
-	  Image.Image new_img =
-	    lay->image()->copy(x0, y0, x1, y1);
-	  Image.Image new_alpha =
-	    lay->alpha() &&
-	    lay->alpha()->copy(x0, y0, x1, y1);
-	  lay->set_image(new_img, new_alpha);
-	} else
-	  lay->set_offset( l->xoffset, l->yoffset );
+        if (opts->crop_to_bounds && lay->image()) {
+          //  Crop/expand this layer so it matches the image bounds.
+          //  This will lose data which extends beyond the image bounds
+          //  but keeps the image dimensions consistent.
+          int x0 = -l->xoffset, y0 = -l->yoffset;
+          int x1 = x0 + what->width - 1, y1 = y0 + what->height - 1;
+          Image.Image new_img =
+            lay->image()->copy(x0, y0, x1, y1);
+          Image.Image new_alpha = lay->alpha();
+          if( !new_alpha && ( x0 < 0 || y0 < 0 ||
+                              x1 >= l->width || y1 >= l->height ) )
+            new_alpha = Image.Image(l->width, l->height, 255, 255, 255);
+          if( new_alpha )
+            new_alpha = new_alpha->copy(x0, y0, x1, y1, 0, 0, 0);
+          lay->set_image(new_img, new_alpha);
+        } else
+          lay->set_offset( l->xoffset, l->yoffset );
 
-	layers += ({ lay });
+        layers += ({ lay });
       }
     }
   }
-//   werror("%O\n", layers );
   layers->set_misc_value( "size", ({ what->width, what->height }) );
   return layers;
 }
 
-//! @decl mapping _decode(string|mapping data, mapping|void options)
+//! @decl mapping(string:string|Image.Image) _decode(@
+//!            string(8bit)|mapping(string:mixed) data, @
+//!            mapping(string:mixed)|void options)
 //!
-//! Decodes a PSD image to a mapping, with at least an
-//! 'image' and possibly an 'alpha' object. Data is either a PSD image, or
-//! a mapping (as received from @[__decode])
+//! Decodes a PSD image to a single image with an alpha channel.
 //!
-//! If there are no options, and the file has a merged image, it is
-//! used. It includes everything that Photoshop can do. Otherwise the
-//! image is made of the layers, see @[decode_layers].
+//! The merged image is used if there is one, and no options are given.
+//! It includes everything that Photoshop can do. Otherwise the image is
+//! made of the visible layers, which doesn't always look the same, see
+//! @[decode_layers].
+//!
+//! @param data
+//!   The contents of the file, or the result of @[__decode] or
+//!   @[___decode].
 //!
 //! @param options
-//! @mapping
-//!   @member array(int)|Image.Color "background"
-//!     Sets the background to the given color. Arrays should be in
-//!     the format ({r,g,b}).
-//!
-//!   @member bool "draw_all_layers"
-//!     Draw invisible layers as well.
-//!
-//!   @member bool "draw_guides"
-//!     Draw the guides.
-//!
-//!   @member bool "draw_selection"
-//!     Mark the selection using an overlay.
-//!
-//!   @member bool "ignore_unknown_layer_modes"
-//!     Do not asume 'Normal' for unknown layer modes.
-//!
-//!   @member bool "mark_layers"
-//!     Draw an outline around all (drawn) layers.
-//!
-//!   @member Image.Font "mark_layer_names"
-//!     Write the name of all layers using the font object,
-//!
-//!   @member bool "mark_active_layer"
-//!     Draw an outline around the active layer
-//! @endmapping
+//!   The same options as for @[decode_layers]. If the mapping isn't
+//!   empty, the layers are used instead of the merged image, whatever
+//!   the options are.
 //!
 //! @returns
-//! @mapping
-//!   @member Image.Image "image"
-//!     The image object.
-//!   @member Image.Image "alpha"
-//!     The alpha channel image object, or zero if there is none.
-//! @endmapping
+//!   @mapping
+//!     @member string "type"
+//!       The MIME type, @expr{"application/x-photoshop"@}.
+//!     @member Image.Image "image"
+//!       The image.
+//!     @member Image.Image|zero "alpha"
+//!       The alpha channel, or zero if there is none.
+//!   @endmapping
 //!
-//! @note
-//!   Throws upon error in data. For more information, see @[__decode]
-mapping _decode( string|mapping what, mapping|void opts )
+//! @throws
+//!   An error is thrown if the data is invalid or can't be decoded.
+//!
+//! @seealso
+//!   @[decode], @[decode_layers], @[__decode]
+mapping(string:string|Image.Image|zero)
+  _decode( string|mapping(string:mixed) what, mapping(string:mixed)|void opts )
 {
   [Image.Image img, Image.Image alpha] = low_decode( what, opts || ([]) );
 
@@ -701,14 +762,53 @@ mapping _decode( string|mapping what, mapping|void opts )
   ]);
 }
 
-//! @decl Image.Image decode(string data)
-//!   Decodes a PSD image to a single image object. See @[_decode] for
-//!   when the merged image is used.
+//! @decl Image.Image decode(string(8bit)|mapping(string:mixed) data, @
+//!                          mapping(string:mixed)|void options)
 //!
-//! @note
-//!   Throws upon error in data. To get access to more information like
-//!   alpha channels and layer names, see @[_decode] and @[__decode].
-Image.Image decode( string|mapping what, mapping|void opts )
+//! Decodes a PSD image to a single image. This is the image from
+//! @[_decode], which takes the same arguments.
+//!
+//! @seealso
+//!   @[_decode], @[decode_layers]
+Image.Image decode( string|mapping(string:mixed) what,
+                    mapping(string:mixed)|void opts )
 {
   return low_decode( what, opts || ([]) )[0];
+}
+
+//! @decl mapping(string:string|int) decode_header(string(8bit) data)
+//!
+//! Decodes the header of a PSD image. Only the first 26 bytes of the
+//! file are needed.
+//!
+//! @returns
+//!   @mapping
+//!     @member string "type"
+//!       The MIME type, @expr{"application/x-photoshop"@}.
+//!     @member int "xsize"
+//!     @member int "ysize"
+//!       The size of the image.
+//!     @member int "version"
+//!     @member int "channels"
+//!     @member int "depth"
+//!     @member int "mode"
+//!       The same as in @[__decode].
+//!   @endmapping
+//!
+//! @throws
+//!   An error is thrown if the data isn't a PSD image.
+mapping(string:string|int) decode_header( string data )
+{
+  int version, channels, ysize, xsize, depth, mode;
+  if( sscanf( data, "8BPS%2c%*6s%2c%4c%4c%2c%2c",
+              version, channels, ysize, xsize, depth, mode ) != 7 ||
+      !(<1, 2>)[version] )
+    error( "This is not a Photoshop PSD file.\n" );
+  return ([ "type":"application/x-photoshop",
+            "xsize":xsize,
+            "ysize":ysize,
+            "version":version,
+            "channels":channels,
+            "depth":depth,
+            "mode":mode ]);
 }

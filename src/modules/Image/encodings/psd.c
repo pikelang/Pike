@@ -201,6 +201,7 @@ struct layer
   struct buffer mode;
   struct buffer extra_data;
   struct buffer name;
+  struct buffer unicode_name;
 };
 
 /* The keys of the blocks that have a 64 bit length in PSB files. */
@@ -270,6 +271,8 @@ static void decode_layer_extra_data( struct layer *layer, int version )
     if( (!memcmp( key, "lsct", 4 ) || !memcmp( key, "lsdk", 4 )) &&
         tmp2.len >= 4 )
       layer->section = psd_read_uint( &tmp2 );
+    else if( !memcmp( key, "luni", 4 ) )
+      layer->unicode_name = tmp2;
     if( tmp2.len & 1 )
       psd_read_uchar( &tmp );
   }
@@ -951,6 +954,11 @@ void push_layer( struct layer  *l)
   ref_push_string( s_mode );          push_buffer( &l->mode );
   ref_push_string( s_extra_data );    push_buffer( &l->extra_data );
   ref_push_string( s_name );          push_buffer( &l->name );
+  if( l->unicode_name.str )
+  {
+    ref_push_string( s_unicode_name );
+    push_buffer( &l->unicode_name );
+  }
   ref_push_string( s_section );       push_int( l->section );
   ref_push_string( s_channels );
   BEGIN_AGGREGATE_ARRAY(10);
@@ -1044,13 +1052,11 @@ static void decode_resources( struct buffer *b )
 	push_static_text( "guides" );
 	{
 	  int i,num_guides;
-	  short magic1, magic2, magic3, magic4, magic5, magic6; /*from gimp.*/
-	  magic1 = psd_read_short( &data ); magic2 = psd_read_short( &data );
-	  magic3 = psd_read_short( &data ); magic4 = psd_read_short( &data );
-	  magic5 = psd_read_short( &data ); magic6 = psd_read_short( &data );
-	  num_guides = psd_read_int( &data );
+          /* Version and the size of the grid. */
+          psd_read_data( &data, 12 );
+          num_guides = psd_read_int( &data );
 
-	  if( data.len != (unsigned)(num_guides * 5) )
+          if( num_guides < 0 || data.len != (size_t)num_guides * 5 )
 	  {
 	    f_aggregate( 0 );
 	    break;
@@ -1058,13 +1064,10 @@ static void decode_resources( struct buffer *b )
           BEGIN_AGGREGATE_ARRAY(10);
 	  for (i=0; i<num_guides; i++)
 	  {
-	    ptrdiff_t p = psd_read_int( &data );
-	    int h = psd_read_uchar( &data );
-	    if( h )
-	      p = (ptrdiff_t)((((double)p) * (magic4>>8)) / ((double)(magic4&255)));
-	    else
-	      p = (ptrdiff_t)((((double)p) * (magic6>>8)) / ((double)(magic6&255)));
-	    push_static_text( "pos" );      push_int64( p );
+            /* The position is in 1/32 pixels. */
+            int p = psd_read_int( &data ) / 32;
+            int h = psd_read_uchar( &data );
+            push_static_text( "pos" );      push_int( p );
 	    push_static_text( "vertical" ); push_int( !h );
 	    f_aggregate_mapping( 4 );
             DO_AGGREGATE_ARRAY(120);
@@ -1160,9 +1163,69 @@ static void decode_resources( struct buffer *b )
   }
 }
 
-/*! @decl mapping ___decode(string(8bit) psd_data)
+/*! @decl mapping(string:mixed) ___decode(string(8bit) psd_data)
  *!
  *! Splits a PSD file into its parts, without decoding the images.
+ *!
+ *! @returns
+ *!   The same mapping as @[Image.PSD.__decode] returns, except that each
+ *!   layer is a mapping:
+ *!   @mapping
+ *!     @member int "top"
+ *!     @member int "left"
+ *!     @member int "right"
+ *!     @member int "bottom"
+ *!       The area of the layer in the image. @expr{"right"@} and
+ *!       @expr{"bottom"@} are the first positions outside of it.
+ *!     @member int "mask_top"
+ *!     @member int "mask_left"
+ *!     @member int "mask_right"
+ *!     @member int "mask_bottom"
+ *!       The area of the layer mask. It's relative to the layer if bit 0
+ *!       in @expr{"mask_flags"@} is set, and otherwise to the image.
+ *!     @member int "mask_flags"
+ *!     @member int "mask_default_color"
+ *!     @member int(0..255) "opacity"
+ *!     @member int "flags"
+ *!     @member string "mode"
+ *!     @member int "section"
+ *!       The same as the variables in @[Image.PSD.Layer].
+ *!     @member int "clipping"
+ *!       1 if the layer is clipped to the shape of the layer below, and
+ *!       otherwise 0.
+ *!     @member string "name"
+ *!       The old kind of name, in the character set of the system that
+ *!       the file was written on.
+ *!     @member string "unicode_name"
+ *!       The number of characters as a 32 bit integer, followed by the
+ *!       name in UTF-16. Only included if it's in the file.
+ *!     @member string "extra_data"
+ *!       All data about the layer after the flags.
+ *!     @member array(mapping(string:int|string)) "channels"
+ *!       The channels of the layer.
+ *!       @mapping
+ *!         @member int "id"
+ *!           @int
+ *!             @value -3
+ *!               The layer mask, if there is a vector mask too.
+ *!             @value -2
+ *!               The layer mask, combined with the vector mask.
+ *!             @value -1
+ *!               The transparency.
+ *!             @value 0
+ *!               Red, or the first color in other color modes.
+ *!             @value 1
+ *!               Green, or the second color.
+ *!             @value 2
+ *!               Blue, or the third color.
+ *!             @value 3
+ *!               Black in CMYK images.
+ *!           @endint
+ *!         @member string "data"
+ *!           The compression type as a 16 bit integer, followed by the
+ *!           pixels.
+ *!       @endmapping
+ *!   @endmapping
  *!
  *! @seealso
  *!   @[Image.PSD.__decode]
@@ -1233,7 +1296,7 @@ static void f_apply_cmap( INT32 args )
 static struct program *image_encoding_psd_program=NULL;
 void init_image_psd(void)
 {
-  ADD_FUNCTION( "___decode", image_f_psd___decode, tFunc(tStr,tMapping), 0);
+  ADD_FUNCTION( "___decode", image_f_psd___decode, tFunc(tStr8,tMap(tStr,tMix)), 0);
   ADD_FUNCTION( "___decode_image_channel", f_decode_image_channel,tFunction,0);
   ADD_FUNCTION( "___decode_image_data", f_decode_image_data,tFunction,0);
   ADD_FUNCTION( "___decode_image_alpha", f_decode_image_alpha,tFunction,0);
