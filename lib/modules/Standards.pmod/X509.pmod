@@ -5,8 +5,6 @@
 //! Functions to generate and validate @rfc{2459@} style X.509 v3
 //! certificates.
 
-constant dont_dump_module = 1;
-
 import Standards.ASN1.Types;
 
 #ifdef X509_DEBUG
