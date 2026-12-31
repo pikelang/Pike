@@ -2938,6 +2938,17 @@ test_eq( psd_hex(Image.PSD._decode(replace(
            psd_file(1, 1, ({psd_layer("a", "112233")})),
            "norm\377", "norm\200"))->alpha), "808080808080" )
 
+dnl A layer without channels is black, and not larger than the merged
+dnl image can be.
+define(psd_nochannels,[[
+  Image.PSD.__decode(psd(({ 1, 3, 2, 1, 8, 3 }),
+                         psd_info(1, psd_layers(1, 1, ({
+                           ({ $1, "x", 0, "", "", ([]) }) }))),
+                         ""))->layers[0]->image
+]])
+test_eq( psd_hex(psd_nochannels([[({ 0, 0, 2, 1 })]])), "000000000000" )
+test_eval_error( psd_nochannels([[({ 0, 0, 300001, 1 })]]) )
+
 test_equal( Image.Dims.get(psd(({2,3,2,1,8,3}), "", "0000")),
             ({ 2, 1, "psd" }) )
 
