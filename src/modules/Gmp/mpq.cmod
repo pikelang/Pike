@@ -407,12 +407,13 @@ PIKECLASS mpq
 
     // x ^ (exponent/divisor)
     tmpi = mpz_get_si(mpq_numref(exponent));
+    /* The power has about |tmpi| times as many limbs as this number. */
     if( !mpz_fits_slong_p(mpq_numref(exponent)) ||
         !mpz_fits_slong_p(mpq_denref(exponent)) ||
-        labs(tmpi)*
-        MAXIMUM(mpz_size(mpq_numref(exponent)),
-                mpz_size(mpq_denref(exponent))) >
-        (0x40000000/sizeof(mp_limb_t)))
+        mpz_cmpabs_ui(mpq_numref(exponent),
+                      (0x40000000/sizeof(mp_limb_t)) /
+                      MAXIMUM(mpz_size(mpq_numref(THISMPQ)),
+                              mpz_size(mpq_denref(THISMPQ)))) > 0)
     {
       // Well, bother that (more than 1Gb temporary).
       // Fall back to float version.
