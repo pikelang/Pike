@@ -1058,7 +1058,7 @@ class ParseException
   }
 }
 
-//!
+//! Input and encoding information for the DOM parser.
 class InputSource {
 
   protected string sysid, pubid, encoding;
