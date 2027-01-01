@@ -423,19 +423,19 @@ void f_readlink(INT32 args)
  *! @seealso
  *!   @[readlink()], @[symlink()]
  */
-#ifdef HAVE_RESOLVEPATH
+#ifdef HAVE_REALPATH
+static void free_realpath_buffer(void *ptr);
+#elif defined(HAVE_RESOLVEPATH)
 static ptrdiff_t resolvepath_buf(const char *path, char *buf, size_t bufsiz)
 {
   return resolvepath(path, buf, bufsiz);
 }
-#elif defined(HAVE_REALPATH)
-static void free_realpath_buffer(void *ptr);
 #endif
 
 void f_resolvepath(INT32 args)
 {
   char *path;
-#ifndef HAVE_RESOLVEPATH
+#ifdef HAVE_REALPATH
   int buflen;
   char *buf;
   int len = -1;
@@ -445,7 +445,7 @@ void f_resolvepath(INT32 args)
 
   get_all_args("resolvepath", args, "%c", &path);
 
-#ifdef HAVE_RESOLVEPATH
+#if defined(HAVE_RESOLVEPATH) && !defined(HAVE_REALPATH)
   {
     struct pike_string *res = call_with_path_buf(resolvepath_buf, path);
     if (!res) {
@@ -456,6 +456,7 @@ void f_resolvepath(INT32 args)
     return;
   }
 #elif defined(HAVE_REALPATH)
+  /* Prefer realpath: resolvepath(2) can return a relative path. */
   THREADS_ALLOW_UID();
   do {
     /* In POSIX.1-2008 and later realpath(3C) dynamically allocates
@@ -514,7 +515,7 @@ void f_resolvepath(INT32 args)
   }
   pop_n_elems(args);
   push_string(res);
-#endif /* HAVE_RESOLVEPATH */
+#endif /* HAVE_RESOLVEPATH || HAVE_REALPATH */
 }
 #endif /* HAVE_RESOLVEPATH || HAVE_REALPATH */
 
@@ -6817,7 +6818,7 @@ PIKE_MODULE_EXIT
   }
 }
 
-#if defined(HAVE_REALPATH) && !defined(HAVE_RESOLVEPATH)
+#ifdef HAVE_REALPATH
 /* realpath(path, NULL) allocates with libc, even in dlmalloc builds. */
 #ifdef USE_DL_MALLOC
 #undef free
