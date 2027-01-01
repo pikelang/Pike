@@ -20,7 +20,11 @@
 OS=`if [ -n \"$$PIKE_BUILD_OS\" ]; then echo \"$$PIKE_BUILD_OS\"; else uname -s -r -m|sed \"s/ /-/g\"|tr \"[A-Z]\" \"[a-z]\"|tr \"/()\" \"___\"; fi`
 
 VPATH=.
-BUILDDIR=build/$(OS)
+
+# The Pike version is part of the name so that different branches can be
+# built in the same checkout. Update it when the major or minor version in
+# src/version.h changes.
+BUILDDIR=build/$(OS)-9.0
 METATARGET=
 
 # This evaluates to a proper make command.

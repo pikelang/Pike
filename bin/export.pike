@@ -438,6 +438,8 @@ int main(int argc, array(string) argv)
 			 uname()->machine);
   build = "build/"+replace(lower_case(build), ({ " ", "/", "(", ")" }),
 			   ({ "-", "_", "_", "_" }));
+  // Same name as BUILDDIR in the top-level Makefile.
+  build += sprintf("-%d.%d", version[0], version[1]);
   if(file_stat(build+"/autodoc.xml") && file_stat(build+"/doc_build/images")) {
     mkdir(vpath);
     mkdir(vpath+"/refdoc");
