@@ -11,11 +11,13 @@
 // Most systems only have compiled files, just like pike,
 // and zic(8) is the usual compiler.
 
-// pike mkrules.pike ../data/{africa,antarctica,asia,australasia,backward,etcetera,europe,northamerica,pacificnew,southamerica,systemv}
+// bin/pike tools/calendar/mkrules.pike [<tzdata files>]
+//
+// Without arguments the files in lib/modules/Calendar.pmod/tzdata are used.
 
 // This script alters the zones and abbr2zones tables in TZnames.pmod,
 // and generates the files TZs.h and TZrules.pmod (neither of which is
-// currently used).
+// currently used), in lib/modules/Calendar.pmod.
 
 #charset utf-8
 #pike __REAL_VERSION__
@@ -23,6 +25,9 @@
 #if !constant(zero)
 typedef int(0..0) zero;
 #endif
+
+// The module directory in the same source tree as this script.
+constant calendar_dir = combine_path(__DIR__, "../../lib/modules/Calendar.pmod");
 
 object cal=Calendar.ISO->set_timezone("UTC");
 function Year=cal->Year;
@@ -54,7 +59,7 @@ void add_abbr(string abbr, string zone)
    abbr2zones[abbr] += ({ zone });
 }
 
-#include "tzparse.h"
+#include "../../lib/modules/Calendar.pmod/tzparse.h"
 
 class Shift
 {
@@ -669,6 +674,7 @@ protected void write_generated(string filename, string source)
 {
    string data = string_to_utf8(source);
    werror("Writing %s (%d bytes)...\n", filename, sizeof(data));
+   filename = combine_path(calendar_dir, filename);
    mv(filename, filename + "~");
    if (Stdio.write_file(filename, data) != sizeof(data))
       error("Failed to write %s.\n", filename);
@@ -680,8 +686,8 @@ int main(int ac,array(string) am)
    if (!sizeof(files))
    {
       werror("Defaulting to reading zonefiles from %s...\n",
-             combine_path(__DIR__, "tzdata"));
-      files = get_dir(combine_path(__DIR__, "tzdata"));
+             combine_path(calendar_dir, "tzdata"));
+      files = get_dir(combine_path(calendar_dir, "tzdata"));
       if (!files) error("Failed to list the bundled tzdata directory.\n");
       files = filter(files,
                      lambda(string fname) {
@@ -702,7 +708,7 @@ int main(int ac,array(string) am)
          files = (files - ({ "backzone" })) + ({ "backzone" });
       }
       files = map(files, lambda(string fname) {
-         return combine_path(__DIR__, "tzdata", fname);
+         return combine_path(calendar_dir, "tzdata", fname);
       });
    }
    map(files, collect_rules);
@@ -719,7 +725,7 @@ int main(int ac,array(string) am)
       t+=r->dump();
 
    mixed err = catch {
-         tzrules=compile_string(t, combine_path(__DIR__, "TZrules.pmod"))();
+         tzrules=compile_string(t, combine_path(calendar_dir, "TZrules.pmod"))();
       };
    if (err) {
       foreach((t/"\n")[..<1]; int i; string line) {
@@ -793,7 +799,8 @@ int main(int ac,array(string) am)
 	 zs[s]=(zs[s]||({}))+({t});
 
    // Read and parse the original TZnames.pmod file.
-   string orig_names = Stdio.read_bytes("TZnames.pmod");
+   string orig_names =
+      Stdio.read_bytes(combine_path(calendar_dir, "TZnames.pmod"));
    if (!orig_names) error("Failed to read TZnames.pmod.\n");
    catch {
      orig_names = utf8_to_string(orig_names);

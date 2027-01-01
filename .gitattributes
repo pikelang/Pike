@@ -143,8 +143,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Calendar.pmod/TimeRanges.pmod mixed_indent
 /lib/modules/Calendar.pmod/Timezone.pmod mixed_indent
 /lib/modules/Calendar.pmod/YMD.pike mixed_indent
-/lib/modules/Calendar.pmod/mkexpert.pike mixed_indent
-/lib/modules/Calendar.pmod/mkrules.pike mixed_indent
 /lib/modules/Calendar.pmod/module.pmod mixed_indent
 /lib/modules/Calendar.pmod/testsuite.in mixed_indent
 /lib/modules/Charset.pmod/Tables.pmod/iso88591.pmod mixed_indent
@@ -1023,6 +1021,8 @@ Makefile.rl -space_indent tab_indent
 /src/treeopt.in mixed_indent
 /src/uncompressor.c mixed_indent
 /src/version.c mixed_indent
+/tools/calendar/mkexpert.pike mixed_indent
+/tools/calendar/mkrules.pike mixed_indent
 /tools/changes2xml.pike mixed_indent
 /tools/pike.el mixed_indent
 /tools/release_checks.pike mixed_indent

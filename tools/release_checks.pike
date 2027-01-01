@@ -271,10 +271,6 @@ int test_tzdata() {
 int test_realpike() {
   int status = 0;
 
-  multiset whitelist = (<
-    "lib/modules/Calendar.pmod/mkexpert.pike",
-  >);
-
   // bin and tools shouldn't really be #pike-ified, since they
   // should run with the pike it is bundled with.
   foreach( ({ "lib", /* "bin", "tools" */ }), string dir)
@@ -283,7 +279,7 @@ int test_realpike() {
       {
         string f = Stdio.read_file(path+file);
         if(!f) { write("Unable to read %O\n", path+file); continue; }
-        if(!whitelist[path+file] && !has_value(f,"#pike")) {
+        if(!has_value(f,"#pike")) {
 	  write("%s%s is missing a #pike directive.\n", path,file);
           status = 1;
 	}

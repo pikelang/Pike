@@ -122,7 +122,9 @@ test_eval_error([[
                          ({ "Test/Invalid" }))->compile();
 ]])
 test_any_equal([[
-  return Calendar.mkexpert()->generate_expert_tree(({
+  program mkexpert =
+    compile_file("]]SRCDIR[[/../../../tools/calendar/mkexpert.pike");
+  return mkexpert()->generate_expert_tree(({
     Calendar.Timezone["Etc/GMT+1"], Calendar.Timezone["Etc/GMT-2"],
   }));
 ]], ([ "test":0, 3600:"-01", -7200:"+02" ]))

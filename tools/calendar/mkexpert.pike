@@ -1,28 +1,23 @@
-// Update the expert system in TZNames.pmod with the current
-// set of zones.
+// Update the expert system in lib/modules/Calendar.pmod/TZnames.pmod
+// with the current set of zones.
+//
+// bin/pike tools/calendar/mkexpert.pike
 //
 // 2019-03-22 Henrik Grubbström
 
 int main(int argc, array(string) argv)
 {
-  int found;
-  foreach(master()->pike_module_path || ({}), string path) {
-    if (has_prefix(__FILE__, path)) {
-      found = 1;
-      break;
-    }
-  }
-  if (!found) {
-    werror("MUST be used with the same pike as the module directory.\n");
+  // The expert system is generated from the zones in the Calendar module
+  // that is in use, so it must be the one that is updated.
+  string fname =
+    combine_path(__DIR__, "../../lib/modules/Calendar.pmod/TZnames.pmod");
+  if (master()->programs_reverse_lookup(object_program(Calendar.TZnames)) !=
+      fname) {
+    werror("MUST be run with the pike built from the same source tree, "
+           "e.g. with bin/pike.\n");
     exit(1);
   }
 
-  string fname =
-    master()->programs_reverse_lookup(object_program(Calendar.TZnames));
-  if (!fname) {
-    werror("Failed to determine path to TZnames.pmod.\n");
-    exit(1);
-  }
   string orig_names = Stdio.read_bytes(fname);
   if (!orig_names || !sizeof(orig_names)) {
     werror("Failed to read source file %O.\n", fname);
