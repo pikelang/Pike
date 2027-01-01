@@ -154,7 +154,7 @@ extern PMOD_EXPORT struct object *mpi_ex_op(struct op_info (*create)(void *),
 #define Xmatrix(X) PIKE_CONCAT(X,smatrix)
 #define XmatrixY(X,Y) PIKE_CONCAT3(X,smatrix,Y)
 #define PUSH_ELEM( X )  push_int( (INT_TYPE)(X) )
-#define MATRIX_MPI_TYPE MPI_SHORT_INT
+#define MATRIX_MPI_TYPE MPI_SHORT
 #define MATRIX_MPI_SHIFT (21<<3)
 #include <matrix_code.h>
 #undef MATRIX_MPI_SHIFT

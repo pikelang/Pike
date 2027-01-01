@@ -800,19 +800,25 @@ static struct op_info matrixX(_obj_create)(void *sinfo)
 /* ufun, commute, x, y */
 void matrixX(_op_create)(INT32 args)
 {
-    struct size_info *sinfo = ALLOC_STRUCT(size_info);
+    struct size_info *sinfo;
+    struct svalue *ufun;
     struct object *o;
+    int commute, x, y;
 
-    if (args < 4) {
-	SIMPLE_TOO_FEW_ARGS_ERROR("Op_create_", 4);
-	/* TODO: typecheck */
-    }
+    get_all_args(PNAME "_op_create", args, "%*%d%d%d",
+                 &ufun, &commute, &x, &y);
 
-    sinfo->x = Pike_sp[-args+2].u.integer;
-    sinfo->y = Pike_sp[-args+3].u.integer;
+    if (!callablep(ufun))
+        SIMPLE_ARG_TYPE_ERROR(PNAME "_op_create", 1, "function");
+    if (x <= 0 || y <= 0 || x > INT_MAX / (int)sizeof(FTYPE) / y)
+        Pike_error(PNAME "_op_create: Invalid matrix size.\n");
 
-    fprintf(stderr, "> (%d)prelen: %d * %d %d\n", args, (int)sizeof(FTYPE), sinfo->x, sinfo->y);
-    o = mpi_ex_op(matrixX(_obj_create), Pike_sp-args, Pike_sp[-args+1].u.integer, sinfo, MATRIX_MPI_SHIFT, sizeof(FTYPE)*sinfo->x*sinfo->y);
+    sinfo = ALLOC_STRUCT(size_info);
+    sinfo->x = x;
+    sinfo->y = y;
+
+    o = mpi_ex_op(matrixX(_obj_create), ufun, !!commute, sinfo,
+                  MATRIX_MPI_SHIFT, sizeof(FTYPE) * x * y);
 
     pop_n_elems(args);
     push_object(o);

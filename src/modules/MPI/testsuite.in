@@ -1,1 +1,147 @@
+START_MARKER
 
+dnl These tests use a single process, in the same way as a program that is
+dnl started without mpiexec.
+
+cond_begin([[ master()->resolv("MPI.Init") ]])
+
+define(test_array, [[
+  test_any_equal([[
+    object a = MPI.$1(3);
+    array res = ({ sizeof(a), values(a) });
+    a[0] = $2;
+    a[2] = $3;
+    return res + ({ a[0], (array)a, a->sum() });
+  ]], ({ 3, ({ $4, $4, $4 }), $2, ({ $2, $4, $3 }), $2 + $3 }))
+  test_any_equal([[
+    object a = MPI.$1(3), b = MPI.$1(2);
+    a[2] = $2;
+    b[0] = $3;
+    a->assign(b);
+    array res = values(a);
+    a->clear();
+    return ({ res, values(a) });
+  ]], ({ ({ $3, $4, $2 }), ({ $4, $4, $4 }) }))
+  test_any_equal([[
+    class A {
+      inherit MPI.$1;
+      mixed set(int i, mixed v) { return ::`[]=(i, v); }
+    };
+    object a = A(1);
+    return ({ a->set(0, $2), a->set(0, $3), a[0] });
+  ]], ({ $4, $2, $3 }))
+  test_eval_error(MPI.$1(1)[1])
+  test_eval_error(MPI.$1(1)[-1])
+  test_eval_error(MPI.$1(1)[1 << 32])
+  test_eval_error(MPI.$1(1)[1] = $2)
+  test_eval_error(MPI.$1(1)[1 << 32] = $2)
+  test_eval_error(MPI.$1(1)->assign(MPI.$1(2)))
+  test_eval_error(MPI.$1(1 << 31))
+  test_eval_error((string)MPI.$1(1))
+  test_equal(values(MPI.$1(0)), ({}))
+  test_eq(MPI.$1(0)->sum(), $4)
+]])
+test_array(IntArray, 17, -3, 0)
+test_array(FloatArray, 1.5, -0.25, 0.0)
+test_array(SingleArray, 1.5, -0.25, 0.0)
+test_eval_error(MPI.IntArray(1)->assign(MPI.FloatArray(1)))
+test_any([[
+  object a = MPI.IntArray(2);
+  a[0] = a[1] = 0x7fffffff;
+  return a->sum();
+]], 0xfffffffe)
+
+test_true(undefinedp(MPI.Pointer()()))
+test_any_equal([[
+  object p = MPI.Pointer("x");
+  return ({ p(), p(17), p() });
+]], ({ "x", 17, 17 }))
+
+test_do(MPI.Init())
+test_do(MPI.Init())
+test_true(MPI.world->rank < MPI.world->size)
+test_eval_error(MPI.Comm()->size)
+
+dnl The rest can only be tested here if this is the only process.
+cond_begin([[ MPI.world->size == 1 ]])
+
+test_any([[
+  object p = MPI.Pointer("\x1234 x");
+  MPI.world->Bcast(p, 0);
+  return p();
+]], "\x1234 x")
+test_do(MPI.world->Bcast("x", 0))
+test_eval_error(MPI.world->Bcast(MPI.Pointer(), 0))
+test_do(MPI.world->Bcast(MPI.SingleArray(2), 0))
+test_eval_error(MPI.world->Bcast(MPI.Sentinel(), 0))
+test_do(MPI.world->Barrier())
+test_eq(MPI.world->dup()->size, 1)
+
+define(test_reduce, [[
+  test_any_equal([[
+    object a = MPI.IntArray(2), b = MPI.IntArray(2);
+    a[0] = 17;
+    a[1] = -3;
+    MPI.world->$1(a, b, MPI.SUM$2);
+    return values(b);
+  ]], ({ 17, -3 }))
+  test_eval_error(MPI.world->$1(MPI.IntArray(1), MPI.IntArray(2), MPI.SUM$2))
+  test_eval_error(MPI.world->$1(MPI.IntArray(1), MPI.FloatArray(1), MPI.SUM$2))
+  test_eval_error(MPI.world->$1(MPI.FloatArray(1), MPI.FloatArray(1), MPI.BAND$2))
+  test_eval_error(MPI.world->$1(MPI.IntArray(1), MPI.IntArray(1), MPI.Op()$2))
+  test_eval_error([[
+    object a = MPI.IntArray(1);
+    MPI.world->$1(a, a, MPI.SUM$2);
+  ]])
+]])
+test_reduce(Reduce, [[, 0]])
+test_reduce(Allreduce)
+test_reduce(Scan)
+test_eval_error(MPI.world->Reduce(MPI.IntArray(1), 0, MPI.SUM, 0))
+test_do(MPI.world->Exscan(MPI.IntArray(1), MPI.IntArray(1), MPI.SUM))
+
+test_any_equal([[
+  object a = MPI.IntArray(6), b = MPI.IntArray(6), c = MPI.IntArray(6);
+  for (int i = 0; i < 6; i++) a[i] = i;
+  MPI.world->Scatter(a, b, 0);
+  MPI.world->Gather(b, c, 0);
+  return values(c);
+]], ({ 0, 1, 2, 3, 4, 5 }))
+test_eval_error(MPI.world->Scatter(0, MPI.IntArray(1), 0))
+test_eval_error(MPI.world->Gather(MPI.IntArray(1), 0, 0))
+test_eval_error(MPI.world->Scatter(MPI.IntArray(2), MPI.IntArray(1), 0))
+test_eval_error(MPI.world->Gather(MPI.FloatArray(1), MPI.IntArray(1), 0))
+
+test_do(add_constant("mpi_ints", lambda(int ... x) {
+  object a = MPI.IntArray(sizeof(x));
+  foreach(x; int i; int v) a[i] = v;
+  return a;
+}))
+test_any_equal([[
+  object a = MPI.IntArray(4), b = MPI.IntArray(4);
+  MPI.world->Scatterv(mpi_ints(1, 2, 3, 4), mpi_ints(2), mpi_ints(1), a, 0);
+  MPI.world->Gatherv(a, b, mpi_ints(2), mpi_ints(2), 0);
+  return ({ values(a), values(b) });
+]], ({ ({ 2, 3, 0, 0 }), ({ 0, 0, 2, 3 }) }))
+
+define(test_bad_parts, [[
+  test_eval_error([[
+    MPI.world->Scatterv(MPI.IntArray(4), mpi_ints($1), mpi_ints($2), MPI.IntArray(4), 0);
+  ]])
+  test_eval_error([[
+    MPI.world->Gatherv(MPI.IntArray(4), MPI.IntArray(4), mpi_ints($1), mpi_ints($2), 0);
+  ]])
+]])
+test_bad_parts([[2]], [[3]])
+test_bad_parts([[-1]], [[0]])
+test_bad_parts([[1]], [[-1]])
+test_bad_parts([[0x7fffffff]], [[0x7fffffff]])
+test_bad_parts([[1, 1]], [[0]])
+test_bad_parts([[1]], [[0, 0]])
+test_do(add_constant("mpi_ints"))
+
+cond_end
+
+cond_end
+
+END_MARKER

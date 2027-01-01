@@ -494,7 +494,8 @@ void pike_do_exit(int num)
   new_frame->pc = (PIKE_OPCODE_T *)pike_do_exit;
   Pike_fp = new_frame;
 
-  call_callback(&exit_callbacks, NULL);
+  /* The callbacks get the exit code as the call argument. */
+  call_callback(&exit_callbacks, (void *)(ptrdiff_t)num);
   free_callback_list(&exit_callbacks);
 
   POP_PIKE_FRAME();

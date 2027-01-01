@@ -608,8 +608,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/MIME/mime.c mixed_indent
 /src/modules/MIME/testsuite.in mixed_indent
 /src/modules/MPI/configure.in mixed_indent
-/src/modules/MPI/mpi.cmod mixed_indent
-/src/modules/MPI/typed_array.H mixed_indent
 /src/modules/Math/math_matrix.c mixed_indent
 /src/modules/Math/math_module.c mixed_indent
 /src/modules/Math/matrix_code.h mixed_indent

@@ -58,6 +58,39 @@ static const struct math_class
  *!   @[Float.isnan()]
  */
 
+/*! @decl MPI.Op Matrix_op_create(function(Matrix, Matrix:void) ufun, @
+ *!                               int(0..1) commute, int xsize, int ysize)
+ *! @decl MPI.Op FMatrix_op_create(function(FMatrix, FMatrix:void) ufun, @
+ *!                                int(0..1) commute, int xsize, int ysize)
+ *! @decl MPI.Op LMatrix_op_create(function(LMatrix, LMatrix:void) ufun, @
+ *!                                int(0..1) commute, int xsize, int ysize)
+ *! @decl MPI.Op IMatrix_op_create(function(IMatrix, IMatrix:void) ufun, @
+ *!                                int(0..1) commute, int xsize, int ysize)
+ *! @decl MPI.Op SMatrix_op_create(function(SMatrix, SMatrix:void) ufun, @
+ *!                                int(0..1) commute, int xsize, int ysize)
+ *! Creates an operation that combines matrices from several processes,
+ *! for use in e.g. @[MPI.Comm()->Reduce()] with buffers from
+ *! @[Matrix()->get_sentinel()].
+ *!
+ *! @param ufun
+ *!   The function that combines two matrices. See @[MPI.Op_create()]. Note
+ *!   that the methods of the matrices return new matrices, while this
+ *!   function has to change its second argument.
+ *!
+ *! @param commute
+ *!   @expr{1@} if the order of the two matrices doesn't matter.
+ *!
+ *! @param xsize
+ *! @param ysize
+ *!   The size of the matrices.
+ *!
+ *! @note
+ *!   Only available if Pike has support for MPI.
+ *!
+ *! @seealso
+ *!   @[MPI.Op_create()]
+ */
+
 /*! @endmodule */
 
 PIKE_MODULE_EXIT

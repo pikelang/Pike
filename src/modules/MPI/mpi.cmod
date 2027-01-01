@@ -9,6 +9,10 @@
 #include "pike_error.h"
 #include "builtin_functions.h"
 #include "pike_threads.h"
+#include "pike_embed.h"
+#include "callback.h"
+
+#include <limits.h>
 
 #include <mpi.h>
 
@@ -18,14 +22,11 @@
  * TODO:
  * communicators
  * all kinds of send/recv
- * reduce
- * all_reduce (reduced result present everywhere)
  * reduce_scatter
- * gather
- * scatter
- * scan etc?
  */
 
+/* NB: This has to be the first thing in the storage of the array classes
+ *     and of Sentinel. */
 struct mpi_info {
     unsigned int length;
     unsigned int type_size;
@@ -37,77 +38,146 @@ struct mpi_info {
 
 DECLARATIONS
 
-/*! @module MPI */
+/*! @module MPI
+ *! Interface to MPI, the Message Passing Interface, which is used to let
+ *! several processes work together on a problem, on one or several
+ *! computers.
+ *!
+ *! The same program is started in all processes, typically with
+ *! @tt{mpiexec@}:
+ *!
+ *! @code
+ *! mpiexec -n 4 pike program.pike
+ *! @endcode
+ *!
+ *! Every process has a number, its @i{rank@}. The ranks go from 0 to the
+ *! number of processes minus one. The processes find each other through a
+ *! communicator, a @[Comm] object. @[world] is the communicator with all
+ *! processes, and the one most programs use.
+ *!
+ *! There are two kinds of operations:
+ *! @ul
+ *!   @item
+ *!     @[Comm()->Send()] and @[Comm()->Recv()] send a message from one
+ *!     process to another.
+ *!   @item
+ *!     The other operations are collective. All processes in the
+ *!     communicator have to call them, in the same order, and they may
+ *!     block until the others have done so.
+ *! @endul
+ *!
+ *! Strings are sent as they are and received into a @[Pointer]. Numbers
+ *! are sent and received in an @[IntArray], a @[FloatArray] or a
+ *! @[SingleArray], and matrices through a @[Sentinel].
+ *!
+ *! @example
+ *! int main() {
+ *!   // Every process adds its part of the numbers 0..999.
+ *!   MPI.IntArray part = MPI.IntArray(1);
+ *!   MPI.IntArray total = MPI.IntArray(1);
+ *!
+ *!   for (int i = MPI.world->rank; i < 1000; i += MPI.world->size)
+ *!     part[0] += i;
+ *!
+ *!   MPI.world->Reduce(part, total, MPI.SUM, 0);
+ *!   if (!MPI.world->rank)
+ *!     write("The sum is %d.\n", total[0]);
+ *!   return 0;
+ *! }
+ *!
+ *! @note
+ *!   This module is only available if Pike has been configured with
+ *!   @tt{--with-mpi@}, and the MPI library supports
+ *!   @tt{MPI_THREAD_MULTIPLE@}.
+ *!
+ *! @note
+ *!   Errors that are found by this module are thrown as usual, but only in
+ *!   the process that found them. The other processes may then wait forever
+ *!   for that process, unless it exits; see @[Finalize()]. Errors that are
+ *!   found by the MPI library itself, e.g. a rank that doesn't exist,
+ *!   terminate all processes.
+ *!
+ *! @note
+ *!   Other threads in the process only run during an operation that waits
+ *!   if the operation sends or receives a string.
+ */
 
-#define mpi_INITIALIZED	1
-#define mpi_FINALIZED	2
+#define mpi_INITIALIZED 1
+#define mpi_FINALIZED   2
 static unsigned char mpi_status = 0;
 
-static void initialize_mpi(const char * name) {
-    if (mpi_status != mpi_FINALIZED) {
-	int provided;
-
-	mpi_status = mpi_INITIALIZED;
-	/* MPI specification expects &argc, &argv as first arguments,
-	 * but does not operate them in any way. The implmenentations
-	 * that I have encountered operate fine with NULL, NULL. */
-	MPI_Init_thread(NULL, NULL, MPI_THREAD_MULTIPLE, &provided);
-	if (provided != MPI_THREAD_MULTIPLE)
-	    Pike_fatal("MPI cannot deliver: %d vs %d.\n",
-		       MPI_THREAD_MULTIPLE, provided);
-    } else
-	Pike_error("%s: Operation not possible because MPI has already been finalized.\n",
-		   name);
+/* The array classes use 8, 16 and 24, and the Math matrices 17<<3 and up.
+ * Strings are sent with their size shift, i.e. 0, 1 or 2.
+ */
+static const char *kind_name(unsigned int shift)
+{
+    switch (shift) {
+    case 0: case 1: case 2: return "a string";
+    case 1<<3: return "an MPI.IntArray";
+    case 2<<3: return "an MPI.FloatArray";
+    case 3<<3: return "an MPI.SingleArray";
+    case 17<<3: return "a Math.Matrix";
+    case 18<<3: return "a Math.IMatrix";
+    case 19<<3: return "a Math.LMatrix";
+    case 20<<3: return "a Math.FMatrix";
+    case 21<<3: return "a Math.SMatrix";
+    }
+    return "data of an unknown type";
 }
 
-static inline void using_mpi(const char *name) {
-    if (mpi_status != mpi_INITIALIZED)
-	initialize_mpi(name);
+static void using_mpi(const char *name)
+{
+    int provided;
+
+    if (mpi_status == mpi_INITIALIZED) return;
+    if (mpi_status == mpi_FINALIZED)
+        Pike_error("%s: Operation not possible because MPI has already been finalized.\n",
+                   name);
+
+    mpi_status = mpi_INITIALIZED;
+    /* MPI doesn't use argc and argv for anything, and it's allowed to
+     * leave them out. */
+    MPI_Init_thread(NULL, NULL, MPI_THREAD_MULTIPLE, &provided);
+    if (provided != MPI_THREAD_MULTIPLE)
+        Pike_fatal("MPI cannot deliver: %d vs %d.\n",
+                   MPI_THREAD_MULTIPLE, provided);
 }
 
-#define IS_SENTINEL(x) ((x) && (-1 != low_get_storage((x)->prog,	\
-					      MPI_IntArray_program)	\
-			|| -1 != low_get_storage((x)->prog,		\
-						 MPI_FloatArray_program)\
-			|| -1 != low_get_storage((x)->prog,		\
-						 MPI_Sentinel_program)))
+/* Finalize MPI when Pike exits. PIKE_MODULE_EXIT doesn't get the exit code,
+ * and isn't called at all if the module is loaded dynamically.
+ *
+ * If Pike exits with an error, the other processes may be waiting for
+ * messages that will never be sent. MPI_Finalize() would then wait for
+ * them forever, so all processes are terminated instead.
+ */
+static void mpi_exit_callback(struct callback *UNUSED(cb), void *UNUSED(arg),
+                              void *exit_code)
+{
+    int size = 1;
 
-#define IS_SENTINEL_OR_PTR(x) (IS_SENTINEL(x) || -1 			\
-			       != low_get_storage((x)->prog,		\
-						  MPI_Pointer_program))
+    if (mpi_status != mpi_INITIALIZED) return;
+    mpi_status = mpi_FINALIZED;
 
-#define ENSURE_SENTINEL(x, fun, argnum) do { if (!IS_SENTINEL(x))	\
-      SIMPLE_ARG_TYPE_ERROR(fun, argnum, "inherits(MPI.IntArray)|"      \
-			 "inherits(MPI.FloatArray)|"			\
-			 "inherits(MPI.Sentinel)");			\
-} while (0)
-#define ENSURE_SENTINEL_OR_NULL(x, fun, argnum) do {			\
-    if ((x) && !IS_SENTINEL(x))						\
-	SIMPLE_ARG_TYPE_ERROR(fun, argnum, "inherits(MPI.IntArray)|"	\
-			     "inherits(MPI.FloatArray)|"		\
-			     "inherits(MPI.Sentinel)|void");		\
-} while (0)
-
-#define FAIL_SENTINEL_OR_PTR(fun, argnum) do {				\
-    SIMPLE_ARG_TYPE_ERROR(fun, argnum, "inherits(MPI.IntArray)|"        \
-			 "inherits(MPI.FloatArray)|"			\
-			 "inherits(MPI.Sentinel)|string");		\
-} while (0)
-
-#define ENSURE_SENTINEL_OR_PTR(x, fun, argnum) do {			\
-    if (!(IS_SENTINEL_OR_PTR(x)))					\
-	FAIL_SENTINEL_OR_PTR(fun, argnum);				\
-} while (0)
+    if (exit_code) MPI_Comm_size(MPI_COMM_WORLD, &size);
+    if (size > 1)
+        MPI_Abort(MPI_COMM_WORLD, (int)(ptrdiff_t)exit_code);
+    else
+        MPI_Finalize();
+}
 
 /*! @class IntArray
- *! This class implements an array of 32 bit integers.
+ *! An array of 32 bit signed integers, stored in the way that MPI needs.
+ *!
+ *! @note
+ *!   Integers that don't fit in 32 bits are truncated to their lowest 32
+ *!   bits.
  */
 PIKECLASS IntArray
 {
 #cmod_define pike_type int
 #cmod_define c_type int
+#cmod_define sum_type INT_TYPE
 #cmod_define name_prefix Int
-#cmod_define ARRAY_STORAGE OBJ2_MPI_INTARRAY
 #cmod_define PUSH push_int
 #cmod_define MPI_DATATYPE MPI_INT
 #cmod_define MPI_SHIFT (1<<3)
@@ -119,19 +189,20 @@ PIKECLASS IntArray
 /*! @endclass */
 
 /*! @class FloatArray
- *! This class implements an array of double precision floats.
+ *! An array of double precision (64 bit) floats, stored in the way that
+ *! MPI needs.
  *!
  *! @note
- *! 	Values will be converted to and from the Pike float type,
- *! 	which may introduce rounding errors if the types don't match in
- *! 	your installation.
+ *!   Values are converted to and from the Pike float type, which may
+ *!   introduce rounding errors if Pike has been compiled with another
+ *!   float type.
  */
 PIKECLASS FloatArray
 {
 #cmod_define pike_type float
 #cmod_define c_type double
+#cmod_define sum_type double
 #cmod_define name_prefix Float
-#cmod_define ARRAY_STORAGE OBJ2_MPI_FLOATARRAY
 #cmod_define PUSH push_float
 #cmod_define MPI_DATATYPE MPI_DOUBLE
 #cmod_define MPI_SHIFT (2<<3)
@@ -143,19 +214,20 @@ PIKECLASS FloatArray
 /*! @endclass */
 
 /*! @class SingleArray
- *! This class implements an array of single precision floats.
+ *! An array of single precision (32 bit) floats, stored in the way that
+ *! MPI needs.
  *!
  *! @note
- *! 	Values will be converted to and from the Pike float type,
- *! 	which may introduce rounding errors if the types don't match in
- *! 	your installation.
+ *!   Values are converted to and from the Pike float type, which normally
+ *!   has a higher precision. They are therefore rounded when they are
+ *!   stored in the array.
  */
 PIKECLASS SingleArray
 {
 #cmod_define pike_type float
 #cmod_define c_type float
+#cmod_define sum_type double
 #cmod_define name_prefix Single
-#cmod_define ARRAY_STORAGE OBJ2_MPI_SINGLEARRAY
 #cmod_define PUSH push_float
 #cmod_define MPI_DATATYPE MPI_FLOAT
 #cmod_define MPI_SHIFT (3<<3)
@@ -167,97 +239,88 @@ PIKECLASS SingleArray
 /*! @endclass */
 
 /*! @class Status
- *! Objects of this class can be passed as the last argument to the receive
- *! operation of @[MPI.Comm] communicators. After the operation has finished,
- *! they will contain information about the sender the message was received
- *! from and the tag used for communication.
+ *! Information about a received message. Give an object of this class as
+ *! the last argument to @[Comm()->Recv()] to find out where the message
+ *! came from and which tag it had. This is mostly useful together with
+ *! @[ANY_SOURCE] and @[ANY_TAG].
  *!
- *! Therefore, Status objects are particularly helpful in combination with
- *! @[MPI.ANY_SOURCE] and @[MPI.ANY_TAG].
+ *! @example
+ *! int main() {
+ *!   if (MPI.world->rank) {
+ *!     sleep(random(1.0));
+ *!     MPI.world->Send(gethostname(), 0);
+ *!   } else {
+ *!     MPI.Status status = MPI.Status();
+ *!     MPI.Pointer p = MPI.Pointer();
+ *!
+ *!     // One message from each of the other processes, in any order.
+ *!     for (int i = 1; i < MPI.world->size; i++) {
+ *!       MPI.world->Recv(p, MPI.ANY_SOURCE, 0, status);
+ *!       write("Rank %d has hostname %s.\n", status->SOURCE, p());
+ *!     }
+ *!   }
+ *!   return 0;
+ *! }
  *!
  *! @seealso
- *! 	@[MPI.Comm()->Recv()]
+ *!   @[Comm()->Recv()]
  */
 PIKECLASS Status {
     CVAR MPI_Status status;
 
     /*! @decl int SOURCE
-     *! Contains the source that the message was received from.
-     *!
-     *! @example
-     *!int main() {
-     *!	if (MPI.world->rank) {
-     *!		sleep(random(MPI.world->size)/10.0);
-     *!		MPI.world->Send(gethostname(), MPI.world->rank), 0);
-     *!	} else {
-     *!		MPI.Status status;
-     *!		MPI.Pointer p;
-     *!
-     *!		for (int i = 0; i < MPI.world->size; i++) {
-     *!			MPI.world->Recv(p, MPI.ANY_SOURCE, 0, status);
-     *!			write("Rank %d has hostname %s.\n", status->SOURCE, p());
-     *!		}
-     *!	}
-     *!
-     *!	return 0;
-     *!}
-     *!
-     *! @seealso
-     *! 	@[MPI.Comm()->Recv()]
+     *! The rank of the process that sent the message.
      */
     PIKEFUN int `SOURCE()
     {
-	push_int(THIS->status.MPI_SOURCE);
+        push_int(THIS->status.MPI_SOURCE);
     }
 
     /*! @decl int TAG
-     *! Contains the tag that was used in the @[MPI.Comm()->Recv] operation.
-     *!
-     *! @seealso
-     *! 	@[MPI.Comm()->Recv()]
+     *! The tag that the message was sent with.
      */
     PIKEFUN int `TAG()
     {
-	push_int(THIS->status.MPI_TAG);
+        push_int(THIS->status.MPI_TAG);
     }
 }
 /*! @endclass */
 
 /*! @class Sentinel
- *! A @[Sentinel] is a kind of handle that can be given out by objects if
- *! they want to allow @[MPI] to send from/receive into the memory areas
- *! pointed to by the Sentinel.
+ *! A handle to the memory of another object, which lets MPI send from and
+ *! receive into that object directly. It can be used in the same places as
+ *! the array classes.
  *!
- *! Other than that, @[Sentinel]s are not that useful from Pike.
+ *! Sentinels are created by the objects that support them, and have no
+ *! methods of their own.
  *!
  *! @seealso
- *! 	@[Math.FMatrix()->get_sentinel()], @[Math.FMatrix]
+ *!   @[Math.Matrix()->get_sentinel()]
  */
 PIKECLASS Sentinel {
     CVAR struct mpi_info i;
     CVAR struct object * other;
 
     INIT {
-	THIS->other = NULL;
+        THIS->i.type = MPI_DATATYPE_NULL;
+        THIS->other = NULL;
     }
 
     EXIT {
-	if (THIS->other) {
-	    free_object(THIS->other);
-	    THIS->other = NULL;
-	}
-	
+        if (THIS->other) {
+            free_object(THIS->other);
+            THIS->other = NULL;
+        }
     }
 }
-
 /*! @endclass */
 
 PMOD_EXPORT struct object * mpi_clone_sentinel(MPI_Datatype type,
-					       unsigned int length,
-					       unsigned int type_size,
-					       unsigned int shift,
-					       void * p,
-					       struct object * other) {
+                                               unsigned int length,
+                                               unsigned int type_size,
+                                               unsigned int shift,
+                                               void * p,
+                                               struct object * other) {
     struct object * o = low_clone(MPI_Sentinel_program);
 
     OBJ2_MPI_SENTINEL(o)->i.length = length;
@@ -270,20 +333,80 @@ PMOD_EXPORT struct object * mpi_clone_sentinel(MPI_Datatype type,
     return o;
 }
 
+/* Find the buffer in an object that is, or inherits, one of the array
+ * classes or Sentinel. Returns NULL for any other object.
+ *
+ * The program of the class is stored in *prog, if that isn't NULL.
+ */
+static struct mpi_info *find_buffer(struct object *o, struct program **prog)
+{
+    struct program *progs[4];
+    int i;
+
+    if (!o || !o->prog) return NULL;
+
+    progs[0] = MPI_IntArray_program;
+    progs[1] = MPI_FloatArray_program;
+    progs[2] = MPI_SingleArray_program;
+    progs[3] = MPI_Sentinel_program;
+
+    for (i = 0; i < 4; i++) {
+        struct mpi_info *info = get_storage(o, progs[i]);
+        if (info) {
+            if (prog) *prog = progs[i];
+            return info;
+        }
+    }
+    return NULL;
+}
+
+#define BUFFER_TYPES "inherits(MPI.IntArray)|inherits(MPI.FloatArray)|" \
+                     "inherits(MPI.SingleArray)|inherits(MPI.Sentinel)"
+
+#define CHECK_SENTINEL(INFO) do {                                       \
+    if ((INFO)->type == MPI_DATATYPE_NULL)                              \
+        Pike_error("The MPI.Sentinel doesn't refer to any object.\n");  \
+} while (0)
+
+#define GET_BUFFER(INFO, OBJ, FUN, ARGNUM) do {                         \
+    if (!((INFO) = find_buffer((OBJ), NULL)))                           \
+        SIMPLE_ARG_TYPE_ERROR(FUN, ARGNUM, BUFFER_TYPES);               \
+    CHECK_SENTINEL(INFO);                                               \
+} while (0)
+
+/* As above, but the argument may be left out. */
+#define GET_BUFFER_OR_NULL(INFO, OBJ, FUN, ARGNUM) do {                 \
+    (INFO) = NULL;                                                      \
+    if (OBJ) {                                                          \
+        if (!((INFO) = find_buffer((OBJ), NULL)))                       \
+            SIMPLE_ARG_TYPE_ERROR(FUN, ARGNUM, BUFFER_TYPES "|void");   \
+        CHECK_SENTINEL(INFO);                                           \
+    }                                                                   \
+} while (0)
+
+#define GET_INTS_OR_NULL(INFO, OBJ, FUN, ARGNUM) do {                   \
+    (INFO) = NULL;                                                      \
+    if ((OBJ) && (!(OBJ)->prog ||                                       \
+                  !((INFO) = get_storage((OBJ), MPI_IntArray_program)))) \
+        SIMPLE_ARG_TYPE_ERROR(FUN, ARGNUM,                              \
+                              "inherits(MPI.IntArray)|void");           \
+} while (0)
+
 PMOD_EXPORT struct op_info {
     struct object *o;
     void **data;
 };
 
 /*! @class Op
- *! Objects of this class represent MPI operations used in collective
- *! operations like @[MPI.Comm()->Reduce()]. You can use operations
- *! predefined by MPI or create your own.
+ *! An operation that combines elements from several processes. It's used in
+ *! @[Comm()->Reduce()], @[Comm()->Allreduce()], @[Comm()->Scan()] and
+ *! @[Comm()->Exscan()].
  *!
- *! Other than that, @[Op]s are not that useful from Pike.
+ *! Use one of the constants, such as @[SUM], or create an operation with
+ *! @[Op_create()]. Objects of this class have no methods.
  *!
  *! @seealso
- *! 	@[MPI] constants, @[MPI.Op_create()], @[MPI.Comm->Reduce()].
+ *!   @[Op_create()], @[SUM], @[MAX]
  */
 PIKECLASS Op
 {
@@ -294,17 +417,23 @@ PIKECLASS Op
     CVAR void *info;
     CVAR unsigned int len, shift;
 
+    INIT
+    {
+        THIS->op = MPI_OP_NULL;
+    }
+
     EXIT
     {
-	if (THIS->refcnt) {
-	    if (!--*THIS->refcnt) {
-		if (mpi_status != mpi_FINALIZED) MPI_Op_free(&THIS->op);
-		free(THIS->refcnt);
-		if (THIS->info) free(THIS->info);
-	    }
+        if (THIS->refcnt) {
+            if (!--*THIS->refcnt) {
+                if (mpi_status != mpi_FINALIZED) MPI_Op_free(&THIS->op);
+                free(THIS->refcnt);
+                if (THIS->info) free(THIS->info);
+            }
+            THIS->refcnt = NULL;
 
-	    free_svalue(&THIS->ufun);
-	}
+            free_svalue(&THIS->ufun);
+        }
     }
 }
 /*! @endclass */
@@ -318,414 +447,389 @@ PMOD_EXPORT struct object *mpi_clone_op(MPI_Op op, unsigned int *refcnt)
     return o;
 }
 
-static inline struct object *mpi_clone_array(struct program *prog, unsigned int length, void *data)
-{
-    struct object *r = low_clone(prog);
-
-    OBJ2_MPI_INTARRAY(r)->i.clone = 1;
-    OBJ2_MPI_INTARRAY(r)->i.data = data;
-    OBJ2_MPI_INTARRAY(r)->i.length = length;
-
-    return r;
-}
-
-/* Any ideas appreciated! */
-struct {
-    struct svalue ufun;
-    struct program *bufprog;
-    struct object *op;
-} mpi_pike_user_function;
-
-struct mpi_user_function_errstruct {
-    struct object *v1;
-    struct object *v2;
-    void **p1, **p2;
+/* The user defined operation that is in use, if any.
+ *
+ * MPI has no way to send an argument to mpi_user_function(), so this has to
+ * be a global variable. The interpreter lock is held during the operations,
+ * so other threads can only change it while mpi_user_function() runs Pike
+ * code. mpi_user_function() restores it afterwards.
+ */
+struct user_operation {
+    struct MPI_Op_struct *op;
+    struct program *prog;       /* Program for the buffer objects. */
+    struct mpi_info *info;      /* Type of the buffers. */
+    struct svalue error;        /* Error thrown by the function, if any. */
 };
+static struct user_operation *current_operation;
 
-static void mpi_user_function_error(struct mpi_user_function_errstruct *v)
+/* Create an object that refers to a buffer in MPI.
+ *
+ * Not inlined, to keep its variables away from the SETJMP() below. */
+ATTRIBUTE((noinline))
+static struct object *clone_buffer(struct user_operation *cur,
+                                   void *data, unsigned int length,
+                                   void ***datap)
 {
-    INVALIDATE_CURRENT_TIME();
+    struct object *o;
 
-    if (v->p1) *v->p1 = *v->p2 = NULL;
-
-    debug_malloc_touch(v->v1);
-    destruct_object(v->v1, DESTRUCT_EXPLICIT);
-    debug_malloc_touch(v->v2);
-    destruct_object(v->v2, DESTRUCT_EXPLICIT);
-    destruct_objects_to_destruct();
-
-    free(v);
+    if (cur->op->create) {
+        struct op_info oinfo = cur->op->create(cur->op->info);
+        o = oinfo.o;
+        *datap = oinfo.data;
+        **datap = data;
+    } else {
+        struct mpi_info *info;
+        o = low_clone(cur->prog);
+        call_c_initializers(o);
+        info = get_storage(o, cur->prog);
+        *info = *cur->info;
+        info->clone = 1;
+        info->data = data;
+        info->length = length;
+        *datap = &info->data;
+    }
+    return o;
 }
 
 static void mpi_user_function(void *invec, void *outvec, int *len,
-			      MPI_Datatype *type)
+                              MPI_Datatype *UNUSED(type))
 {
-    ONERROR err;
-    struct program *p;
-    struct mpi_user_function_errstruct *v
-            = ALLOC_STRUCT(mpi_user_function_errstruct);
-    struct svalue *old_sp = Pike_sp;
+    struct user_operation *cur = current_operation;
+    struct object *in, *out;
+    void **in_data, **out_data;
+    JMP_BUF recovery;
 
+    /* There is no way to stop the MPI operation, so after an error the rest
+     * of the calls are ignored. The error is thrown again when the
+     * operation is done. */
+    if (TYPEOF(cur->error) != PIKE_T_FREE) return;
 
-    push_svalue(&mpi_pike_user_function.ufun);
+    in = clone_buffer(cur, invec, *len, &in_data);
+    push_object(in);
+    out = clone_buffer(cur, outvec, *len, &out_data);
+    push_object(out);
 
-
-    if (mpi_pike_user_function.bufprog) {
-	v->v1 = mpi_clone_array(mpi_pike_user_function.bufprog, *len, invec);
-	v->v2 = mpi_clone_array(mpi_pike_user_function.bufprog, *len, outvec);
-	v->p1 = v->p2 = NULL;
+    if (SETJMP(recovery)) {
+        move_svalue(&cur->error, &throw_value);
+        mark_free_svalue(&throw_value);
     } else {
-	struct op_info oinfo;
-	unsigned int tsize;
-
-	MPI_Type_size(*type, (int*)&tsize);
-
-	/* TODO: can this even happen? i think not, but have to be sure! */
-	if (*(unsigned int*)len * tsize
-		!= OBJ2_MPI_OP(mpi_pike_user_function.op)->len)
-	    Pike_fatal("Pike defined MPI operation with nonmatching length (%d (%d)received vs %d in op).\n",
-		       *len * tsize, tsize, OBJ2_MPI_OP(mpi_pike_user_function.op)->len);
-
-	oinfo = OBJ2_MPI_OP(mpi_pike_user_function.op)->create(OBJ2_MPI_OP(mpi_pike_user_function.op)->info);
-	v->v1 = oinfo.o;
-	*(v->p1 = oinfo.data) = invec;
-	oinfo = OBJ2_MPI_OP(mpi_pike_user_function.op)->create(OBJ2_MPI_OP(mpi_pike_user_function.op)->info);
-	v->v2 = oinfo.o;
-	*(v->p2 = oinfo.data) = outvec;
+        push_svalue(&cur->op->ufun);
+        ref_push_object(in);
+        ref_push_object(out);
+        f_call_function(3);
+        pop_stack();
     }
+    UNSETJMP(recovery);
 
-    ref_push_object(v->v1);
-    ref_push_object(v->v2);
+    /* The memory belongs to MPI, so the objects must not free it, and must
+     * not be used after this. */
+    if (in->prog) {
+        *in_data = NULL;
+        destruct_object(in, DESTRUCT_EXPLICIT);
+    }
+    if (out->prog) {
+        *out_data = NULL;
+        destruct_object(out, DESTRUCT_EXPLICIT);
+    }
+    pop_n_elems(2);
 
-    SET_ONERROR(err, mpi_user_function_error, v);
-    f_call_function(3);
-    UNSET_ONERROR(err);
     INVALIDATE_CURRENT_TIME();
-
-    if (v->p1) *v->p1 = *v->p2 = NULL;
-
-    debug_malloc_touch(v->v1);
-    destruct_object(v->v1, DESTRUCT_EXPLICIT);
-    debug_malloc_touch(v->v2);
-    destruct_object(v->v2, DESTRUCT_EXPLICIT);
-    destruct_objects_to_destruct();
-
-    free(v);
-
-#ifndef PIKE_DEBUG
-    if (Pike_sp-old_sp > 0)
-	pop_n_elems(Pike_sp-old_sp);
-#else
-    if (Pike_sp-old_sp == 1)
-	pop_n_elems(1);
-    else if (Pike_sp-old_sp != 0)
-	Pike_fatal("MPI: Pike defined operation caused stack malfunction (detection): %d\n",
-		   Pike_sp-old_sp);
-#endif
+    current_operation = cur;
 }
 
-static inline int mpi_Reduce(struct object *sendbuf, struct object *recvbuf,
-	       MPI_Op op, int root, MPI_Comm comm)
+/* Check that the predefined operation can be used with the type. MPI
+ * terminates all processes otherwise. */
+static void check_operation(const char *name, MPI_Op op, MPI_Datatype type)
 {
-    unsigned int shift = OBJ2_MPI_INTARRAY(sendbuf)->i.shift,
-		 length = OBJ2_MPI_INTARRAY(sendbuf)->i.length;
+    if (op == MPI_OP_NULL)
+        Pike_error("%s: The MPI.Op isn't an operation. Use MPI.Op_create().\n",
+                   name);
+    if (op == MPI_MAXLOC || op == MPI_MINLOC)
+        Pike_error("%s: MAXLOC and MINLOC need pairs of values, which are not supported.\n",
+                   name);
+    if ((type == MPI_DOUBLE || type == MPI_FLOAT) &&
+        (op == MPI_LAND || op == MPI_BAND || op == MPI_LOR ||
+         op == MPI_BOR || op == MPI_LXOR || op == MPI_BXOR))
+        Pike_error("%s: Logical and bitwise operations can't be used with floats.\n",
+                   name);
+}
+
+enum reduce_kind { REDUCE, ALLREDUCE, SCAN, EXSCAN };
+
+static void do_reduce(const char *name, enum reduce_kind kind,
+                      struct object *sendbuf, struct object *recvbuf,
+                      struct object *op, int root, MPI_Comm comm,
+                      INT32 args)
+{
+    struct mpi_info *in, *out;
+    struct MPI_Op_struct *o = NULL;
+    struct user_operation cur, *previous;
+    unsigned int head[2];
+    void *data;
     int rank;
 
-    MPI_Bcast(&shift, 1, MPI_INT, root, comm);
-    MPI_Bcast(&length, 1, MPI_INT, root, comm);
+    if (op->prog) o = get_storage(op, MPI_Op_program);
+    if (!o) SIMPLE_ARG_TYPE_ERROR(name, 3, "inherits(MPI.Op)");
+
+    GET_BUFFER(in, sendbuf, name, 1);
+    GET_BUFFER_OR_NULL(out, recvbuf, name, 2);
+    check_operation(name, o->op, in->type);
 
     MPI_Comm_rank(comm, &rank);
 
-    if (OBJ2_MPI_INTARRAY(recvbuf)->i.shift != OBJ2_MPI_INTARRAY(sendbuf)->i.shift)
-	Pike_fatal("Reduce: recvbuf and sendbuf differ in shift (%u vs %u).\n",
-		   OBJ2_MPI_INTARRAY(recvbuf)->i.shift, OBJ2_MPI_INTARRAY(sendbuf)->i.shift);
-    if (OBJ2_MPI_INTARRAY(recvbuf)->i.length != OBJ2_MPI_INTARRAY(sendbuf)->i.length)
-	Pike_fatal("Reduce: recvbuf and sendbuf differ in size (%u vs %u).\n",
-		   OBJ2_MPI_INTARRAY(recvbuf)->i.length, OBJ2_MPI_INTARRAY(sendbuf)->i.length);
-
-    if (rank != root) {
-	if (shift != OBJ2_MPI_INTARRAY(recvbuf)->i.shift)
-	    Pike_fatal("Cannot Reduce magic shift %u into buffer of magic shift %u.\n",
-		       shift, OBJ2_MPI_INTARRAY(recvbuf)->i.shift);
-	if (length > OBJ2_MPI_INTARRAY(recvbuf)->i.length)
-	    Pike_fatal("Cannot Reduce magic shift %u and length %d into buffer of length %d.\n",
-		       shift, length, OBJ2_MPI_INTARRAY(recvbuf)->i.length);
+    if (kind != REDUCE || rank == root) {
+        if (!out)
+            Pike_error("%s: A receive buffer is needed in rank %d.\n",
+                       name, rank);
+        if (out->shift != in->shift)
+            Pike_error("%s: The send buffer is %s, but the receive buffer is %s.\n",
+                       name, kind_name(in->shift), kind_name(out->shift));
+        if (out->length != in->length)
+            Pike_error("%s: The send buffer has %u elements, but the receive buffer has %u.\n",
+                       name, in->length, out->length);
+        if (in->data && out->data == in->data)
+            Pike_error("%s: The send and receive buffers must be different objects.\n",
+                       name);
+    }
+    if (o->create) {
+        if (o->shift != in->shift)
+            Pike_error("%s: The operation is for %s, but the buffers are %s.\n",
+                       name, kind_name(o->shift), kind_name(in->shift));
+        if (o->len != in->length * in->type_size)
+            Pike_error("%s: The operation is for a matrix of another size.\n",
+                       name);
     }
 
     INVALIDATE_CURRENT_TIME();
 
-    return MPI_Reduce(OBJ2_MPI_INTARRAY(sendbuf)->i.data,
-		      OBJ2_MPI_INTARRAY(recvbuf)->i.data, length,
-		      OBJ2_MPI_INTARRAY(sendbuf)->i.type, op,
-		      root, comm);
+    head[0] = in->shift;
+    head[1] = in->length;
+    MPI_Bcast(head, 1, MPI_INT, root, comm);
+    MPI_Bcast(head + 1, 1, MPI_INT, root, comm);
+
+    if (head[0] != in->shift)
+        Pike_error("%s: The buffer is %s, but rank %d has %s.\n",
+                   name, kind_name(in->shift), root, kind_name(head[0]));
+    if (head[1] > in->length)
+        Pike_error("%s: The buffer has %u elements, but rank %d has %u.\n",
+                   name, in->length, root, head[1]);
+
+    previous = current_operation;
+    if (o->refcnt) {
+        cur.op = o;
+        cur.info = in;
+        find_buffer(sendbuf, &cur.prog);
+        mark_free_svalue(&cur.error);
+        current_operation = &cur;
+    }
+
+    data = out ? out->data : NULL;
+    switch (kind) {
+    case REDUCE:
+        MPI_Reduce(in->data, data, head[1], in->type, o->op, root, comm);
+        break;
+    case ALLREDUCE:
+        MPI_Allreduce(in->data, data, head[1], in->type, o->op, comm);
+        break;
+    case SCAN:
+        MPI_Scan(in->data, data, head[1], in->type, o->op, comm);
+        break;
+    case EXSCAN:
+        MPI_Exscan(in->data, data, head[1], in->type, o->op, comm);
+        break;
+    }
+
+    current_operation = previous;
+    if (o->refcnt && TYPEOF(cur.error) != PIKE_T_FREE) {
+        move_svalue(&throw_value, &cur.error);
+        pike_throw();
+    }
 }
 
-#define GEN(_name_) static inline int mpi_ ## _name_(			\
-				       struct object *sendbuf,		\
-				       struct object *recvbuf,		\
-				       MPI_Op op, MPI_Comm comm)	\
-{									\
-    unsigned int shift = OBJ2_MPI_INTARRAY(sendbuf)->i.shift,		\
-		 length = OBJ2_MPI_INTARRAY(sendbuf)->i.length;		\
-    int rank;								\
-									\
-    MPI_Bcast(&shift, 1, MPI_INT, 0, comm);				\
-    MPI_Bcast(&length, 1, MPI_INT, 0, comm);				\
-									\
-    MPI_Comm_rank(comm, &rank);						\
-									\
-    if (OBJ2_MPI_INTARRAY(recvbuf)->i.shift					\
-	    != OBJ2_MPI_INTARRAY(sendbuf)->i.shift)				\
-	Pike_fatal(#_name_ ": recvbuf and sendbuf differ in shift (%u vs %u).\n",\
-		   OBJ2_MPI_INTARRAY(recvbuf)->i.shift,			\
-		   OBJ2_MPI_INTARRAY(sendbuf)->i.shift);			\
-    if (OBJ2_MPI_INTARRAY(recvbuf)->i.length				\
-	    != OBJ2_MPI_INTARRAY(sendbuf)->i.length)			\
-	Pike_fatal(#_name_ ": recvbuf and sendbuf differ in size (%u vs %u).\n",\
-		   OBJ2_MPI_INTARRAY(recvbuf)->i.length,			\
-		   OBJ2_MPI_INTARRAY(sendbuf)->i.length);			\
-									\
-    if (rank) {								\
-	if (shift != OBJ2_MPI_INTARRAY(recvbuf)->i.shift)			\
-	    Pike_fatal("Cannot " #_name_ " magic shift %u into buffer of magic shift %u.\n",\
-		       shift, OBJ2_MPI_INTARRAY(recvbuf)->i.shift);	\
-	if (length > OBJ2_MPI_INTARRAY(recvbuf)->i.length)			\
-	    Pike_fatal("Cannot " #_name_ " magic shift %u and length %d into buffer of length %d.\n",\
-		       shift, length,				\
-		       OBJ2_MPI_INTARRAY(recvbuf)->i.length);		\
-    }									\
-									\
-    INVALIDATE_CURRENT_TIME();						\
-									\
-    return MPI_ ## _name_(OBJ2_MPI_INTARRAY(sendbuf)->i.data,		\
-		      OBJ2_MPI_INTARRAY(recvbuf)->i.data, length,		\
-		      OBJ2_MPI_INTARRAY(sendbuf)->i.type, op,		\
-		      comm);						\
+/* Receive and ignore the contents of a message that can't be used, so that
+ * the next message can be received. */
+static void discard_contents(MPI_Status *status, MPI_Comm comm)
+{
+    MPI_Status st;
+    int length;
+    void *buf;
+
+    MPI_Probe(status->MPI_SOURCE, status->MPI_TAG, comm, &st);
+    MPI_Get_count(&st, MPI_BYTE, &length);
+    if (length == MPI_UNDEFINED) return;
+    buf = xalloc((size_t)length + 1);
+    MPI_Recv(buf, length, MPI_BYTE, status->MPI_SOURCE, status->MPI_TAG, comm,
+             MPI_STATUS_IGNORE);
+    free(buf);
 }
 
-GEN(Allreduce)
-GEN(Scan)
-GEN(Exscan)
-
-#undef GEN
-
-static inline int mpi_Recv(struct object *buf, int source, int tag,
-			   MPI_Comm comm, MPI_Status *status)
+static void mpi_Recv(struct mpi_info *buf, int source, int tag,
+                     MPI_Comm comm, MPI_Status *status)
 {
     unsigned int shift, length;
-    MPI_Status int_status;
-    int r;
-
-    if (!status) status = &int_status;
-
-    MPI_Recv(&shift, 1, MPI_INT, source, tag, comm, status);
-    MPI_Recv(&length, 1, MPI_INT, status->MPI_SOURCE, status->MPI_TAG, comm, NULL);
-
-    if (shift != OBJ2_MPI_INTARRAY(buf)->i.shift)
-	Pike_error("Trying to receive shift %u into buffer of shift %u.\n",
-		   shift, OBJ2_MPI_INTARRAY(buf)->i.shift);
-    if (OBJ2_MPI_INTARRAY(buf)->i.length < length)
-#if 0
-	Pike_error("Cannot receive MPI." cmod_STRFY_EVAL(name_prefix) "Array(%d) into MPI." cmod_STRFY_EVAL(name_prefix) "Array(%d).\n",
-		   length, OBJ2_MPI_INTARRAY(buf)->i.length);
-#else
-	Pike_error("Cannot receive magic shift %u length %d into length %d.\n",
-		   shift, length, OBJ2_MPI_INTARRAY(buf)->i.length);
-#endif
 
     INVALIDATE_CURRENT_TIME();
 
-    return MPI_Recv(OBJ2_MPI_INTARRAY(buf)->i.data, length,
-		    OBJ2_MPI_INTARRAY(buf)->i.type, status->MPI_SOURCE,
-		    status->MPI_TAG, comm, NULL);
+    MPI_Recv(&shift, 1, MPI_INT, source, tag, comm, status);
+    MPI_Recv(&length, 1, MPI_INT, status->MPI_SOURCE, status->MPI_TAG, comm,
+             MPI_STATUS_IGNORE);
+
+    if (shift != buf->shift) {
+        discard_contents(status, comm);
+        Pike_error("Recv: The buffer is %s, but the message is %s.\n",
+                   kind_name(buf->shift), kind_name(shift));
+    }
+    if (buf->length < length) {
+        discard_contents(status, comm);
+        Pike_error("Recv: The buffer has %u elements, but the message has %u.\n",
+                   buf->length, length);
+    }
+
+    MPI_Recv(buf->data, length, buf->type, status->MPI_SOURCE,
+             status->MPI_TAG, comm, MPI_STATUS_IGNORE);
 }
 
-static inline int mpi_string_Recv(int source, int tag, MPI_Comm comm,
-				  struct pike_string **ps, MPI_Status *status)
+static struct pike_string *mpi_string_Recv(int source, int tag, MPI_Comm comm,
+                                           MPI_Status *status)
 {
     unsigned int shift, length;
-    MPI_Status int_status;
-    struct svalue sval;
     struct string_builder buf;
-    int r;
-    int x1, x2;
-
-    if (!status) status = &int_status;
-
-    mark_free_svalue(&sval);
 
     INVALIDATE_CURRENT_TIME();
 
     THREADS_ALLOW();
 
-    x1=MPI_Recv(&shift, 1, MPI_INT, source, tag, comm, &int_status);
-    x2=MPI_Recv(&length, 1, MPI_INT, int_status.MPI_SOURCE, int_status.MPI_TAG, comm,
-	     NULL);
+    MPI_Recv(&shift, 1, MPI_INT, source, tag, comm, status);
+    MPI_Recv(&length, 1, MPI_INT, status->MPI_SOURCE, status->MPI_TAG, comm,
+             MPI_STATUS_IGNORE);
 
     THREADS_DISALLOW();
 
-    if (shift > 2)
-	Pike_error("Cannot receive shift %u as a string. (x1, x2: %d, %d)\n", shift, x1, x2);
+    if (shift > 2) {
+        discard_contents(status, comm);
+        Pike_error("Recv: The buffer is an MPI.Pointer, which can only receive strings, but the message is %s.\n",
+                   kind_name(shift));
+    }
 
     init_string_builder_alloc(&buf, length >> shift, shift);
 
     THREADS_ALLOW();
 
-    r = MPI_Recv(buf.s->str, length, MPI_CHAR, int_status.MPI_SOURCE, int_status.MPI_TAG,
-		 comm, NULL);
-
-    buf.s->len = length >> shift;
+    MPI_Recv(buf.s->str, length, MPI_CHAR, status->MPI_SOURCE,
+             status->MPI_TAG, comm, MPI_STATUS_IGNORE);
 
     THREADS_DISALLOW();
 
-    if (status) *status = int_status;
-
-    *ps = finish_string_builder(&buf);
-
-    return r;
+    buf.s->len = length >> shift;
+    return finish_string_builder(&buf);
 }
 
-static inline int mpi_Bcast(struct object *buf, int root, MPI_Comm comm)
+static void mpi_Bcast(struct mpi_info *buf, int root, MPI_Comm comm)
 {
-    unsigned int length = OBJ2_MPI_INTARRAY(buf)->i.length,
-		 shift = OBJ2_MPI_INTARRAY(buf)->i.shift;
-    int rank;
+    unsigned int length = buf->length, shift = buf->shift;
 
     INVALIDATE_CURRENT_TIME();
 
     MPI_Bcast(&shift, 1, MPI_INT, root, comm);
     MPI_Bcast(&length, 1, MPI_INT, root, comm);
 
-    MPI_Comm_rank(comm, &rank);
+    if (shift != buf->shift)
+        Pike_error("Bcast: The buffer is %s, but rank %d sends %s.\n",
+                   kind_name(buf->shift), root, kind_name(shift));
+    if (length > buf->length)
+        Pike_error("Bcast: The buffer has %u elements, but rank %d sends %u.\n",
+                   buf->length, root, length);
 
-    if (rank != root) {
-	if (shift != OBJ2_MPI_INTARRAY(buf)->i.shift)
-	    Pike_fatal("Cannot (receive) broadcast of shift %u into buffer of shift %u.\n",
-		       shift, OBJ2_MPI_INTARRAY(buf)->i.shift);
-	if (length > OBJ2_MPI_INTARRAY(buf)->i.length)
-	    Pike_fatal("Buffer of shift %u and size %d to small for transmission of size %d.\n",
-		       shift, OBJ2_MPI_INTARRAY(buf)->i.length, length);
-    }
-
-    return MPI_Bcast(OBJ2_MPI_INTARRAY(buf)->i.data, length,
-		     OBJ2_MPI_INTARRAY(buf)->i.type, root, comm);
+    MPI_Bcast(buf->data, length, buf->type, root, comm);
 }
 
-static inline int mpi_string_Bcast(struct pike_string **ps, int root, MPI_Comm comm, PIKE_MUTEX_T *m)
+/* The number of bytes in a string. MPI uses int for the length. */
+static unsigned int string_bytes(const char *name, struct pike_string *s)
+{
+    if (s->len > (INT_MAX >> s->size_shift))
+        Pike_error("%s: The string is too long.\n", name);
+    return s->len << s->size_shift;
+}
+
+static void mpi_string_Bcast_send(struct pike_string *s, int root,
+                                  MPI_Comm comm, PIKE_MUTEX_T *m)
+{
+    unsigned int shift = s->size_shift, length = string_bytes("Bcast", s);
+
+    INVALIDATE_CURRENT_TIME();
+
+    THREADS_ALLOW();
+    mt_lock(m);
+
+    MPI_Bcast(&shift, 1, MPI_INT, root, comm);
+    MPI_Bcast(&length, 1, MPI_INT, root, comm);
+    MPI_Bcast(s->str, length, MPI_CHAR, root, comm);
+
+    mt_unlock(m);
+    THREADS_DISALLOW();
+}
+
+static struct pike_string *mpi_string_Bcast_recv(int root, MPI_Comm comm,
+                                                 PIKE_MUTEX_T *m)
 {
     unsigned int shift, length;
-    int r, rank;
+    struct string_builder buf;
 
     INVALIDATE_CURRENT_TIME();
 
-    MPI_Comm_rank(comm, &rank);
-
-    if (rank != root) {
-	struct string_builder buf;
-
-	THREADS_ALLOW();
-	mt_lock(m);
-
-	MPI_Bcast(&shift, 1, MPI_INT, root, comm);
-	MPI_Bcast(&length, 1, MPI_INT, root, comm);
-
-	mt_unlock(m);
-	THREADS_DISALLOW();
-
-	if (shift > 2)
-	    Pike_error("Cannot receive shift %u as a string.\n", shift);
-
-	init_string_builder_alloc(&buf, length >> shift, shift);
-
-	THREADS_ALLOW();
-	mt_lock(m);
-
-	r = MPI_Bcast(buf.s->str, length, MPI_CHAR, root, comm);
-
-	mt_unlock(m);
-	THREADS_DISALLOW();
-
-	buf.s->len = length >> shift;
-
-	*ps = finish_string_builder(&buf);
-    } else {
-	shift = (*ps)->size_shift;
-	length = (*ps)->len << ((*ps)->size_shift);
-
-	THREADS_ALLOW();
-	mt_lock(m);
-
-	MPI_Bcast(&shift, 1, MPI_INT, root, comm);
-	MPI_Bcast(&length, 1, MPI_INT, root, comm);
-
-	r = MPI_Bcast((*ps)->str, length, MPI_CHAR, root, comm);
-
-	mt_unlock(m);
-	THREADS_DISALLOW();
-    }
-
-    return r;
-}
-
-
-static inline int mpi_Send(struct object *buf, int dest, int tag, MPI_Comm comm)
-{
-    INVALIDATE_CURRENT_TIME();
-
-    MPI_Send(&OBJ2_MPI_INTARRAY(buf)->i.shift, 1, MPI_INT, dest, tag, comm);
-    MPI_Send(&OBJ2_MPI_INTARRAY(buf)->i.length, 1, MPI_INT, dest, tag, comm);
-    return MPI_Send(OBJ2_MPI_INTARRAY(buf)->i.data, OBJ2_MPI_INTARRAY(buf)->i.length,
-		    OBJ2_MPI_INTARRAY(buf)->i.type, dest, tag, comm);
-}
-
-static inline int mpi_Gather(struct object *sendbuf, struct object *recvbuf, int root, MPI_Comm comm)
-{
-    unsigned int shift, length;
-    int rank, size;
-
-    INVALIDATE_CURRENT_TIME();
-
-    MPI_Comm_rank(comm, &rank);
-    MPI_Comm_size(comm, &size);
-
-    if (rank == root) {
-	if (!IS_SENTINEL(recvbuf))
-	    Pike_error("Gather: Rank root (%d) really needs a recvbuf.\n", root);
-	shift = OBJ2_MPI_INTARRAY(recvbuf)->i.shift;
-	length = OBJ2_MPI_INTARRAY(recvbuf)->i.length / size;
-    }
+    THREADS_ALLOW();
+    mt_lock(m);
 
     MPI_Bcast(&shift, 1, MPI_INT, root, comm);
     MPI_Bcast(&length, 1, MPI_INT, root, comm);
 
-    if (shift != OBJ2_MPI_INTARRAY(sendbuf)->i.shift)
-	Pike_error("Cannot Gather magic shift %u into buffer of magic shift %u.\n",
-		   shift, OBJ2_MPI_INTARRAY(recvbuf)->i.shift);
-    if (length > OBJ2_MPI_INTARRAY(sendbuf)->i.length)
-	Pike_error("Cannot Gather buffer of magic shift %u, length %u into buffer of length %u.\n",
-		   shift, length, OBJ2_MPI_INTARRAY(recvbuf)->i.length);
+    mt_unlock(m);
+    THREADS_DISALLOW();
 
-    return MPI_Gather(OBJ2_MPI_INTARRAY(sendbuf)->i.data, length, OBJ2_MPI_INTARRAY(sendbuf)->i.type,
-		      recvbuf ? OBJ2_MPI_INTARRAY(recvbuf)->i.data : NULL, length,
-		      recvbuf ? OBJ2_MPI_INTARRAY(recvbuf)->i.type
-			      : OBJ2_MPI_INTARRAY(sendbuf)->i.type,
-		      root, comm);
+    if (shift > 2)
+        Pike_error("Bcast: The buffer is an MPI.Pointer, which can only receive strings, but rank %d sends %s.\n",
+                   root, kind_name(shift));
+
+    init_string_builder_alloc(&buf, length >> shift, shift);
+
+    THREADS_ALLOW();
+    mt_lock(m);
+
+    MPI_Bcast(buf.s->str, length, MPI_CHAR, root, comm);
+
+    mt_unlock(m);
+    THREADS_DISALLOW();
+
+    buf.s->len = length >> shift;
+    return finish_string_builder(&buf);
 }
 
-static inline int mpi_Scatter(struct object *sendbuf, struct object *recvbuf, int root, MPI_Comm comm)
+static void mpi_Send(struct mpi_info *buf, int dest, int tag, MPI_Comm comm)
 {
-    unsigned int shift, length;
+    INVALIDATE_CURRENT_TIME();
+
+    MPI_Send(&buf->shift, 1, MPI_INT, dest, tag, comm);
+    MPI_Send(&buf->length, 1, MPI_INT, dest, tag, comm);
+    MPI_Send(buf->data, buf->length, buf->type, dest, tag, comm);
+}
+
+/* Send the type and the number of elements per process from the root, and
+ * check them against the buffer that is used in all processes. */
+static unsigned int check_part(const char *name, struct mpi_info *all,
+                               struct mpi_info *part, int root, MPI_Comm comm)
+{
+    unsigned int shift = 0, length = 0;
     int rank, size;
 
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
 
     if (rank == root) {
-	if (!IS_SENTINEL(sendbuf))
-	    Pike_error("Scatter: Rank root (%d) really needs a sendbuf.\n",
-		       root);
-	shift = OBJ2_MPI_INTARRAY(sendbuf)->i.shift;
-	length = OBJ2_MPI_INTARRAY(sendbuf)->i.length / size;
+        if (!all)
+            Pike_error("%s: The root, rank %d, needs both buffers.\n",
+                       name, root);
+        shift = all->shift;
+        length = all->length / size;
     }
 
     INVALIDATE_CURRENT_TIME();
@@ -733,733 +837,801 @@ static inline int mpi_Scatter(struct object *sendbuf, struct object *recvbuf, in
     MPI_Bcast(&shift, 1, MPI_INT, root, comm);
     MPI_Bcast(&length, 1, MPI_INT, root, comm);
 
-    if (shift != OBJ2_MPI_INTARRAY(recvbuf)->i.shift)
-	Pike_error("Cannot Scatter magic shift %u into buffer of magic shift %u.\n",
-		   shift, OBJ2_MPI_INTARRAY(recvbuf)->i.shift);
-    if (length > OBJ2_MPI_INTARRAY(recvbuf)->i.length)
-	Pike_error("Cannot Scatter buffer of magic shift %u, length %u into buffer of length %u.\n",
-		   shift, length, OBJ2_MPI_INTARRAY(recvbuf)->i.length);
-
-    return MPI_Scatter(sendbuf ? OBJ2_MPI_INTARRAY(sendbuf)->i.data : NULL, length,
-		       sendbuf ? OBJ2_MPI_INTARRAY(sendbuf)->i.type
-			       : OBJ2_MPI_INTARRAY(recvbuf)->i.type,
-		       OBJ2_MPI_INTARRAY(recvbuf)->i.data, length, OBJ2_MPI_INTARRAY(recvbuf)->i.type,
-		       root, comm);
+    if (shift != part->shift)
+        Pike_error("%s: The buffer is %s, but the root, rank %d, has %s.\n",
+                   name, kind_name(part->shift), root, kind_name(shift));
+    if (length > part->length)
+        Pike_error("%s: The buffer has %u elements, but %u are needed.\n",
+                   name, part->length, length);
+    return length;
 }
 
-static inline int mpi_Scatterv(struct object *sendbuf, struct object *counts,
-			       struct object *displ, struct object *recvbuf,
-			       int root, MPI_Comm comm)
+/* As above, but for the operations where the root decides the number of
+ * elements for each process. */
+static unsigned int check_part_v(const char *name, struct mpi_info *all,
+                                 struct mpi_info *counts,
+                                 struct mpi_info *displ,
+                                 struct mpi_info *part,
+                                 int root, MPI_Comm comm)
 {
-    unsigned int shift;
-    int rank, size;
-    unsigned int count;
+    unsigned int shift = 0;
+    int rank, size, count, i;
 
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
 
     if (rank == root) {
-	int i;
+        if (!all || !counts || !displ)
+            Pike_error("%s: The root, rank %d, needs both buffers, the counts and the displacements.\n",
+                       name, root);
+        if (counts->length != (unsigned int)size ||
+            displ->length != (unsigned int)size)
+            Pike_error("%s: There are %u counts and %u displacements, but %d processes.\n",
+                       name, counts->length, displ->length, size);
 
-	if (!IS_SENTINEL(sendbuf))
-	    Pike_error("Scatterv: root (%d) really needs a sendbuf.\n",
-		       root);
-	if (!IS_SENTINEL(counts))
-	    Pike_error("Scatterv: root (%d) really needs a counts array.\n",
-		       root);
-	if (!IS_SENTINEL(displ))
-	    Pike_error("Scatterv: root (%d) really needs a displacements array.\n",
-		       root);
-
-	shift = OBJ2_MPI_INTARRAY(sendbuf)->i.shift;
-
-	if (OBJ2_MPI_INTARRAY(counts)->i.length != (unsigned int)size)
-	    Pike_error("Scatterv: count array of wrong size (%u vs %U).\n",
-		       OBJ2_MPI_INTARRAY(counts)->i.length, size);
-	if (OBJ2_MPI_INTARRAY(displ)->i.length != (unsigned int)size)
-	    Pike_error("Scatterv: displacements array of wrong size (%u vs %u).\n",
-		       OBJ2_MPI_INTARRAY(displ)->i.length, size);
-
-	for (i = 0; i < size; i++) {
-	    if (((int*)OBJ2_MPI_INTARRAY(counts)->i.data)[i]
-		+ ((int*)OBJ2_MPI_INTARRAY(displ)->i.data)[i]
-		> (int)OBJ2_MPI_INTARRAY(sendbuf)->i.length
-		|| (int)OBJ2_MPI_INTARRAY(sendbuf)->i.length < 0)
-		Pike_error("counts[%u]+displ[%<u]<sizeof(sendbuf) (%u).\n",
-			   i, OBJ2_MPI_INTARRAY(sendbuf)->i.length);
-	}
+        for (i = 0; i < size; i++) {
+            INT64 c = ((int*)counts->data)[i], d = ((int*)displ->data)[i];
+            if (c < 0 || d < 0 || c + d > (INT64)all->length)
+                Pike_error("%s: %d elements from position %d for rank %d is outside of the buffer, which has %u elements.\n",
+                           name, (int)c, (int)d, i, all->length);
+        }
+        shift = all->shift;
     }
-
 
     INVALIDATE_CURRENT_TIME();
 
     MPI_Bcast(&shift, 1, MPI_INT, root, comm);
-    MPI_Scatter(counts ? OBJ2_MPI_INTARRAY(counts)->i.data : NULL, 1, MPI_INT,
-		&count, 1, MPI_INT, root, comm);
+    MPI_Scatter(rank == root ? counts->data : NULL, 1, MPI_INT,
+                &count, 1, MPI_INT, root, comm);
 
-    if (shift != OBJ2_MPI_INTARRAY(recvbuf)->i.shift)
-	Pike_error("Cannot Scatterv magic shift %u into buffer of magic shift %u.\n",
-		   shift, OBJ2_MPI_INTARRAY(recvbuf)->i.shift);
-    if (OBJ2_MPI_INTARRAY(recvbuf)->i.length < count)
-	Pike_error("Scatterv: to small buffer (%u vs %u) on rank %d.\n",
-		   OBJ2_MPI_INTARRAY(recvbuf)->i.length, count, rank);
-
-    return MPI_Scatterv(sendbuf ? OBJ2_MPI_INTARRAY(sendbuf)->i.data : NULL,
-			counts ? (int*)OBJ2_MPI_INTARRAY(counts)->i.data : NULL,
-			displ ? (int*)OBJ2_MPI_INTARRAY(displ)->i.data : NULL,
-			sendbuf ? OBJ2_MPI_INTARRAY(sendbuf)->i.type
-				: OBJ2_MPI_INTARRAY(recvbuf)->i.type,
-			OBJ2_MPI_INTARRAY(recvbuf)->i.data, count,
-			OBJ2_MPI_INTARRAY(recvbuf)->i.type,
-			root, comm);
-}
-
-static inline int mpi_Gatherv(struct object *sendbuf, struct object *recvbuf,
-			      struct object *counts, struct object *displ,
-			      int root, MPI_Comm comm)
-{
-    unsigned int shift;
-    int rank, size;
-    unsigned int count;
-
-    MPI_Comm_rank(comm, &rank);
-    MPI_Comm_size(comm, &size);
-
-    if (rank == root) {
-	int i;
-
-	if (!IS_SENTINEL(recvbuf))
-	    Pike_error("Gatherv: root (%d) really needs a recvbuf.\n",
-		       root);
-	if (!IS_SENTINEL(counts))
-	    Pike_error("Gatherv: root (%d) really needs a counts array.\n",
-		       root);
-	if (!IS_SENTINEL(displ))
-	    Pike_error("Gatherv: root (%d) really needs a displacements array.\n",
-		       root);
-
-	shift = OBJ2_MPI_INTARRAY(recvbuf)->i.shift;
-
-	if (OBJ2_MPI_INTARRAY(counts)->i.length != (unsigned int)size)
-	    Pike_error("Gatherv: count array of wrong size (%u vs %U).\n",
-		       OBJ2_MPI_INTARRAY(counts)->i.length, size);
-	if (OBJ2_MPI_INTARRAY(displ)->i.length != (unsigned int)size)
-	    Pike_error("Gatherv: displacements array of wrong size (%u vs %u).\n",
-		       OBJ2_MPI_INTARRAY(displ)->i.length, size);
-
-	for (i = 0; i < size; i++) {
-	    if (((int*)OBJ2_MPI_INTARRAY(counts)->i.data)[i]
-		+ ((int*)OBJ2_MPI_INTARRAY(displ)->i.data)[i]
-		> (int)OBJ2_MPI_INTARRAY(recvbuf)->i.length
-		|| (int)OBJ2_MPI_INTARRAY(recvbuf)->i.length < 0)
-		Pike_error("counts[%u]+displ[%<u]<sizeof(sendbuf) (%u).\n",
-			   i, OBJ2_MPI_INTARRAY(sendbuf)->i.length);
-	}
-    }
-
-
-    INVALIDATE_CURRENT_TIME();
-
-    MPI_Bcast(&shift, 1, MPI_INT, root, comm);
-    MPI_Scatter(counts ? OBJ2_MPI_INTARRAY(counts)->i.data : NULL, 1, MPI_INT,
-		&count, 1, MPI_INT, root, comm);
-
-    if (shift != OBJ2_MPI_INTARRAY(sendbuf)->i.shift)
-	Pike_error("Cannot Gatherv magic shift %u into buffer of magic shift %u.\n",
-		   OBJ2_MPI_INTARRAY(sendbuf)->i.shift, shift);
-    if (OBJ2_MPI_INTARRAY(sendbuf)->i.length < count)
-	Pike_error("Gatherv: to small buffer (%u vs %u) on rank %d.\n",
-		   OBJ2_MPI_INTARRAY(sendbuf)->i.length, count, rank);
-
-    return MPI_Gatherv(OBJ2_MPI_INTARRAY(sendbuf)->i.data,
-		       count, OBJ2_MPI_INTARRAY(sendbuf)->i.type,
-		       recvbuf ? OBJ2_MPI_INTARRAY(recvbuf)->i.data : NULL,
-		       counts ? (int*)OBJ2_MPI_INTARRAY(counts)->i.data : NULL,
-		       displ ? (int*)OBJ2_MPI_INTARRAY(displ)->i.data : NULL,
-		       recvbuf ? OBJ2_MPI_INTARRAY(recvbuf)->i.type : MPI_INT,
-		       root, comm);
+    if (shift != part->shift)
+        Pike_error("%s: The buffer is %s, but the root, rank %d, has %s.\n",
+                   name, kind_name(part->shift), root, kind_name(shift));
+    if ((unsigned int)count > part->length)
+        Pike_error("%s: The buffer has %u elements, but %d are needed.\n",
+                   name, part->length, count);
+    return count;
 }
 
 /*! @class Pointer
- *! A pointer like class. Because @[MPI.Comm->Recv()] et al do not return
- *! "results" but take references/pointers to the target storage, you need to
- *! pass a @[Pointer] to @[MPI.Comm()->Recv()] in order to receive the string.
+ *! A container for a value. Strings in Pike can't be changed, so an
+ *! operation can't receive a string into a string. Instead it stores the
+ *! received string in an object of this class.
  *!
  *! @example
- *!int main() {
- *!	string s;
- *!	MPI.Pointer p = MPI.Pointer();
+ *! int main() {
+ *!   if (MPI.world->rank)
+ *!     MPI.world->Send(ctime(time()), 0);
+ *!   else {
+ *!     MPI.Pointer p = MPI.Pointer();
+ *!     for (int i = 1; i < MPI.world->size; i++) {
+ *!       MPI.world->Recv(p, i);
+ *!       write("Rank %d says that the time is %s", i, p());
+ *!     }
+ *!   }
+ *!   return 0;
+ *! }
  *!
- *!	MPI.Init();
- *!
- *!	if (MPI.world->rank())
- *!		MPI.world->Send(ctime(time(1)), 0);
- *!	else
- *!		for (int i = 1; i < MPI.world->size; i++) {
- *!			MPI.world->Recv(p, i);
- *!			write("Rank %03d says now is %s.\n", p());
- *!		}
- *!
- *!	MPI.Finalize();
- *!	return 0;
- *!}
+ *! @seealso
+ *!   @[Comm()->Recv()], @[Comm()->Bcast()]
  */
 PIKECLASS Pointer
 {
     CVAR struct svalue x;
-    CVAR int y;
 
-    /*! @decl void create()
-     *! @decl void create(mixed m)
-     *! If @expr{m@} is given, point to @expr{m@}, else point to
-     *! @expr{UNDEFINED@}.
+    /*! @decl protected void create(mixed|void m)
+     *! Creates a container with the value @[m], or @expr{UNDEFINED@} if
+     *! there is no argument.
      */
     PIKEFUN void create(mixed|void m)
-	flags ID_PROTECTED;
+        flags ID_PROTECTED;
     {
-	if (m) assign_svalue(&THIS->x, m);
-	pop_n_elems(args);
+        if (m) assign_svalue(&THIS->x, m);
+        pop_n_elems(args);
     }
 
-    /*! @decl mixed `()()
-     *! @decl mixed `()(mixed m)
-     *! If called with 0 arguments, returns the pointee. If called with
-     *! argument @expr{m@}, now points to @expr{m@}.
+    /*! @decl protected mixed `()()
+     *! @decl protected mixed `()(mixed m)
+     *! Without an argument, returns the current value. With an argument,
+     *! changes the value to @[m] and returns it.
      */
     PIKEFUN mixed `()()
-	flags ID_PROTECTED;
+        flags ID_PROTECTED;
     {
-	push_svalue(&THIS->x);
+        push_svalue(&THIS->x);
     }
 
     PIKEFUN mixed `()(mixed m)
-	flags ID_PROTECTED;
+        flags ID_PROTECTED;
     {
-	assign_svalue(&THIS->x, m);
+        assign_svalue(&THIS->x, m);
     }
 
     INIT
     {
-	SET_SVAL(THIS->x, PIKE_T_INT, NUMBER_UNDEFINED, integer, 0);
+        SET_SVAL(THIS->x, PIKE_T_INT, NUMBER_UNDEFINED, integer, 0);
     }
 
     EXIT
     {
-	free_svalue(&THIS->x);
+        free_svalue(&THIS->x);
     }
 }
 /*! @endclass */
 
+#define GET_POINTER(OBJ) ((OBJ)->prog ?                                 \
+    (struct MPI_Pointer_struct *)get_storage((OBJ), MPI_Pointer_program) : NULL)
+
 /*! @class Comm
- *! A communicator object holds a group of processes both relate messages
- *! between those processes as well as perform collective operations,
- *! in which all member processes of the communicator are involved.
+ *! A communicator. This is a group of processes that can send messages to
+ *! each other, and take part in collective operations.
+ *!
+ *! Use @[world] to get the communicator with all processes, and @[dup()] to
+ *! get another one with the same processes. A communicator that is created
+ *! in any other way can't be used.
+ *!
+ *! @section Buffers
+ *!   Most methods take buffers. These are objects of the classes
+ *!   @[IntArray], @[FloatArray], @[SingleArray] or @[Sentinel], or classes
+ *!   that inherit them. @[Send()], @[Recv()] and @[Bcast()] can also be
+ *!   used with strings.
+ *!
+ *!   The buffers have to be of the same kind in all processes. Data in an
+ *!   @[IntArray] can e.g. not be received into a @[FloatArray].
+ *! @endsection
+ *!
+ *! @section Root
+ *!   In some of the collective operations one process has a special role.
+ *!   It's called the root, and is given as the argument @expr{root@}, which
+ *!   has to be the same in all processes.
+ *! @endsection
+ *!
+ *! @seealso
+ *!   @[world]
  */
 PIKECLASS Comm
 {
     CVAR MPI_Comm comm;
     CVAR PIKE_MUTEX_T sm, bm;
 
+    INIT {
+        THIS->comm = MPI_COMM_NULL;
+        mt_init(&THIS->sm);
+        mt_init(&THIS->bm);
+    }
+
+    EXIT {
+        mt_destroy(&THIS->sm);
+        mt_destroy(&THIS->bm);
+        if (mpi_status == mpi_INITIALIZED
+                && THIS->comm != MPI_COMM_WORLD
+                && THIS->comm != MPI_COMM_NULL) {
+            MPI_Comm_free(&THIS->comm);
+        }
+    }
+
+/* Has to be first in all methods. */
+#define START(NAME) do {                                                \
+        using_mpi(NAME);                                                \
+        if (THIS->comm == MPI_COMM_NULL)                                \
+            Pike_error("%s: The communicator has no processes. Use MPI.world or dup().\n", \
+                       NAME);                                           \
+    } while (0)
+
     /*! @decl void Send(string buf, int dest, int|void tag)
      *! @decl void Send(MPI.IntArray buf, int dest, int|void tag)
      *! @decl void Send(MPI.FloatArray buf, int dest, int|void tag)
      *! @decl void Send(MPI.SingleArray buf, int dest, int|void tag)
      *! @decl void Send(MPI.Sentinel buf, int dest, int|void tag)
-     *! Sends the buffer @expr{buf@} to the process with @[rank] @expr{dest@},
-     *! marked with @expr{tag@}.
+     *! Sends a message to another process.
+     *!
+     *! @param buf
+     *!   The contents of the message.
+     *!
+     *! @param dest
+     *!   The @[rank] of the process to send the message to.
+     *!
+     *! @param tag
+     *!   A number that the receiver can use to choose between messages.
+     *!   The default is 0.
+     *!
+     *! @note
+     *!   This method may block until the message is received. Two processes
+     *!   that both start with sending to each other may therefore wait
+     *!   forever.
      *!
      *! @seealso
-     *! 	@[MPI.Comm()->Recv()], @[MPI.Comm()->Bcast()], MPI_Send(3).
+     *!   @[Recv()], @[Bcast()], MPI_Send(3)
      */
-
-    INIT {
-	mt_init(&THIS->sm);
-	mt_init(&THIS->bm);
-    }
-
-    EXIT {
-	mt_destroy(&THIS->sm);
-	mt_destroy(&THIS->bm);
-	if (mpi_status == mpi_INITIALIZED
-		&& THIS->comm != MPI_COMM_WORLD
-		&& THIS->comm != MPI_COMM_NULL) {
-	    MPI_Comm_free(&THIS->comm);
-	}
-    }
-
     PIKEFUN void Send(string buf, int dest, int|void tag)
     {
-	unsigned int shift = buf->size_shift,
-		     length = buf->len << shift;
-	MPI_Comm comm = THIS->comm;
-	PIKE_MUTEX_T *im = &THIS->sm;
+        unsigned int shift = buf->size_shift, length;
+        MPI_Comm comm;
+        PIKE_MUTEX_T *im = &THIS->sm;
+        int t = tag ? tag->u.integer : 0;
 
-	using_mpi("Send");
+        START("Send");
+        comm = THIS->comm;
+        length = string_bytes("Send", buf);
 
-	INVALIDATE_CURRENT_TIME();
+        INVALIDATE_CURRENT_TIME();
 
-	if (shift > 2) {
-	    Pike_fatal("Sending broken shift %d.\n", shift);
-	}
+        THREADS_ALLOW();
+        mt_lock(im);
 
-	THREADS_ALLOW();
-	mt_lock(im);
+        MPI_Send(&shift, 1, MPI_INT, dest, t, comm);
+        MPI_Send(&length, 1, MPI_INT, dest, t, comm);
+        MPI_Send(buf->str, length, MPI_CHAR, dest, t, comm);
 
-	MPI_Send(&shift, 1, MPI_INT, dest, tag ? tag->u.integer : 0, comm);
-	MPI_Send(&length, 1, MPI_INT, dest, tag ? tag->u.integer : 0, comm);
-	MPI_Send(buf->str, length, MPI_CHAR, dest, tag ? tag->u.integer : 0, comm);
+        mt_unlock(im);
+        THREADS_DISALLOW();
 
-	mt_unlock(im);
-	THREADS_DISALLOW();
-
-	pop_n_elems(args);
+        pop_n_elems(args);
     }
 
     PIKEFUN void Send(object buf, int dest, int|void tag)
     {
-	PIKE_MUTEX_T *im = &THIS->sm;
+        PIKE_MUTEX_T *im = &THIS->sm;
+        struct mpi_info *info;
 
-	using_mpi("Send");
+        START("Send");
+        GET_BUFFER(info, buf, "Send", 1);
 
-	ENSURE_SENTINEL(buf, "Send", 1);
-	mt_lock(im);
-	mpi_Send(buf, dest, tag ? tag->u.integer : 0, THIS->comm);
-	mt_unlock(im);
-	pop_n_elems(args);
+        mt_lock(im);
+        mpi_Send(info, dest, tag ? tag->u.integer : 0, THIS->comm);
+        mt_unlock(im);
+        pop_n_elems(args);
     }
 
-    /*! @decl void Recv(MPI.Pointer buf, int source, int|void tag, MPI.Status|void status)
-     *! @decl void Recv(MPI.IntArray buf, int source, int|void tag, MPI.Status|void status)
-     *! @decl void Recv(MPI.FloatArray buf, int source, int|void tag, MPI.Status|void status)
-     *! @decl void Recv(MPI.SingleArray buf, int source, int|void tag, MPI.Status|void status)
-     *! @decl void Recv(MPI.Sentinel buf, int source, int|void tag, MPI.Status|void status)
-     *! Receives a message from @expr{source@} with matching @expr{tag@} into
-     *! @expr{buf@}, storing the sender's rank and the tag used into the
-     *! optionally given @[MPI.Status].
+    /*! @decl void Recv(MPI.Pointer buf, int source, int|void tag, @
+     *!                 MPI.Status|void status)
+     *! @decl void Recv(MPI.IntArray buf, int source, int|void tag, @
+     *!                 MPI.Status|void status)
+     *! @decl void Recv(MPI.FloatArray buf, int source, int|void tag, @
+     *!                 MPI.Status|void status)
+     *! @decl void Recv(MPI.SingleArray buf, int source, int|void tag, @
+     *!                 MPI.Status|void status)
+     *! @decl void Recv(MPI.Sentinel buf, int source, int|void tag, @
+     *!                 MPI.Status|void status)
+     *! Waits for a message from another process.
      *!
-     *! @note
-     *! 	The type of the buffer of the receiver site has to match the
-     *! 	type of the buffer of the sender. @b{Exception:@} If a string
-     *! 	is sent, it has to be received into a @[MPI.Pointer].
+     *! @param buf
+     *!   The object to store the message in. This has to be a @[Pointer] if
+     *!   the message is a string, and otherwise a buffer of the same kind
+     *!   as the one that was sent.
+     *!
+     *!   The buffer may have more elements than the message. The elements
+     *!   after the message then keep their values.
+     *!
+     *! @param source
+     *!   The @[rank] of the process to receive a message from, or
+     *!   @[MPI.ANY_SOURCE].
+     *!
+     *! @param tag
+     *!   Only receive a message with this tag. Use @[MPI.ANY_TAG] for a
+     *!   message with any tag. The default is 0.
+     *!
+     *! @param status
+     *!   If given, this is updated with the sender and the tag of the
+     *!   message.
+     *!
+     *! @throws
+     *!   Throws an error if the message doesn't fit in @[buf], or is of
+     *!   another kind. The message is then lost.
      *!
      *! @example
-     *!int main() {
-     *!	MPI.IntArray ia = MPI.IntArray(5);
+     *! int main() {
+     *!   MPI.IntArray ia = MPI.IntArray(5);
      *!
-     *! MPI.Init();
-     *!
-     *!	write("This is rank %d, %d processes total.\n", MPI.world->rank,
-     *!	      MPI.world->size);
-     *!
-     *!	if (MPI.world->rank) {
-     *!		for (int i = 0; i < sizeof(ia); i++) {
-     *!			ia[i] = MPI.world->rank + i;
-     *!		}
-     *!
-     *!		MPI.world->Send(ia, 0); // send to rank 0
-     *!	} else {
-     *!		for (int i = 0; i < MPI.world->size; i++) {
-     *!			MPI.world->Recv(ia, i);
-     *!			write("Rank %d sent %O to rank 0.\n", i, (array)ia);
-     *!		}
-     *!	}
-     *!
-     *!	MPI.Finalize();
-     *!	return 0;
-     *!}
-     *!
+     *!   if (MPI.world->rank) {
+     *!     for (int i = 0; i < sizeof(ia); i++)
+     *!       ia[i] = MPI.world->rank + i;
+     *!     MPI.world->Send(ia, 0);
+     *!   } else {
+     *!     for (int i = 1; i < MPI.world->size; i++) {
+     *!       MPI.world->Recv(ia, i);
+     *!       write("Rank %d sent %{%d %}\n", i, (array)ia);
+     *!     }
+     *!   }
+     *!   return 0;
+     *! }
      *!
      *! @seealso
-     *! 	@[MPI.Comm->Send()], @[MPI.Comm->Bcast()], @[MPI.ANY_SOURCE],
-     *!		@[MPI.ANY_TAG], MPI_Send(3).
+     *!   @[Send()], @[Bcast()], @[MPI.ANY_SOURCE], @[MPI.ANY_TAG],
+     *!   MPI_Recv(3)
      */
     PIKEFUN void Recv(object buf, int source, int|void tag, object|void status)
     {
-	struct pike_string *ps = NULL;
+        struct mpi_info *info;
+        struct MPI_Status_struct *st = NULL;
+        MPI_Status int_status;
+        int t = tag ? tag->u.integer : 0;
 
-	using_mpi("Recv");
+        START("Recv");
 
-	if (status && -1 == low_get_storage(status->prog, MPI_Status_program)) {
-	    SIMPLE_ARG_TYPE_ERROR("Recv", 4, "inherits(MPI.Status)");
-	}
+        if (status && (!status->prog ||
+                       !(st = get_storage(status, MPI_Status_program))))
+            SIMPLE_ARG_TYPE_ERROR("Recv", 4, "inherits(MPI.Status)|void");
 
-	if (IS_SENTINEL(buf)) {
-	    mpi_Recv(buf, source, tag ? tag->u.integer : 0, THIS->comm,
-		     status ? &OBJ2_MPI_STATUS(status)->status : NULL);
-	    pop_n_elems(args);
-	} else {
-	    if (-1 == low_get_storage(buf->prog, MPI_Pointer_program))
-		FAIL_SENTINEL_OR_PTR("Recv", 1);
-	    mpi_string_Recv(source, tag ? tag->u.integer : 0, THIS->comm, &ps,
-			    status ? &OBJ2_MPI_STATUS(status)->status : NULL);
-	    pop_n_elems(args-1);
-	    push_string(ps);
-	    f_call_function(2);
-	    pop_n_elems(1);
-	}
+        if ((info = find_buffer(buf, NULL))) {
+            CHECK_SENTINEL(info);
+            mpi_Recv(info, source, t, THIS->comm, &int_status);
+        } else {
+            struct pike_string *s;
+
+            if (!GET_POINTER(buf))
+                SIMPLE_ARG_TYPE_ERROR("Recv", 1, BUFFER_TYPES
+                                      "|inherits(MPI.Pointer)");
+            s = mpi_string_Recv(source, t, THIS->comm, &int_status);
+            ref_push_object(buf);
+            push_string(s);
+            f_call_function(2);
+            pop_stack();
+        }
+        /* NB: Other threads may have run since the check above. */
+        if (st && status->prog) st->status = int_status;
+        pop_n_elems(args);
     }
 
     /*! @decl void Bcast(string buf, int root)
-     *! @decl void Bcast(object buf, int root)
+     *! @decl void Bcast(MPI.Pointer buf, int root)
+     *! @decl void Bcast(MPI.IntArray buf, int root)
+     *! @decl void Bcast(MPI.FloatArray buf, int root)
+     *! @decl void Bcast(MPI.SingleArray buf, int root)
+     *! @decl void Bcast(MPI.Sentinel buf, int root)
+     *! Sends the same data from one process to all the others.
+     *!
+     *! @param buf
+     *!   In the root this is the data to send. In the other processes it's
+     *!   the object to store the data in.
+     *!
+     *!   To send a string, the root can use either the string or a
+     *!   @[Pointer] with the string. The other processes have to use a
+     *!   @[Pointer].
+     *!
+     *! @param root
+     *!   The @[rank] of the process that sends.
+     *!
+     *! @example
+     *! MPI.Pointer config = MPI.Pointer();
+     *! if (!MPI.world->rank)
+     *!   config(Stdio.read_file("config.txt"));
+     *! MPI.world->Bcast(config, 0);
+     *!
+     *! @seealso
+     *!   @[Send()], @[Scatter()], MPI_Bcast(3)
      */
     PIKEFUN void Bcast(string buf, int root)
     {
-	int rank;
+        int rank;
 
-	using_mpi("Bcast");
+        START("Bcast");
 
-	MPI_Comm_rank(THIS->comm, &rank);
+        MPI_Comm_rank(THIS->comm, &rank);
 
-	if (rank != root)
-	    Pike_error("Bcast cannot receive into strings.\n");
+        if (rank != root)
+            Pike_error("Bcast cannot receive into strings. Use MPI.Pointer.\n");
 
-	mpi_string_Bcast(&buf, root, THIS->comm, &THIS->bm);
-	pop_n_elems(args);
+        mpi_string_Bcast_send(buf, root, THIS->comm, &THIS->bm);
+        pop_n_elems(args);
     }
 
     PIKEFUN void Bcast(object buf, int root)
     {
-	using_mpi("Bcast");
+        struct mpi_info *info;
+        struct MPI_Pointer_struct *p;
+        int rank;
 
-	if (IS_SENTINEL(buf)) {
-	    mpi_Bcast(buf, root, THIS->comm);
-	    pop_n_elems(args);
-	} else {
-	    struct pike_string *ps = NULL;
+        START("Bcast");
 
-	    if (-1 == low_get_storage(buf->prog, MPI_Pointer_program))
-		FAIL_SENTINEL_OR_PTR("Bcast", 1);
+        if ((info = find_buffer(buf, NULL))) {
+            CHECK_SENTINEL(info);
+            mpi_Bcast(info, root, THIS->comm);
+        } else {
+            if (!(p = GET_POINTER(buf)))
+                SIMPLE_ARG_TYPE_ERROR("Bcast", 1, BUFFER_TYPES
+                                      "|inherits(MPI.Pointer)|string");
 
-	    mpi_string_Bcast(&ps, root, THIS->comm, &THIS->bm);
-	    pop_n_elems(args-1);
-	    push_string(ps);
-	    f_call_function(2);
-	    pop_n_elems(1);
-	}
-
+            MPI_Comm_rank(THIS->comm, &rank);
+            if (rank == root) {
+                if (TYPEOF(p->x) != PIKE_T_STRING)
+                    Pike_error("Bcast: The MPI.Pointer doesn't contain a string.\n");
+                ref_push_string(p->x.u.string);
+                mpi_string_Bcast_send(Pike_sp[-1].u.string, root, THIS->comm,
+                                      &THIS->bm);
+            } else {
+                struct pike_string *s =
+                    mpi_string_Bcast_recv(root, THIS->comm, &THIS->bm);
+                ref_push_object(buf);
+                push_string(s);
+                f_call_function(2);
+            }
+            pop_stack();
+        }
+        pop_n_elems(args);
     }
 
-    /*! @decl void Reduce(object sendbuf, object recvbuf, object op, int root)
+    /*! @decl void Reduce(object sendbuf, object|zero recvbuf, MPI.Op op, @
+     *!                   int root)
+     *! Combines the elements from all processes, and stores the result in
+     *! one of them. Element number @i{n@} in the result is the combination
+     *! of element number @i{n@} from every process.
+     *!
+     *! @param sendbuf
+     *!   The elements from this process. All processes should have the same
+     *!   number of elements.
+     *!
+     *! @param recvbuf
+     *!   The buffer for the result. It has to be another object than
+     *!   @[sendbuf], with the same number of elements. Only used in the
+     *!   root. The other processes can use @expr{0@}.
+     *!
+     *! @param op
+     *!   How to combine the elements.
+     *!
+     *! @param root
+     *!   The @[rank] of the process that gets the result.
+     *!
+     *! @example
+     *! MPI.IntArray mine = MPI.IntArray(1), largest;
+     *! mine[0] = random(1000);
+     *! if (!MPI.world->rank) largest = MPI.IntArray(1);
+     *! MPI.world->Reduce(mine, largest, MPI.MAX, 0);
+     *! if (!MPI.world->rank) write("%d\n", largest[0]);
+     *!
+     *! @seealso
+     *!   @[Allreduce()], @[Scan()], @[MPI.Op_create()], MPI_Reduce(3)
      */
-    PIKEFUN void Reduce(object sendbuf, object recvbuf, object op, int root)
+    PIKEFUN void Reduce(object sendbuf, object|void recvbuf, object op, int root)
     {
-	using_mpi("Reduce");
-
-	if (-1 == low_get_storage(op->prog, MPI_Op_program))
-	    SIMPLE_ARG_TYPE_ERROR("Reduce", 3, "inherits(MPI.Op)");
-	ENSURE_SENTINEL(sendbuf, "Reduce", 1);
-	ENSURE_SENTINEL(recvbuf, "Reduce", 2);
-
-	if (OBJ2_MPI_OP(op)->refcnt) {
-	    assign_svalue_no_free(&mpi_pike_user_function.ufun,
-				  &OBJ2_MPI_OP(op)->ufun);
-	    sub_ref(mpi_pike_user_function.ufun.u.dummy);
-	    if (!OBJ2_MPI_OP(op)->create) {
-		/* mpi_Reduce et al. check for the same shift in both buffers
-		 * (and fail if those differ). As shifts should differ easier
-		 * than programs (i.e. Sentinel_program - lots of shifts, one
-		 * program) - we just need to store any one ->prog. */
-		mpi_pike_user_function.bufprog = recvbuf->prog;
-	    } else {
-		if (OBJ2_MPI_OP(op)->len != OBJ2_MPI_SENTINEL(recvbuf)->i.length
-			* OBJ2_MPI_SENTINEL(recvbuf)->i.type_size)
-		    Pike_fatal("MPI: User defined MPI operation does not match data length with buffers (%d vs %d).\n",
-			       OBJ2_MPI_OP(op)->len,
-			       OBJ2_MPI_SENTINEL(recvbuf)->i.length
-			       * OBJ2_MPI_SENTINEL(recvbuf)->i.type_size);
-		if (OBJ2_MPI_OP(op)->shift != OBJ2_MPI_SENTINEL(recvbuf)->i.shift)
-		    Pike_fatal("MPI: User defined MPI operation does not match shift with buffers (%d vs %d).\n",
-			       OBJ2_MPI_OP(op)->shift,
-			       OBJ2_MPI_SENTINEL(recvbuf)->i.shift);
-		mpi_pike_user_function.bufprog = NULL;
-		mpi_pike_user_function.op = op;
-	    }
-	}
-
-	mpi_Reduce(sendbuf, recvbuf, OBJ2_MPI_OP(op)->op, root, THIS->comm);
-	pop_n_elems(args);
+        START("Reduce");
+        do_reduce("Reduce", REDUCE, sendbuf, recvbuf, op, root, THIS->comm,
+                  args);
+        pop_n_elems(args);
     }
 
-#cmod_define GEN(_name_) PIKEFUN void _name_(object sendbuf,		\
-					     object recvbuf, object op)	\
-    {									\
-	using_mpi(#_name_);						\
-	if (-1 == low_get_storage(op->prog, MPI_Op_program))		\
-	    SIMPLE_ARG_TYPE_ERROR(#_name_, 3, "inherits(MPI.Op)");	\
-	ENSURE_SENTINEL(sendbuf, #_name_, 1);				\
-	ENSURE_SENTINEL(recvbuf, #_name_, 2);				\
-									\
-	if (OBJ2_MPI_OP(op)->refcnt) {					\
-	    assign_svalue_no_free(&mpi_pike_user_function.ufun,		\
-				  &OBJ2_MPI_OP(op)->ufun);			\
-	    sub_ref(mpi_pike_user_function.ufun.u.dummy);		\
-	    if (!OBJ2_MPI_OP(op)->create) {					\
-		mpi_pike_user_function.bufprog = recvbuf->prog;		\
-	    } else {							\
-		if (OBJ2_MPI_OP(op)->len != OBJ2_MPI_SENTINEL(recvbuf)->i.length\
-			* OBJ2_MPI_SENTINEL(recvbuf)->i.type_size)		\
-		    Pike_fatal("MPI: User defined MPI operation does not match data length with buffers (%d vs %d).\n",\
-			       OBJ2_MPI_OP(op)->len,			\
-			       OBJ2_MPI_SENTINEL(recvbuf)->i.length		\
-			       * OBJ2_MPI_SENTINEL(recvbuf)->i.type_size);	\
-		if (OBJ2_MPI_OP(op)->shift					\
-			!= OBJ2_MPI_SENTINEL(recvbuf)->i.shift)		\
-		    Pike_fatal("MPI: User defined MPI operation does not match shift with buffers (%d vs %d).\n",\
-			       OBJ2_MPI_OP(op)->shift,			\
-			       OBJ2_MPI_SENTINEL(recvbuf)->i.shift);	\
-		mpi_pike_user_function.bufprog = NULL;			\
-		mpi_pike_user_function.op = op;				\
-	    }								\
-	}								\
-									\
-	mpi_ ## _name_(sendbuf, recvbuf, OBJ2_MPI_OP(op)->op, THIS->comm);	\
-	pop_n_elems(args);						\
+    /*! @decl void Allreduce(object sendbuf, object recvbuf, MPI.Op op)
+     *! Like @[Reduce()], but all processes get the result.
+     *!
+     *! @seealso
+     *!   @[Reduce()], MPI_Allreduce(3)
+     */
+    PIKEFUN void Allreduce(object sendbuf, object recvbuf, object op)
+    {
+        START("Allreduce");
+        do_reduce("Allreduce", ALLREDUCE, sendbuf, recvbuf, op, 0, THIS->comm,
+                  args);
+        pop_n_elems(args);
     }
 
-    GEN(Allreduce)
-    GEN(Scan)
-    GEN(Exscan)
-
-#cmod_undef GEN
-
-#cmod_define ID(x) x
-#cmod_define NONE(x)
-#cmod_define GEN(_name_, GATHER, SCATTER)				\
-PIKEFUN void _name_(object SCATTER(|void) sendbuf,			\
-		    object GATHER(|void) recvbuf, 			\
-		    int root)						\
-    {									\
-	using_mpi(#_name_);						\
-cmod_CONCAT_EVAL(ENSURE_SENTINEL,SCATTER(##_OR_NULL))(sendbuf, #_name_, 1); \
-cmod_CONCAT_EVAL(ENSURE_SENTINEL,GATHER(##_OR_NULL))(recvbuf, #_name_, 2);  \
-									\
-	mpi_ ## _name_(sendbuf, recvbuf, root, THIS->comm);		\
-	pop_n_elems(args);						\
+    /*! @decl void Scan(object sendbuf, object recvbuf, MPI.Op op)
+     *! Like @[Allreduce()], but the result in each process only includes
+     *! the elements from that process and those with a lower @[rank].
+     *!
+     *! @seealso
+     *!   @[Exscan()], @[Allreduce()], MPI_Scan(3)
+     */
+    PIKEFUN void Scan(object sendbuf, object recvbuf, object op)
+    {
+        START("Scan");
+        do_reduce("Scan", SCAN, sendbuf, recvbuf, op, 0, THIS->comm,
+                  args);
+        pop_n_elems(args);
     }
 
-    GEN(Scatter, NONE, ID)
-    GEN(Gather, ID, NONE)
+    /*! @decl void Exscan(object sendbuf, object recvbuf, MPI.Op op)
+     *! Like @[Scan()], but the result in each process only includes the
+     *! elements from those with a lower @[rank], and not its own.
+     *!
+     *! @note
+     *!   There is no result for the process with rank 0, so don't use
+     *!   @[recvbuf] there.
+     *!
+     *! @seealso
+     *!   @[Scan()], @[Allreduce()], MPI_Exscan(3)
+     */
+    PIKEFUN void Exscan(object sendbuf, object recvbuf, object op)
+    {
+        START("Exscan");
+        do_reduce("Exscan", EXSCAN, sendbuf, recvbuf, op, 0, THIS->comm,
+                  args);
+        pop_n_elems(args);
+    }
 
-#cmod_undef GEN
-#cmod_undef NONE
-#cmod_undef ID
+    /*! @decl void Scatter(object|zero sendbuf, object recvbuf, int root)
+     *! Splits a buffer in equally large parts, and sends one part to each
+     *! process, including the root. The parts are sent in order of
+     *! @[rank].
+     *!
+     *! @param sendbuf
+     *!   The buffer to split. If the number of elements isn't a multiple of
+     *!   the number of processes, the last elements aren't sent. Only used
+     *!   in the root. The other processes can use @expr{0@}.
+     *!
+     *! @param recvbuf
+     *!   The buffer to store the part in.
+     *!
+     *! @param root
+     *!   The @[rank] of the process that sends.
+     *!
+     *! @seealso
+     *!   @[Scatterv()], @[Gather()], @[Bcast()], MPI_Scatter(3)
+     */
+    PIKEFUN void Scatter(object|void sendbuf, object recvbuf, int root)
+    {
+        struct mpi_info *s, *r;
+        unsigned int length;
 
-    /*! @decl void Scatterv(object|void sendbuf, object|void counts, @
-     *!                     object|void displ, object recvbuf, int root)
+        START("Scatter");
+        GET_BUFFER_OR_NULL(s, sendbuf, "Scatter", 1);
+        GET_BUFFER(r, recvbuf, "Scatter", 2);
+
+        length = check_part("Scatter", s, r, root, THIS->comm);
+        MPI_Scatter(s ? s->data : NULL, length, r->type,
+                    r->data, length, r->type, root, THIS->comm);
+        pop_n_elems(args);
+    }
+
+    /*! @decl void Gather(object sendbuf, object|zero recvbuf, int root)
+     *! Collects equally large parts from all processes, including the root,
+     *! into one buffer. This is the opposite of @[Scatter()].
+     *!
+     *! @param sendbuf
+     *!   The part from this process.
+     *!
+     *! @param recvbuf
+     *!   The buffer to collect the parts in, in order of @[rank]. The size
+     *!   of this buffer divided by the number of processes decides how many
+     *!   elements each process sends. Only used in the root. The other
+     *!   processes can use @expr{0@}.
+     *!
+     *! @param root
+     *!   The @[rank] of the process that receives.
+     *!
+     *! @example
+     *! MPI.IntArray part = MPI.IntArray(1), all;
+     *! part[0] = getpid();
+     *! if (!MPI.world->rank) all = MPI.IntArray(MPI.world->size);
+     *! MPI.world->Gather(part, all, 0);
+     *!
+     *! @seealso
+     *!   @[Gatherv()], @[Scatter()], @[Reduce()], MPI_Gather(3)
+     */
+    PIKEFUN void Gather(object sendbuf, object|void recvbuf, int root)
+    {
+        struct mpi_info *s, *r;
+        unsigned int length;
+
+        START("Gather");
+        GET_BUFFER(s, sendbuf, "Gather", 1);
+        GET_BUFFER_OR_NULL(r, recvbuf, "Gather", 2);
+
+        length = check_part("Gather", r, s, root, THIS->comm);
+        MPI_Gather(s->data, length, s->type,
+                   r ? r->data : NULL, length, s->type, root, THIS->comm);
+        pop_n_elems(args);
+    }
+
+    /*! @decl void Scatterv(object|zero sendbuf, @
+     *!                     MPI.IntArray|zero counts, @
+     *!                     MPI.IntArray|zero displ, object recvbuf, int root)
+     *! Like @[Scatter()], but the parts can have different sizes, and be
+     *! anywhere in the buffer.
+     *!
+     *! @param sendbuf
+     *! @param counts
+     *! @param displ
+     *!   The process with rank @i{n@} gets @expr{counts[n]@} elements from
+     *!   @[sendbuf], starting with element @expr{displ[n]@}. Only used in
+     *!   the root. The other processes can use @expr{0@}.
+     *!
+     *! @param recvbuf
+     *!   The buffer to store the part in. It may have more elements than
+     *!   the part. The elements after the part then keep their values.
+     *!
+     *! @param root
+     *!   The @[rank] of the process that sends.
+     *!
+     *! @seealso
+     *!   @[Scatter()], @[Gatherv()], MPI_Scatterv(3)
      */
     PIKEFUN void Scatterv(object|void sendbuf, object|void counts,
-			  object|void displ, object recvbuf, int root)
+                          object|void displ, object recvbuf, int root)
     {
-	using_mpi("Scatterv");
+        struct mpi_info *s, *c, *d, *r;
+        unsigned int count;
 
-	ENSURE_SENTINEL_OR_NULL(sendbuf, "Scatterv", 1);
-	if (counts && -1 == low_get_storage(counts->prog, MPI_IntArray_program))
-	    SIMPLE_ARG_TYPE_ERROR("Scatterv", 2, "inherits(MPI.IntArray)");
-	if (displ && -1 == low_get_storage(displ->prog, MPI_IntArray_program))
-	    SIMPLE_ARG_TYPE_ERROR("Scatterv", 3, "inherits(MPI.IntArray)");
-	ENSURE_SENTINEL(recvbuf, "Scatterv", 4);
+        START("Scatterv");
+        GET_BUFFER_OR_NULL(s, sendbuf, "Scatterv", 1);
+        GET_INTS_OR_NULL(c, counts, "Scatterv", 2);
+        GET_INTS_OR_NULL(d, displ, "Scatterv", 3);
+        GET_BUFFER(r, recvbuf, "Scatterv", 4);
 
-	mpi_Scatterv(sendbuf, counts, displ, recvbuf, root, THIS->comm);
-	pop_n_elems(args);
+        count = check_part_v("Scatterv", s, c, d, r, root, THIS->comm);
+        MPI_Scatterv(s ? s->data : NULL, c ? (int*)c->data : NULL,
+                     d ? (int*)d->data : NULL, r->type,
+                     r->data, count, r->type, root, THIS->comm);
+        pop_n_elems(args);
     }
 
-    /*! @decl void Gatherv(object sendbuf, object|void recvbuf, @
-     *!                    object|void counts, object|void displ, @
-     *!                    int root)
+    /*! @decl void Gatherv(object sendbuf, object|zero recvbuf, @
+     *!                    MPI.IntArray|zero counts, @
+     *!                    MPI.IntArray|zero displ, int root)
+     *! Like @[Gather()], but the parts can have different sizes, and be
+     *! stored anywhere in the buffer.
+     *!
+     *! @param sendbuf
+     *!   The part from this process. It may have more elements than are
+     *!   sent.
+     *!
+     *! @param recvbuf
+     *! @param counts
+     *! @param displ
+     *!   The process with rank @i{n@} sends @expr{counts[n]@} elements,
+     *!   which are stored in @[recvbuf], starting with element
+     *!   @expr{displ[n]@}. The parts must not overlap. Only used in the
+     *!   root. The other processes can use @expr{0@}.
+     *!
+     *! @param root
+     *!   The @[rank] of the process that receives.
+     *!
+     *! @seealso
+     *!   @[Gather()], @[Scatterv()], MPI_Gatherv(3)
      */
     PIKEFUN void Gatherv(object sendbuf, object|void recvbuf,
-			 object|void counts, object|void displ,
-			 int root)
+                         object|void counts, object|void displ,
+                         int root)
     {
-	using_mpi("Gatherv");
-	ENSURE_SENTINEL(sendbuf, "Gatherv", 1);
-	ENSURE_SENTINEL_OR_NULL(recvbuf, "Gatherv", 2);
-	if (counts && -1 == low_get_storage(counts->prog, MPI_IntArray_program))
-	    SIMPLE_ARG_TYPE_ERROR("Gatherv", 3, "inherits(MPI.IntArray)|void");
-	if (displ && -1 == low_get_storage(displ->prog, MPI_IntArray_program))
-	    SIMPLE_ARG_TYPE_ERROR("Gatherv", 4, "inherits(MPI.IntArray)|void");
+        struct mpi_info *s, *c, *d, *r;
+        unsigned int count;
 
-	mpi_Gatherv(sendbuf, recvbuf, counts, displ, root, THIS->comm);
-	pop_n_elems(args);
+        START("Gatherv");
+        GET_BUFFER(s, sendbuf, "Gatherv", 1);
+        GET_BUFFER_OR_NULL(r, recvbuf, "Gatherv", 2);
+        GET_INTS_OR_NULL(c, counts, "Gatherv", 3);
+        GET_INTS_OR_NULL(d, displ, "Gatherv", 4);
+
+        count = check_part_v("Gatherv", r, c, d, s, root, THIS->comm);
+        MPI_Gatherv(s->data, count, s->type,
+                    r ? r->data : NULL, c ? (int*)c->data : NULL,
+                    d ? (int*)d->data : NULL, s->type, root, THIS->comm);
+        pop_n_elems(args);
     }
 
     /*! @decl void Abort(int errorcode)
+     *! Terminates all processes in the communicator, including this one.
+     *! Nothing is cleaned up, and functions registered with @[atexit()]
+     *! aren't called.
+     *!
+     *! @param errorcode
+     *!   The exit code for the processes.
+     *!
+     *! @seealso
+     *!   @[MPI.Finalize()], MPI_Abort(3)
      */
     PIKEFUN void Abort(int errorcode)
     {
-	using_mpi("Abort");
-	MPI_Abort(THIS->comm, errorcode);
-	pop_n_elems(args);
+        START("Abort");
+        MPI_Abort(THIS->comm, errorcode);
+        pop_n_elems(args);
     }
 
     /*! @decl void Barrier()
+     *! Waits until all processes in the communicator have called this
+     *! method.
+     *!
+     *! @seealso
+     *!   MPI_Barrier(3)
      */
     PIKEFUN void Barrier()
     {
-	using_mpi("Barrier");
-	INVALIDATE_CURRENT_TIME();
-	MPI_Barrier(THIS->comm);
+        START("Barrier");
+        INVALIDATE_CURRENT_TIME();
+        MPI_Barrier(THIS->comm);
     }
 
-    /*! @decl int `rank()
+    /*! @decl int(0..) `rank()
+     *! The number of this process in the communicator, from 0 to
+     *! @expr{@[size] - 1@}.
      */
     PIKEFUN int `rank()
     {
-	int rank;
+        int rank;
 
-	using_mpi("->rank");
+        START("rank");
 
-	MPI_Comm_rank(THIS->comm, &rank);
-	push_int(rank);
+        MPI_Comm_rank(THIS->comm, &rank);
+        push_int(rank);
     }
 
-    /*! @decl int `size()
+    /*! @decl int(1..) `size()
+     *! The number of processes in the communicator.
      */
     PIKEFUN int `size()
     {
-	int size;
+        int size;
 
-	using_mpi("->size");
+        START("size");
 
-	MPI_Comm_size(THIS->comm, &size);
-	push_int(size);
+        MPI_Comm_size(THIS->comm, &size);
+        push_int(size);
     }
 
-    /*! @decl object dup()
+    /*! @decl MPI.Comm dup()
+     *! Returns a new communicator with the same processes. Messages and
+     *! operations in the two communicators are kept apart, so this can be
+     *! used by e.g. a module that shouldn't interfere with the rest of the
+     *! program.
+     *!
+     *! @note
+     *!   This is a collective operation, i.e. all processes have to call it.
+     *!
+     *! @seealso
+     *!   MPI_Comm_dup(3)
      */
     PIKEFUN object dup() {
-	MPI_Comm comm;
-	struct object *o;
+        MPI_Comm comm;
+        struct object *o;
 
-	using_mpi("dup");
+        START("dup");
 
-	o = clone_object(MPI_Comm_program, 0);
+        o = clone_object(MPI_Comm_program, 0);
 
-	MPI_Comm_dup(THIS->comm, &comm);
+        MPI_Comm_dup(THIS->comm, &comm);
 
-	OBJ2_MPI_COMM(o)->comm = comm;
+        OBJ2_MPI_COMM(o)->comm = comm;
 
-	RETURN o;
+        RETURN o;
     }
 }
 /*! @endclass */
 
-/* TODO: guard against multiple calls */
 /*! @decl void Init()
- *! Initializes @[MPI]. @[MPI] in Pike will auto-initialize once the
- *! first @[MPI]-operation is called. You can call this function to
- *! initialize the parallel @[MPI] at a specific time, since
- *! initialization is a collective operation and will block the process
- *! until all member processes of the parallel program are present.
+ *! Initializes MPI. This is done automatically the first time MPI is
+ *! needed, so there is normally no need to call this function.
  *!
- *! @example
- *!int main() {
- *!	MPI.Init();
- *!	write("I am process %d of %d.\n", MPI.world->rank,
- *!	      MPI.world->size);
- *!	MPI.Finalize();
- *!	return 0;
- *!}
+ *! It can be used to choose when it's done. This may block until all
+ *! processes have been started. Nothing happens if MPI has already been
+ *! initialized.
+ *!
+ *! @throws
+ *!   Throws an error after @[Finalize()]. MPI can't be initialized again.
+ *!
  *! @seealso
- *!	@[Finalize()], MPI_Init(3)
+ *!   @[Finalize()], MPI_Init(3)
  */
 PIKEFUN void Init()
 {
-    int provided;
-
-    if (mpi_status == mpi_FINALIZED)
-	Pike_error("Cannot initialize MPI after MPI.Finalize()\n");
-    else if (mpi_status)
-	return;
-
-    mpi_status = mpi_INITIALIZED;
-    /* MPI Specification does not use &argc, &argv for anything, nor
-     * operate on it in any other way. AFAIK this holds for all
-     * implementations, but at least does for OpenMPI. */
-    MPI_Init_thread(NULL, NULL, MPI_THREAD_MULTIPLE, &provided);
-    if (provided != MPI_THREAD_MULTIPLE)
-	Pike_fatal("MPI cannot deliver: %d vs %d.\n", MPI_THREAD_MULTIPLE, provided);
-    return;
+    using_mpi("Init");
 }
 
-
 /*! @decl void Finalize()
- *! Cleans up the @[MPI] stack. Will be called automatically upon
- *! termination of the Pike program, but can be called explicitly
- *! when it is required that some of the parallel processes continue
- *! running and some terminate.
+ *! Ends the use of MPI. No MPI operations can be used after this, but the
+ *! process can go on with other things.
+ *!
+ *! All processes have to do this, and it may block until they do.
+ *!
+ *! This is done automatically when Pike exits with the exit code 0. If Pike
+ *! exits with any other code, which it does after an uncaught error, all
+ *! processes are terminated instead, since the others could otherwise wait
+ *! forever for this one.
  *!
  *! @seealso
- *!	@[Init()], MPI_Finalize(3)
+ *!   @[Init()], @[Comm()->Abort()], MPI_Finalize(3)
  */
 PIKEFUN void Finalize()
 {
     if (mpi_status == mpi_FINALIZED)
-	return;
+        return;
+    /* NB: MPI has to be initialized before it can be finalized. */
+    using_mpi("Finalize");
     mpi_status = mpi_FINALIZED;
     MPI_Finalize();
 }
 
-/*! @decl Op Op_create(function(object,object:void) ufun, int commute)
- *! Creates a user-defined MPI operation.
- *!
- *! @param ufun
- *!	The function that implements the @[MPI.Op] to be created.
- *!
- *! @param commute
- *!	Set to @expr{1@} if the operation commutes.
- *!
- *! @example
- *!void my_add_fun(object invec, object outvec) {
- *!	for (int i = 0; i < sizeof(outvec); i++) {
- *!	outvec[i] += invec[i];
- *!}
- *!
- *!int main() {
- *!	MPI.Op myadd;
- *!	MPI.IntArray ia = MPI.IntArray(10), results;
- *!
- *!	MPI.Init();
- *!
- *!	myadd = MPI.Op_create(my_add_fun, 1);
- *!
- *!	for (int i = 0; i < sizeof(ia); i++)
- *!		ia[i] = random(1000);
- *!
- *!	if (!MPI.world->rank) results = MPI.IntArray(sizeof(ia));
- *!	MPI.world->Reduce(ia, results, 0);
- *!	if (!MPI.world->rank)
- *!		for (int i; i < sizeof(results); i++)
- *!			write("%02d: %d\n", i, results[i]);
- *!
- *!	MPI.Finalize();
- *!	return 0;
- *!}
- *!
- *! @note
- *!	User-defined MPI operations may @b{not@} call any MPI operations
- *!	themselves.
- *!
- *! @seealso
- *!	@[MPI.Comm->Reduce()], MPI_Op_create(3)
- */
-PIKEFUN object Op_create(function ufun, int commute)
+/* Create a user defined operation. Takes over info. */
+static struct object *create_op(struct svalue *ufun, int commute, void *info)
 {
-    struct object *op;
-    MPI_Op mpiop;
-    unsigned int *refcnt = xalloc(sizeof(unsigned int));
-
-    *refcnt = 1;
-
-    MPI_Op_create(mpi_user_function, commute, &mpiop);
-    op = mpi_clone_op(mpiop, refcnt);
-    assign_svalue_no_free(&OBJ2_MPI_OP(op)->ufun, ufun);
-
-    pop_n_elems(args);
-    push_object(op);
-}
-
-PMOD_EXPORT struct object *mpi_ex_op(struct op_info (*create)(void *), struct svalue *ufun, int commute, void *info, int shift, int len) {
     struct object *o;
     MPI_Op mpiop;
     unsigned int *refcnt = xalloc(sizeof(unsigned int));
@@ -1468,11 +1640,91 @@ PMOD_EXPORT struct object *mpi_ex_op(struct op_info (*create)(void *), struct sv
 
     MPI_Op_create(mpi_user_function, commute, &mpiop);
     o = mpi_clone_op(mpiop, refcnt);
-    OBJ2_MPI_OP(o)->create = create;
     OBJ2_MPI_OP(o)->info = info;
+    assign_svalue_no_free(&OBJ2_MPI_OP(o)->ufun, ufun);
+    return o;
+}
+
+/*! @decl Op Op_create(function(object,object:void) ufun, int(0..1) commute)
+ *! Creates an operation for e.g. @[Comm()->Reduce()].
+ *!
+ *! @param ufun
+ *!   The function that combines elements. It's called with two buffers of
+ *!   the same class and with the same number of elements, @expr{in@} and
+ *!   @expr{inout@}. For every index @expr{i@} it should set
+ *!   @expr{inout[i]@} to the combination of @expr{in[i]@} and
+ *!   @expr{inout[i]@}, in that order. @expr{in@} must not be changed.
+ *!
+ *!   MPI may split large buffers, and call the function several times with
+ *!   fewer elements. The order that the processes are combined in isn't
+ *!   specified, so the operation has to be associative.
+ *!
+ *! @param commute
+ *!   @expr{1@} if the order of the two elements doesn't matter, as in an
+ *!   addition. This may be faster. If it's @expr{0@}, the elements are
+ *!   always combined in order of @[Comm()->rank].
+ *!
+ *! @example
+ *! void my_add(object in, object inout) {
+ *!   for (int i = 0; i < sizeof(inout); i++)
+ *!     inout[i] += in[i];
+ *! }
+ *!
+ *! int main() {
+ *!   MPI.Op op = MPI.Op_create(my_add, 1);
+ *!   MPI.IntArray ia = MPI.IntArray(10), result;
+ *!
+ *!   for (int i = 0; i < sizeof(ia); i++)
+ *!     ia[i] = random(1000);
+ *!
+ *!   if (!MPI.world->rank) result = MPI.IntArray(sizeof(ia));
+ *!   MPI.world->Reduce(ia, result, op, 0);
+ *!   if (!MPI.world->rank)
+ *!     foreach((array)result; int i; int sum)
+ *!       write("%02d: %d\n", i, sum);
+ *!   return 0;
+ *! }
+ *!
+ *! @note
+ *!   @[ufun] must not use any MPI operations.
+ *!
+ *! @note
+ *!   The two objects are destructed when @[ufun] returns.
+ *!
+ *! @note
+ *!   If @[ufun] throws an error, the operation is completed without more
+ *!   calls in that process, and the error is then thrown from
+ *!   @[Comm()->Reduce()]. The other processes don't get any error, and the
+ *!   result is undefined.
+ *!
+ *! @note
+ *!   An operation for a @[Sentinel] has to be created by the module that
+ *!   the sentinel comes from, e.g. with @[Math.Matrix_op_create()].
+ *!
+ *! @seealso
+ *!   @[Comm()->Reduce()], MPI_Op_create(3)
+ */
+PIKEFUN object Op_create(function ufun, int commute)
+{
+    struct object *op;
+
+    using_mpi("Op_create");
+
+    op = create_op(ufun, !!commute, NULL);
+    pop_n_elems(args);
+    push_object(op);
+}
+
+PMOD_EXPORT struct object *mpi_ex_op(struct op_info (*create)(void *), struct svalue *ufun, int commute, void *info, int shift, int len) {
+    struct object *o;
+
+    if (mpi_status == mpi_FINALIZED) free(info);
+    using_mpi("op_create");
+
+    o = create_op(ufun, commute, info);
+    OBJ2_MPI_OP(o)->create = create;
     OBJ2_MPI_OP(o)->shift = shift;
     OBJ2_MPI_OP(o)->len = len;
-    assign_svalue_no_free(&OBJ2_MPI_OP(o)->ufun, ufun);
 
     return o;
 }
@@ -1483,31 +1735,86 @@ PIKE_MODULE_INIT
 
     INIT;
 
+    add_exit_callback(mpi_exit_callback, NULL, NULL);
+
     /*! @decl constant int ANY_SOURCE
+     *! Receive a message from any process.
+     *!
+     *! @seealso
+     *!   @[Comm()->Recv()]
      */
     ADD_INT_CONSTANT("ANY_SOURCE", MPI_ANY_SOURCE, 0);
     /*! @decl constant int ANY_TAG
+     *! Receive a message with any tag.
+     *!
+     *! @seealso
+     *!   @[Comm()->Recv()]
      */
     ADD_INT_CONSTANT("ANY_TAG", MPI_ANY_TAG, 0);
-    /*! @decl constant object(Comm) world
+    /*! @decl constant Comm world
+     *! The communicator with all processes that were started together.
      */
     add_object_constant("world", co = clone_object(MPI_Comm_program, 0), 0);
     OBJ2_MPI_COMM(co)->comm = MPI_COMM_WORLD;
+    free_object(co);
 
-#define EXPORT_OP(_op_) add_object_constant(		\
-	#_op_, mpi_clone_op(MPI_ ## _op_, NULL), 0);
-    EXPORT_OP(MAX)
-    EXPORT_OP(MIN)
-    EXPORT_OP(SUM)
-    EXPORT_OP(PROD)
-    EXPORT_OP(LAND)
-    EXPORT_OP(BAND)
-    EXPORT_OP(LOR)
-    EXPORT_OP(BOR)
-    EXPORT_OP(LXOR)
-    EXPORT_OP(BXOR)
-    EXPORT_OP(MAXLOC)
-    EXPORT_OP(MINLOC)
+#define EXPORT_OP(_op_) do {                            \
+        struct object *op_ = mpi_clone_op(MPI_ ## _op_, NULL); \
+        add_object_constant(#_op_, op_, 0);             \
+        free_object(op_);                               \
+    } while (0)
+    /*! @decl constant Op MAX
+     *! @decl constant Op MIN
+     *! The largest or the smallest element.
+     *!
+     *! @seealso
+     *!   @[Comm()->Reduce()]
+     */
+    EXPORT_OP(MAX);
+    EXPORT_OP(MIN);
+    /*! @decl constant Op SUM
+     *! @decl constant Op PROD
+     *! The sum or the product of the elements. Results that don't fit in
+     *! the type of the buffer wrap around for integers.
+     *!
+     *! @seealso
+     *!   @[Comm()->Reduce()]
+     */
+    EXPORT_OP(SUM);
+    EXPORT_OP(PROD);
+    /*! @decl constant Op LAND
+     *! @decl constant Op LOR
+     *! @decl constant Op LXOR
+     *! Logical and, or and exclusive or. Elements other than 0 are true, and
+     *! the result is 0 or 1. Can't be used with floats.
+     *!
+     *! @seealso
+     *!   @[Comm()->Reduce()]
+     */
+    EXPORT_OP(LAND);
+    EXPORT_OP(LOR);
+    EXPORT_OP(LXOR);
+    /*! @decl constant Op BAND
+     *! @decl constant Op BOR
+     *! @decl constant Op BXOR
+     *! Bitwise and, or and exclusive or. Can't be used with floats.
+     *!
+     *! @seealso
+     *!   @[Comm()->Reduce()]
+     */
+    EXPORT_OP(BAND);
+    EXPORT_OP(BOR);
+    EXPORT_OP(BXOR);
+    /*! @decl constant Op MAXLOC
+     *! @decl constant Op MINLOC
+     *! The largest or the smallest element, and where it was found.
+     *!
+     *! @note
+     *!   These need a buffer with pairs of values. There is no such buffer
+     *!   class, so they can't be used yet.
+     */
+    EXPORT_OP(MAXLOC);
+    EXPORT_OP(MINLOC);
 #undef EXPORT_OP
 }
 
@@ -1516,9 +1823,9 @@ PIKE_MODULE_EXIT
     EXIT;
 
     if (mpi_status == mpi_INITIALIZED) {
-	mpi_status = mpi_FINALIZED;
-	MPI_Finalize();
+        mpi_status = mpi_FINALIZED;
+        MPI_Finalize();
     }
-} 
+}
 
 /*! @endmodule */
