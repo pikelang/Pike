@@ -1654,10 +1654,6 @@ static void low_describe_svalue(struct byte_buffer *buf, const struct svalue *s,
 	    dsv_add_string_to_buf(buf, name);
 	    break;
 	  }
-	  else if (!prog) {
-	    buffer_add_char(buf, '0');
-	    break;
-	  }
 	  else if (id && id->func.offset != -1) {
 	    char *file;
 	    INT_TYPE line;

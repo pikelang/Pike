@@ -763,9 +763,10 @@ static int decode_samples(TIFF *tif, uint32 w, uint32 h, uint32 *raster)
     if (TIFFIsTiled(tif))
     {
       uint32 tw = 0, th = 0;
-      TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tw);
-      TIFFGetField(tif, TIFFTAG_TILELENGTH, &th);
-      if (!tw || !th) break;
+      if (!TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tw) ||
+          !TIFFGetField(tif, TIFFTAG_TILELENGTH, &th) ||
+          !tw || !th)
+        break;
       for (y = 0; y < h; y += th)
       {
         for (x = 0; x < w; x += tw)

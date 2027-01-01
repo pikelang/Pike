@@ -24,7 +24,10 @@ static void arg_check(const char *name, INT32 args)
   if (args != 1)
     SIMPLE_WRONG_NUM_ARGS_ERROR(name, 1);
   if (TYPEOF(sp[-1]) == T_INT)
-    SET_SVAL(sp[-1], T_FLOAT, 0, float_number, (FLOAT_TYPE)sp[-1].u.integer);
+  {
+    FLOAT_TYPE f = (FLOAT_TYPE)sp[-1].u.integer;
+    SET_SVAL(sp[-1], T_FLOAT, 0, float_number, f);
+  }
   else if (is_bignum_object_in_svalue(sp-1))
     o_cast(float_type_string, T_FLOAT);
   if (TYPEOF(sp[-1]) != T_FLOAT)
