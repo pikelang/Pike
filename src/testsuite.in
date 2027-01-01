@@ -264,6 +264,19 @@ test_equal(array_sscanf("0xg", "%i%s"), ({ 0, "xg" }))
 test_equal(array_sscanf("0b2", "%i%s"), ({ 0, "b2" }))
 test_equal(array_sscanf("0o8", "%i%s"), ({ 0, "o8" }))
 
+dnl Return-type inference must not revisit nodes rewritten by the optimizer.
+test_any_equal([[
+  function(string:string) classify = lambda(string input) {
+    string word;
+    sscanf(input, "%s", word);
+    switch (word) {
+    case "array": return "array";
+    default: return "";
+    }
+  };
+  return ({ classify("array"), classify("mapping") });
+]], ({ "array", "" }))
+
 test_true(1e-100000000000000000000000000000000000000000000000000000000000<=1e-10000)
 test_true(1e-10000<=1e-1000)
 test_true(1e-1000<=1e-100)
@@ -20737,6 +20750,7 @@ test_eval_error([[return sprintf("%*d", (1 << 32) + 5, 7);]])
 test_eval_error([[return sprintf("%.*f", 1 << 32, 1.0);]])
 test_eval_error([[return sprintf("%[*]s", (1 << 32) + 1, "a", "b");]])
 test_eval_error([[return sprintf("%*d", ([ "precision": 1 << 32 ]), 7);]])
+test_eval_error([[return sprintf("%*d", ([ "width": 1 << 64 ]), 7);]])
 test_eq([[sprintf("%#10;*s", -1, "ab\ncd\nef")]],
         [[sprintf("%#10;*s", -2, "ab\ncd\nef")]])
 test_eq([[sprintf("%$10;*s", -1, "ab\ncd\nef")]],

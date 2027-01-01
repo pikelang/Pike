@@ -602,6 +602,51 @@ program_flags PROGRAM_CLEAR_STORAGE;
 
 #include <nettle/ecdsa.h>
 
+struct ecc_random_context {
+  struct svalue *function;
+  struct svalue error;
+  int failed;
+  int severity;
+  struct yarrow256_ctx unwind_random;
+};
+
+static void ecc_random_callback(void *arg, pike_nettle_size_t num,
+                                uint8_t *out)
+{
+  struct ecc_random_context *ctx = arg;
+  if (!ctx->failed) {
+    JMP_BUF recovery;
+    if (!SETJMP(recovery)) {
+      recovery.severity = THROW_MAX_SEVERITY;
+      random_func_wrapper(ctx->function, num, out);
+      UNSETJMP(recovery);
+      return;
+    }
+
+    ctx->failed = 1;
+    ctx->severity = throw_severity;
+    move_svalue(&ctx->error, &throw_value);
+    mark_free_svalue(&throw_value);
+    UNSETJMP(recovery);
+
+    /* Let Nettle finish and release its temporaries. The caller discards
+     * the result and rethrows the callback error. */
+    {
+      uint8_t seed[YARROW256_SEED_FILE_SIZE] = { 0 };
+      yarrow256_init(&ctx->unwind_random, 0, NULL);
+      yarrow256_seed(&ctx->unwind_random, sizeof(seed), seed);
+    }
+  }
+  yarrow256_random(&ctx->unwind_random, num, out);
+}
+
+static void throw_ecc_random_error(struct ecc_random_context *ctx)
+{
+  throw_severity = ctx->severity;
+  move_svalue(&throw_value, &ctx->error);
+  pike_throw();
+}
+
 #define SECP192R1 0
 #define SECP224R1 1
 #define SECP256R1 2
@@ -1489,16 +1534,33 @@ PIKECLASS ECC_Curve
     PIKEFUN array(2: object(Gmp.mpz)) raw_sign(string(8bit) digest)
     {
       struct dsa_signature sig;
+      struct ecc_scalar key;
+      struct ecc_random_context random;
+      const struct ecc_curve *curve;
+      size_t key_bytes;
 
       NO_WIDE_STRING(digest);
 
       if (!THIS->has_private_key)
         Pike_error("No private key.\n");
 
-      dsa_signature_init(&sig);
+      /* The callback may destruct the Pike object. */
+      curve = THIS->key.ecc;
+      key_bytes = ecc_size(curve) * sizeof(mp_limb_t);
+      ecc_scalar_init(&key, curve);
+      memcpy(key.p, THIS->key.p, key_bytes);
+      random.function = &THIS->random;
+      random.failed = 0;
 
-      ecdsa_sign(&THIS->key, &THIS->random, random_func_wrapper,
+      dsa_signature_init(&sig);
+      ecdsa_sign(&key, &random, ecc_random_callback,
 		 digest->len, STR0(digest), &sig);
+      secure_zero(key.p, key_bytes);
+      ecc_scalar_clear(&key);
+      if (random.failed) {
+        dsa_signature_clear(&sig);
+        throw_ecc_random_error(&random);
+      }
 
       push_bignum((MP_INT *)&sig.r);
       push_bignum((MP_INT *)&sig.s);
@@ -1515,12 +1577,30 @@ PIKECLASS ECC_Curve
      */
     PIKEFUN void generate_key()
     {
-      struct ecc_point *pub;
-      pub = &((struct Nettle_ECC_Curve_Point_struct *)
-	      get_inherited_storage(1, Nettle_ECC_Curve_Point_program))->
-	point;
-      ecdsa_generate_keypair(pub, &THIS->key,
-			     &THIS->random, random_func_wrapper);
+      struct ecc_point pub;
+      struct ecc_scalar key;
+      struct ecc_random_context random;
+      const struct ecc_curve *curve = THIS->key.ecc;
+      size_t key_bytes = ecc_size(curve) * sizeof(mp_limb_t);
+
+      ecc_point_init(&pub, curve);
+      ecc_scalar_init(&key, curve);
+      random.function = &THIS->random;
+      random.failed = 0;
+      ecdsa_generate_keypair(&pub, &key, &random, ecc_random_callback);
+      if (!random.failed) {
+        struct Nettle_ECC_Curve_Point_struct *parent =
+          get_inherited_storage(1, Nettle_ECC_Curve_Point_program);
+        struct ecc_point old_pub = parent->point;
+
+        parent->point = pub;
+        pub = old_pub;
+        memcpy(THIS->key.p, key.p, key_bytes);
+      }
+      ecc_point_clear(&pub);
+      secure_zero(key.p, key_bytes);
+      ecc_scalar_clear(&key);
+      if (random.failed) throw_ecc_random_error(&random);
       THIS->has_private_key = 1;
     }
   }

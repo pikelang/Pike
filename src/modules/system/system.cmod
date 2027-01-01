@@ -428,7 +428,9 @@ void f_readlink(INT32 args)
  *!   @[readlink()], @[symlink()]
  */
 
-#ifdef HAVE_RESOLVEPATH
+#ifdef HAVE_REALPATH
+static void free_realpath_buffer(void *ptr);
+#elif defined(HAVE_RESOLVEPATH)
 static ptrdiff_t resolvepath_buf(const char *path, char *buf, size_t bufsiz)
 {
   return resolvepath(path, buf, bufsiz);
@@ -438,24 +440,53 @@ static ptrdiff_t resolvepath_buf(const char *path, char *buf, size_t bufsiz)
 void f_resolvepath(INT32 args)
 {
   char *path;
+#ifdef HAVE_REALPATH
   int buflen;
   char *buf;
   int len = -1;
   void *free_ptr = NULL;
+  struct pike_string *res;
+#endif
 
   get_all_args("resolvepath", args, "%c", &path);
 
-#ifdef HAVE_RESOLVEPATH
+#if defined(HAVE_RESOLVEPATH) && !defined(HAVE_REALPATH)
   {
     struct pike_string *res = call_with_path_buf(resolvepath_buf, path);
     if (!res) {
       report_os_error("resolvepath");
+    }
+    if (res->str[0] != '/') {
+      char *cwd;
+      size_t cwd_len, separator;
+      struct pike_string *absolute;
+      ONERROR cleanup;
+
+      push_string(res);
+      cwd = fd_get_current_dir_name();
+      if (!cwd) report_os_error("resolvepath");
+
+      SET_ONERROR(cleanup, free, cwd);
+      cwd_len = strlen(cwd);
+      separator = cwd_len && cwd[cwd_len - 1] != '/';
+      absolute = begin_shared_string(cwd_len + separator + res->len);
+      memcpy(absolute->str, cwd, cwd_len);
+      if (separator) absolute->str[cwd_len] = '/';
+      memcpy(absolute->str + cwd_len + separator, res->str, res->len);
+      CALL_AND_UNSET_ONERROR(cleanup);
+      push_string(end_shared_string(absolute));
+
+      /* Resolve again to collapse any remaining leading ".." components. */
+      res = call_with_path_buf(resolvepath_buf, Pike_sp[-1].u.string->str);
+      if (!res) report_os_error("resolvepath");
+      pop_n_elems(2);
     }
     pop_n_elems(args);
     push_string(res);
     return;
   }
 #elif defined(HAVE_REALPATH)
+  /* Prefer realpath: resolvepath(2) can return a relative path. */
   THREADS_ALLOW_UID();
   do {
     /* In POSIX.1-2008 and later realpath(3C) dynamically allocates
@@ -499,20 +530,22 @@ void f_resolvepath(INT32 args)
 #endif
   } while(0);
   THREADS_DISALLOW_UID();
-#else /* !HAVE_RESOLVEPATH && !HAVE_REALPATH */
-#error "f_resolvepath with neither resolvepath nor realpath."
-#endif /* HAVE_RESOLVEPATH */
 
   if (len < 0) {
     report_os_error("resolvepath");
   }
-  pop_n_elems(args);
-  push_string(make_shared_binary_string(buf, len));
-
-  /* Free the dynamically allocated buf. */
   if (free_ptr) {
-    free(free_ptr);
+    ONERROR cleanup;
+
+    SET_ONERROR(cleanup, free_realpath_buffer, free_ptr);
+    res = make_shared_binary_string(buf, len);
+    CALL_AND_UNSET_ONERROR(cleanup);
+  } else {
+    res = make_shared_binary_string(buf, len);
   }
+  pop_n_elems(args);
+  push_string(res);
+#endif /* HAVE_RESOLVEPATH || HAVE_REALPATH */
 }
 #endif /* HAVE_RESOLVEPATH || HAVE_REALPATH */
 
@@ -6847,3 +6880,14 @@ PIKE_MODULE_EXIT
     strerror_lookup = NULL;
   }
 }
+
+#ifdef HAVE_REALPATH
+/* realpath(path, NULL) allocates with libc, even in dlmalloc builds. */
+#ifdef USE_DL_MALLOC
+#undef free
+#endif
+static void free_realpath_buffer(void *ptr)
+{
+  free(ptr);
+}
+#endif

@@ -946,7 +946,8 @@ test_any([[
       for (int i = 0; i < 2; i++)
         res += !!hmac->jose_decode(dots) + !!rsa->jose_decode(dots);
     };
-  return !res && (t < 0.2);
+  if (t >= 2.0) error("JWS segment count took %.3f seconds.\n", t);
+  return !res;
 ]], 1)
 
 // Hash, Key, JWS

@@ -420,57 +420,41 @@ test_any_equal([[
   res += ({ err && has_prefix(describe_error(err), "Invalid module name") });
   return res;
 ]], ({ 1, 1, 1, 1, 1 }))
-cond([[ Process.search_path("sh") ]], [[
-  test_any_equal([[
-    string dir = combine_path(getcwd(), "monger_git_test_" + getpid());
-    Stdio.recursive_rm(dir);
-    mkdir(dir);
-    Stdio.write_file(dir + "/git", "#!/bin/sh\n"
-                     "{ for a; do printf '%s\\n' \"$a\"; done; echo ---; } >> " +
-                     dir + "/args\n");
-    chmod(dir + "/git", 0755);
-    string old_path = getenv("PATH");
-    putenv("PATH", dir + ":" + old_path);
-    mixed err = catch {
-      Tools.Monger.MongerUser()->
-        get_file(([ "source_control_type": "git",
-                    "source_control_url": "--upload-pack=x", "name": "m" ]),
-                 dir, Tools.Monger.MongerUser.SOURCE_CONTROL);
-    };
-    putenv("PATH", old_path);
-    string args = Stdio.read_file(dir + "/args");
-    Stdio.recursive_rm(dir);
-    return args && replace(args, dir, "D") / "\n";
-  ]], ({ "clone", "--", "--upload-pack=x", "D/m-source", "---", "" }))
-]])
-
-dnl get_file() pulls git updates from the repository's URL.
-cond([[ Process.search_path("sh") ]], [[
-  test_any_equal([[
-    string dir = combine_path(getcwd(), "monger_pull_test_" + getpid());
-    Stdio.recursive_rm(dir);
-    mkdir(dir);
-    mkdir(dir + "/m-source");
-    Stdio.write_file(dir + "/git", "#!/bin/sh\n"
-                     "{ for a; do printf '%s\\n' \"$a\"; done; echo ---; } >> " +
-                     dir + "/args\n");
-    chmod(dir + "/git", 0755);
-    string old_path = getenv("PATH");
-    putenv("PATH", dir + ":" + old_path);
-    object mu = Tools.Monger.MongerUser();
-    mu->use_force = 1;
-    mixed err = catch {
-      mu->get_file(([ "source_control_type": "git",
-                      "source_control_url": "https://example.com/m.git",
-                      "name": "m" ]),
-                   dir, Tools.Monger.MongerUser.SOURCE_CONTROL);
-    };
-    putenv("PATH", old_path);
-    string args = Stdio.read_file(dir + "/args");
-    Stdio.recursive_rm(dir);
-    return args && args / "\n";
-  ]], ({ "pull", "--", "https://example.com/m.git", "---",
-         "clean", "-d", "---", "" }))
+cond([[ all_constants()->getuid && Process.search_path("sh") ]], [[
+  test_do([[
+    add_constant("MONGER_GIT_FIXTURE", lambda(int update) {
+      string dir = combine_path(getcwd(), "monger_git_test_" + getpid());
+      Stdio.recursive_rm(dir);
+      mkdir(dir);
+      if (update) mkdir(dir + "/m-source");
+      Stdio.write_file(dir + "/git", "#!/bin/sh\n"
+                       "printf '%s\\n' \"$@\" --- >> '" +
+                       replace(dir, "'", "'\\''") + "/args'\n");
+      chmod(dir + "/git", 0755);
+      // Set PATH at startup so the child and its master agree about it.
+      mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #"
+        object mu = Tools.Monger.MongerUser();
+        mu->use_force = (int)argv[2];
+        mu->get_file(([ \"source_control_type\": \"git\",
+          \"source_control_url\": mu->use_force ?
+            \"https://example.com/m.git\" : \"--upload-pack=x\",
+          \"name\": \"m\" ]), argv[1], mu->SOURCE_CONTROL);
+      ", dir, (string)update }), ([ "env": getenv() +
+        ([ "PATH": dir + Process.path_separator + getenv("PATH") ]) ]));
+      string args = Stdio.read_file(dir + "/args");
+      Stdio.recursive_rm(dir);
+      if (r->exitcode || !args)
+        error("Mock git fixture failed: %s\n", r->stderr);
+      return replace(args, dir, "D") / "\n";
+    });
+  ]])
+  test_any_equal([[ return MONGER_GIT_FIXTURE(0); ]],
+                 ({ "clone", "--", "--upload-pack=x", "D/m-source",
+                    "---", "" }))
+  test_any_equal([[ return MONGER_GIT_FIXTURE(1); ]],
+                 ({ "pull", "--", "https://example.com/m.git", "---",
+                    "clean", "-d", "---", "" }))
+  test_do(add_constant("MONGER_GIT_FIXTURE"))
 ]])
 
 END_MARKER

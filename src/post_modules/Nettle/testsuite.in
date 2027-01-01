@@ -2629,6 +2629,15 @@ test_any_equal([[
   }
   return res;
 ]], ({ 1, 1 }))
+
+test_any_equal([[
+  object k = Crypto.ECC.SECP_256R1.ECDSA()->generate_key();
+  object saved = k->get_private_key();
+  k->set_random(lambda(int n) { throw(17); });
+  mixed sign_error = catch { k->raw_sign("x" * 32); };
+  mixed key_error = catch { k->generate_key(); };
+  return ({ sign_error, key_error, k->get_private_key() == saved });
+]], ({ 17, 17, 1 }))
 ]])
 
 cond_resolv( Nettle.AES, [[

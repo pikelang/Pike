@@ -151,6 +151,38 @@ test_eval_error([[
 
 dnl do_async_method
 dnl do_async_proxied_method
+
+test_any([[
+  class RetryQuery {
+    inherit H.Query;
+    void dns_lookup_async(string host, function callback, mixed ... args)
+    {
+      call_out(callback, 0, ({ ":", "127.0.0.1" }), @args);
+    }
+  }
+  Stdio.Port port = Stdio.Port();
+  if (!port->bind(0, lambda() {
+    Stdio.File peer = port->accept();
+    string request = "";
+    peer->set_read_callback(lambda(mixed id, string bytes) {
+      request += bytes;
+      if (!has_value(request, "\r\n\r\n")) return;
+      peer->set_blocking();
+      peer->write("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n");
+      peer->close();
+    });
+  }, "127.0.0.1")) error("Failed to bind HTTP test port.\n");
+
+  object query = RetryQuery();
+  int result;
+  query->set_callbacks(lambda(object q) { result = q->status; },
+                       lambda(object q) { result = -1; });
+  query->async_request("test.invalid", (int)(port->query_address() / " ")[1],
+                       "GET / HTTP/1.0");
+  int deadline = gethrtime() + 5000000;
+  while (!result && gethrtime() < deadline) Pike.DefaultBackend(0.05);
+  return result;
+]], 200)
 dnl get_url
 dnl put_url
 dnl delete_url

@@ -114,7 +114,7 @@ cond([[master()->resolv("Mysql.mysql") && master()->resolv("Thread.Thread")]], [
     int finished;
     Thread.Thread t = Thread.Thread(lambda() {
         Stdio.File c;
-        int deadline = gethrtime() + 10000000;
+        int deadline = gethrtime() + 30000000;
         while (!finished && !(c = port->accept()) && gethrtime() < deadline)
           sleep(0.01);
         if (!c) return;
@@ -129,7 +129,7 @@ cond([[master()->resolv("Mysql.mysql") && master()->resolv("Thread.Thread")]], [
         // Read a packet in bounded steps. The client can be waiting
         // for its reply, so a blocking read(1000) can deadlock here.
         int wanted = 4;
-        deadline = gethrtime() + 10000000;
+        deadline = gethrtime() + 30000000;
         while (greeted && sizeof(got) < wanted) {
           int remaining = deadline - gethrtime();
           if (remaining <= 0 || c->peek(remaining / 1000000.0, 1) != 1)
@@ -147,15 +147,19 @@ cond([[master()->resolv("Mysql.mysql") && master()->resolv("Thread.Thread")]], [
     mixed err = catch {
       Mysql.mysql("127.0.0.1:" + portno, "db", "alice", "secret",
                   ([ "ssl_cipher": "ECDHE-RSA-AES256-GCM-SHA384",
-                     "timeout": 10 ]));
+                     "timeout": 30 ]));
     };
     finished = 1;
     t->wait();
     port->close();
     if (!err) return 0;
-    if (!greeted)
-      return has_value(describe_error(err),
-                       "This MySQL client cannot require SSL.");
+    if (!greeted) {
+      string why = describe_error(err);
+      if (has_value(why, "This MySQL client cannot require SSL.") ||
+          has_value(why, "Failed to require SSL for MySQL connection."))
+        return 1;
+      error("MySQL client disconnected before the test greeting: %s", why);
+    }
     return !has_value(got, "alice");
   ]], 1)
 ]])

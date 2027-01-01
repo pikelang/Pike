@@ -138,7 +138,10 @@ cond([[!has_value(cpp("__NT__"), "__NT__")]], [[
   ]])
 ]])
 ]])
-// resolvepath		HAVE_RESOLVEPATH (|| HAVE_READLINK)
+cond([[ System["resolvepath"] ]], [[
+  test_eq(System.resolvepath("."), System.resolvepath(getcwd()))
+  test_eq(System.resolvepath(".."), System.resolvepath(getcwd() + "/.."))
+]])
 // setegid		HAVE_SETEGID || HAVE_SETRESGID
 // seteuid		HAVE_SETEUID || HAVE_SETRESUID
 // setgid		HAVE_SETGID
