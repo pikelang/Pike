@@ -18,6 +18,10 @@ test_eq(_Roxen.http_decode_string("%uD83D%uDE00\x10000"), "\x1f600\x10000")
 test_eq(_Roxen.http_decode_string("%uFEFF%uD83D%uDE00"), "\xfeff\x1f600")
 test_eq(_Roxen.http_decode_string("%uFFFE%uD83D%uDE00"), "\xfffe\x1f600")
 test_eq(_Roxen.http_decode_string("%uD83D%uD83D%uDE00x"), "\xd83d\x1f600x")
+test_eq(_Roxen.http_decode_string("%uD83D%uDE00%uDE00"), "\x1f600\xde00")
+test_eq(_Roxen.http_decode_string("%uDE00%uD83D"), "\xde00\xd83d")
+test_eq(_Roxen.http_decode_string("%uD83Dx%uDE00"), "\xd83d""x\xde00")
+test_eq(_Roxen.http_decode_string("\xd83d\xde00%uD800"), "\xd83d\xde00\xd800")
 
 // the following inputs are all illegal
 test_eval_error(_Roxen.http_decode_string("%"))

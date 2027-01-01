@@ -499,7 +499,6 @@ static void f_http_decode_string(INT32 args)
 {
    int proc = 0;
    int size_shift;
-   int got_surrogates = 0;
    PCHARP foo, end;
    struct string_builder newstr;
 
@@ -572,9 +571,14 @@ static void f_http_decode_string(INT32 args)
          hex = INDEX_PCHARP(foo, 5);
          c |= hex_value(hex);
 	 INC_PCHARP(foo, 5);
-	 if ((c & 0xf800) == 0xd800) {
-	   got_surrogates = 1;
-	 }
+         if ((c & ~0x3ff) == 0xdc00 && newstr.s->len) {
+           /* Low surrogate. Combine it with a preceding high surrogate. */
+           p_wchar2 high = index_shared_string(newstr.s, newstr.s->len - 1);
+           if ((high & ~0x3ff) == 0xd800) {
+             c = 0x10000 + ((high & 0x3ff) << 10) + (c & 0x3ff);
+             newstr.s->len--;
+           }
+         }
        } else {
          p_wchar2 hex = INDEX_PCHARP(foo, 1);
          c = hex_value(hex)<<4;
@@ -588,29 +592,6 @@ static void f_http_decode_string(INT32 args)
 
    pop_n_elems(args);
    push_string(finish_string_builder(&newstr));
-
-   if (got_surrogates) {
-     /* Combine the UTF-16 surrogate pairs. The string may also hold
-      * characters above 0xffff, so this is done character by
-      * character.
-      */
-     struct pike_string *str = Pike_sp[-1].u.string;
-     ptrdiff_t i;
-     init_string_builder_alloc(&newstr, str->len, str->size_shift);
-     for (i = 0; i < str->len; i++) {
-       p_wchar2 c = index_shared_string(str, i);
-       if ((c & ~0x3ff) == 0xd800 && i + 1 < str->len) {
-         p_wchar2 low = index_shared_string(str, i + 1);
-         if ((low & ~0x3ff) == 0xdc00) {
-           c = 0x10000 + ((c & 0x3ff) << 10) + (low & 0x3ff);
-           i++;
-         }
-       }
-       string_builder_putchar(&newstr, c);
-     }
-     pop_stack();
-     push_string(finish_string_builder(&newstr));
-   }
 }
 
 static void f_html_encode_string( INT32 args )
