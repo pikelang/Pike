@@ -107,13 +107,14 @@ Language.pmod
 	This module keeps the base classes of languages.
 Timezone.pmod
 	This module keeps the base classes of timezones,
-	inheriting the DST rules and including the timezone
-        definitions that are created by the program
-        tools/calendar/mkrules.pike.
-TZrules.pmod
-	This module has the DST rules (127).
-TZs.h
-	This file keeps the Timezone definitions (440).
+        and creates the timezones and their DST rules from
+        timezones.txt when they are needed.
+timezones.txt
+        This file has the definitions of all timezones and DST
+        rules. It is created from the files in tzdata by the
+        program tools/calendar/mkrules.pike. The database in the
+        system (SYSTEM_TZDATA in constants.h) is used instead, if it
+        is newer.
 TZnames.pmod
 	This is a convinience module that keeps the names
 	of all possible timezones in a convinient mapping.

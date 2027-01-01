@@ -39,6 +39,11 @@
 //!   made up from scratch. Errors in the timezone data may be
 //!   reported to the tz mailing list, tz@@iana.org.
 //!
+//!   The database in the system, usually
+//!   @tt{/usr/share/zoneinfo/tzdata.zi@}, is used instead of the one
+//!   included in Pike if it is a newer version, and has the history
+//!   before 1970 of all zones (the file @tt{backzone@}).
+//!
 //! @seealso
 //!   @[TZnames]
 
@@ -62,6 +67,8 @@
 
 #charset utf-8
 #pike __REAL_VERSION__
+
+#include "constants.h"
 
 // ----------------------------------------------------------------
 // protected
@@ -761,16 +768,6 @@ class Runtime_timezone_compiler
 
   }();
 
-   class Rule(string id)
-   {
-      array(string) lines = ({});
-
-      void add_line(string line)
-      {
-	 lines += ({ line });
-      }
-   };
-
    class RuleCompiler(string id, array(string) lines)
    {
       mapping rules=([]);
@@ -1017,30 +1014,6 @@ class Runtime_timezone_compiler
 
    }
 
-   class Zone
-   {
-      string id;
-
-      array(string) lines = ({});
-
-      array(string) aliases = ({});
-
-      protected void create(string _id) {
-	id=_id;
-	aliases = ({ id });
-      }
-
-      void add_alias(string zone_alias)
-      {
-	 aliases += ({ zone_alias });
-      }
-
-      void add_line(string line)
-      {
-	 lines += ({ line });
-      }
-   };
-
    class ZoneCompiler(string id, array(string) lines, array(string) aliases)
    {
       array rules=({});
@@ -1230,41 +1203,18 @@ class Runtime_timezone_compiler
 
    }
 
-   string base_path=combine_path(__DIR__,"tzdata/");
-   array files=
-   ({
-      "africa",
-      "antarctica",
-      "asia",
-      "australasia",
-      "backward",
-      "backzone",
-      "etcetera",
-      "europe",
-      "northamerica",
-      "southamerica",
-#if 0
-      "pacificnew",
-      "systemv",
-#endif
-   });
+   // The data for the zones and rules, one per line. The first line of a
+   // zone is its name followed by its aliases.
+   protected mapping(string:string) zones, rules;
 
-   mapping zone_cache;
-   mapping rule_cache;
-   string all_rules;
-   protected mapping(string:Zone) zones = ([]);
-   protected mapping(string:Rule) rules = ([]);
+   // The same from the system's database, if it is newer. A zone is
+   // ({ names, lines }). The lines are as in the file, and are expanded
+   // by expand_zone_line() and expand_rule_line() when used.
+   protected mapping(string:array(array(string))) system_zones = ([]);
+   protected mapping(string:array(string)) system_rules = ([]);
 
-   string get_all_rules()
-   {
-     return
-       map(files,
-	   lambda(string fn)
-	   {
-	     return (master()->master_read_file(base_path+fn) ||
-		     (error("Failed to open file %O\n",base_path+fn), "")) - "\r";
-	   })*"\n";
-   }
+   protected mapping(string:object) zone_cache = ([]);
+   protected mapping(string:program) rule_cache = ([]);
 
    class Dummymodule (function(string:mixed) f)
    {
@@ -1274,97 +1224,131 @@ class Runtime_timezone_compiler
 //  #define RTTZC_DEBUG
 //  #define RTTZC_TIMING
 
-   void parse_all_rules()
+   // Read timezones.txt, which is generated from the files in tzdata by
+   // tools/calendar/mkrules.pike, and the system's database if it is
+   // newer. Zones that only are in timezones.txt are still available.
+   void read_timezones(string system_file = SYSTEM_TZDATA)
    {
-      if (!all_rules) all_rules=get_all_rules();
-#ifdef RTTZC_TIMING
-      float t1=time(t);
-#endif
+      string file = combine_path(__DIR__, "timezones.txt");
+      string data = master()->master_read_file(file);
+      if (!data) error("Failed to open file %O\n", file);
 
-      mapping(string:Zone) new_zones = ([]);
-      mapping(string:Rule) new_rules = ([]);
-
-      mapping(string:string) zone_aliases = ([]);
-
-      Zone current_zone;
-      foreach(all_rules/"\n", string line) {
-	line = (line/"#")[0];
-	if ((line == "") || (line == " ")) continue;
-
-	if (has_prefix(line, "Rule")) {
-	  current_zone = 0;
-
-	  string rule_name, interval;
-	  if (sscanf(line, "Rule%*[ \t]%[^ \t]%*[ \t]%s",
-		     rule_name, interval) == 4) {
-	    Rule r = new_rules[rule_name];
-	    if (!r) {
-	      r = new_rules[rule_name] = Rule(rule_name);
-	    }
-	    r->add_line(interval);
-	  } else {
-	    werror("Failed to parse directive %O.\n", line);
-	  }
-	} else if (has_prefix(line, "Zone")) {
-	  string zone_name, zone_info;
-	  if (sscanf(line, "Zone%*[ \t]%[^ \t]%*[ \t]%s",
-		     zone_name, zone_info) == 4) {
-	    // werror("Creating zone %O.\n", zone_name);
-            if (!new_zones[zone_name]) {
-              // Some zones appear in multiple places
-              // eg in backzone and europe.
-              new_zones[zone_name] = Zone(zone_name);
-            }
-            Zone z = current_zone = new_zones[zone_name];
-	    z->add_line(zone_info);
-	  } else {
-	    werror("Failed to parse directive %O.\n", line);
-	  }
-	} else if (has_prefix(line, "Link")) {
-	  string zone_name, zone_alias;
-	  if (sscanf(line, "Link%*[ \t]%[^ \t]%*[ \t]%[^ \t]",
-		     zone_name, zone_alias) == 4) {
-            // werror("Deferred alias: %O ==> %O.\n", zone_alias, zone_name);
-            zone_aliases[zone_alias] = zone_name;
-	  } else {
-	    werror("Failed to parse directive %O.\n", line);
-	  }
-	} else if (current_zone) {
-	  string prefix, suffix;
-          if ((sscanf(line, "%*[ \t]%[-+0-9]%s", prefix, suffix) == 3) &&
-	      sizeof(prefix)) {
-	    current_zone->add_line(prefix + suffix);
-	  }
-	} else {
-	  // werror("Skipping line %O.\n", line);
-	}
-      }
-#ifdef RTTZC_TIMING
-      float td=time(t);
-      werror("parsing: %O\n",td-t1);
-#endif
-
-      // Fixup the zone aliases.
-      foreach(zone_aliases; string zone_alias; string zone_name) {
-	Zone z;
-        // NB: Do not zap zones that have proper definitions
-        //     in eg backzone.
-        if (z = new_zones[zone_name]) {
-          if (!new_zones[zone_alias]) {
-            z->add_alias(zone_alias);
-            new_zones[zone_alias] = z;
-          }
-	} else {
-	  werror("Zone %O is a link to a nonexistant zone %O.\n",
-		 zone_alias, zone_name);
-	}
+      mapping(string:string) new_zones = ([]);
+      mapping(string:string) new_rules = ([]);
+      foreach ((data - "\r") / "\n\n", string section) {
+         string names, lines;
+         if (sscanf(section, "Zone %s\n", names))
+            foreach (names / " ", string name)
+               new_zones[name] = section[sizeof("Zone ")..];
+         else if (sscanf(section, "Rule %s\n%s", names, lines) == 2)
+            new_rules[names] = lines;
       }
 
-      zones = new_zones;
+      sscanf(data, "%*s\n# Version: %s\n", string version);
+      read_system_timezones(system_file, version || "");
+
       rules = new_rules;
+      zones = new_zones;
+   }
 
-      rule_cache = ([]);
-      zone_cache = ([]);
+   // Read a database in the compact format of tzdata.zi, if it is newer
+   // than version.
+   protected void read_system_timezones(string file, string version)
+   {
+      string header = Stdio.read_bytes(file, 0, 1024);
+      string system_version, parts;
+      if (!header ||
+          sscanf(header, "# version %[0-9a-z]", system_version) != 1 ||
+          !(int)system_version || system_version <= version)
+         return;
+
+      // Without backzone many zones, eg Europe/Stockholm, are just links
+      // to a zone that has been the same since 1970.
+      if (sscanf(header, "%*s\n# ddeps %s\n", parts) != 2 ||
+          !has_value(parts / " ", "backzone"))
+         return;
+
+      string data = Stdio.read_bytes(file);
+      if (!data) return;
+
+      mapping(string:array(array(string))) new_zones = ([]);
+      mapping(string:array(string)) new_rules = ([]);
+      mapping(string:string) links = ([]);
+      array(array(string)) zone;
+      foreach (data / "\n", string line) {
+         string name, rest;
+         if (line == "" || line[0] == '#') continue;
+         if (sscanf(line, "R %s %s", name, rest) == 2)
+            new_rules[name] += ({ rest });
+         else if (sscanf(line, "Z %s %s", name, rest) == 2)
+            new_zones[name] = zone = ({ ({ name }), ({ rest }) });
+         else if (sscanf(line, "L %s %s", name, rest) == 2)
+            links[rest] = name;
+         else if (zone && has_value("-+0123456789", line[0]))
+            zone[1] += ({ line });
+         else
+            return; // Unknown format.
+      }
+
+      foreach (links; string alias; string name) {
+         while (links[name]) name = links[name];
+         if (!(zone = new_zones[name])) return;
+         zone[0] += ({ alias });
+         new_zones[alias] = zone;
+      }
+
+      system_rules = new_rules;
+      system_zones = new_zones;
+   }
+
+   protected constant month_names = ({
+      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+   });
+   protected constant weekday_names = ({
+      "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",
+   });
+
+   // Expand a word that may be abbreviated to any unique prefix.
+   protected string expand_word(string word, array(string) words)
+   {
+      foreach (words, string full)
+         if (has_prefix(full, word)) return full;
+      return word;
+   }
+
+   // Expand the month in field i and the day in the field after it.
+   protected void expand_date(array(string) fields, int i)
+   {
+      if (sizeof(fields) > i)
+         fields[i] = expand_word(fields[i], month_names);
+      if (sizeof(fields) > ++i) {
+         sscanf(fields[i], "%[a-z]%[A-Za-z]%s",
+                string last, string weekday, string rest);
+         if (sizeof(weekday))
+            fields[i] = last + expand_word(weekday, weekday_names) + rest;
+      }
+   }
+
+   // The rules from the system have the prefix "system/", as they have
+   // other names than those in timezones.txt.
+   protected string expand_zone_line(string line)
+   {
+      array(string) fields = line / " ";
+      if (sizeof(fields) > 1 && undefinedp(fixed_save(fields[1])))
+         fields[1] = "system/" + fields[1];
+      expand_date(fields, 4);
+      return fields * " ";
+   }
+
+   protected string expand_rule_line(string line)
+   {
+      array(string) fields = line / " ";
+      fields[0] = expand_word(fields[0], ({ "min" }));
+      if (sizeof(fields) > 1)
+         fields[1] = expand_word(fields[1], ({ "max", "only" }));
+      expand_date(fields, 3);
+      return fields * " ";
    }
 
    object find_zone(string s)
@@ -1372,7 +1356,7 @@ class Runtime_timezone_compiler
 #ifdef RTTZC_DEBUG
       werror("Searching for zone %O\n",s);
 #endif
-      if (!zone_cache) parse_all_rules();
+      if (!zones) read_timezones();
       object ret = zone_cache[s];
       if (!undefinedp(ret)) {
 #ifdef RTTZC_DEBUG
@@ -1380,8 +1364,9 @@ class Runtime_timezone_compiler
 #endif
         return ret || UNDEFINED;
       }
-      Zone z;
-      if (!(z = zones[s])) {
+      string z;
+      array(array(string)) system_zone = system_zones[s];
+      if (!system_zone && !(z = zones[s])) {
 	// Check if it's a known alias.
 	// Note: TZnames.abbr2zones is sorted with
 	//       the most recent user first.
@@ -1397,33 +1382,37 @@ class Runtime_timezone_compiler
 #endif
 	return UNDEFINED;
       }
-      ret = ZoneCompiler(z->id, z->lines, z->aliases)->compile();
+      array(string) names, lines;
+      if (system_zone) {
+         names = system_zone[0];
+         lines = map(system_zone[1], expand_zone_line);
+      } else {
+         lines = z / "\n" - ({ "" });
+         names = lines[0] / " ";
+         lines = lines[1..];
+      }
+      ret = ZoneCompiler(names[0], lines, names)->compile();
 #ifdef RTTZC_DEBUG
       werror("Compiled zone: %O\n", ret);
 #endif
-      foreach(z->aliases, string zone_alias) {
-        if (!zone_cache[zone_alias]) {
-#ifdef RTTZC_DEBUG
-          werror("Updating aliases: %O\n", zone_alias);
-#endif
-          zone_cache[zone_alias] = ret;
-          m_delete(zones, zone_alias);
-        }
-      }
-      m_delete(zones, s);
+      foreach (names, string name) zone_cache[name] = ret;
       return ret;
    }
 
    program find_rule(string s)
    {
-      if (!rule_cache) parse_all_rules();
+      if (!rules) read_timezones();
       s = UNFIXID(s);
       program ret = rule_cache[s];
       if (ret) return ret;
-      Rule r;
-      if (!(r = rules[s])) return UNDEFINED;
-      ret = rule_cache[s] = RuleCompiler(s, r->lines)->compile();
-      m_delete(rules, s);
+      array(string) lines;
+      if (sscanf(s, "system/%s", string name))
+         lines = system_rules[name] && map(system_rules[name],
+                                           expand_rule_line);
+      else
+         lines = rules[s] && rules[s] / "\n" - ({ "" });
+      if (!lines) return UNDEFINED;
+      ret = RuleCompiler(s, lines)->compile();
       return ret;
    }
 

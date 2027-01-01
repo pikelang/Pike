@@ -129,6 +129,56 @@ test_any_equal([[
   }));
 ]], ([ "test":0, 3600:"-01", -7200:"+02" ]))
 
+dnl A link is the same object as the zone, unless backzone defines it.
+test_any_equal([[
+  object zone = Calendar.Timezone["Asia/Calcutta"];
+  return ({ zone->zoneid, zone == Calendar.Timezone["Asia/Kolkata"],
+            Calendar.Timezone["Europe/Stockholm"]->zoneid });
+]], ({ "Asia/Kolkata", 1, "Europe/Stockholm" }))
+test_false(Calendar.Timezone["No/Such_Zone"])
+
+dnl The system's database is used when it is newer and has backzone.
+test_any_equal([[
+  array check(string version, string ddeps) {
+    string file = "testsuite_tzdata.zi";
+    Stdio.write_file(file, "# version " + version + "\n# ddeps " + ddeps + #"
+R x 2000 ma - Mar Su>=8 2 1 D
+R x 2000 o - O lastSu 2s 0 S
+R x 2001 ma - N 1 2s 0 S
+Z Test/Zone 1:30 - +0130 1999 D lastSu 2
+1 x T%sT
+L Test/Zone Test/Link
+");
+    // Index at run time to get a new object in each call.
+    object timezones = master()->resolv("Calendar.Timezone");
+    object compiler = timezones["Runtime_timezone_compiler"];
+    mixed err = catch { compiler->read_timezones(file); };
+    rm(file);
+    if (err) throw(err);
+    object zone = compiler->find_zone("Test/Link");
+    // The rest of the zones are still there.
+    string other = compiler->find_zone("Europe/Stockholm")->zoneid;
+    if (!zone) return ({ other });
+    array times = ({ ({ 1999, 12, 26, 0, 29, 59 }), ({ 1999, 12, 26, 0, 30, 0 }),
+                     ({ 2000, 3, 12, 0, 59, 59 }), ({ 2000, 3, 12, 1, 0, 0 }),
+                     ({ 2000, 10, 29, 0, 59, 59 }), ({ 2000, 10, 29, 1, 0, 0 }),
+                     ({ 2026, 10, 31, 0, 0, 0 }), ({ 2026, 11, 2, 0, 0, 0 }) });
+    return ({ other, zone->zoneid }) +
+      map(times, lambda(array t) {
+                   return zone->tz_ux(Calendar.ISO_UTC.Second(@t)->unix_time());
+                 });
+  };
+  return ({ check("9999a", "backzone zone.tab"),
+            check("2000a", "backzone zone.tab"),
+            check("9999a", "zone.tab") });
+]], ({
+  ({ "Europe/Stockholm", "Test/Zone",
+     ({ -5400, "+0130" }), ({ -3600, "TST" }), ({ -3600, "TST" }),
+     ({ -7200, "TDT" }), ({ -7200, "TDT" }), ({ -3600, "TST" }),
+     ({ -7200, "TDT" }), ({ -3600, "TST" }) }),
+  ({ "Europe/Stockholm" }),
+  ({ "Europe/Stockholm" }) }))
+
 test_any_equal([[
   object zone = Calendar.Timezone["America/Havana"];
   int first = Calendar.ISO_UTC.Day(2026, 11, 2)->unix_time();

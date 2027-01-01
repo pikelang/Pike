@@ -268,6 +268,42 @@ int test_tzdata() {
   return 0;
 }
 
+// Checks that don't need network access.
+int test_timezones() {
+  string dir = "lib/modules/Calendar.pmod/";
+  int status = 0;
+
+  string tzdata_version = String.trim(Stdio.read_file(dir + "tzdata/version"));
+  sscanf(Stdio.read_file(dir + "timezones.txt") || "",
+         "%*s\n# Version: %s\n", string version);
+  if (version != tzdata_version) {
+    write("Calendar timezones.txt is made from tzdata version %s, not %s.\n",
+          version || "unknown", tzdata_version);
+    write("Run tools/calendar/mkrules.pike and mkexpert.pike.\n");
+    status = 1;
+  }
+
+  // Calendar uses the database in the system if it is newer.
+  sscanf(Stdio.read_file(dir + "constants.h"),
+         "%*s#define SYSTEM_TZDATA \"%s\"", string system_file);
+  if (!system_file) {
+    write("Failed to find SYSTEM_TZDATA in Calendar constants.h.\n");
+    return 1;
+  }
+  sscanf(Stdio.read_file(system_file) || "", "# version %[0-9a-z]",
+         string system_version);
+  if (!system_version)
+    write("Skipping system tzdata check, no version found in %s.\n",
+          system_file);
+  else if (system_version > (version || "")) {
+    write("Calendar timezones.txt version %s is older than %s in %s.\n",
+          version || "unknown", system_version, system_file);
+    write("Get new tzdata files from https://www.iana.org/time-zones\n");
+    status = 1;
+  }
+  return status;
+}
+
 int test_realpike() {
   int status = 0;
 
@@ -507,6 +543,7 @@ int main(int args)
   // FIXME: Test that the lower/upper_case() testsuite checks
   //        all the code points in case_info.h.
   failures += test_tzdata();
+  failures += test_timezones();
   failures += test_realpike();
   failures += test_version();
   failures += test_generic_debug("lib/modules");
