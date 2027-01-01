@@ -167,7 +167,75 @@ test_equal([[decode_test_iim(({ ({ 80, "\0\0\0A" }) }), "\e%/A")["by-line"]]],
 test_equal([[decode_test_iim(({ ({ 80, "G\xc3\xb6ran" }) }), "\e%/G")["by-line"]]],
 [[({ "G\xf6ran" })]])
 
+// IPTC data in the Photoshop section of an EPS file.
+test_equal(Standards.IIM.get_information(Stdio.FakeFile(
+  "%!PS-Adobe-3.0 EPSF-3.0\n%BeginPhotoshop: 22\n% " +
+  String.string2hex("8BIM\4\4\0\0\0\0\0\12\x1c\2\5\0\5Title") +
+  "\n%EndPhotoshop\n"))["object name"], ({ "Title" }))
+test_equal(Standards.IIM.get_information(Stdio.FakeFile(
+  "%!PS\n%BeginPhotoshop: 22\n% " +
+  String.string2hex("8BIM\4\4\0\0\0\0\0\12\x1c\2\5\0\5Title") +
+  "\n%EndPhotoshop\n"))["object name"], ({ "Title" }))
+
 test_do([[ add_constant("decode_test_iim"); ]])
+
+
+// - Standards.EXIF
+// A JPEG file with an APP1 segment with the given EXIF data.
+test_do([[
+  add_constant("exif_test_jpeg", lambda(string tiff) {
+    string app1 = "Exif\0\0" + tiff;
+    return "\xff\xd8\xff\xe1" + sprintf("%2c", sizeof(app1) + 2) + app1 +
+      "\xff\xd9";
+  });
+]])
+test_equal(Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(
+  "MM\0*\0\0\0\10\0\1\1\17\0\2\0\0\0\4Cnn\0\0\0\0\0"))),
+  ([ "Make": "Cnn" ]))
+// APP1 segments cut short at the end of the data.
+test_equal(Standards.EXIF.get_properties(Stdio.FakeFile(
+  "\xff\xd8\xff\xc0\0\21\10\0\20\0\20\3\1\21\0\2\21\0\3\21\0"
+  "\xff\xe1\0\2\0\0")), ([]))
+test_equal(Standards.EXIF.get_properties(Stdio.FakeFile(
+  "\xff\xd8\xff\xe1\0\0Exif")), ([]))
+
+// Make "Canon" and a maker note with three tags.
+test_equal(Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(
+  "MM\0*\0\0\0\10" "\0\2" "\1\17\0\2\0\0\0\6\0\0\0\46"
+  "\x92\x7c\0\7\0\0\0\46\0\0\0\54" "\0\0\0\0" "Canon\0"
+  "\0\3" "\0\1\0\3\0\0\0\2\0\0\0\1" "\x10\0\0\2\0\0\0\3ab\0\0"
+  "\x10\1\0\2\0\0\0\3cd\0\0" "\0\0\0\0"))),
+  ([ "Make": "Canon", "CanonMacroMode": "Macro",
+     "Tag0x1000": "ab", "Tag0x1001": "cd" ]))
+// Many tags pointing at one maker note, which is parsed only once.
+test_any_equal([[
+  int n = 1000;
+  string tiff = "MM\0*\0\0\0\10" + sprintf("%2c", n + 1) +
+    sprintf("%2c%2c%4c%4c", 0x10f, 2, 6, 8 + 2 + 12*(n + 1) + 4) +
+    sprintf("%2c%2c%4c%4c", 0x927c, 7, 100, 8 + 2 + 12*(n + 1) + 4 + 6) * n +
+    "\0\0\0\0" + "Canon\0" + sprintf("%2c", n) +
+    sprintf("%{%2c\0\2\0\0\0\2x\0\0\0%}", enumerate(n, 1, 0x1000)) +
+    "\0\0\0\0";
+  int t = gethrtime();
+  mapping m = Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(tiff)));
+  return ({ sizeof(m), gethrtime() - t < 1000000 });
+]], ({ 1001, 1 }))
+// An Exif IFD that is IFD0 isn't parsed again.
+test_equal(Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(
+  "MM\0*\0\0\0\10\0\2\1\17\0\2\0\0\0\4Cnn\0"
+  "\x87\x69\0\4\0\0\0\1\0\0\0\10\0\0\0\0"))),
+  ([ "Make": "Cnn" ]))
+// Many tags with values in the same part of the data.
+test_any([[
+  int n = 100;
+  string tiff = "MM\0*\0\0\0\10" + sprintf("%2c", n) +
+    sprintf("%{%2c\0\7\x7f\xff\xff\xff\0\0\4\xbe%}",
+            enumerate(n, 1, 0x1000)) +
+    "\0\0\0\0" + "x" * 2000;
+  mapping m = Standards.EXIF.get_properties(Stdio.FakeFile(exif_test_jpeg(tiff)));
+  return `+(0, @map(values(m), sizeof)) <= sizeof(tiff);
+]], 1)
+test_do([[ add_constant("exif_test_jpeg"); ]])
 
 
 // - Standards.ISO639_2

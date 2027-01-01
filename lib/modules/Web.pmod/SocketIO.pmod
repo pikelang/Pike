@@ -110,6 +110,9 @@ final mapping(string:mixed) options = ([
 // Forcing the protocol SIO > 4 is a problem when a protocol <= 4 client
 // client connects.  So avoid presetting SIO > 4 here.
   "sio_server_maxslots":	4,
+  "sio_server_maxattachments":	10,	// Binary attachments per packet
+  "sio_server_maxthreads":	8,	// Event handlers running per client
+  "sio_server_maxqueued":	1000,	// Events waiting per client
   "maxdelay":			20*1000,  // = 20ms (unit in microseconds).
 ]);
 
@@ -506,7 +509,8 @@ class Client {
       int slot;
       if (!qsslots[slot = options->prio])
         qsslots[slot] = partqueue(slot);
-      qsslots[slot].write(({gethrtime(), options, text, @bins}));
+      qsslots[slot].write(({gethrtime(), options, text,
+                            @(bins || emptyarray)}));
       flushsendq();
     }
   }
@@ -568,7 +572,8 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
         ;
       else if (mappingp(v)) {
         if (v->_placeholder) {
-          level[i] = curbins[v->num];			// Fill in binary blobs
+          if (intp(v->num) && v->num >= 0 && v->num < sizeof(curbins))
+            level[i] = curbins[v->num];			// Fill in binary blobs
           continue;
         }
       } else
@@ -577,23 +582,65 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
     }
   }
 
-  private void recvcb() {
-    void readthread(string namespace, int cackid, mixed ... data) {
-      void sendackcb(mixed ... data) {		// saved callback-stackframe
-        PD("Ack %d %O\n", cackid, data);
-        send(ACK, data, cackid);
-      };
-      string err = universe ? universe.read(curnamespace, this,
-       cackid >= 0 && sendackcb, @data) : "\"Unknown universe\"";
-      if (err)
-        send(ERROR, curnamespace + "," + err);
+  private void readthread(string namespace, int cackid, mixed ... data) {
+    void sendackcb(mixed ... data) {		// saved callback-stackframe
+      PD("Ack %d %O\n", cackid, data);
+      send(ACK, data, cackid);
     };
+    string err = universe ? universe.read(namespace, this,
+     cackid >= 0 && sendackcb, @data) : "\"Unknown universe\"";
+    if (err)
+      send(ERROR, namespace + "," + err);
+  }
+
+#if constant(Thread.Thread)
+  // Events run in up to sio_server_maxthreads threads per client;
+  // the rest wait, up to sio_server_maxqueued of them.
+  private Thread.Mutex dispatchlock = Thread.Mutex();
+  private int running;
+  private array(array) waiting = ({});
+
+  private void dispatch(array event) {
+    if (state >= SDISCONNECT)
+      return;
+    void|Thread.MutexKey key = dispatchlock.lock();
+    if (running >= conn.options->sio_server_maxthreads) {
+      if (sizeof(waiting) >= conn.options->sio_server_maxqueued) {
+        waiting = ({});
+        key = 0;
+        closedown();
+        return;
+      }
+      waiting += ({ event });
+      return;
+    }
+    running++;
+    key = 0;
+    Thread.Thread(runevents, event);
+  }
+
+  private void runevents(array|zero event) {
+    while (event) {
+      if (mixed err = catch(readthread(@event)))
+        master()->handle_error(err);
+      void|Thread.MutexKey key = dispatchlock.lock();
+      if (sizeof(waiting)) {
+        event = waiting[0];
+        waiting = waiting[1..];
+      } else {
+        event = 0;
+        running--;
+      }
+      key = 0;
+    }
+  }
+#endif
+
+  private void recvcb() {
     switch (curtype) {
       default: {
 #if constant(Thread.Thread)
-        // Spawn one thread per message/callback.
-        // FIXME Too much overhead?
-        Thread.Thread(readthread, curnamespace, curackid, @curevent);
+        dispatch(({ curnamespace, curackid, @curevent }));
 #else
         readthread(curnamespace, curackid, @curevent);
 #endif
@@ -636,13 +683,20 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
           recvcb();
           curbins = emptyarray;
         }
+      } else if (conn.options->SIO < 5 || !brslots) {
+        // Binary containers only come from clients that negotiated them.
+        closedown();
       } else {
         do {
           int acc, slot, len;
           acc = data->read_int8();
           slot = acc & 3;
+          if (slot >= sizeof(brslots)) {
+            closedown();
+            return;
+          }
           Stdio.Buffer buf = brslots[slot][-1];
-          len = slot >> 5 | data->read_int8() << 3;
+          len = acc >> 5 | data->read_int8() << 3;
           if (acc & 0x10)
             len |= data->read_int8() << 11;
           buf->add(data->read_buffer(len));
@@ -651,6 +705,12 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
               flushslot(slot, brslots[slot][0]);
               break;
             case 0xc:				      // bin + finf
+              // The binaries of one packet, up to its attachments.
+              if (sizeof(brslots[slot]) >
+                  conn.options->sio_server_maxattachments) {
+                closedown();
+                return;
+              }
               brslots[slot] += ({Stdio.Buffer()});
               break;
           }
@@ -697,6 +757,14 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
               bins = (int)s;
             else
               curackid = (int)s;
+          // Binary packets have attachments, up to a limit; others none.
+          if ((curtype == BINARY_EVENT || curtype == BINARY_ACK)
+              ? bins < 1 || bins > conn.options->sio_server_maxattachments
+              : bins) {
+            bins = 0;
+            closedown();
+            break;
+          }
           foreach (curevent;; string s)
             i += sizeof(s);
           curevent = Standards.JSON.decode(([string]data)[i..]);
@@ -718,7 +786,7 @@ outer:    foreach (qsslots; slot; partqueue sendq)  // Lower slots first
             slot = acc & 3;
             if (!(buf = trslots[slot]))
               trslots[slot] = buf = String.Buffer();
-            len = slot >> 5 | data[offset++] << 2;
+            len = acc >> 5 | data[offset++] << 2;
             if (acc & 0x10)
               len |= data[offset++] << 9;
             buf->add(([string]data)[offset..offset += len]);

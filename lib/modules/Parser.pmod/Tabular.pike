@@ -17,6 +17,7 @@ int _eol;
 private int prefetch=1024;	 // TODO: Document and make this available
 				 // through compile().
 private String.Buffer alread=String.Buffer(prefetch);
+private int checkpoints;	// The number of live _checkpoints.
 private mapping|array fms;
 private Regexp simple=Regexp("^[^[\\](){}<>^$|+*?\\\\]+$");
 private Regexp emptyline=Regexp("^[ \t\v\r\x1a]*$");
@@ -133,10 +134,15 @@ class _checkpoint
   protected void create()
   {
     oldalread=alread->get();
+    // Only a checkpoint can put input back, so what was read before
+    // the outermost one isn't needed.
+    if(!checkpoints++)
+      oldalread="";
   }
 
   final void release()
   {
+    checkpoints--;
     string s=alread->get();
     alread->add(oldalread);
     alread->add(s);
@@ -147,6 +153,7 @@ class _checkpoint
   {
     if(oldalread)
     {
+      checkpoints--;
       string back=alread->get();
       if(sizeof(back))
       {
@@ -449,15 +456,34 @@ private void add2map(mapping res,string name,mixed entry)
 //!  @[fetch()]
 int skipemptylines()
 {
-  string line; int eof=1;
-  while((line=_in->gets()) && String.width(line)==8 && emptyline->match(line))
-    recordcount++;
-  if(line)
+  // This uses read() and not gets(), since a Stdio.FILE splits its
+  // whole buffer into lines for a gets() after a read().
+  for(;;)
   {
-    eof=0;
-    _in->unread(line+"\n");
+    string line=_in->read(prefetch);
+    int nl;
+    while((nl=search(line,"\n"))<0)
+    {
+      string more=_in->read(prefetch);
+      if(!sizeof(more))
+        break;
+      line+=more;
+    }
+    if(!sizeof(line))
+      return 1;
+    string l=nl<0?line:line[..nl-1];
+    if(String.width(l)==8 && emptyline->match(l))
+    {
+      recordcount++;
+      if(nl<0)
+        return 1;
+      _in->unread(line[nl+1..]);
+      continue;
+    }
+    // Like gets(), end the last line with a newline.
+    _in->unread(nl<0?line+"\n":line);
+    return 0;
   }
-  return eof;
 }
 
 //! This function consumes as much input as needed to parse
@@ -887,7 +913,60 @@ array|mapping compile(string|Stdio.File|Stdio.FILE input)
   return ret;
 }
 
+// Decode the escapes of a Pike string literal in s.
 private string parsecstring(string s)
 {
-  return compile_string("string s=\""+s+"\";")()->s;
+  String.Buffer res=String.Buffer(sizeof(s));
+  int i;
+  while(i<sizeof(s))
+  {
+    int c=s[i++];
+    if(c!='\\' || i>=sizeof(s))
+    {
+      res->putchar(c);
+      continue;
+    }
+    int base,digits,braces;
+    switch(c=s[i++])
+    {
+    case 'a':c='\a';break;
+    case 'b':c='\b';break;
+    case 'e':c=27;break;
+    case 'f':c='\f';break;
+    case 'n':c='\n';break;
+    case 'r':c='\r';break;
+    case 't':c='\t';break;
+    case 'v':c='\v';break;
+    case '0'..'7':i--;base=8;break;
+    case 'd':base=10;break;
+    case 'x':base=16;break;
+    case 'u':base=16;digits=4;break;
+    case 'U':base=16;digits=8;break;
+    }
+    if(base)
+    {
+      if(digits && i<sizeof(s) && s[i]=='{')
+        i++,digits=0,braces=1;
+      int start=i;
+      for(c=0;i<sizeof(s) && (!digits || i-start<digits);i++)
+      {
+        int d=s[i];
+        if(d>='0' && d<='9')
+          d-='0';
+        else if((d|0x20)>='a' && (d|0x20)<='f')
+          d=(d|0x20)-'a'+10;
+        else
+          break;
+        if(d>=base)
+          break;
+        c=c*base+d;
+      }
+      if(digits && i-start<digits)
+        error("Too few hex digits in \\%c escape.\n",s[start-1]);
+      if(braces && (i>=sizeof(s) || s[i++]!='}'))
+        error("Missing '}' in \\%c escape.\n",s[start-2]);
+    }
+    res->putchar(c);
+  }
+  return res->get();
 }

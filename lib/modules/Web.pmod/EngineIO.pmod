@@ -224,10 +224,16 @@ class Socket {
 
     final int bytesize;
 
+    // The bytes sent and not yet acknowledged. Only clients that send
+    // ACK packets (EIO above 3) acknowledge.
+    final int inflight;
+
     private Thread.Queue priority = Thread.Queue();
     private Thread.Queue unacked = Thread.Queue();
     private int lastacked = -1;
     int insync = 1;
+
+    private int(0..1) pongqueued;
 
     final int write(array v) {
       switch (v[0]) {
@@ -235,6 +241,11 @@ class Socket {
         case CLOSE:
           bytesize += PACKETLEN(v);
           return ::write(v);
+        case PONG:
+          // One pending pong answers every ping until it is sent.
+          if (pongqueued)
+            return size();
+          pongqueued = 1;
       }
       return priority.write(v);
     }
@@ -245,10 +256,21 @@ class Socket {
 
     final array try_read() {
       array v = priority.try_read();
-      if (v)
+      if (v) {
+        if (v[0] == PONG)
+          pongqueued = 0;
         return v;
+      }
       if (insync && unacked.size() < ACKRANGE / 2 - 1 && (v = ::try_read()))
-        unacked.write(v);
+        if (options->EIO > 3) {
+          unacked.write(v);
+          inflight += PACKETLEN(v);
+        } else {
+          // No acknowledgement will come: the packet is done once sent.
+          bytesize -= PACKETLEN(v);
+          if (lowmark_cb && zero_type(find_call_out(lowmark_cb)))
+            call_out(lowmark_cb, 0);
+        }
       return v;
     }
 
@@ -256,12 +278,17 @@ class Socket {
       array v;				// Accept half the range in flight
       while ((packetno - lastacked & ACKRANGE - 1) < ACKRANGE / 2) {
         lastacked = (lastacked + 1) & ACKRANGE - 1;
-        if (v = unacked.try_read())
+        if (v = unacked.try_read()) {
           bytesize -= PACKETLEN(v);
+          inflight -= PACKETLEN(v);
+        }
       }
       PD("Gotack %s %d left %d\n", sid, packetno, bytesize);
       if (!insync) {
-        ::write(@(unacked.try_read_array() + ::try_read_array()));
+        array resend = unacked.try_read_array();
+        foreach (resend;; v)
+          inflight -= PACKETLEN(v);
+        ::write(@(resend + ::try_read_array()));
         insync = 1;
       }
       if (lowmark_cb)
@@ -438,9 +465,15 @@ class Socket {
                       } else
                         res = ci->read(len);
                     }
-                  })
-                  break;
-                else {
+                  }) {
+                  // A malformed or incomplete packet: the payload can't
+                  // be parsed any further, so end the session.
+                  rewind->release();
+                  ci->clear();
+                  lock = 0;
+                  close();
+                  return;
+                } else {
                   rewind.update();
                   if (stringp(res))
                     res = utf8_to_string(res);
@@ -475,7 +508,7 @@ class Socket {
         if (myreq)
           wrapfinish(myreq,
            sprintf("%d:%c%s", 1+sizeof(msg), type, msg), opts);
-      } else if (req && sendq.size() && sendq.bytesize < opts->server_inflight
+      } else if (req && sendq.size() && sendq.inflight < opts->server_inflight
        && (lock = getreq.trylock())) {
         array tosend;
         flushack(1);
@@ -485,7 +518,7 @@ class Socket {
           tosend = emptyarray;
           do
             tosend += ({m});
-          while (sendq.bytesize < opts->server_inflight
+          while (sendq.inflight < opts->server_inflight
            && (m = sendq.try_read()));
           lock = 0;
           int anybinary = 0;
@@ -588,6 +621,10 @@ class Socket {
      Protocols.WebSocket.Connection _con) {
       con = _con;
       con.onmessage = recv;
+      // A closed WebSocket ends the transport at once.
+      con.onclose = lambda(mixed ... ignored) {
+        close();
+      };
       ::create(req, read_cb);
     }
 
@@ -609,9 +646,9 @@ class Socket {
         sendit();
       else {
         array m;
-        if (sendq.size() && sendq.bytesize < opts->server_inflight)
+        if (sendq.size() && sendq.inflight < opts->server_inflight)
           flushack(1);
-        while (sendq.bytesize < opts->server_inflight
+        while (sendq.inflight < opts->server_inflight
          && (m = sendq.try_read())) {
           opts = options;
           type = m[0];
@@ -748,7 +785,7 @@ class Socket {
           mixed m = Standards.JSON.decode(msg);
           PD("Received %s client options %O\n", sid, msg);
           if (mappingp(m)) {
-            this::options += m &= clientoptions;
+            this::options += checkclientoptions(m);
             PD("Resulting %s options %O\n", sid, this::options);
             sendack();
           }
@@ -788,6 +825,21 @@ class Socket {
     }
   }
 
+  // The options a client may set: an EIO of 3 or 4, and the others
+  // as integers no larger than the server's own values (and for the
+  // sizes, at least 256).
+  private mapping(string:mixed) checkclientoptions(mapping m) {
+    mapping(string:mixed) res = ([]);
+    foreach (m & clientoptions; string k; mixed v) {
+      if (!intp(v))
+        continue;
+      int low = k == "server_delayack" ? 0 : k == "pingTimeout" ? 1 : 256;
+      if (k == "EIO" ? v == 3 || v == 4 : v >= low && v <= options[k])
+        res[k] = v;
+    }
+    return res;
+  }
+
   private void upgrecv(int type, string|Stdio.Buffer msg) {
     PD("UPGReceived %s %c:%O\n", sid, type, (string)msg);
     switch (type) {
@@ -814,7 +866,8 @@ class Socket {
         conn.read_cb = 0;
         conn.shutdown();
         conn = upgtransport;
-        sendq.insync = 0;
+        if (options->EIO > 3)		// Resend what wasn't acknowledged
+          sendq.insync = 0;
         sendack();
         flush();
         if (state == PAUSED)
@@ -828,6 +881,18 @@ class Socket {
 
   protected void _destruct() {
     close();
+  }
+
+  // The JSONP callback index j, if given, must be a number.
+  private int(0..1) bad_jsonp(Protocols.WebSocket.Request req) {
+    mixed j = req.variables->j;
+    if (!j)
+      return 0;
+    if (stringp(j) && sizeof(j) && sizeof(j) <= 9 && (string)(int)j == j)
+      return 0;
+    req.response_and_finish((["data":"Invalid JSONP index",
+     "error":Protocols.HTTP.HTTP_BAD]));
+    return 1;
   }
 
   //! @param options
@@ -850,9 +915,10 @@ class Socket {
   protected void create(Protocols.WebSocket.Request req,
    void|mapping options) {
     request = req;
-    this::options = .EngineIO.options;
-    if (options && sizeof(options))
-      this::options += options;
+    // The module's defaults; plain options would be the argument.
+    this::options = global::options + (options || ([]));
+    if (bad_jsonp(req))
+      return;
     switch (req.variables->transport) {
       default:
         req.response_and_finish((["data":"Unsupported transport",
@@ -861,7 +927,7 @@ class Socket {
       case "websocket":
         conn = WebSocket(req, recv,
           req.websocket_accept(0,
-           ({ Protocols.WebSocket.permessagedeflate(options) })));
+           ({ Protocols.WebSocket.permessagedeflate(this::options) })));
         break;
       case "polling":
         conn = (req.variables.j ? JSONP : XHR)(req, recv);
@@ -885,6 +951,8 @@ class Socket {
       PD("Transport %s %O\n", sid, s);
       switch (s) {
         case "polling":
+          if (bad_jsonp(req))
+            return;
           if (options->EIO > 3) {
             upgtransport = (req.variables.j ? JSONP : XHR)(req, upgrecv);
             upgtransport.flush(PONG, "probe");

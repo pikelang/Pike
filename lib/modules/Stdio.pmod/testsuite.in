@@ -181,6 +181,41 @@ lambda()
 }()
 ]],({"hej","hopp","gazonk"}))
 
+test_equal([[
+lambda()
+{
+   // unread() of what was just read, and of something else.
+   Stdio.write_file("testsuite.tmp", "hej\nhopp\ngazonk\n");
+   Stdio.FILE r=Stdio.FILE("testsuite.tmp","r");
+   array res = ({ r->read(4) });
+   r->unread("hej\n");
+   res += ({ r->gets() });
+   string s = r->read(3);
+   r->unread("XY" + s);
+   res += ({ r->gets(), r->getchar() });
+   r->unread("p\n");
+   res += ({ r->gets(), r->read() });
+   return res;
+}()
+]],({"hej\n","hej","XYhopp",'g',"p","azonk\n"}))
+
+test_true([[
+lambda()
+{
+   // unread() of what was just read doesn't copy the buffer.
+   Stdio.write_file("testsuite.tmp", "x" * 1000000);
+   Stdio.FILE r=Stdio.FILE("testsuite.tmp","r");
+   r->read(1);
+   r->unread(r->read(900000));
+   int t0 = gethrtime();
+   for (int i = 0; i < 2000; i++) {
+     string s = r->read(10);
+     r->unread(s);
+   }
+   return gethrtime() - t0 < 100000;
+}()
+]])
+
 test_true(rm("testsuite.tmp"))
 
 test_any([[

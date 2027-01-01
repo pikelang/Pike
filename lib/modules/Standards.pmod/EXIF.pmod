@@ -963,8 +963,16 @@ protected mapping parse_tag(TIFF file, mapping tags, mapping exif_info,
   }
 
   int pos=file->tell();
-  if(tag_len>4)
-    file->exif_seek(file->read_long());
+  if(tag_len>4) {
+    int offset = file->read_long();
+    // The values are parts of the data, so unless they overlap they
+    // can't together be larger than it. A maker note is parsed as tags.
+    if (tag_format != "TAGS" && !file->count_value(offset, tag_len)) {
+      file->seek(pos+4);
+      return tags;
+    }
+    file->exif_seek(offset);
+  }
 
   switch(tag_type)
   {
@@ -975,10 +983,14 @@ protected mapping parse_tag(TIFF file, mapping tags, mapping exif_info,
       tags[tag_name]=(string)file->read(1)[0];
     else if(tag_format == "TAGS")
     {
+      // Several tags may point at the same maker note. It is only
+      // parsed once.
+      if (file->maker_notes[file->tell()]) break;
+      file->maker_notes[file->tell()] = 1;
       int num_entries=file->read_short();
       for(int i=0; i<num_entries; i++) {
 	catch {
-          tags|=parse_tag(file, tags, tag_map, discard_unknown);
+          parse_tag(file, tags, tag_map, discard_unknown);
 	};
       }
     }
@@ -1028,7 +1040,8 @@ protected mapping parse_tag(TIFF file, mapping tags, mapping exif_info,
             tags[tag_name]= tag_map[make+"_"+model] || tag_map[make] || (string)a[i];
           }
       else if(tag_format=="CUSTOM")
-        tags|= ([function]tag_map)(a);
+        foreach(([function]tag_map)(a); string name; mixed value)
+          tags[name] = value;
       else
         tags[tag_name]=(array(string))a*", ";
     }
@@ -1102,6 +1115,22 @@ protected class TIFF
   protected int start, order;
   protected Stdio.BlockFile file;
 
+  // The positions of the maker notes that have been parsed.
+  multiset(int) maker_notes = (<>);
+
+  // The size of the data, if known, and the number of bytes of tag
+  // values in it so far.
+  protected int size, value_bytes;
+
+  // Counts the bytes of a tag value at offset that are in the data.
+  // Returns 0 if the values together are larger than the data.
+  int(0..1) count_value(int offset, int len)
+  {
+    if (!size) return 1;
+    value_bytes += max(min(len, size - start - offset), 0);
+    return value_bytes <= size;
+  }
+
   protected int read_number(int size)
   {
     string data = file->read(size);
@@ -1121,6 +1150,8 @@ protected class TIFF
   {
     file = f;
     start = f->tell();
+    Stdio.Stat st = f->stat && f->stat();
+    if (st) size = st->size;
     string o = f->read(2);
 
     switch(o)
@@ -1177,15 +1208,18 @@ mapping(string:mixed) get_properties(Stdio.BlockFile file, void|mapping tags)
       continue;
     default:
       int size;
-      sscanf(file->read(2), "%2c", size);
+      // The size includes its own two bytes.
+      if (sscanf(file->read(2), "%2c", size) < 1 || size < 2)
+        return ([]);
       if (marker == 0xe1) {
         //  There could be other app sections tagged with 0xE1, not just EXIF
-        if (file->read(6) == "Exif\0\0") {
+        string id = file->read(6);
+        if (id == "Exif\0\0") {
           file = Stdio.FakeFile(file->read(size - 2 - 6));
           break loop;
         } else {
           //  Undo last read
-          file->seek(file->tell() - 6);
+          file->seek(file->tell() - sizeof(id));
         }
       }
       file->read(size-2);
@@ -1248,8 +1282,9 @@ protected mapping|zero low_get_properties(Stdio.BlockFile file,
     seent[offset]=1;
   }
 
-  // There can be more info at the ExifOffset (aka Exif IFD).
-  if (offset = (int)m_delete(ret, "ExifOffset")) {
+  // There can be more info at the ExifOffset (aka Exif IFD), unless it
+  // is one of the IFDs already parsed.
+  if ((offset = (int)m_delete(ret, "ExifOffset")) && !seent[offset]) {
     tiff->seek(offset);
     parse_ifd(tiff, ret, exif_info, discard_unknown);
   }

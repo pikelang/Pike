@@ -1023,6 +1023,32 @@ class server_base
     return s;
   }
 
+  //! Format a reply to send over UDP.
+  //!
+  //!   Like @[low_send_reply()], but a reply larger than 512 bytes
+  //!   is replaced by one with only the header and the question, with
+  //!   the TC (truncated) bit set, so that the client can ask again
+  //!   over TCP.
+  //!
+  //! @seealso
+  //!   @[low_send_reply()]
+  protected string low_send_udp_reply(mapping r, mapping q, mapping m)
+  {
+    string rpl = low_send_reply(r, q, m);
+    if (sizeof(rpl) > 512) {
+      // "dnscache strategy": the answers are left out.
+      mapping t = ([ "tc": 1 ]);
+      foreach(({ "rcode", "aa", "ra", "ad", "cd", "qd" }), string f)
+        t[f] = r[f];
+      rpl = low_send_reply(t, q, m);
+      if (sizeof(rpl) > 512) {
+        // Truncate after the header.
+        rpl = sprintf("%s%8c", rpl[..3], 0);
+      }
+    }
+    return rpl;
+  }
+
   //! Reply to a query (stub).
   //!
   //! @param query
@@ -1124,23 +1150,27 @@ class server_base
 
   //! Report a failure to decode a DNS request.
   //!
-  //! The default implementation writes a backtrace to stderr.  This
-  //! method exists so that derived servers can replace it with more
-  //! appropriate error handling for their environment.
+  //! The default implementation writes one line with the error to
+  //! stderr.  This method exists so that derived servers can replace
+  //! it with more appropriate error handling for their environment.
   protected void report_decode_error(mixed err, mapping m, Stdio.UDP|object udp)
   {
-    werror("DNS: Failed to read %s packet.\n%s\n",
-	   udp->tcp_connection ? "TCP" : "UDP",
-	   describe_backtrace(err));
+    werror("DNS: Failed to read %s packet from %s: %s\n",
+           udp->tcp_connection ? "TCP" : "UDP", (m && m->ip) || "unknown",
+           String.trim(describe_error(err)));
   }
 
   //! Respond to a query that cannot be decoded.
+  //!
+  //! The default implementation answers with FORMERR, if the packet
+  //! has a whole header and the QR bit cleared (that is, it is a
+  //! query and not a response).
   //!
   //! This method exists so that servers can override the default behaviour.
   protected void handle_decode_error(mapping err, mapping m,
 				     Stdio.UDP|object udp)
   {
-    if(m && m->data && sizeof(m->data)>=2)
+    if(m && m->data && (sizeof(m->data) >= 12) && !(m->data[2] & 0x80))
       send_reply((["rcode":1]),
                  mkmapping(({"id"}), array_sscanf(m->data, "%2c")), m, udp);
   }
@@ -1207,8 +1237,11 @@ class server
   //inherit Stdio.UDP : udp;
 
   //! Send a reply synchronously via UDP.
+  //!
+  //! A reply larger than 512 bytes is truncated, see
+  //! @[low_send_udp_reply()].
   protected void send_reply(mapping r, mapping q, mapping m, Stdio.UDP udp) {
-    udp->send(m->ip, m->port, low_send_reply(r, q, m));
+    udp->send(m->ip, m->port, low_send_udp_reply(r, q, m));
   }
 
   //! @decl void create()
@@ -1307,26 +1340,26 @@ class tcp_server
       int len;
 
       read_buffer += data;
-      if (sscanf(read_buffer, "%2c", len)) {
-	if (sizeof(read_buffer) > len - 2) {
-	  string data = read_buffer[2..len+1];
-	  string ip, port;
-	  mapping m;
+      // Handle every complete message in the buffer.
+      while (sscanf(read_buffer, "%2c", len) &&
+             (sizeof(read_buffer) >= len + 2)) {
+        string data = read_buffer[2..len+1];
+        string ip, port;
+        mapping m;
 
-	  read_buffer = read_buffer[len+2..];
+        read_buffer = read_buffer[len+2..];
 
-	  remove_call_out(c_id);
-	  c_id = call_out(destruct, 120, this);
+        remove_call_out(c_id);
+        c_id = call_out(destruct, 120, this);
 
-	  [ip, port] = con->query_address() / " ";
-	  m = ([ "data" : data,
-	         "ip" : ip,
-		 "port" : (int)port,
-		 "tcp_con" : this ]);
+        [ip, port] = con->query_address() / " ";
+        m = ([ "data" : data,
+               "ip" : ip,
+               "port" : (int)port,
+               "tcp_con" : this ]);
 
 
-	  rec_data(m, this);
-	}
+        rec_data(m, this);
       }
     }
 
@@ -1430,18 +1463,10 @@ class dual_server {
   //! Send a reply synchronously over both TCP and UDP.
   protected void send_reply(mapping r, mapping q, mapping m,
 			    Connection|Stdio.UDP con) {
-    string rpl = low_send_reply(r, q, m);
-
-    if (!con->tcp_connection) {
-      if (sizeof(rpl) > 512) {
-	rpl = sprintf("%s%8c", rpl[..3], 0); // Truncate after header and
-					     // send empty response
-					     // ("dnscache strategy")
-	rpl[2] |= 2; // Set TC bit
-      }
-      con->send(m->ip, m->port, rpl);
-    } else
-      con->send(rpl);
+    if (!con->tcp_connection)
+      con->send(m->ip, m->port, low_send_udp_reply(r, q, m));
+    else
+      con->send(low_send_reply(r, q, m));
   }
 
   protected void create(int|string|void arg1, string|int ... args)

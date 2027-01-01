@@ -60,6 +60,57 @@ test_do(add_constant("split_data"))
 
 dnl - Parser.CSV
 
+test_equal([[
+lambda()
+{
+  // Empty lines are skipped, and the last line needs no newline.
+  string in = "a,b\n\n1,2\n \t\r\n\n3,4\n\n5,6";
+  array res = ({});
+  Stdio.write_file("testsuite.tmp", in);
+  foreach (({ in, Stdio.FILE("testsuite.tmp") }), string|object src) {
+    Parser.CSV p = Parser.CSV(src);
+    p->parsehead(",");
+    mapping r;
+    while (r = p->fetchrecord()) res += ({ r->a + r->b });
+  }
+  rm("testsuite.tmp");
+  return res;
+}()
+]], ({ "ab", "12", "34", "56", "ab", "12", "34", "56" }))
+test_true([[
+lambda()
+{
+  // A Stdio.FILE is about as fast as a string.
+  string in = "a,b\n" + "1,2\n" * 25000;
+  Stdio.write_file("testsuite.tmp", in);
+  array(float) t = ({});
+  foreach (({ in, Stdio.FILE("testsuite.tmp") }), string|object src) {
+    int t0 = gethrtime();
+    Parser.CSV p = Parser.CSV(src);
+    p->parsehead(",");
+    while (p->fetchrecord());
+    t += ({ (gethrtime() - t0) / 1e6 });
+  }
+  rm("testsuite.tmp");
+  return t[1] < 3 * t[0] + 0.05;
+}()
+]])
+test_true([[
+lambda()
+{
+  // The last records cost as much as the first.
+  Parser.CSV p = Parser.CSV("a,b\n" + "1,2\n" * 100000);
+  p->parsehead(",");
+  int t0 = gethrtime();
+  for (int i = 0; i < 10000; i++) p->fetchrecord();
+  int first = gethrtime() - t0;
+  for (int i = 0; i < 80000; i++) p->fetchrecord();
+  t0 = gethrtime();
+  for (int i = 0; i < 10000; i++) p->fetchrecord();
+  return gethrtime() - t0 < 3 * first + 50000;
+}()
+]])
+
 dnl - Parser.ECMAScript
 
 define(test_js_token,[[
@@ -596,6 +647,17 @@ dnl Tested in src dir.
 dnl - Parser.SGML
 
 dnl - Parser.Tabular
+
+test_equal([[
+  map(({ "a\\tb\\x41\\101\\d65\\u00e5\\U{1f600}\\.\\\\", "\\\\\"+x\\\"" }),
+      lambda(string m) {
+        return Parser.Tabular()->compile("[Tabular description begin]\n"
+                                         ":rec\n::field 0 \"" + m + "\"\n"
+                                         "[Tabular description end]\n")
+          [0][2]->match;
+      })
+]], ({ "a\tbAAA\345\x1f600.\\", "\\\"+x\"" }))
+
 
 test_equal([[
   Parser.Tabular(#"\

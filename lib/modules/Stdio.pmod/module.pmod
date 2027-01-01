@@ -2579,6 +2579,13 @@ class FILE
   {
     cached_lines = ({});
     lp = 0;
+    if ((bpos >= sizeof(s)) && (b[bpos - sizeof(s)..bpos - 1] == s)) {
+      // The buffer already has s in front of the read position,
+      // typically since it was just read: step back over it instead
+      // of copying the rest of the buffer.
+      bpos -= sizeof(s);
+      return;
+    }
     b=s+b[bpos..];
     bpos=0;
   }
