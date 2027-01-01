@@ -20159,6 +20159,58 @@ test_do([[
 ]])
 
 
+dnl mktreeopt must only expand tags and delimiters in C code.
+cond([[ Stdio.is_file("]]SRCDIR[[/../bin/mktreeopt.pike") ]], [[
+test_any([[
+  string generator = combine_path("]]SRCDIR[[", "../bin/mktreeopt.pike");
+  string base = sprintf("treeopt_lexer_%d", getpid());
+  string input = base + ".in";
+  string output = base + ".h";
+  mixed err = catch {
+    Stdio.write_file(input, #{
+/* Ignore bogus rule syntax, including $9 and ] }. */
+F_POP_VALUE(0[check("http://x/];$$", ']', $$) /* ] $9 */], -):
+{
+  note('}', "escaped \" quote and $9");
+  // Ignore a bogus $$ = statement and closing brace }.
+  $$ = make_node($0, "a;b", "CADDADAAR(n)"); /* } $$ $9 */
+};
+#});
+    mapping result = Process.run(RUNPIKE_ARRAY + ({ generator, input }));
+    if (result->exitcode) error("%s", result->stderr);
+    string code = Stdio.read_file(output);
+    foreach (({ "check(\"http://x/];$$\", ']', CAR(n))",
+                "note('}', \"escaped \\\" quote and $9\");",
+                "make_node(CAR(n), \"a;b\", \"CADDADAAR(n)\");",
+                "/* } $$ $9 */", "goto use_tmp1;" }), string fragment) {
+      if (!has_value(code, fragment))
+        error("Missing generated fragment %O.\n", fragment);
+    }
+
+    foreach (({
+      ({ "\nF_POP_VALUE(10, -): -;\n", "Tag 10 is out of range" }),
+      ({ "\nF_POP_VALUE(0, $10): -;\n", "Tag 10 is out of range" }),
+      ({ "\nF_POP_VALUE(0, -): $10;\n", "Tag 10 is out of range" }),
+      ({ "\nF_POP_VALUE[$10](0, -): -;\n", "Tag 10 is out of range" }),
+      ({ "\nF_POP_VALUE(0, -): { use($9); };\n", "Unknown tag: $9" }),
+      ({ "\nF_POP_VALUE(0, -): { $$ = use($9); };\n", "Unknown tag: $9" }),
+      ({ "\nF_POP_VALUE(0, -): { use(\"; };\n", "Unterminated C literal" }),
+      ({ "\nF_POP_VALUE(0, -): /* }\n", "Unterminated C comment" }),
+    }), [string source, string diagnostic]) {
+      Stdio.write_file(input, source);
+      result = Process.run(RUNPIKE_ARRAY + ({ generator, input }));
+      if (result->exitcode != 7 ||
+          !has_value(result->stderr, input + ":2: " + diagnostic))
+        error("Expected %O, got %O.\n", diagnostic, result);
+    }
+  };
+  rm(input);
+  rm(output);
+  if (err) throw(err);
+  return 1;
+]], 1)
+]])
+
 dnl Verify some coding practices.
 test_tests([[
   constant srcdir="]]SRCDIR[[";

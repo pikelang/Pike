@@ -260,28 +260,121 @@ void fail(string msg, mixed ... args)
 
 string(8bit) fname = "";
 string data = "";
+string code_mask = "";
 string tpos = "";
 int pos;
 int line = 1;
 
 array(string) marks = allocate(10);
 
+int(0..) count_lines(string text)
+{
+  return [int(0..)] (sizeof(text/"\n") - 1);
+}
+
+// Return the end of a comment or literal, or start for ordinary code.
+int c_token_end(string source, int start, int source_line)
+{
+  int c = source[start];
+  if (c == '/' && source[start..start+1] == "//") {
+    int end = start + 2;
+    while ((end = search(source, "\n", end)) >= 0) {
+      int last = source[end - 1] == '\r' ? end - 2 : end - 1;
+      if (source[last] != '\\') return end;
+      end++;
+    }
+    return sizeof(source);
+  }
+  if (c == '/' && source[start..start+1] == "/*") {
+    int end = search(source, "*/", start + 2);
+    if (end < 0) fail("%s:%d: Unterminated C comment.\n", fname, source_line);
+    return end + 2;
+  }
+  if (c == '"' || c == '\'') {
+    for (int end = start + 1; end < sizeof(source); end++) {
+      if (source[end] == c) return end + 1;
+      if (source[end] == '\n') break;
+      if (source[end] == '\\') {
+        end++;
+        if (source[end..end+1] == "\r\n") end++;
+      }
+    }
+    fail("%s:%d: Unterminated C literal.\n", fname, source_line);
+  }
+  return start;
+}
+
+void prepare_data()
+{
+  array(string) text = ({});
+  array(string) masked = ({});
+  int start, source_line = 1;
+
+  for (int i = 0; i < sizeof(data); i++) {
+    int end = c_token_end(data, i, source_line);
+    if (end == i) {
+      source_line += data[i] == '\n';
+      continue;
+    }
+
+    string code = data[start..i-1];
+    string token = data[i..end-1];
+    if (data[i..i+1] == "//") {
+      // Keep newlines so diagnostics refer to the original input.
+      token = "\n" * count_lines(token);
+      text += ({ code, token });
+      masked += ({ code, token });
+      source_line += sizeof(token);
+    } else {
+      text += ({ code, token });
+      masked += ({ code, " " * sizeof(token) });
+      source_line += count_lines(token);
+    }
+    start = end;
+    i = end - 1;
+  }
+  string tail = data[start..];
+  data = (text + ({ tail })) * "";
+  code_mask = (masked + ({ tail })) * "";
+}
+
 void eat_whitespace()
 {
-  while ((pos < sizeof(data)) && (< '\n', ' ', '\t', '\r' >)[data[pos]]) {
+  while (pos < sizeof(data)) {
+    if (data[pos..pos+1] == "/*") {
+      int end = c_token_end(data, pos, line);
+      line += count_lines(data[pos..end-1]);
+      pos = end;
+      continue;
+    }
+    if (!(< '\n', ' ', '\t', '\r' >)[data[pos]]) break;
     line += (data[pos] == '\n');
     pos++;
   }
+}
+
+int digits_end(string source, int start)
+{
+  int end = start;
+  while (end < sizeof(source) && '0' <= source[end] && source[end] <= '9')
+    end++;
+  return end;
 }
 
 int read_int()
 {
   int start = pos;
 
-  while ((pos < sizeof(data)) && ('0' <= data[pos]) && (data[pos] <= '9')) {
-    pos++;
-  }
+  pos = digits_end(data, start);
+  if (pos == start) fail("%s:%d: Expected a number.\n", fname, line);
   return (int) data[start..pos-1];
+}
+
+void check_tag(int tag, int source_line)
+{
+  if (tag < 0 || tag >= sizeof(marks))
+    fail("%s:%d: Tag %d is out of range (0..%d).\n",
+         fname, source_line, tag, sizeof(marks) - 1);
 }
 
 string read_id()
@@ -449,30 +542,60 @@ class node
   }
 }
 
-string fix_extras(string s)
+// Find a delimiter in C code outside nested parentheses, brackets or braces.
+int scan_c_until(int start, int end, int delimiter, int source_line)
 {
-  array(string) a = s/"$";
-
-  for(int i=1; i < sizeof(a); i++) {
-    string|zero pos;
-    if (a[i] == "") {
-      // $$
-      pos = tpos;
-      i++;
-    } else {
-      int tag;
-      sscanf(a[i], "%d%s", tag, a[i]);
-      if (!(pos = marks[tag])) {
-	fail("%s:%d: Unknown tag %d\n", fname, line, tag);
-      }
-    }
-    if (sizeof(pos)) {
-      a[i] = sprintf("C%sR(n)", pos) + a[i];
-    } else {
-      a[i] = "n" + a[i];
+  constant closes = ([ '(': ')', '[': ']', '{': '}' ]);
+  array(int) pending = ({});
+  for (int i = start; i < end; i++) {
+    int c = code_mask[i];
+    if (!sizeof(pending) && c == delimiter) return i;
+    if (closes[c]) {
+      pending += ({ closes[c] });
+    } else if ((< ')', ']', '}' >)[c]) {
+      if (!sizeof(pending) || pending[-1] != c)
+        fail("%s:%d: Unexpected '%c' in C code.\n",
+             fname, source_line + count_lines(data[start..i-1]), c);
+      pending = pending[..sizeof(pending)-2];
     }
   }
-  return a * "";
+  fail("%s:%d: Expected '%c' to end C code.\n", fname, source_line,
+       delimiter);
+}
+
+string rewrite_refs(int start, int end, int source_line, int condition,
+                    void|mapping(string:int(0..)) used_nodes)
+{
+  array(string) parts = ({});
+  int from = start;
+  for (int i = start; (i = search(code_mask, "$", i)) >= 0 && i < end; ) {
+    string path = "";
+    int next;
+    int ref_line = source_line + count_lines(data[start..i-1]);
+    if (condition && code_mask[i+1..i+1] == "$") {
+      path = tpos;
+      next = i + 2;
+    } else {
+      next = digits_end(code_mask, i + 1);
+      if (next == i + 1)
+        fail("%s:%d: Expected a tag number after '$'.\n", fname, ref_line);
+      int tag = (int)code_mask[i+1..next-1];
+      check_tag(tag, ref_line);
+      if (!(path = marks[tag]))
+        fail("%s:%d: Unknown tag: $%d\n", fname, ref_line, tag);
+    }
+
+    string expr = sizeof(path) ? sprintf("C%sR(n)", path) : "n";
+    if (used_nodes) {
+      if (!sizeof(path))
+        fail("%s:%d: Use of the main node to generate a new node "
+             "is not supported\n", fname, ref_line);
+      used_nodes[expr]++;
+    }
+    parts += ({ data[from..i-1], expr });
+    from = i = next;
+  }
+  return (parts + ({ data[from..end-1] })) * "";
 }
 
 void read_car_cdr(object(node) res, array(string) linepos,
@@ -483,6 +606,7 @@ void read_car_cdr(object(node) res, array(string) linepos,
   if (c == '(') {
     string otpos = tpos;
     pos++;
+    eat_whitespace();
 
     tpos = "A"+otpos;
 
@@ -491,6 +615,7 @@ void read_car_cdr(object(node) res, array(string) linepos,
       // Useful for common subexpression elimination.
       pos++;
       int tag = read_int();
+      check_tag(tag, line);
       string|zero ntpos;
       if (!(ntpos = marks[tag])) {
 	fail("%s:%d: Tag $%d used before being defined.\n",
@@ -518,6 +643,7 @@ void read_car_cdr(object(node) res, array(string) linepos,
       // Useful for common subexpression elimination.
       pos++;
       int tag = read_int();
+      check_tag(tag, line);
       string|zero ntpos;
       if (!(ntpos = marks[tag])) {
 	fail("%s:%d: Tag $%d used before being defined.\n",
@@ -605,6 +731,7 @@ object(node) read_node(array(string) linepos)
 
   if (('0' <= c) && (c <= '9')) {
     res->tag = read_int();
+    check_tag(res->tag, line);
 
     if (marks[res->tag]) {
       fail("%s:%d: Tag %d used twice\n", fname, line, res->tag);
@@ -642,20 +769,11 @@ object(node) read_node(array(string) linepos)
 	// Implicit any node converted to plus node.
 	res->token = "+";
       }
-      pos++;
-      int cnt = 1;
-      int start = pos;
-      while (cnt) {
-	c = data[pos++];
-	if (c == '[') {
-	  cnt++;
-	} else if (c == ']') {
-	  cnt--;
-	} else if (c == '\n') {
-	  line++;
-	}
-      }
-      res->extras += ({ fix_extras(data[start..pos-2]) });
+      int start = ++pos;
+      int end = scan_c_until(start, sizeof(data), ']', line);
+      res->extras += ({ rewrite_refs(start, end, line, 1) });
+      pos = end + 1;
+      line += count_lines(data[start..end]);
       eat_whitespace();
       c = data[pos];
     }
@@ -672,13 +790,12 @@ object(node) read_node(array(string) linepos)
       match->token = "F_CONSTANT";
       res->car = res->real_car = match;
       string otpos = tpos;
-      tpos = "A" + tpos;
-      match->extras =
-	map(({
-	      "TYPEOF($$->u.sval) == T_FUNCTION",
-	      "SUBTYPEOF($$->u.sval) == FUNCTION_BUILTIN",
-	      "$$->u.sval.u.efun->function == " + f_op_name,
-	    }), fix_extras);
+      string callee = "CA" + tpos + "R(n)";
+      match->extras = ({
+        "TYPEOF(" + callee + "->u.sval) == T_FUNCTION",
+        "SUBTYPEOF(" + callee + "->u.sval) == FUNCTION_BUILTIN",
+        callee + "->u.sval.u.efun->function == " + f_op_name,
+      });
       tpos = "D" + otpos;
 
       // Read the arguments (if any) into an F_ARG_LIST node.
@@ -708,40 +825,17 @@ object(node) read_node(array(string) linepos)
   return res;
 }
 
-string fix_action(string s)
+string fix_action(int start, int end, int source_line)
 {
-  array(string) a = s/"$$";
-
-  for(int i=1; i < sizeof(a); i++) {
-    int j = search(a[i], ";");
-    if (j < 0) {
-      fail("%s:%d: Syntax error in $$ statement\n", fname, line);
-    }
-    string new_node = a[i][..j];
-    string rest = a[i][j+1..];
-
-    array(string) b = new_node/"$";
-
+  array(string) parts = ({});
+  int from = start;
+  for (int i = start; (i = search(code_mask, "$$", i)) >= 0 && i < end; ) {
+    parts += ({ rewrite_refs(from, i, source_line, 0) });
+    source_line += count_lines(data[from..i-1]);
+    int semicolon = scan_c_until(i + 2, end, ';', source_line);
     mapping(string:int(0..)) used_nodes = ([]);
-
-    for(int j=1; j < sizeof(b); j++) {
-      int tag = -1;
-      sscanf(b[j], "%d%s", tag, b[j]);
-      if (!marks[tag]) {
-	fail("%s:%s: Unknown tag: $%d\n", fname, line, tag);
-      }
-      if (sizeof(marks[tag])) {
-	string expr = sprintf("C%sR(n)", marks[tag]);
-	used_nodes[expr]++;
-	b[j] = expr + b[j];
-      } else {
-	fail("%s:%d: Use of the main node to generate a new node "
-	     "is not supported\n",
-	     fname, line);
-      }
-    }
-
-    new_node = b * "";
+    string new_node = rewrite_refs(i + 2, semicolon + 1, source_line, 0,
+                                   used_nodes);
 
     string pre_cleanup = "\n";
     string post_cleanup = "\n";
@@ -757,28 +851,14 @@ string fix_action(string s)
       pre_cleanup += "  ";
       post_cleanup += ";\n";
     }
-    a[i] = pre_cleanup +
+    parts += ({ pre_cleanup +
       "  tmp1" + new_node +
       post_cleanup +
-      "  goto use_tmp1;" + rest;
+      "  goto use_tmp1;" });
+    source_line += count_lines(data[i..semicolon]);
+    from = i = semicolon + 1;
   }
-  s = a * "";
-
-  a = s/"$";
-
-  for(int i=1; i < sizeof(a); i++) {
-    int tag = -1;
-    sscanf(a[i], "%d%s", tag, a[i]);
-    if (!marks[tag]) {
-      fail("%s:%s: Unknown tag: $%d\n", fname, line, tag);
-    }
-    if (sizeof(marks[tag])) {
-      a[i] = sprintf("C%sR(n)", marks[tag]) + a[i];
-    } else {
-      a[i] = "n" + a[i];
-    }
-  }
-  return a * "";
+  return (parts + ({ rewrite_refs(from, end, source_line, 0) })) * "";
 }
 
 object(node) read_node2()
@@ -791,6 +871,7 @@ object(node) read_node2()
   if (c == '$') {
     pos++;
     res->tag = read_int();
+    check_tag(res->tag, line);
     eat_whitespace();
 
     if (!marks[res->tag]) {
@@ -856,21 +937,7 @@ object(node) read_node2()
 
 void parse_data()
 {
-  // Get rid of comments
-
-  array(string) a = data/"//";
-
-  for(int i=1; i < sizeof(a); i++) {
-    int j = search(a[i], "\n");
-    if (j >= 0) {
-      // Note: Keep the NL.
-      a[i] = a[i][j..];
-    } else {
-      a[i] = "";
-    }
-  }
-  data = a*"";
-  a = ({});
+  prepare_data();
 
   eat_whitespace();
   while (pos < sizeof(data)) {
@@ -894,21 +961,11 @@ void parse_data()
     string action = "";
 
     if (data[pos] == '{') {
-      // Code.
-      int cnt = 1;
-      int start = pos++;
-      while (cnt) {
-	int c = data[pos++];
-	if (c == '{') {
-	  cnt++;
-	} else if (c == '}') {
-	  cnt--;
-	} else if (c == '\n') {
-	  line++;
-	}
-      }
-
-      action = fix_action(data[start..pos-1]);
+      int start = pos;
+      int end = scan_c_until(start + 1, sizeof(data), '}', line);
+      action = fix_action(start, end + 1, line);
+      pos = end + 1;
+      line += count_lines(data[start..end]);
     } else if (data[pos] != ';') {
       object(node) n2 = read_node2();
       // werror(sprintf("\t%s;\n\n", n2));
@@ -987,7 +1044,9 @@ string do_indent(string code, string indent)
 {
   array(string) a = code/"\n";
   for(int i = 0; i < sizeof(a); i++) {
-    if (sizeof(a[i]) && (a[i][0] != '#')) {
+    // Whitespace after a line splice can become part of a C literal.
+    if (sizeof(a[i]) && a[i][0] != '#' &&
+        !(i && (has_suffix(a[i-1], "\\") || has_suffix(a[i-1], "\\\r")))) {
       a[i] = indent + a[i];
     }
   }
@@ -1386,7 +1445,15 @@ string expand_node_paths(string code)
 {
   array(string) parts = ({});
   int start = 0;
+  int source_line = 1;
   for (int i = 0; i < sizeof(code); i++) {
+    int token_end = c_token_end(code, i, source_line);
+    if (token_end != i) {
+      source_line += count_lines(code[i..token_end-1]);
+      i = token_end - 1;
+      continue;
+    }
+    source_line += code[i] == '\n';
     if (code[i] != 'C') continue;
     int end = i + 1;
     while (end < sizeof(code) && (code[end] == 'A' || code[end] == 'D'))
