@@ -1,1 +1,35 @@
+START_MARKER
 
+dnl These do not need a server.
+
+cond_resolv( Msql.msql, [[
+  dnl A result without a query is empty.
+  test_do( add_constant("msql_result", lambda() {
+             mixed p = Msql.msql.Result;
+             return p();
+           }) )
+  test_eq( msql_result()->num_rows(), 0 )
+  test_eq( msql_result()->num_fields(), 0 )
+  test_equal( msql_result()->fetch_fields(), ({}) )
+  test_eq( msql_result()->fetch_row(), 0 )
+  test_do( add_constant("msql_result") )
+
+  dnl An object that never connects.
+  test_do( add_constant("Msql_unconnected", class {
+             inherit Msql.msql;
+             protected void create() {}
+           }) )
+  test_eq( Msql_unconnected()->quote("a'b"), "a\\'b" )
+  test_eq( Msql_unconnected()->quote("a\\"), "a\\\\" )
+  test_eq( Msql_unconnected()->quote(""), "" )
+  test_eq( Msql_unconnected()->error(), 0 )
+  test_eval_error( Msql_unconnected()->big_query("SELECT 1") )
+  test_eval_error( Msql_unconnected()->list_dbs() )
+  test_eval_error( Msql_unconnected()->list_tables() )
+  test_eval_error( Msql_unconnected()->list_fields("x") )
+  test_eval_error( Msql_unconnected()->select_db("x") )
+  test_eval_error( Msql_unconnected()->shutdown() )
+  test_do( add_constant("Msql_unconnected") )
+]])
+
+END_MARKER

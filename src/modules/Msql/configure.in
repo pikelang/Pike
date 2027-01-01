@@ -11,7 +11,7 @@ echo "Configuring msql module"
 
 dnl set up "reasonable" search paths
 pike_msql_reasonable_prefixes="$with_root/usr/local $with_root/usr $with_root/opt"
-pike_msql_reasonable_directories="Minerva Hughes minerva hughes msql Msql msql2 Msql2 /"
+pike_msql_reasonable_directories="Minerva Hughes minerva hughes msql Msql msql2 Msql2 msql3 Msql3 /"
 pike_msql_extra_include_directories="$HOME/include"
 pike_msql_extra_lib_directories="$HOME/lib"
 

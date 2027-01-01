@@ -2,18 +2,15 @@
 #pike __REAL_VERSION__
 #require constant(Msql.msql)
 
-//! Implements the glue needed to access the Msql-module from the generic
-//! SQL module.
+//! Connection to an mSQL server, for use with the generic SQL
+//! interface. See @[Msql.msql] for the methods.
+//!
+//! @seealso
+//!   @[Sql.Sql()], @[Msql]
 
 // Cannot dump this since the #require check may depend on the
 // presence of system libs at runtime.
 optional constant dont_dump_program = 1;
 
+//!
 inherit Msql.msql;
-
-array(mapping(string:mixed)) query(string q,
-                                   mapping(string|int:mixed)|void bindings) {
-  if (!bindings)
-    return ::query(q);
-  return ::query(emulate_bindings(q, bindings));
-}
