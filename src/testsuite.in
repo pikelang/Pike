@@ -26,8 +26,11 @@ test_eq('\o7777', "\o7777"[0]);
 test_eq('\o{7777}', "\o7777"[0]);
 test_eq('\x10000', "\x10000"[0]);
 test_eq('\x{10000}', "\x{10000}"[0]);
+dnl Characters that are negative as signed 32-bit values aren't digits.
 test_eq([[ (int)"-\x80000000" ]], 0)
 test_eq([[ (int)"\xfffffff0" ]], 0)
+test_eq([[ (int)"1\xfffffff0" ]], 1)
+test_equal([[ array_sscanf("1\xfffffff0", "%d") ]], ({ 1 }))
 test_eq('\u1000', "\u10000"[0]); // NB: Intentional extra zero in string.
 test_eq("\u10000", "\x{1000}0");
 test_eq('\u{10000}', "\u{10000}"[0]);
@@ -18071,6 +18074,16 @@ ifefun(mktime,
   test_eq(strftime("%Y/%m/%d %H:%M:%S", gmtime(0)), "1970/01/01 00:00:00");
   test_eq(strftime("%Y/%m/%d %H:%M:%S", gmtime(1234567890)), "2009/02/13 23:31:30");
   test_eq(mktime(strptime(strftime("%Y/%m/%d %H:%M:%S", gmtime(1234567890)), "%Y/%m/%d %H:%M:%S") + (["timezone": 0])), 1234567890);
+  dnl Months out of range used to read outside the tables of names.
+  test_eq(strftime("%b %B %h %^b", gmtime(0) + ([ "mon":12 ])), "? ? ? ?")
+  test_eq(strftime("%b %B", gmtime(0) + ([ "mon":-1 ])), "? ?")
+  test_eq(strftime("%b %B", gmtime(0) + ([ "mon":1000 ])), "? ?")
+  test_any([[
+    System.TM t = System.TM(0);
+    mixed mon = 1000;
+    t->mon = mon;
+    return stringp(t->strftime("%b %B"));
+  ]], 1)
 
   test_any( [[
   // bug [2861] ------------------------------------------------------------

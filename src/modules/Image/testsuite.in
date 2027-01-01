@@ -4240,6 +4240,23 @@ cond([[ Process.search_path("gs") && !catch(master()->resolv("Image.PS.decode")(
           "application/postscript")
 ]])
 
+dnl Without PATH, Ghostscript is started through the shell, and gets the
+dnl same arguments.
+cond([[ (file_stat("/usr/bin/gs") || file_stat("/bin/gs")) && master()->resolv("Image.PS.decode") ]], [[
+  test_any([[
+    string path = getenv("PATH");
+    putenv("PATH");
+    mixed err = catch {
+      Image.Image i =
+        Image.PS.decode("%!PS\n%%BoundingBox: 0 0 2 2\nshowpage\n");
+      putenv("PATH", path);
+      return i->xsize();
+    };
+    putenv("PATH", path);
+    return err;
+  ]], 3)
+]])
+
 dnl DWG previews may not overlap. The argument is the preview entries,
 dnl in a file of 200 bytes, and the result the sizes of the previews.
 define(dwg_previews, [[
