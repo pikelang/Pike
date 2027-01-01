@@ -1,0 +1,364 @@
+// -*- pike -*- TEST: RUN-AS-PIKE-SCRIPT
+//
+// Tests of Mysql.mysql against a small fake server, so that only the
+// client library is needed.
+
+#if constant(Mysql.mysql) && constant(Thread.Thread)
+
+int successes, failures;
+
+void test(string name, function(:mixed) f, mixed expected)
+{
+  mixed res;
+  mixed err = catch { res = f(); };
+  if (!err && equal(res, expected)) {
+    successes++;
+    return;
+  }
+  failures++;
+  if (err) {
+    werror("Test %O failed:\n%s", name, describe_backtrace(err));
+  } else {
+    werror("Test %O failed:\nGot: %O\nExp: %O\n", name, res, expected);
+  }
+}
+
+// Checks that @[f] throws an error that contains @[message].
+void test_error(string name, function(:mixed) f, string message)
+{
+  test(name, lambda() {
+      mixed err = catch { f(); };
+      if (!err) return "No error";
+      return has_value(describe_error(err), message) || describe_error(err);
+    }, 1);
+}
+
+// Queries received by the server.
+array(string) queries = ({});
+
+// One client connection to the fake server.
+class Session(Stdio.File con)
+{
+  int seq;
+
+  string(8bit)|zero receive()
+  {
+    string header = con->read(4);
+    if (!header || sizeof(header) < 4) return 0;
+    sscanf(header, "%-3c%c", int len, seq);
+    return len ? con->read(len) : "";
+  }
+
+  void send(string(8bit) data)
+  {
+    con->write("%-3c%c%s", sizeof(data), ++seq & 255, data);
+  }
+
+  string(8bit) str(string(8bit)|zero s)
+  {
+    if (!s) return "\xfb";
+    if (sizeof(s) < 251) return sprintf("%1H", s);
+    return sprintf("\xfc%-2c%s", sizeof(s), s);
+  }
+
+  void ok(int|void insert_id)
+  {
+    send("\0\1" + sprintf("\xfe%-8c", insert_id) + "\2\0\0\0");
+  }
+
+  void eof()
+  {
+    send("\xfe\0\0\2\0");
+  }
+
+  string(8bit) field(string name, int type)
+  {
+    return "\3def\1d\1t\1t" + str(name) + str(name) + "\x0c" +
+      sprintf("%-2c%-4c%c%-2c%c\0\0", 33, 100, type, 0, 0);
+  }
+
+  void fields(string ... names)
+  {
+    send(sprintf("%c", sizeof(names)));
+    foreach (names, string name) {
+      send(field(name, 253));
+    }
+    eof();
+  }
+
+  void row(string|zero ... values)
+  {
+    send(map(values, str) * "");
+  }
+
+  void query(string q)
+  {
+    queries += ({ q });
+    switch (q) {
+    case "values":
+      fields("a", "b", "c");
+      row("x", 0, "");
+      row("\0\1\n\e\"\\\x7f", "\xe2\x80\xa8", "\xc3\xa5");
+      eof();
+      break;
+    case "two rows":
+      fields("a");
+      row("1");
+      row("2");
+      eof();
+      break;
+    case "many rows":
+      fields("a", "b");
+      for (int i; i < 500; i++) {
+        row((string)i, (string)i * 100);
+      }
+      eof();
+      break;
+    case "slow":
+      // The second row isn't sent until other threads have been able to
+      // run while the client waits for it.
+      fields("a");
+      row("1");
+      sleep(0.2);
+      row("2");
+      eof();
+      break;
+    case "lost connection":
+      fields("a");
+      row("1");
+      row("2");
+      con->close();
+      break;
+    case "insert":
+      ok(0xfffffffffffffff0);
+      break;
+    case "close":
+      ok();
+      con->close();
+      break;
+    default:
+      send(sprintf("\xff%-2c#42000%s", 1064, "Bad query"));
+    }
+  }
+
+  protected void create()
+  {
+    seq = -1;
+    // CLIENT_PROTOCOL_41, CLIENT_SECURE_CONNECTION and
+    // CLIENT_PLUGIN_AUTH are the important capabilities.
+    int caps = 0x1|0x4|0x8|0x200|0x2000|0x8000|0x20000|0x80000;
+    send("\x0a" "8.0.99-fake\0" "\1\0\0\0" "abcdefgh" "\0" +
+         sprintf("%-2c", caps & 0xffff) + "\x21" "\2\0" +
+         sprintf("%-2c", caps >> 16) + "\x15" + "\0" * 10 +
+         "ijklmnopqrst\0" "mysql_native_password\0");
+    if (!receive()) return;
+    ok();
+    while (string data = receive()) {
+      switch (sizeof(data) && data[0]) {
+      case 1: // COM_QUIT
+        con->close();
+        return;
+      case 3: // COM_QUERY
+        query(data[1..]);
+        if (!con->is_open()) return;
+        break;
+      case 4: // COM_FIELD_LIST
+        send(field("a", 245) + "\xfb");
+        send(field("b", 3) + "\1" "7");
+        eof();
+        break;
+      default:
+        ok();
+      }
+    }
+  }
+}
+
+Stdio.Port port;
+
+void server()
+{
+  while (Stdio.File con = port->accept()) {
+    Thread.Thread(lambda() {
+        catch { Session(con); };
+      });
+  }
+}
+
+Mysql.mysql connect()
+{
+  return Mysql.mysql("127.0.0.1:" + (port->query_address() / " ")[1],
+                     "", "user", "password", ([]));
+}
+
+// An object that has never been connected.
+class Unconnected
+{
+  inherit Mysql.mysql;
+  protected void create() {}
+}
+
+int main()
+{
+#if constant(alarm)
+  // If fetch_row() doesn't let other threads run, the server can't
+  // send anything and this process hangs.
+  alarm(60);
+#endif
+
+  port = Stdio.Port(0, 0, "127.0.0.1");
+  Thread.Thread(server);
+
+  Mysql.mysql con = connect();
+
+  array first = ({ "x", UNDEFINED, "" });
+  array second = ({ "\0\1\n\e\"\\\x7f", "\xe2\x80\xa8", "\xc3\xa5" });
+  foreach (({ con->big_query, con->streaming_query }), function q) {
+    string name = function_name(q) + ": ";
+    test(name + "rows", lambda() {
+        object res = q("values");
+        return ({ res->eof(), res->fetch_row(), res->fetch_row(), res->eof(),
+                  res->fetch_row(), res->eof(), res->num_rows() });
+      }, ({ 0, first, second, 0, 0, 1, 2 }));
+    test(name + "JSON", lambda() {
+        return q("values")->fetch_json_result();
+      }, "[[\"x\",null,\"\"],[\"\\u0000\\u0001\\n\\u001b\\\"\\\\\x7f\","
+         "\"\\u2028\",\"\xc3\xa5\"]]");
+    test(name + "no result", lambda() { return q("insert"); }, 0);
+    test_error(name + "error code", lambda() { q("bad"); },
+               "(1064: Bad query)");
+    queries = ({});
+    test_error(name + "wide string", lambda() { q("\x1234"); },
+               "Bad argument 1");
+    test(name + "wide string isn't sent", lambda() { return queries; }, ({}));
+  }
+
+  test("insert_id", lambda() {
+      con->big_query("insert");
+      return con->insert_id();
+    }, 0xfffffffffffffff0);
+
+  test("error functions", lambda() {
+      catch { con->big_query("bad"); };
+      return ({ con->errno(), con->sqlstate(), con->affected_rows(),
+                con->error(), con->error(1), con->error(), con->errno(),
+                con->sqlstate() });
+    }, ({ 1064, "42000", -1, "Bad query", "Bad query", 0, 0, "00000" }));
+
+  test("list_fields", lambda() {
+      return map(con->list_fields("t"), lambda(mapping m) {
+          return ({ m->name, m->type, m["default"] });
+        });
+    }, ({ ({ "a", "json", 0 }), ({ "b", "long", "7" }) }));
+
+  test_error("set_charset with NUL",
+             lambda() { con->set_charset("latin1\0"); }, "Bad argument 1");
+
+  test("low_seek", lambda() {
+      object res = con->big_query("two rows");
+      while (res->fetch_row());
+      res->low_seek(1);
+      return ({ res->eof(), res->fetch_row(), res->fetch_row(), res->eof() });
+    }, ({ 0, ({ "2" }), 0, 1 }));
+
+  test("low_seek in a streamed result", lambda() {
+      object res = con->streaming_query("two rows");
+      res->fetch_row();
+      mixed err = catch { res->low_seek(0); };
+      return ({ !!err, res->fetch_row(), res->fetch_row() });
+    }, ({ 1, ({ "2" }), 0 }));
+
+  // The error from the second query isn't an error in the result.
+  test("query while streaming", lambda() {
+      object res = con->streaming_query("two rows");
+      mixed err = catch { con->big_query("two rows"); };
+      return ({ !!err, res->fetch_row(), res->fetch_row(), res->fetch_row() });
+    }, ({ 1, ({ "1" }), ({ "2" }), 0 }));
+
+  test("unread rows", lambda() {
+      object res = con->streaming_query("many rows");
+      res->fetch_row();
+      destruct(res);
+      return con->big_query("two rows")->fetch_row();
+    }, ({ "1" }));
+
+  test("slow rows", lambda() {
+      object res = con->streaming_query("slow");
+      return ({ res->fetch_row(), res->fetch_row(), res->fetch_row() });
+    }, ({ ({ "1" }), ({ "2" }), 0 }));
+
+  test("several threads", lambda() {
+      object res = con->streaming_query("many rows");
+      array rows = ({});
+      allocate(5, Thread.Thread)(lambda() {
+          while (array row = res->fetch_row()) {
+            rows += ({ row });
+          }
+        })->wait();
+      foreach (rows, [string a, string b]) {
+        if (b != a * 100) return a;
+      }
+      return sort((array(int))column(rows, 0));
+    }, enumerate(500));
+
+  test("lost connection", lambda() {
+      object res = connect()->streaming_query("lost connection");
+      array ret = ({ res->fetch_row(), res->fetch_row() });
+      for (int i; i < 2; i++) {
+        ret += ({ !!catch { res->fetch_row(); }, res->eof() });
+      }
+      return ret;
+    }, ({ ({ "1" }), ({ "2" }), 1, 0, 1, 0 }));
+
+  test_error("lost connection: big_query", lambda() {
+      connect()->big_query("lost connection");
+    }, "Couldn't create result");
+
+  test_error("lost connection: JSON", lambda() {
+      connect()->streaming_query("lost connection")->fetch_json_result();
+    }, "Failed to fetch a row");
+
+  test("destructed connection", lambda() {
+      Mysql.mysql c = connect();
+      object stored = c->big_query("two rows");
+      object streamed = c->streaming_query("many rows");
+      streamed->fetch_row();
+      destruct(c);
+      mixed err = catch { streamed->fetch_row(); };
+      return ({ err && describe_error(err), stored->fetch_row() });
+    }, ({ "Can't fetch a row: The connection has been closed.\n",
+          ({ "1" }) }));
+
+  test("is_open", lambda() {
+      Mysql.mysql c = connect();
+      int before = c->is_open();
+      // The server closes the connection right after its reply.
+      c->big_query("close");
+      int after = 1;
+      for (int i; after && i < 100; i++) {
+        after = c->is_open();
+        if (after) sleep(0.05);
+      }
+      return ({ before, after });
+    }, ({ 1, 0 }));
+
+  Unconnected unconnected = Unconnected();
+  test("is_open, not connected", unconnected->is_open, 0);
+  test_error("host_info, not connected", unconnected->host_info,
+             "Not connected");
+  test_error("server_info, not connected", unconnected->server_info,
+             "Not connected");
+
+  Tools.Testsuite.report_result(successes, failures);
+  return !!failures;
+}
+
+#else
+
+int main()
+{
+  Tools.Testsuite.report_result(0, 0, 1);
+  return 0;
+}
+
+#endif

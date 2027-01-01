@@ -94,6 +94,11 @@
 #define FIELD_TYPE_GEOMETRY 255
 #define NEED_FIELD_TYPE_CAST
 #endif
+#ifndef FIELD_TYPE_JSON
+/* Not in any version of MySQL, which only has MYSQL_TYPE_JSON. */
+#define FIELD_TYPE_JSON 245
+#define NEED_FIELD_TYPE_CAST
+#endif
 
 #ifdef NEED_FIELD_TYPE_CAST
 /* NB: Cast to int to inhibit warning about values not present
@@ -124,15 +129,21 @@ static struct svalue mpq_program = SVALUE_INIT_FREE;
 
 /*! @class Result
  *!
- *! Objects of this class contain the result from Mysql queries.
+ *! The result of a query.
+ *!
+ *! It's created by the query functions in @[mysql], and can't be used
+ *! for anything if it's created directly.
+ *!
+ *! The result is either complete, or streamed from the server one row at
+ *! a time, see @[mysql()->streaming_query()].
  *!
  *! @seealso
- *!   @[Mysql.mysql], @[Mysql.mysql->big_query()]
+ *!   @[mysql()->big_query()], @[mysql()->streaming_query()]
  */
 PIKECLASS Result
   program_flags PROGRAM_USES_PARENT|PROGRAM_NEEDS_PARENT;
 {
-  CVAR MYSQL_RES	*result;
+  CVAR struct pike_mysql_res *res;
   CVAR int eof;
   CVAR int typed_mode;
 
@@ -142,15 +153,34 @@ PIKECLASS Result
  * State maintenance
  */
 
+static void release_mysql_res(struct pike_mysql_res *res)
+{
+  if (--res->refs) return;
+
+  if (res->conn) {
+    /* This reads the rows that are left. */
+    CONN_ALLOW(res->conn);
+    mysql_free_result(res->result);
+    CONN_DISALLOW();
+    release_mysql_conn(res->conn);
+  } else {
+    mysql_free_result(res->result);
+  }
+  free(res);
+}
+
 EXIT
 {
-  if (PIKE_MYSQL_RES->result) {
-    mysql_free_result(PIKE_MYSQL_RES->result);
-    PIKE_MYSQL_RES->result = NULL;
+  struct pike_mysql_res *res = PIKE_MYSQL_RES->res;
+  if (res) {
+    PIKE_MYSQL_RES->res = NULL;
+    release_mysql_res(res);
   }
 }
 
   /*! @decl inherit __builtin.Sql.Result
+   *!
+   *! The functions that are common to all databases.
    */
   INHERIT "__builtin.Sql.Result";
 
@@ -263,6 +293,9 @@ void mysqlmod_parse_field(MYSQL_FIELD *field, int support_default)
     case FIELD_TYPE_GEOMETRY:
       push_static_text("geometry");
       break;
+    case FIELD_TYPE_JSON:
+      push_static_text("json");
+      break;
     default:
       push_static_text("unknown");
       break;
@@ -340,14 +373,13 @@ void mysqlmod_parse_field(MYSQL_FIELD *field, int support_default)
  * Methods
  */
 
-/*! @decl void create(int(0..1)|void typed_mode)
+/*! @decl protected void create(int(0..1)|void typed_mode)
  *!
- *! Make a new @[Mysql.mysql.Result] object.
+ *! Create an empty result. It's only useful internally.
  *!
- *! @seealso
- *!   @[Mysql.mysql->big_query()], @[Mysql.mysql->list_dbs()],
- *!   @[Mysql.mysql->list_tables()], @[Mysql.mysql->list_processes()],
- *!   @[Mysql.mysql]
+ *! @param typed_mode
+ *!   Return values with types that depend on the SQL types, see
+ *!   @[mysql()->big_typed_query()].
  */
 PIKEFUN void create(int|void typed_mode)
   flags ID_PROTECTED;
@@ -361,19 +393,22 @@ PIKEFUN void create(int|void typed_mode)
     PIKE_MYSQL_RES->typed_mode = !!typed_mode->u.integer;
   }
 
-  if (PIKE_MYSQL_RES->result) {
-    mysql_free_result(PIKE_MYSQL_RES->result);
+  if (PIKE_MYSQL_RES->res) {
+    struct pike_mysql_res *res = PIKE_MYSQL_RES->res;
+    PIKE_MYSQL_RES->res = NULL;
+    release_mysql_res(res);
   }
-
-  PIKE_MYSQL_RES->result = NULL;
+  PIKE_MYSQL_RES->eof = 0;
 
   pop_n_elems(args);
 }
 
-struct object *make_mysql_result(MYSQL_RES *result, int flags)
+struct object *make_mysql_result(MYSQL_RES *result,
+                                 struct pike_mysql_conn *conn, int flags)
 {
   /* Return the result-object */
   struct Mysql_Result_struct *res;
+  struct pike_mysql_res *r;
   struct object *o;
 
   /* Create the object */
@@ -391,20 +426,167 @@ struct object *make_mysql_result(MYSQL_RES *result, int flags)
   o = Pike_sp[-1].u.object;
 
   /* Set the result. */
-  if ((!(res = get_storage(o, Mysql_Result_program))) || res->result) {
+  if ((!(res = get_storage(o, Mysql_Result_program))) || res->res ||
+      !(r = calloc(1, sizeof(struct pike_mysql_res)))) {
     mysql_free_result(result);
     Pike_error("Bad mysql result object!\n");
   }
 
   Pike_sp--;
-  res->result = result;
+  r->refs = 1;
+  r->result = result;
+  if (!(flags & PIKE_MYSQL_FLAG_STORE_RESULT)) {
+    conn->refs++;
+    r->conn = conn;
+  }
+  res->res = r;
 
   return o;
 }
 
+/* A row from fetch_next_row(). */
+struct mysql_row {
+  MYSQL_ROW row;
+#ifdef HAVE_MYSQL_FETCH_LENGTHS
+  FETCH_LENGTHS_TYPE *lengths;
+#endif
+  char *buf;            /* To be freed by the caller. */
+};
+
+/* Fetch the next row, which is NULL when there are no more rows.
+ *
+ * Throws an error if the row couldn't be fetched.
+ */
+static void fetch_next_row(struct mysql_row *r)
+{
+  struct pike_mysql_res *res = PIKE_MYSQL_RES->res;
+  struct pike_mysql_conn *conn;
+  int closed = 0, out_of_memory = 0;
+  unsigned int err;
+  char errmsg[sizeof(res->errmsg)];
+
+  memset(r, 0, sizeof(*r));
+
+  if (!res) {
+    Pike_error("Can't fetch data from an uninitialized result object.\n");
+  }
+
+  if (!(conn = res->conn)) {
+    /* All rows are in memory. */
+    r->row = mysql_fetch_row(res->result);
+#ifdef HAVE_MYSQL_FETCH_LENGTHS
+    r->lengths = mysql_fetch_lengths(res->result);
+#endif
+    return;
+  }
+
+  /* The row has to be read from the server. Another thread may fetch the
+   * next row as soon as the lock is released, which overwrites this one,
+   * so make a copy of it. */
+  res->refs++;
+
+  CONN_ALLOW(conn);
+
+  if (conn->closed) {
+    closed = 1;
+  } else if (!res->done && !res->err) {
+    MYSQL *mysql = conn->mysql;
+    unsigned int num_fields = mysql_num_fields(res->result);
+    /* A query that was sent before all rows had been read has set the
+     * error code, but that isn't an error from mysql_fetch_row(). */
+    unsigned int old_errno = mysql->net.last_errno;
+    MYSQL_ROW row;
+
+    mysql->net.last_errno = 0;
+    row = mysql_fetch_row(res->result);
+
+    if (row) {
+      size_t header = num_fields * sizeof(char *);
+      size_t size;
+      unsigned int i;
+      char *data;
+#ifdef HAVE_MYSQL_FETCH_LENGTHS
+      FETCH_LENGTHS_TYPE *lengths = mysql_fetch_lengths(res->result);
+#define FIELD_LENGTH(I) ((size_t)lengths[I])
+
+      size_t lengths_size = num_fields * sizeof(FETCH_LENGTHS_TYPE);
+      /* Keep the pointers after the lengths aligned. */
+      lengths_size += sizeof(char *) - 1;
+      lengths_size -= lengths_size % sizeof(char *);
+      header += lengths_size;
+#else
+#define FIELD_LENGTH(I) strlen(row[I])
+#endif
+
+      size = header + 1;
+      for (i = 0; i < num_fields; i++) {
+        if (row[i]) size += FIELD_LENGTH(i) + 1;
+      }
+
+      if ((r->buf = malloc(size))) {
+#ifdef HAVE_MYSQL_FETCH_LENGTHS
+        r->lengths = (FETCH_LENGTHS_TYPE *)r->buf;
+        r->row = (MYSQL_ROW)(r->buf + lengths_size);
+#else
+        r->row = (MYSQL_ROW)r->buf;
+#endif
+        data = r->buf + header;
+        for (i = 0; i < num_fields; i++) {
+          size_t len = 0;
+          if (row[i]) {
+            len = FIELD_LENGTH(i);
+            memcpy(data, row[i], len);
+            data[len] = 0;
+            r->row[i] = data;
+            data += len + 1;
+          } else {
+            r->row[i] = NULL;
+          }
+#ifdef HAVE_MYSQL_FETCH_LENGTHS
+          r->lengths[i] = len;
+#endif
+        }
+      } else {
+        out_of_memory = 1;
+      }
+#undef FIELD_LENGTH
+    } else if ((res->err = mysql_errno(mysql))) {
+      strncpy(res->errmsg, mysql_error(mysql), sizeof(res->errmsg) - 1);
+    } else {
+      res->done = 1;
+    }
+
+    if (!mysql->net.last_errno) mysql->net.last_errno = old_errno;
+  }
+  if ((err = res->err)) {
+    memcpy(errmsg, res->errmsg, sizeof(errmsg));
+  }
+
+  CONN_DISALLOW();
+
+  release_mysql_res(res);
+
+  if (!Pike_fp->current_object->prog) {
+    free(r->buf);
+    Pike_error("The result object was destructed while fetching a row.\n");
+  }
+  if (closed) {
+    Pike_error("Can't fetch a row: The connection has been closed.\n");
+  }
+  if (out_of_memory) {
+    Pike_error("Out of memory.\n");
+  }
+  if (err) {
+    Pike_error("Failed to fetch a row (%u: %s)\n", err, errmsg);
+  }
+}
+
 /*! @decl int num_rows()
  *!
- *! Number of rows in the result.
+ *! Returns the number of rows in the result.
+ *!
+ *! For a streamed result, it's only the number of rows that have been
+ *! fetched so far.
  *!
  *! @seealso
  *!   @[num_fields()]
@@ -412,8 +594,8 @@ struct object *make_mysql_result(MYSQL_RES *result, int flags)
 PIKEFUN int num_rows()
 {
   pop_n_elems(args);
-  if (PIKE_MYSQL_RES->result) {
-    push_int64(mysql_num_rows(PIKE_MYSQL_RES->result));
+  if (PIKE_MYSQL_RES->res) {
+    push_int64(mysql_num_rows(PIKE_MYSQL_RES->res->result));
   } else {
     push_int(0);
   }
@@ -421,16 +603,16 @@ PIKEFUN int num_rows()
 
 /*! @decl int num_fields()
  *!
- *! Number of fields in the result.
+ *! Returns the number of fields in every row.
  *!
  *! @seealso
- *!   @[num_rows()]
+ *!   @[num_rows()], @[fetch_fields()]
  */
 PIKEFUN int num_fields()
 {
   pop_n_elems(args);
-  if (PIKE_MYSQL_RES->result) {
-    push_int(mysql_num_fields(PIKE_MYSQL_RES->result));
+  if (PIKE_MYSQL_RES->res) {
+    push_int(mysql_num_fields(PIKE_MYSQL_RES->res->result));
   } else {
     push_int(0);
   }
@@ -443,7 +625,7 @@ PIKEFUN int num_fields()
  *! Skip to specified field.
  *!
  *! Places the field cursor at the specified position. This affects
- *! which field mysql_result->fetch_field() will return next.
+ *! which field @[fetch_field()] will return next.
  *!
  *! Fields are numbered starting with 0.
  *!
@@ -457,10 +639,10 @@ PIKEFUN int num_fields()
  */
 PIKEFUN void field_seek(int field_no)
 {
-  if (!PIKE_MYSQL_RES->result) {
+  if (!PIKE_MYSQL_RES->res) {
     Pike_error("Can't seek in uninitialized result object.\n");
   }
-  mysql_field_seek(PIKE_MYSQL_RES->result, field_no);
+  mysql_field_seek(PIKE_MYSQL_RES->res->result, field_no);
   pop_n_elems(args);
 }
 
@@ -468,25 +650,21 @@ PIKEFUN void field_seek(int field_no)
 
 /*! @decl int(0..1) eof()
  *!
- *! Sense end of result table.
+ *! Returns @expr{1@} if @[fetch_row()] has returned @expr{0@} since there
+ *! were no more rows, or if @[fetch_json_result()] has been called, and
+ *! @expr{0@} otherwise.
  *!
- *! Returns @expr{1@} when all rows have been read, and @expr{0@} (zero)
- *! otherwise.
+ *! @note
+ *!   It's still @expr{0@} when the last row has been fetched, until
+ *!   @[fetch_row()] is called again.
  *!
  *! @seealso
  *!   @[fetch_row()]
  */
- PIKEFUN int(0..1) eof()
+PIKEFUN int(0..1) eof()
 {
   pop_n_elems(args);
   push_int(PIKE_MYSQL_RES->eof);
-#if 0
-  if (PIKE_MYSQL_RES->result) {
-    push_int(mysql_eof(PIKE_MYSQL_RES->result));
-  } else {
-    push_int(0);
-  }
-#endif
 }
 
 #ifdef SUPPORT_FIELD_SEEK
@@ -500,7 +678,7 @@ PIKEFUN void field_seek(int field_no)
  *! there are no more fields.
  *!
  *! The mapping contains the same entries as those returned by
- *! @[Mysql.mysql->list_fields()], except that the entry @expr{"default"@}
+ *! @[mysql()->list_fields()], except that the entry @expr{"default"@}
  *! is missing.
  *!
  *! @note
@@ -509,12 +687,12 @@ PIKEFUN void field_seek(int field_no)
  *!   the mysql-module.
  *!
  *! @seealso
- *!   @[fetch_fields()], @[field_seek()], @[Mysql.mysql->list_fields()]
+ *!   @[fetch_fields()], @[field_seek()], @[mysql()->list_fields()]
  */
-PIKFUN int|mapping(string:mixed) fetch_field()
+PIKEFUN int|mapping(string:mixed) fetch_field()
 {
   MYSQL_FIELD *field;
-  MYSQL_RES *res = PIKE_MYSQL_RES->result;
+  struct pike_mysql_res *res = PIKE_MYSQL_RES->res;
 
   pop_n_elems(args);
 
@@ -523,60 +701,59 @@ PIKFUN int|mapping(string:mixed) fetch_field()
     return;
   }
 
-  THREADS_ALLOW();
-
-  field = mysql_fetch_field(res);
-
-  THREADS_DISALLOW();
+  field = mysql_fetch_field(res->result);
 
   mysqlmod_parse_field(field, 0);
 }
 
 #endif /* SUPPORT_FIELD_SEEK */
 
-/*! @decl array(int|mapping(string:mixed)) fetch_fields()
+/*! @decl array(mapping(string:mixed)) fetch_fields()
  *!
- *! Get specification of all remaining fields.
+ *! Get information about the fields in the result.
  *!
- *! Returns an array with one mapping for every remaining field in the
- *! result table.
- *!
- *! The returned data is similar to the data returned by
- *! @[Mysql.mysql->list_fields()], except for that the entry
- *! @expr{"default"@} is missing.
+ *! @returns
+ *!   Returns an array with a mapping for every field. They are the same
+ *!   as those from @[mysql()->list_fields()], except that there is no
+ *!   @expr{"default"@}.
  *!
  *! @note
- *!   Resets the field cursor to @expr{0@} (zero).
- *!
- *!   This function always exists even when @[fetch_field()] and
- *!   @[field_seek()] don't.
+ *!   @expr{"max_length"@} is always @expr{0@} for a streamed result.
  *!
  *! @seealso
- *!   @[fetch_field()], @[field_seek()], @[Mysql.mysql->list_fields()]
+ *!   @[mysql()->list_fields()]
  */
 PIKEFUN array(int|mapping(string:mixed)) fetch_fields()
 {
   MYSQL_FIELD *field;
   int i = 0;
 
-  if (!PIKE_MYSQL_RES->result) {
+  if (!PIKE_MYSQL_RES->res) {
     Pike_error("Can't fetch fields from uninitialized result object.\n");
   }
 
   pop_n_elems(args);
 
-  while ((field = mysql_fetch_field(PIKE_MYSQL_RES->result))) {
+  while ((field = mysql_fetch_field(PIKE_MYSQL_RES->res->result))) {
     mysqlmod_parse_field(field, 0);
     i++;
   }
   f_aggregate(i);
 
-  mysql_field_seek(PIKE_MYSQL_RES->result, 0);
+  mysql_field_seek(PIKE_MYSQL_RES->res->result, 0);
 }
 
 /*! @decl void low_seek(int row)
  *!
- *! Seek to the specified @[row].
+ *! Go to the specified row.
+ *!
+ *! @param row
+ *!   The row to fetch next, where @expr{0@} is the first one. It can be
+ *!   the number of rows, to go to the end.
+ *!
+ *! @throws
+ *!   Throws an error if there is no such row, or if the result is
+ *!   streamed.
  *!
  *! @note
  *!   In Pike 8.0 and earlier this function was named @[seek()], but
@@ -589,10 +766,12 @@ PIKEFUN array(int|mapping(string:mixed)) fetch_fields()
  */
 PIKEFUN void low_seek(int row)
 {
-  if (!PIKE_MYSQL_RES->result)
+  if (!PIKE_MYSQL_RES->res)
     Pike_error("Can't seek in uninitialized result object.\n");
+  if (PIKE_MYSQL_RES->res->conn)
+    Pike_error("Can't change the position in a streamed result.\n");
 
-  if ((row < 0) || (((size_t)row) > mysql_num_rows(PIKE_MYSQL_RES->result))) {
+  if ((row < 0) || (((size_t)row) > mysql_num_rows(PIKE_MYSQL_RES->res->result))) {
     /* NB: The MySQL documentation says the valid range is [0..num_rows-1],
      *     but it must be possible to set the cursor after last row.
      *
@@ -602,10 +781,11 @@ PIKEFUN void low_seek(int row)
      * is what we want.
      */
     Pike_error("Specified row (%ld) out of range [0..%"PRINTINT64"u].\n",
-               (long)row, (unsigned INT64)mysql_num_rows(PIKE_MYSQL_RES->result));
+               (long)row, (unsigned INT64)mysql_num_rows(PIKE_MYSQL_RES->res->result));
   }
 
-  mysql_data_seek(PIKE_MYSQL_RES->result, row);
+  mysql_data_seek(PIKE_MYSQL_RES->res->result, row);
+  PIKE_MYSQL_RES->eof = 0;
 
   push_int(0);
   apply_current(f_Mysql_Result_inherited_increment_index_fun_num, 1);
@@ -613,39 +793,49 @@ PIKEFUN void low_seek(int row)
   apply_current(f_Mysql_Result_inherited_increment_index_fun_num, 1);
 }
 
-/*! @decl int|array(string) fetch_row()
+/*! @decl zero|array fetch_row()
  *!
  *! Fetch the next row from the result.
  *!
- *! Returns an array with the contents of the next row in the result.
- *! Advances the row cursor to the next now.
+ *! @returns
+ *!   Returns an array with the values in the row, or @expr{0@} if there
+ *!   are no more rows.
  *!
- *! Returns @expr{0@} (zero) at the end of the table.
+ *!   The values are strings, and @[UNDEFINED] for @tt{NULL@}, except in
+ *!   typed mode. See @[mysql()->big_typed_query()] for the types there.
+ *!
+ *! @throws
+ *!   Throws an error if the result is streamed and the row couldn't be
+ *!   fetched from the server, for example if the connection was lost or
+ *!   has been destructed.
  *!
  *! @seealso
- *!   @[seek()]
+ *!   @[seek()], @[eof()], @[fetch_json_result()]
  */
 PIKEFUN int|array(string) fetch_row()
 {
   int num_fields;
+  MYSQL_RES *result;
   MYSQL_ROW row;
 #ifdef HAVE_MYSQL_FETCH_LENGTHS
   FETCH_LENGTHS_TYPE *row_lengths;
 #endif /* HAVE_MYSQL_FETCH_LENGTHS */
+  struct mysql_row r;
+  ONERROR uwp;
 
-  if (!PIKE_MYSQL_RES->result) {
-    Pike_error("Can't fetch data from an uninitialized result object.\n");
-  }
+  fetch_next_row(&r);
+  SET_ONERROR(uwp, free, r.buf);
 
-  num_fields = mysql_num_fields(PIKE_MYSQL_RES->result);
-  row = mysql_fetch_row(PIKE_MYSQL_RES->result);
+  result = PIKE_MYSQL_RES->res->result;
+  num_fields = mysql_num_fields(result);
+  row = r.row;
 #ifdef HAVE_MYSQL_FETCH_LENGTHS
-  row_lengths = mysql_fetch_lengths(PIKE_MYSQL_RES->result);
+  row_lengths = r.lengths;
 #endif /* HAVE_MYSQL_FETCH_LENGTHS */
 
   pop_n_elems(args);
 
-  mysql_field_seek(PIKE_MYSQL_RES->result, 0);
+  mysql_field_seek(result, 0);
 
   if ((num_fields > 0) && row) {
     int i;
@@ -655,7 +845,7 @@ PIKEFUN int|array(string) fetch_row()
 	MYSQL_FIELD *field;
 
 	if (PIKE_MYSQL_RES->typed_mode &&
-	    (field = mysql_fetch_field(PIKE_MYSQL_RES->result))) {
+            (field = mysql_fetch_field(result))) {
           switch (FIELD_TYPE_CAST(field->type)) {
 	    /* Integer types */
           case FIELD_TYPE_LONGLONG:
@@ -774,7 +964,7 @@ PIKEFUN int|array(string) fetch_row()
 	  push_undefined();
 	}
 	if(i+1<num_fields)
-	  mysql_field_seek(PIKE_MYSQL_RES->result, i+1);
+          mysql_field_seek(result, i+1);
       }
     }
     f_aggregate(num_fields);
@@ -788,7 +978,9 @@ PIKEFUN int|array(string) fetch_row()
     push_undefined();
   }
 
-  mysql_field_seek(PIKE_MYSQL_RES->result, 0);
+  mysql_field_seek(result, 0);
+
+  CALL_AND_UNSET_ONERROR(uwp);
 }
 
 static void json_escape(struct string_builder *res,
@@ -804,10 +996,6 @@ static void json_escape(struct string_builder *res,
       string_build_mkspace(res, len-i, 0);
     }
     switch (str[i]) {
-      case 0:
- 	string_builder_putchar(res, '\\');
- 	string_builder_putchar(res, '0');
-	break;
       case '\"':
  	string_builder_putchar(res, '\\');
  	string_builder_putchar(res, '\"');
@@ -854,6 +1042,10 @@ static void json_escape(struct string_builder *res,
 	}
 	/* FALLTHRU */
       default:
+        if (str[i] < 32) {
+          string_builder_sprintf(res, "\\u%04x", str[i]);
+          break;
+        }
 	string_builder_putchar(res, str[i]);
 	break;
     }
@@ -862,44 +1054,47 @@ static void json_escape(struct string_builder *res,
 
 /*! @decl string fetch_json_result()
  *!
- *! Fetch all remaining rows and return them as @tt{JSON@}-encoded data.
+ *! Fetch all remaining rows and return them as @tt{JSON@}.
  *!
- *! @seealso
- *!   @[fetch_row()]
+ *! @returns
+ *!   Returns a string with a @tt{JSON@} array of rows, that are arrays
+ *!   of values. All values are @tt{JSON@} strings, also in typed mode,
+ *!   except that SQL @tt{NULL@} is the @tt{JSON@} literal @tt{null@},
+ *!   which @[Standards.JSON.decode()] returns as @[Val.null].
+ *!
+ *! @throws
+ *!   Throws an error if the result is streamed and not all rows could
+ *!   be fetched from the server.
  *!
  *! @note
- *!   This function passes on string values without any charset
- *!   conversions. That means the result is correct JSON only if the
- *!   result charset is UTF-8 (which includes if unicode decode mode
- *!   is enabled - see @[Sql.mysql.set_unicode_decode_mode()]).
+ *!   The values are returned in the character set of the connection, so
+ *!   the result is only correct @tt{JSON@} if that is UTF-8. That
+ *!   includes if unicode decode mode is enabled, see
+ *!   @[Sql.mysql()->set_unicode_decode_mode()]. The result must also not
+ *!   contain any binary values that aren't valid UTF-8.
  *!
- *!   For many other charsets it is possible to do charset conversion
- *!   afterwards on the result string, since all markup is in the
- *!   ASCII range, which is typically invariant. However, that won't
- *!   work if binary and text results are returned at the same time.
+ *!   For most other character sets, the returned string can be decoded
+ *!   afterwards, since everything that is added is ASCII. That doesn't
+ *!   work if it contains both binary values and text.
  *!
- *!   Also note that the characters U+2028 (LINE SEPARATOR) and U+2029
- *!   (PARAGRAPH SEPARATOR) are passed through without being converted
- *!   to @tt{\uxxxx@} escapes. Those two characters can cause trouble
- *!   with some Javascript based JSON parsers since they aren't
- *!   allowed in Javascript string literals. It is possible to use
- *!   @[replace] on the returned string to escape them, though.
+ *! @note
+ *!   The UTF-8 encoded characters U+2028 and U+2029 are written as
+ *!   @tt{\u2028@} and @tt{\u2029@}, since some Javascript based
+ *!   parsers don't accept them in strings.
  *!
  *! @seealso
- *! @[Standards.JSON.encode]
+ *!   @[fetch_row()], @[Standards.JSON.decode()]
  */
 PIKEFUN string fetch_json_result()
 {
   int num_fields;
-  MYSQL_ROW row;
-#ifdef HAVE_MYSQL_FETCH_LENGTHS
-  FETCH_LENGTHS_TYPE *row_lengths;
-#endif /* HAVE_MYSQL_FETCH_LENGTHS */
+  MYSQL_RES *result;
+  struct mysql_row row;
   struct string_builder res;
-  ONERROR uwp;
+  ONERROR uwp, row_uwp;
   int r = 0;
 
-  if (!PIKE_MYSQL_RES->result) {
+  if (!PIKE_MYSQL_RES->res) {
     Pike_error("Can't fetch data from an uninitialized result object.\n");
   }
 
@@ -907,19 +1102,18 @@ PIKEFUN string fetch_json_result()
   SET_ONERROR(uwp, free_string_builder, &res);
   string_builder_putchar(&res, '[');
 
-  num_fields = mysql_num_fields(PIKE_MYSQL_RES->result);
-  mysql_field_seek(PIKE_MYSQL_RES->result, 0);
+  result = PIKE_MYSQL_RES->res->result;
+  num_fields = mysql_num_fields(result);
 
   pop_n_elems(args);
 
 next_row:
-  row = mysql_fetch_row(PIKE_MYSQL_RES->result);
-#ifdef HAVE_MYSQL_FETCH_LENGTHS
-  row_lengths = mysql_fetch_lengths(PIKE_MYSQL_RES->result);
-#endif /* HAVE_MYSQL_FETCH_LENGTHS */
+  fetch_next_row(&row);
 
-  if ((num_fields > 0) && row) {
+  if ((num_fields > 0) && row.row) {
     int i;
+
+    SET_ONERROR(row_uwp, free, row.buf);
 
     if (r)
 	string_builder_putchar(&res, ',');
@@ -928,23 +1122,21 @@ next_row:
     for (i=0; i < num_fields; i++) {
       if (i)
 	  string_builder_putchar(&res, ',');
-      if (row[i]) {
-	string_builder_putchar(&res, '\"');
+      if (row.row[i]) {
+        string_builder_putchar(&res, '\"');
 #ifdef HAVE_MYSQL_FETCH_LENGTHS
-	json_escape(&res, (unsigned char *) row[i], row_lengths[i]);
+        json_escape(&res, (unsigned char *) row.row[i], row.lengths[i]);
 #else
-	json_escape(&res, (unsigned char *) row[i], strlen(row[i]));
+        json_escape(&res, (unsigned char *) row.row[i], strlen(row.row[i]));
 #endif /* HAVE_MYSQL_FETCH_LENGTHS */
-	string_builder_putchar(&res, '\"');
+        string_builder_putchar(&res, '\"');
       } else {
-	/* NULL? */
-	string_builder_putchar(&res, '0');
-	if(i+1<num_fields)
-	  mysql_field_seek(PIKE_MYSQL_RES->result, i+1);
+        string_builder_strcat(&res, "null");
       }
     }
     string_builder_putchar(&res, ']');
     r++;
+    CALL_AND_UNSET_ONERROR(row_uwp);
 
     /* Update the row index counter. */
     apply_current(f_Mysql_Result_inherited_increment_index_fun_num, 0);
@@ -959,7 +1151,7 @@ next_row:
     push_string(finish_string_builder(&res));
   }
 
-  mysql_field_seek(PIKE_MYSQL_RES->result, 0);
+  mysql_field_seek(result, 0);
 }
 
 }

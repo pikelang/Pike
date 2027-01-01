@@ -445,6 +445,23 @@ o Math.Angle
     that it never shows 60 seconds. An angle just below a full turn may
     be shown as 0 degrees.
 
+o Mysql.mysql and Sql.mysql
+
+  - An error is thrown if the connection is lost while the rows of a
+    result are fetched. It used to look as if there were no more rows, and
+    big_query() and big_typed_query() returned 0.
+
+  - The JSON string from fetch_json_result() has SQL NULL as the JSON
+    literal null, which Standards.JSON.decode() returns as Val.null. It
+    used to be 0. NUL and other control characters are now escaped
+    correctly.
+
+  - low_seek() throws an error for streamed results, where it never
+    worked.
+
+  - list_fields() and fetch_fields() use the type "json" for JSON columns,
+    instead of "unknown".
+
 o Protocols.HTTP.Query fails some malformed responses.
 
   A response with Content-Length values that differ now fails, with

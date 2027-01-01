@@ -51,12 +51,71 @@
 #define PIKE_MYSQL_FLAG_TYPED_RESULT	2
 
 /*
+ * Types
+ */
+
+/* A connection to the server.
+ *
+ * It is shared by the connection object and the streamed results from
+ * it, since the client library needs the connection both to fetch the
+ * rows of such a result and to free it.
+ */
+struct pike_mysql_conn {
+  MYSQL *mysql;
+#ifdef PIKE_THREADS
+  PIKE_MUTEX_T lock;    /* Held when mysql is used without the
+                         * interpreter lock. */
+#endif
+  int refs;             /* Protected by the interpreter lock. */
+  int closed;           /* The connection object has been destructed.
+                         * Protected by lock. */
+};
+
+/* A result.
+ *
+ * The result object has one reference, and every thread that is
+ * fetching a row from the server has one.
+ */
+struct pike_mysql_res {
+  MYSQL_RES *result;
+  struct pike_mysql_conn *conn; /* NULL unless the result is streamed. */
+  int refs;                     /* Protected by the interpreter lock. */
+
+  /* The rest is only used for streamed results.
+   * Protected by conn->lock. */
+  int done;                     /* All rows have been fetched. */
+  unsigned int err;             /* Error code if fetching failed. */
+  char errmsg[512];
+};
+
+/* Like THREADS_ALLOW() and THREADS_DISALLOW(), but also hold the lock
+ * of the connection. */
+#ifdef PIKE_THREADS
+#define CONN_ALLOW(CONN) do {                   \
+    PIKE_MUTEX_T *lock__ = &(CONN)->lock;       \
+    THREADS_ALLOW();                            \
+    mt_lock(lock__);
+#define CONN_DISALLOW()                         \
+    mt_unlock(lock__);                          \
+    THREADS_DISALLOW();                         \
+  } while(0)
+#else /* !PIKE_THREADS */
+#define CONN_ALLOW(CONN)        do {
+#define CONN_DISALLOW()         } while(0)
+#endif /* PIKE_THREADS */
+
+/*
  * Prototypes
  */
 
+/* From mysql.c */
+
+void release_mysql_conn(struct pike_mysql_conn *conn);
+
 /* From result.c */
 
-struct object *make_mysql_result(MYSQL_RES *result, int flags);
+struct object *make_mysql_result(MYSQL_RES *result,
+                                 struct pike_mysql_conn *conn, int flags);
 void init_mysql_res_efuns(void);
 void init_mysql_res_programs(void);
 void exit_mysql_res(void);

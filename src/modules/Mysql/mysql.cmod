@@ -77,6 +77,10 @@
 #include <poll.h>
 #endif
 
+#ifdef HAVE_SYS_SOCKET_H
+#include <sys/socket.h>
+#endif
+
 #define sp Pike_sp
 
 #ifdef HAVE_MYSQL
@@ -90,24 +94,97 @@
 
 /*! @module Mysql
  *!
- *! This module enables access to the Mysql database from within Pike.
+ *! Interface to MySQL and MariaDB servers, using the client library
+ *! of either of them.
+ *!
+ *! The module only contains @[mysql] and the other symbols below if
+ *! Pike was compiled with such a library.
  *!
  *! @note
  *!  You typically don't want to access this module directly, instead
- *!  use @[Sql.Sql()] with an "mysql://" URL.
+ *!  use @[Sql.Sql()] with a @expr{"mysql://"@} or @expr{"mysqls://"@}
+ *!  URL.
  *!
  *! @seealso
- *!  @[Mysql.mysql], @[Mysql.mysql()->Result], @[Sql.Sql]
+ *!  @[Sql.Sql], @[Sql.mysql], @[Mysql.SqlTable]
+ */
+
+/*! @class error
+ *!
+ *! Constants with the error codes of the server, for example
+ *! @expr{ER_DUP_ENTRY@}. They can be compared to the value from
+ *! @[mysql()->errno()].
+ *!
+ *! @note
+ *!   This only exists if the client library was installed with the
+ *!   header file @tt{mysqld_ername.h@} when Pike was compiled.
+ */
+
+/*! @endclass
  */
 
 /*! @class mysql
  *!
- *! Low level interface to the Mysql database.
+ *! A connection to a MySQL or MariaDB server.
  *!
- *! This class enables access to the Mysql database from within Pike.
+ *! This is the low level interface that @[Sql.mysql] is built on. It
+ *! sends queries as they are, and returns text as it was received from
+ *! the server. @[Sql.mysql] adds bindings in queries, and conversion
+ *! between Unicode strings and the character set of the connection.
+ *!
+ *! Other threads can run while a function waits for the server. If
+ *! several threads use the same connection, they have to wait for each
+ *! other.
  *!
  *! @seealso
- *!   @[Mysql.mysql()->Result], @[Sql.Sql]
+ *!   @[Sql.mysql], @[Sql.Sql]
+ */
+
+/*! @decl constant CLIENT_COMPRESS
+ *! @decl constant CLIENT_FOUND_ROWS
+ *! @decl constant CLIENT_IGNORE_SPACE
+ *! @decl constant CLIENT_INTERACTIVE
+ *! @decl constant CLIENT_NO_SCHEMA
+ *! @decl constant CLIENT_ODBC
+ *! @decl constant CLIENT_SSL
+ *!
+ *! Flags for the @expr{"connect_options"@} option to @[create()].
+ *!
+ *! @dl
+ *!   @item CLIENT_COMPRESS
+ *!     Use compression. The option @expr{"compress"@} does the same.
+ *!   @item CLIENT_FOUND_ROWS
+ *!     Let @[affected_rows()] return the number of rows that matched
+ *!     an @tt{UPDATE@}, and not only those that were changed by it.
+ *!   @item CLIENT_IGNORE_SPACE
+ *!     Allow spaces between a function name and the @expr{"("@} after
+ *!     it. This makes all function names reserved words.
+ *!   @item CLIENT_INTERACTIVE
+ *!     Let the server close the connection after
+ *!     @tt{interactive_timeout@} seconds without activity, instead of
+ *!     after @tt{wait_timeout@} seconds.
+ *!   @item CLIENT_NO_SCHEMA
+ *!     Don't allow names on the form
+ *!     @tt{database.table.column@}.
+ *!   @item CLIENT_ODBC
+ *!     The client is an ODBC client.
+ *!   @item CLIENT_SSL
+ *!     Require SSL. This constant only exists if the client library
+ *!     supports SSL.
+ *! @enddl
+ */
+
+/*! @decl constant HAVE_MYSQL_FIELD_CHARSETNR
+ *!
+ *! Exists if the client library can tell what character set a field
+ *! has, which @[Sql.mysql.set_unicode_decode_mode()] needs.
+ */
+
+/*! @decl constant MYSQL_NO_ADD_DROP_DB
+ *!
+ *! Exists if this class doesn't have its own functions to create and
+ *! drop databases. That is always the case unless the module has been
+ *! compiled specially for a very old client library.
  */
 
 struct program * mysql_error_program = NULL;
@@ -135,18 +212,27 @@ static PIKE_MUTEX_T stupid_port_lock;
 #endif /* HAVE_MYSQL_PORT */
 #endif /* !HAVE_MYSQL_REAL_CONNECT */
 
-#ifdef _REENTRANT
-#define MYSQL_LOCK		(&(PIKE_MYSQL->lock))
-#define INIT_MYSQL_LOCK()	mt_init(MYSQL_LOCK)
-#define DESTROY_MYSQL_LOCK()	mt_destroy(MYSQL_LOCK)
-#define MYSQL_ALLOW()		do { PIKE_MUTEX_T *__l = MYSQL_LOCK; THREADS_ALLOW(); mt_lock(__l);
-#define MYSQL_DISALLOW()	mt_unlock(__l); THREADS_DISALLOW(); } while(0)
-#else /* !_REENTRANT */
-#define INIT_MYSQL_LOCK()
-#define DESTROY_MYSQL_LOCK()
-#define MYSQL_ALLOW()
-#define MYSQL_DISALLOW()
-#endif /* _REENTRANT */
+#define MYSQL_ALLOW()           CONN_ALLOW(PIKE_MYSQL->conn)
+#define MYSQL_DISALLOW()        CONN_DISALLOW()
+
+/* Free a reference to a connection, and close it if it was the last. */
+void release_mysql_conn(struct pike_mysql_conn *conn)
+{
+  if (--conn->refs) return;
+
+  CONN_ALLOW(conn);
+
+  if (conn->mysql) {
+    mysql_close(conn->mysql);
+  }
+
+  CONN_DISALLOW();
+
+#ifdef PIKE_THREADS
+  mt_destroy(&conn->lock);
+#endif
+  free(conn);
+}
 
 #define CHECK_8BIT_NONBINARY_STRING(FUNC, ARG) do {			\
     if (TYPEOF(sp[ARG-1-args]) != T_STRING ||				\
@@ -167,11 +253,8 @@ DECLARATIONS;
 
 PIKECLASS mysql
 {
-#ifdef PIKE_THREADS
-  CVAR PIKE_MUTEX_T lock;
-#endif /* PIKE_THREADS */
-
-  CVAR MYSQL		*mysql;
+  CVAR struct pike_mysql_conn *conn;
+  CVAR MYSQL *mysql;                    /* The same as conn->mysql. */
   CVAR struct pike_string	*host, *database, *user, *password;	/* Reconnect */
   CVAR struct mapping   *options;
   CVAR struct pike_string *conn_charset;
@@ -181,6 +264,8 @@ PIKECLASS mysql
   DECLARE_STORAGE;
 
   /*! @decl inherit __builtin.Sql.Connection
+   *!
+   *! The functions that are common to all databases.
    */
   INHERIT "__builtin.Sql.Connection";
 
@@ -194,8 +279,14 @@ PIKECLASS mysql
 
 INIT
 {
-  INIT_MYSQL_LOCK();
-  PIKE_MYSQL->mysql = mysql_init(NULL);
+  struct pike_mysql_conn *conn = xcalloc(1, sizeof(struct pike_mysql_conn));
+
+  conn->refs = 1;
+#ifdef PIKE_THREADS
+  mt_init(&conn->lock);
+#endif
+  PIKE_MYSQL->conn = conn;
+  PIKE_MYSQL->mysql = conn->mysql = mysql_init(NULL);
   if (!PIKE_MYSQL->mysql)
     Pike_error ("Out of memory when initializing mysql connection.\n");
 #ifdef SIGPIPE
@@ -213,8 +304,9 @@ INIT
 
 EXIT
 {
-  MYSQL *mysql = PIKE_MYSQL->mysql;
+  struct pike_mysql_conn *conn = PIKE_MYSQL->conn;
 
+  PIKE_MYSQL->conn = NULL;
   PIKE_MYSQL->mysql = NULL;
 
   if (PIKE_MYSQL->password) {
@@ -242,15 +334,24 @@ EXIT
     PIKE_MYSQL->conn_charset = NULL;
   }
 
-  MYSQL_ALLOW();
+  if (!conn) return;
 
-  if (mysql) {
-    mysql_close(mysql);
+  if (conn->refs > 1) {
+    /* There are streamed results left. The connection can't be closed
+     * before they have been freed, but disconnect from the server now,
+     * so that it doesn't keep sending rows. */
+    CONN_ALLOW(conn);
+    conn->closed = 1;
+#ifdef SHUT_RDWR
+    if (conn->mysql && mysql_get_host_info(conn->mysql) &&
+        (conn->mysql->net.fd >= 0)) {
+      shutdown(conn->mysql->net.fd, SHUT_RDWR);
+    }
+#endif
+    CONN_DISALLOW();
   }
 
-  MYSQL_DISALLOW();
-
-  DESTROY_MYSQL_LOCK();
+  release_mysql_conn(conn);
 }
 
 EXTRA
@@ -366,7 +467,10 @@ static void pike_mysql_set_options(struct mapping *options)
     my_bool reconnectp = 0;
     if (!SAFE_IS_ZERO(val)) reconnectp = 1;
 #ifdef HAVE_MYSQL_OPT_RECONNECT
-    mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_RECONNECT, &reconnectp);
+    /* It's off by default, and newer versions of the library write a
+     * warning to stderr whenever the option is set. */
+    if (reconnectp)
+      mysql_options(PIKE_MYSQL->mysql, MYSQL_OPT_RECONNECT, &reconnectp);
 #else
     PIKE_MYSQL->mysql->reconnect = reconnectp;
 #endif
@@ -535,17 +639,6 @@ static void pike_mysql_reconnect (int reconnect)
     options = (unsigned int)val->u.integer;
   }
 
-#if defined(HAVE_MYSQL_OPTIONS) && defined(HAVE_MYSQL_OPT_RECONNECT)
-  {
-    /* Disable the automatic reconnect. */
-    my_bool reconnectp = 0;
-    if (PIKE_MYSQL->options &&
-      (val = simple_mapping_string_lookup(PIKE_MYSQL->options, "reconnect")))
-      if (!SAFE_IS_ZERO(val)) reconnectp = 1;
-    mysql_options(mysql, MYSQL_OPT_RECONNECT, &reconnectp);
-  }
-#endif
-
 #if defined (HAVE_MYSQL_OPTIONS) && defined (HAVE_MYSQL_SET_CHARSET_NAME)
   if (PIKE_MYSQL->conn_charset)
     mysql_options (mysql, MYSQL_SET_CHARSET_NAME,
@@ -668,14 +761,36 @@ static void pike_mysql_reconnect (int reconnect)
  *! @decl void create(string host, string database, string user, @
  *!                   string password, mapping(string:string|int) options)
  *!
- *! Connect to a Mysql database.
- *!
- *! To access the Mysql database, you must first connect to it. This is
- *! done with this function.
+ *! Connect to a server.
  *!
  *! @param host
- *!   If you give no argument, or give @expr{""@} as @[host] it will connect
- *!   with a UNIX-domain socket, which can be a big performance gain.
+ *!   The server to connect to, on one of these forms:
+ *!   @dl
+ *!     @item @expr{""@}
+ *!       The server on the local machine, through its default Unix
+ *!       socket. This is also used if @[host] is left out or is
+ *!       @expr{"localhost"@}.
+ *!     @item @expr{"hostname"@}
+ *!       The default port on that host.
+ *!     @item @expr{"hostname:port"@}
+ *!       The given port on that host.
+ *!     @item @expr{":/path/to/socket"@}
+ *!       The given Unix socket.
+ *!   @enddl
+ *!   Everything after the first @expr{":"@} is taken as the port or the
+ *!   socket, so an IPv6 address can't be used.
+ *!
+ *! @param database
+ *!   The database to use. It can be selected later with @[select_db()]
+ *!   if it's left out or is @expr{""@}.
+ *!
+ *! @param user
+ *!   The user to log in as. The client library selects a user if it's
+ *!   left out or is @expr{""@}. On Unix that is normally the name of
+ *!   the user that runs the process.
+ *!
+ *! @param password
+ *!   The password of the user.
  *!
  *! @param options
  *!   This optional mapping can contain zero or more of the following
@@ -683,86 +798,106 @@ static void pike_mysql_reconnect (int reconnect)
  *!
  *!   @mapping
  *!     @member string "init_command"
- *!       Command to execute on connect.
+ *!       SQL statement to execute when connected, and after every
+ *!       automatic reconnect.
  *!
  *!     @member int "timeout"
- *!       Timeout in seconds.
+ *!       Timeout in seconds for connecting. It doesn't apply to
+ *!       queries.
+ *!
+ *!     @member int(0..1) "reconnect"
+ *!       Connect again automatically if the connection turns out to be
+ *!       lost when something is sent to the server. Temporary tables,
+ *!       locks, session variables and any open transaction are lost
+ *!       when that happens. Off by default.
+ *!
+ *!       MySQL has deprecated this feature, and the client library
+ *!       writes a warning to @[Stdio.stderr] when it's used, from
+ *!       version 8.0.34.
  *!
  *!     @member int(0..1) "compress"
- *!       Enable compressed protocol.
+ *!       Use compression, if the server supports it.
  *!
  *!     @member string "mysql_config_file"
- *!       Change config file from @expr{"my.cnf"@}.
+ *!       Configuration file to read options from. By default no
+ *!       configuration file is read.
  *!
  *!     @member string "mysql_group"
- *!       Specify additional group to read from config file.
+ *!       Group in the configuration file to read, in addition to
+ *!       @expr{"client"@}. The default configuration files
+ *!       are read if @expr{"mysql_config_file"@} isn't given.
  *!
  *!     @member int(0..1) "mysql_named_pipe"
- *!       Use named pipe to connect to server.
+ *!       Use a named pipe to connect to the server. Only for Windows.
  *!
  *!     @member int(0..1) "mysql_local_infile"
- *!       Enable use of LOCAL INFILE (security).
+ *!       Allow @tt{LOAD DATA LOCAL INFILE@}. This lets the server read
+ *!       files on the client, so only use it with a server that you
+ *!       trust. Off by default.
  *!
  *!     @member string "mysql_charset_dir"
- *!       Change charset directory.
+ *!       Directory with character set definitions for the client
+ *!       library.
  *!
  *!     @member string "mysql_charset_name"
- *!       Set connection charset - see @[set_charset] for details. The
- *!       default is @expr{"latin1"@}. As opposed to @[set_charset],
- *!       this way of specifying the connection charset doesn't
- *!       require MySQL 4.1.0.
- *!
- *!     @member int "unicode_decode_mode"
- *!       Enable unicode decode mode for the connection if nonzero. In
- *!       this mode non-binary string results are automatically
- *!       converted to (possibly wide) unicode strings. An error is
- *!       thrown if the server doesn't support this. See
- *!       @[Sql.mysql.set_unicode_decode_mode()].
+ *!       The character set of the connection, see @[set_charset()].
+ *!       The default is @expr{"latin1"@}.
  *!
  *!     @member string "ssl_key"
- *!       Path to SSL-key for use in SSL-communication.
+ *!       File with the private key of the client certificate.
  *!
  *!     @member string "ssl_cert"
- *!       Path to SSL-cert for use in SSL-communication.
+ *!       File with the client certificate.
  *!
  *!     @member string "ssl_ca"
- *!       Path to SSL-CA for use in SSL-communication.
+ *!       File with the CA certificates to verify the server with.
  *!
  *!     @member string "ssl_capath"
- *!       Path to SSL-CAPATH for use in SSL-communication.
+ *!       Directory with CA certificates to verify the server with.
  *!
  *!     @member string "ssl_cipher"
- *!       FIXME
+ *!       Ciphers to allow, as a list with @expr{":"@} between the
+ *!       OpenSSL names of them, for example
+ *!       @expr{"ECDHE-RSA-AES256-GCM-SHA384"@}.
  *!
  *!     @member int "connect_options"
- *!       Options used when connecting to the server. See mysql documentation
- *!       for more information.
- *!
+ *!       Flags for the connection, zero or more of the
+ *!       @expr{CLIENT_*@} constants in this class added together.
  *!   @endmapping
  *!
- *! @note
- *!   Some options may not be implemented. Unimplemented options are
- *!   silently ignored.
+ *!   Options that are unknown or have the wrong type are ignored, and
+ *!   so are options that the client library doesn't support, except that
+ *!   the SSL options cause an error in that case.
+ *!   @[Sql.mysql()->create()] has some more options.
  *!
- *! @note
- *!   To use SSL-connections, set the SSL-parameters correctly. They correspond
- *!   to the parameters given to the mysql-client with the same name so make
- *!   sure that the mysql-client works with SSL and set these parameters to
- *!   the same values and everything should work. If SSL-options are loaded
- *!   from a config-file, one may set the connect_options to include
- *!   CLIENT_SSL. When any of the SSL-parameters or CLIENT_SSL are
- *!   given, connecting fails if an SSL-connection can't be made, and
- *!   with @expr{"ssl_ca"@} or @expr{"ssl_capath"@} the server
- *!   certificate is checked against them (with MySQL client libraries
- *!   that support it). Some client libraries also require certificate
- *!   verification when SSL is requested without a CA option.
+ *! @section SSL
  *!
- *! @note
- *!   If Pike has been built with an old MySQL client lib then it
- *!   might not be possible to specify some charsets that the server
- *!   supports with the @expr{"mysql_charset_name"@} option. In such
- *!   cases it's possible that @[set_charset] works better (provided
- *!   the server is 4.1 or newer).
+ *!   SSL is required if any of the @expr{"ssl_*"@} options or
+ *!   @[CLIENT_SSL] is given. An error is thrown if it can't be used.
+ *!
+ *!   How the server is verified depends on the client library:
+ *!   @ul
+ *!     @item
+ *!       The MySQL library verifies the certificate of the server if
+ *!       @expr{"ssl_ca"@} or @expr{"ssl_capath"@} is given. Otherwise
+ *!       any certificate is accepted.
+ *!     @item
+ *!       The MariaDB library, and MySQL libraries before 5.7.11, always
+ *!       verify both the certificate and that it was issued for
+ *!       @[host]. A server with a self-signed certificate
+ *!       can only be used if @expr{"ssl_ca"@} is given.
+ *!   @endul
+ *!
+ *!   The MySQL library may use SSL without being told to, if the server
+ *!   supports it.
+ *!
+ *! @endsection
+ *!
+ *! @throws
+ *!   Throws an error if the connection fails.
+ *!
+ *! @seealso
+ *!   @[select_db()], @[set_charset()], @[Sql.mysql()->create()]
  */
 PIKEFUN void create(string(1..255)|void host, string(1..255)|void database,
 		    string(1..255)|void user, string(1..255)|void password,
@@ -805,6 +940,9 @@ PIKEFUN void create(string(1..255)|void host, string(1..255)|void database,
 	SIMPLE_ARG_TYPE_ERROR ("create", 5, "mapping(string:mixed)");
       }
     } else {
+      if (PIKE_MYSQL->options) {
+        free_mapping(PIKE_MYSQL->options);
+      }
       add_ref(PIKE_MYSQL->options = options);
       pike_mysql_set_options(options);
     }
@@ -833,9 +971,10 @@ PIKEFUN void create(string(1..255)|void host, string(1..255)|void database,
 
 /*! @decl void reset()
  *!
- *! Reset connection state.
+ *! Reset the state of the connection.
  *!
- *! Currently this just releases all table locks.
+ *! Currently this just releases all table locks. Errors from the
+ *! server are ignored.
  */
 PIKEFUN void reset()
 {
@@ -844,6 +983,8 @@ PIKEFUN void reset()
   if (mysql) {
     static const char query[] = "UNLOCK TABLES";
     int tmp;
+
+    MYSQL_ALLOW();
 
 #ifdef HAVE_MYSQL_REAL_QUERY
     tmp = mysql_real_query(mysql, query, (unsigned long)(sizeof(query) - 1));
@@ -858,10 +999,15 @@ PIKEFUN void reset()
 	mysql_free_result(result);
       }
     }
+
+    MYSQL_DISALLOW();
   }
 }
 
-/*! @decl string _sprintf(int type, void|mapping flags)
+/*! @decl protected string _sprintf(int type, void|mapping flags)
+ *!
+ *! Supports @expr{%O@}, which shows how the object is connected and
+ *! if SSL is used, and @expr{%t@}.
  */
 PIKEFUN string _sprintf(int type, void|mapping flags)
   flags ID_PROTECTED;
@@ -909,71 +1055,94 @@ PIKEFUN string _sprintf(int type, void|mapping flags)
   push_undefined();
 }
 
-/*! @decl int is_open()
+/*! @decl int(0..1) is_open()
  *!
- *! Returns true if the connection seems to be open.
+ *! Check if the connection seems to be open.
+ *!
+ *! @returns
+ *!   Returns @expr{1@} if there is a connection and the server isn't
+ *!   known to have closed it, and @expr{0@} otherwise.
  *!
  *! @note
- *!   This function only checks that there's an
- *!   open connection, and that the other end hasn't
- *!   closed it yet. No data is sent over the
- *!   connection.
- *!
- *!   For a more reliable check of whether the connection
- *!   is alive, please use @[ping()].
+ *!   Nothing is sent to the server, so this doesn't detect a server
+ *!   that has stopped responding, or a network that is down. Use
+ *!   @[ping()] for that.
  *!
  *! @seealso
  *!   @[ping()]
  */
-PIKEFUN int is_open()
+PIKEFUN int(0..1) is_open()
 {
-  int fd = PIKE_MYSQL->mysql->net.fd;
+  MYSQL *mysql = PIKE_MYSQL->mysql;
+  int fd = mysql->net.fd;
+  int open = 1;
 
   pop_n_elems(args);
-  if (
+
+  if (!mysql_get_host_info(mysql) ||    /* Never connected. */
 #ifdef HAVE_MYSQL_FIELD_NET_VIO
-      !(PIKE_MYSQL->mysql->net.vio) ||
+      !(mysql->net.vio) ||
 #endif
       (fd < 0)) {
-    push_int(0);
+    open = 0;
   } else {
 #ifdef HAVE_POLL
     struct pollfd fds[1];
     fds->fd = fd;
-    fds->events = POLLOUT|POLLHUP;
+    fds->events = POLLIN|POLLOUT;
+#ifdef POLLRDHUP
+    /* The server has closed its side. There may still be data to read
+     * in this case, e.g. a message about why it did so. */
+    fds->events |= POLLRDHUP;
+#endif
     fds->revents = 0;
-    if ((poll(fds, 1, 0) == 1) && (fds->revents & POLLOUT)) {
-      push_int(1);
-    } else {
-      /* POLLHUP or POLLERR or timeout */
-      push_int(0);
+    if ((poll(fds, 1, 0) != 1) || !(fds->revents & POLLOUT) ||
+        (fds->revents & (POLLERR|POLLHUP|POLLNVAL))) {
+      open = 0;
     }
+#ifdef POLLRDHUP
+    else if (fds->revents & POLLRDHUP) {
+      open = 0;
+    }
+#endif
+#if defined(MSG_PEEK) && defined(MSG_DONTWAIT)
+    else if (fds->revents & POLLIN) {
+      char c;
+      if (!recv(fd, &c, 1, MSG_PEEK|MSG_DONTWAIT)) {
+        /* End of file. */
+        open = 0;
+      }
+    }
+#endif
 #else
     /* FIXME: Use select(). */
-    push_int(1);
 #endif
   }
+
+  push_int(open);
 }
 
-/*! @decl int ping()
+/*! @decl int(-1..1) ping()
  *!
- *! Check whether the connection is alive.
+ *! Check whether the connection is alive, by sending a message to the
+ *! server.
  *!
  *! @returns
- *!   Returns one of the following:
  *!   @int
  *!     @value 0
- *!       Everything ok.
+ *!       The connection works.
  *!     @value 1
- *!       The connection reconnected automatically.
+ *!       The connection was lost, but has been automatically
+ *!       reestablished. This only happens with the
+ *!       @expr{"reconnect"@} option to @[create()].
  *!     @value -1
- *!       The server has gone away, and the connection is dead.
+ *!       The connection is lost.
  *!   @endint
  *!
  *! @seealso
  *!   @[is_open()]
  */
-PIKEFUN int ping()
+PIKEFUN int(-1..1) ping()
 {
   MYSQL *mysql = PIKE_MYSQL->mysql;
   unsigned long orig_id = mysql_thread_id(mysql);
@@ -993,7 +1162,18 @@ PIKEFUN int ping()
 
 /*! @decl int affected_rows()
  *!
- *! Returns the number of rows affected by the last query.
+ *! Returns the number of rows that were changed, deleted or inserted
+ *! by the last query.
+ *!
+ *! For a query with a result, such as a @tt{SELECT@}, it's the number
+ *! of rows in the result, or @expr{-1@} if they haven't been fetched
+ *! from the server yet.
+ *!
+ *! Also returns @expr{-1@} if the last query failed.
+ *!
+ *! @note
+ *!   An @tt{UPDATE@} that sets a column to the value it already has
+ *!   doesn't change the row. See @[CLIENT_FOUND_ROWS].
  */
 PIKEFUN int affected_rows()
 {
@@ -1012,13 +1192,17 @@ PIKEFUN int affected_rows()
 
 /*! @decl int insert_id()
  *!
- *! Returns the id of the last INSERT query into a table with
- *! an AUTO INCREMENT field.
+ *! Returns the value that the last @tt{INSERT@} stored in an
+ *! @tt{AUTO_INCREMENT@} column, or @expr{0@} if it didn't store any.
+ *!
+ *! @note
+ *!   If the query inserted several rows with generated values, it's the
+ *!   value for the first of them.
  */
 PIKEFUN int insert_id()
 {
   MYSQL *mysql;
-  INT64 id;
+  unsigned INT64 id;
 
   pop_n_elems(args);
 
@@ -1028,42 +1212,53 @@ PIKEFUN int insert_id()
   id = mysql_insert_id(mysql);
   MYSQL_DISALLOW();
 
-  push_int64(id);
+  push_ulongest(id);
 }
 
-/*! @decl string error()
+/*! @decl string|zero error(void|int clear)
  *!
- *! Returns a string describing the last error from the Mysql-server.
+ *! Returns a description of the error from the last function that used
+ *! the connection, or @expr{0@} if there was no error.
  *!
- *! Returns @expr{0@} (zero) if there was no error.
+ *! @param clear
+ *!   Clear the error after returning it, if this is nonzero. It's done
+ *!   by sending a message to the server, just like @[ping()], so there
+ *!   will be a new error if that fails.
+ *!
+ *! @seealso
+ *!   @[errno()], @[sqlstate()]
  */
 PIKEFUN string|zero error(void|int clear)
 {
   const char *error_msg;
   MYSQL *mysql = PIKE_MYSQL->mysql;
-
-  error_msg = mysql_error(mysql);
-
-  if (clear && clear->u.integer) {
-    MYSQL_ALLOW();
-    mysql_ping(mysql);
-    MYSQL_DISALLOW();
-  }
+  int do_clear = clear && clear->u.integer;
 
   pop_n_elems(args);
+
+  error_msg = mysql_error(mysql);
 
   if (error_msg && *error_msg) {
     push_text(error_msg);
   } else {
     push_int(0);
   }
+
+  /* This overwrites the message. */
+  if (do_clear) {
+    MYSQL_ALLOW();
+    mysql_ping(mysql);
+    MYSQL_DISALLOW();
+  }
 }
 
 /*! @decl int errno()
  *!
- *! Returns an error code describing the last error from the Mysql-server.
+ *! Returns the MySQL error code from the last function that used the
+ *! connection, or @expr{0@} if there was no error.
  *!
- *! Returns @expr{0@} (zero) if there was no error.
+ *! @seealso
+ *!   @[error()], @[sqlstate()]
  */
 PIKEFUN int errno()
 {
@@ -1085,10 +1280,15 @@ PIKEFUN int errno()
 
 /*! @decl string sqlstate()
  *!
- *! Returns the SQLSTATE error code describing the last error.
+ *! Returns the SQLSTATE error code from the last function that used the
+ *! connection.
  *!
- *! The value @expr{"000000"@} means 'no error'. The SQLSTATE error codes are
- *! described in ANSI SQL.
+ *! It's a string with five characters, where @expr{"00000"@} means no
+ *! error, and @expr{"HY000"@} is used for errors that don't have any
+ *! code of their own. The codes are described in the SQL standard.
+ *!
+ *! @seealso
+ *!   @[error()], @[errno()]
  */
 #ifdef HAVE_MYSQL_SQLSTATE
 PIKEFUN string sqlstate()
@@ -1112,13 +1312,15 @@ PIKEFUN string sqlstate()
 
 /*! @decl void select_db(string database)
  *!
- *! Select database.
+ *! Select the database that is used for tables in queries without
+ *! a database name.
  *!
- *! The Mysql-server can hold several databases. You select which one
- *! you want to access with this function.
+ *! @throws
+ *!   Throws an error if the database doesn't exist, or if the user
+ *!   doesn't have access to it.
  *!
  *! @seealso
- *!   @[create()], @[create_db()], @[drop_db()], @[query_db()]
+ *!   @[create()], @[query_db()], @[list_dbs()]
  */
 PIKEFUN void select_db(string(1..255) database)
 {
@@ -1150,7 +1352,12 @@ PIKEFUN void select_db(string(1..255) database)
 
 /*! @decl string|zero query_db()
  *!
- *! Returns the currently selected database.
+ *! Returns the currently selected database, or @[UNDEFINED] if there is
+ *! none.
+ *!
+ *! @note
+ *!   Changes made with a @tt{USE@} query aren't noticed with old
+ *!   servers and client libraries.
  *!
  *! @seealso
  *!   @[select_db()]
@@ -1173,6 +1380,10 @@ static void low_query(INT32 args, char *name, int flags)
   char *query;
   int qlen;
   int tmp = -1;
+
+  if (sp[-args].u.string->size_shift) {
+    SIMPLE_ARG_TYPE_ERROR(name, 1, "string(8bit)");
+  }
 
   query = sp[-args].u.string->str;
   qlen = sp[-args].u.string->len;
@@ -1208,49 +1419,53 @@ static void low_query(INT32 args, char *name, int flags)
     err = mysql_error(mysql);
 
     if (sp[-args].u.string->len <= 512) {
-      Pike_error("%s(): Query \"%s\" failed (%d: %s)\n",
-		 name, query, tmp, err);
+      Pike_error("%s(): Query \"%s\" failed (%u: %s)\n",
+                 name, query, mysql_errno(mysql), err);
     } else {
-      Pike_error("%s(): Query failed (%d: %s)\n", name, tmp, err);
+      Pike_error("%s(): Query failed (%u: %s)\n",
+                 name, mysql_errno(mysql), err);
     }
   }
 
   pop_n_elems(args);
 
   if (!(result)) {
-    int err;
-
-    MYSQL_ALLOW();
-    err = (
-#ifdef mysql_field_count
-	   mysql_field_count(mysql)
-#else /* !mysql_field_count */
-#ifdef mysql_num_fields
-	   mysql_num_fields(mysql)
-#else /* !mysql_num_fields */
-	   mysql->field_count
-#endif /* mysql_num_fields */
-#endif /* mysql_field_count */
-	   && mysql_error(mysql)[0]);
-    MYSQL_DISALLOW();
+    /* The field count can't be used to tell if there should have been a
+     * result, since it's cleared when the connection is lost. */
+    unsigned int err = mysql_errno(mysql);
 
     if (err) {
-      const char *msg;
-      msg = mysql_error(mysql);
-
-      Pike_error("%s(): Couldn't create result for query (%s)\n",
-		 name, msg);
+      Pike_error("%s(): Couldn't create result for query (%u: %s)\n",
+                 name, err, mysql_error(mysql));
     }
     /* query was INSERT or similar - return 0 */
 
     push_int(0);
   } else {
     /* Return the result-object */
-    push_object(make_mysql_result(result, flags));
+    push_object(make_mysql_result(result, PIKE_MYSQL->conn, flags));
   }
 }
 
-/*! @decl variant Result big_query(string query)
+/*! @decl variant Result|zero big_query(string(8bit) query)
+ *!
+ *! Send a query to the server, and fetch the whole result.
+ *!
+ *! @param query
+ *!   The query, encoded in the character set of the connection. It's a
+ *!   single SQL statement, without any @expr{";"@} at the end.
+ *!
+ *! @returns
+ *!   Returns the result, where all values are strings and @tt{NULL@} is
+ *!   @[UNDEFINED]. Returns @expr{0@} if the query is of a kind that
+ *!   doesn't have a result, such as an @tt{INSERT@}.
+ *!
+ *! @throws
+ *!   Throws an error if the query fails.
+ *!
+ *! @seealso
+ *!   @[big_typed_query()], @[streaming_query()],
+ *!   @[Sql.mysql()->big_query()]
  */
 PIKEFUN object big_query(string query)
   flags ID_VARIANT;
@@ -1258,7 +1473,26 @@ PIKEFUN object big_query(string query)
   low_query(args, "big_query", PIKE_MYSQL_FLAG_STORE_RESULT);
 }
 
-/*! @decl variant Result streaming_query(string query)
+/*! @decl variant Result|zero streaming_query(string(8bit) query)
+ *!
+ *! Send a query to the server, and fetch the rows of the result one by
+ *! one when they are needed.
+ *!
+ *! This needs much less memory than @[big_query()] for large results.
+ *! Apart from that it's used in the same way.
+ *!
+ *! @note
+ *!   No other query can be sent on the connection until all rows have
+ *!   been fetched or the result object has been destructed. Destructing
+ *!   it reads the rows that are left.
+ *!
+ *! @note
+ *!   The connection can be lost while the rows are fetched.
+ *!   @[Result()->fetch_row()] throws an error in that case.
+ *!
+ *! @seealso
+ *!   @[big_query()], @[streaming_typed_query()],
+ *!   @[Sql.mysql()->streaming_query()]
  */
 PIKEFUN object streaming_query(string query)
   flags ID_VARIANT;
@@ -1266,7 +1500,30 @@ PIKEFUN object streaming_query(string query)
   low_query(args, "streaming_query", 0);
 }
 
-/*! @decl variant Result big_typed_query(string query)
+/*! @decl variant Result|zero big_typed_query(string(8bit) query)
+ *!
+ *! Send a query to the server, and fetch the whole result in typed mode.
+ *!
+ *! This is the same as @[big_query()], except for the types of the values
+ *! in the result:
+ *! @dl
+ *!   @item NULL
+ *!     Returned as @[Val.null].
+ *!   @item TINYINT, SMALLINT, MEDIUMINT, INT, BIGINT, BIT
+ *!     Returned as integers.
+ *!   @item FLOAT, DOUBLE
+ *!     Returned as floats.
+ *!   @item DECIMAL
+ *!     Returned as integers if the column has no decimals, and
+ *!     otherwise as @[Gmp.mpq] objects, or as strings if Pike was
+ *!     compiled without @[Gmp].
+ *!   @item Others
+ *!     Returned as strings, including dates, times and @tt{YEAR@}.
+ *! @enddl
+ *!
+ *! @seealso
+ *!   @[big_query()], @[streaming_typed_query()],
+ *!   @[Sql.mysql()->big_typed_query()]
  */
 PIKEFUN object big_typed_query(string query)
   flags ID_VARIANT;
@@ -1275,7 +1532,17 @@ PIKEFUN object big_typed_query(string query)
 	    PIKE_MYSQL_FLAG_STORE_RESULT | PIKE_MYSQL_FLAG_TYPED_RESULT);
 }
 
-/*! @decl variant Result streaming_typed_query(string query)
+/*! @decl variant Result|zero streaming_typed_query(string(8bit) query)
+ *!
+ *! Send a query to the server, and fetch the rows of the result one by
+ *! one in typed mode.
+ *!
+ *! This is the combination of @[streaming_query()] and
+ *! @[big_typed_query()].
+ *!
+ *! @seealso
+ *!   @[streaming_query()], @[big_typed_query()],
+ *!   @[Sql.mysql()->streaming_typed_query()]
  */
 PIKEFUN object streaming_typed_query(string query)
   flags ID_VARIANT;
@@ -1284,16 +1551,8 @@ PIKEFUN object streaming_typed_query(string query)
 }
 
 
-/*! @decl void create_db(string database)
- *!
- *! Create a new database
- *!
- *! This function creates a new database named @[database]
- *! in the Mysql-server.
- *!
- *! @seealso
- *!   @[select_db()], @[drop_db()]
- */
+/* These are normally not compiled. Sql.mysql has functions for this that
+ * use queries instead. */
 #ifdef USE_OLD_FUNCTIONS
 PIKEFUN void create_db(string(1..255) database)
 {
@@ -1325,15 +1584,6 @@ PIKEFUN void create_db(string(1..255) database)
   pop_n_elems(args);
 }
 
-/*! @decl void drop_db(string database)
- *!
- *! Drop a database
- *!
- *! This function drops the database named @[database] from the Mysql-server.
- *!
- *! @seealso
- *!  @[create_db()], @[select_db()]
- */
 PIKEFUN void drop_db(string(1..255) database)
 {
   MYSQL *mysql = PIKE_MYSQL->mysql;
@@ -1368,12 +1618,12 @@ PIKEFUN void drop_db(string(1..255) database)
 
 /*! @decl void shutdown()
  *!
- *! Shutdown the Mysql-server
+ *! Shut down the server.
  *!
- *! This function shuts down a running Mysql-server.
+ *! The user needs the @tt{SHUTDOWN@} privilege.
  *!
- *! @seealso
- *!   @[reload()]
+ *! @throws
+ *!   Throws an error if the server refuses.
  */
 PIKEFUN void shutdown()
 {
@@ -1402,12 +1652,13 @@ PIKEFUN void shutdown()
 
 /*! @decl void reload()
  *!
- *! Reload security tables
+ *! Make the server read its tables with users and privileges again, like
+ *! the query @tt{FLUSH PRIVILEGES@}.
  *!
- *! This function causes the Mysql-server to reload its access tables.
+ *! The user needs the @tt{RELOAD@} privilege.
  *!
- *! @seealso
- *!   @[shutdown()]
+ *! @throws
+ *!   Throws an error if the server refuses.
  */
 PIKEFUN void reload()
 {
@@ -1431,9 +1682,10 @@ PIKEFUN void reload()
 
 /*! @decl string statistics()
  *!
- *! Some Mysql-server statistics
+ *! Returns a line of text with some statistics from the server, such as
+ *! its uptime in seconds and the number of threads and queries.
  *!
- *! This function returns some server statistics.
+ *! If the connection is lost, an error message is returned instead.
  *!
  *! @seealso
  *!   @[server_info()], @[host_info()], @[protocol_info()], @[info()]
@@ -1451,15 +1703,22 @@ PIKEFUN string statistics()
 
   MYSQL_DISALLOW();
 
+  if (!stats) Pike_error("Not connected.\n");
   push_text(stats);
 }
 
 /*! @decl string server_info()
  *!
- *! Get the version number of the Mysql-server.
+ *! Returns the version of the server with @expr{"mysql/"@} before it,
+ *! for example @expr{"mysql/8.0.46"@}. The prefix is the same for
+ *! MariaDB servers.
+ *!
+ *! @throws
+ *!   Throws an error if the object has never been connected.
  *!
  *! @seealso
- *!   @[statistics()], @[host_info()], @[protocol_info()], @[info()]
+ *!   @[statistics()], @[host_info()], @[protocol_info()], @[info()],
+ *!   @[client_info()]
  */
 PIKEFUN string server_info()
 {
@@ -1468,7 +1727,8 @@ PIKEFUN string server_info()
 
   pop_n_elems(args);
 
-  push_static_text("mysql/");
+  /* The client library doesn't check this. */
+  if (!mysql_get_host_info(mysql)) Pike_error("Not connected.\n");
 
   MYSQL_ALLOW();
 
@@ -1476,13 +1736,21 @@ PIKEFUN string server_info()
 
   MYSQL_DISALLOW();
 
+  if (!info) Pike_error("Not connected.\n");
+
+  push_static_text("mysql/");
   push_text(info);
   f_add(2);
 }
 
 /*! @decl string host_info()
  *!
- *! Get information about the Mysql-server connection
+ *! Returns a description of how the server is connected, for example
+ *! @expr{"Localhost via UNIX socket"@} or
+ *! @expr{"db.example.com via TCP/IP"@}.
+ *!
+ *! @throws
+ *!   Throws an error if the object has never been connected.
  *!
  *! @seealso
  *!   @[statistics()], @[server_info()], @[protocol_info()], @[info()]
@@ -1502,15 +1770,22 @@ PIKEFUN string host_info()
 
   MYSQL_DISALLOW();
 
+  if (!info) Pike_error("Not connected.\n");
   push_text(info);
 }
 
-/*! @decl string info()
+/*! @decl string|zero info()
  *!
- *! Get information about the most recently executed statement.
+ *! Returns information about the last query, for example
+ *! @expr{"Rows matched: 2  Changed: 1  Warnings: 0"@}.
+ *!
+ *! Returns @[UNDEFINED] if there isn't any, which is the case for most
+ *! types of queries. It exists for @tt{UPDATE@}, @tt{ALTER TABLE@},
+ *! @tt{LOAD DATA@}, and @tt{INSERT@} with more than one row.
  *!
  *! @seealso
- *!   @[statistics()], @[server_info()], @[protocol_info()], @[host_info()]
+ *!   @[affected_rows()], @[statistics()], @[server_info()],
+ *!   @[protocol_info()], @[host_info()]
  */
 PIKEFUN string|zero info()
 {
@@ -1539,10 +1814,9 @@ PIKEFUN string|zero info()
 
 /*! @decl int protocol_info()
  *!
- *! Give the Mysql protocol version
- *!
- *! This function returns the version number of the protocol the
- *! Mysql-server uses.
+ *! Returns the version of the protocol that is used with the server,
+ *! which normally is @expr{10@}. It's @expr{0@} if the object has
+ *! never been connected.
  *!
  *! @seealso
  *!   @[statistics()], @[server_info()], @[host_info()]
@@ -1563,18 +1837,21 @@ PIKEFUN int protocol_info()
   push_int(prot);
 }
 
-/*! @decl object(Mysql.mysql.Result) list_dbs()
- *! @decl object(Mysql.mysql.Result) list_dbs(string wild)
+/*! @decl Result list_dbs(string(1..255)|void wild)
  *!
- *! List databases
+ *! List the databases on the server that the user has access to.
  *!
- *! Returns a table containing the names of all databases in the
- *! Mysql-server. If the argument @[wild] is specified, only those matching
- *! it will be returned.
+ *! @param wild
+ *!   Only include names that match this pattern, where @expr{"%"@}
+ *!   matches any number of characters and @expr{"_"@} matches one
+ *!   character. It can be at most 80 characters long.
+ *!
+ *! @returns
+ *!   Returns a result with the name of a database in every row.
+ *!   @[Sql.mysql()->list_dbs()] returns an array instead.
  *!
  *! @seealso
- *!   @[list_tables()], @[list_fields()], @[list_processes()],
- *!   @[Mysql.mysql()->Result]
+ *!   @[list_tables()], @[list_fields()], @[list_processes()]
  */
 PIKEFUN object list_dbs(string(1..255)|void wild)
 {
@@ -1611,21 +1888,28 @@ PIKEFUN object list_dbs(string(1..255)|void wild)
   pop_n_elems(args);
 
   /* Return the result-object */
-  push_object(make_mysql_result(result, 0));
+  push_object(make_mysql_result(result, PIKE_MYSQL->conn,
+                                PIKE_MYSQL_FLAG_STORE_RESULT));
 }
 
-/*! @decl object(Mysql.mysql.Result) list_tables()
- *! @decl object(Mysql.mysql.Result) list_tables(string wild)
+/*! @decl Result list_tables(string(1..255)|void wild)
  *!
- *! List tables in the current database
+ *! List the tables in the current database.
  *!
- *! Returns a table containing the names of all tables in the current
- *! database. If the argument @[wild] is given, only those matching it
- *! will be returned.
+ *! @param wild
+ *!   Only include names that match this pattern, where @expr{"%"@}
+ *!   matches any number of characters and @expr{"_"@} matches one
+ *!   character. It can be at most 80 characters long.
+ *!
+ *! @returns
+ *!   Returns a result with the name of a table in every row.
+ *!   @[Sql.mysql()->list_tables()] returns an array instead.
+ *!
+ *! @throws
+ *!   Throws an error if no database has been selected.
  *!
  *! @seealso
- *!   @[list_dbs()], @[list_fields()], @[list_processes()],
- *!   @[Mysql.mysql()->Result]
+ *!   @[list_dbs()], @[list_fields()], @[list_processes()]
  */
 PIKEFUN object list_tables(string(1..255)|void wild)
 {
@@ -1662,82 +1946,140 @@ PIKEFUN object list_tables(string(1..255)|void wild)
   pop_n_elems(args);
 
   /* Return the result-object */
-  push_object(make_mysql_result(result, 0));
+  push_object(make_mysql_result(result, PIKE_MYSQL->conn,
+                                PIKE_MYSQL_FLAG_STORE_RESULT));
 }
 
-/*! @decl array(int|mapping(string:mixed)) list_fields(string table)
- *! @decl array(int|mapping(string:mixed)) list_fields(string table, @
- *!                                                    string wild)
+/*! @decl array(mapping(string:mixed)) list_fields(string(1..255) table, @
+ *!                                                string(1..255)|void wild)
  *!
- *! List all fields.
+ *! List the columns of a table.
  *!
- *! Returns an array of mappings with information about the fields in the
- *! table named @[table]. If the argument @[wild] is given, only those
- *! fields matching it will be returned
+ *! @param table
+ *!   The name of the table.
  *!
- *! The mappings contain the following entries:
- *! @mapping
- *!   @member string "name"
- *!     The name of the field.
- *!   @member string "table"
- *!	The name of the table.
- *!   @member string "default"
- *!	The default value for the field.
- *!   @member string "type"
- *!	The SQL type of the field.
- *!   @member int "length"
- *!	The length of the longest possible value that can be stored in
- *!	the field. Note that this measures the display length in
- *!	string form.
- *!   @member multiset(string) "flags"
- *!	Some flags.
- *!   @member int decimals
- *!	The number of decimalplaces.
- *! @endmapping
+ *! @param wild
+ *!   Only include columns with names that match this pattern, where
+ *!   @expr{"%"@} matches any number of characters and @expr{"_"@}
+ *!   matches one character. The table name and the pattern can be at
+ *!   most 125 characters long together.
  *!
- *! The type of the field can be any of:
- *!   @expr{"decimal"@}, @expr{"char"@}, @expr{"short"@}, @expr{"long"@},
- *!   @expr{"float"@}, @expr{"double"@}, @expr{"null"@}, @expr{"time"@},
- *!   @expr{"longlong"@}, @expr{"int24"@}, @expr{"tiny blob"@},
- *!   @expr{"medium blob"@},
- *!   @expr{"long blob"@}, @expr{"var string"@}, @expr{"string"@} or
- *!   @expr{"unknown"@}.
+ *! @returns
+ *!   Returns an array with a mapping for every column:
+ *!   @mapping
+ *!     @member string "name"
+ *!       The name of the column.
+ *!     @member string "table"
+ *!       The name of the table. It's empty for a value in a query
+ *!       result that isn't from a table.
+ *!     @member string|zero "default"
+ *!       The default value, or @expr{0@} if it's @tt{NULL@} or if there
+ *!       is none.
+ *!     @member string "type"
+ *!       The type of the column, see below.
+ *!     @member int "length"
+ *!       The size of the longest possible value. It's measured in
+ *!       characters or bytes depending on the type and the client
+ *!       library.
+ *!     @member int "max_length"
+ *!       The size in bytes of the longest value in a query result that
+ *!       has been fetched completely, and otherwise @expr{0@}.
+ *!     @member multiset(string) "flags"
+ *!       Attributes of the column, see below.
+ *!     @member int "decimals"
+ *!       The number of decimals. It's @expr{31@} for floating point
+ *!       columns without a fixed number of decimals.
+ *!     @member int "charsetnr"
+ *!       The id of the character set and collation. It's @expr{63@}
+ *!       for binary data, and also for numbers and dates. Only exists
+ *!       if the client library supports it, see
+ *!       @[HAVE_MYSQL_FIELD_CHARSETNR].
+ *!   @endmapping
  *!
- *! The flags multiset can contain any of:
- *! @multiset
- *!   @index "primary_key"
- *!     This field is part of the primary key for this table.
- *!   @index "unique"
- *!     This field is part of a unique key for this table.
- *!   @index "multiple_key"
- *!     This field is part of a nonunique key for this table.
- *!   @index "not_null"
- *!     This field cannot be NULL.
- *!   @index "blob"
- *!     This field is a BLOB or TEXT.
- *!   @index "auto_increment"
- *!     This field has the AUTO_INCREMENT attribute.
- *!   @index "zerofill"
- *!     This Field has the ZEROFILL attribute.
- *!   @index "binary"
- *!     This Field has the BINARY attribute.
- *!   @index "enum"
- *!     This Field is an ENUM.
- *!   @index "set"
- *!     This Field is a SET.
- *!   @index "unsigned"
- *!     This Field has the UNSIGNED attribute.
- *!   @index "numeric"
- *!     This Field is numeric.
- *! @endmultiset
+ *!   These types are used:
+ *!   @string
+ *!     @value "char"
+ *!       @tt{TINYINT@}.
+ *!     @value "short"
+ *!       @tt{SMALLINT@}.
+ *!     @value "int24"
+ *!       @tt{MEDIUMINT@}.
+ *!     @value "long"
+ *!       @tt{INT@}.
+ *!     @value "longlong"
+ *!       @tt{BIGINT@}.
+ *!     @value "float"
+ *!     @value "double"
+ *!     @value "bit"
+ *!     @value "decimal"
+ *!       @tt{DECIMAL@} on servers before MySQL 5.0.
+ *!     @value "newdecimal"
+ *!       @tt{DECIMAL@}.
+ *!     @value "date"
+ *!     @value "newdate"
+ *!     @value "time"
+ *!     @value "datetime"
+ *!     @value "timestamp"
+ *!     @value "year"
+ *!     @value "string"
+ *!       @tt{CHAR@} and @tt{BINARY@}, and also @tt{ENUM@} and
+ *!       @tt{SET@}, which can be recognized by their flags.
+ *!     @value "var string"
+ *!       @tt{VARCHAR@} and @tt{VARBINARY@}.
+ *!     @value "tiny blob"
+ *!     @value "blob"
+ *!     @value "medium blob"
+ *!     @value "long blob"
+ *!       Servers normally use @expr{"blob"@} for all sizes of
+ *!       @tt{BLOB@} and @tt{TEXT@}.
+ *!     @value "json"
+ *!     @value "geometry"
+ *!     @value "enum"
+ *!     @value "set"
+ *!     @value "null"
+ *!       The constant @tt{NULL@} in a query.
+ *!     @value "unknown"
+ *!       Any other type.
+ *!   @endstring
+ *!
+ *!   The flags are:
+ *!   @multiset
+ *!     @index "primary_key"
+ *!       The column is part of the primary key.
+ *!     @index "unique"
+ *!       The column is part of a unique key.
+ *!     @index "multiple_key"
+ *!       The column is the first one in a key that isn't unique.
+ *!     @index "not_null"
+ *!       The value can't be @tt{NULL@}.
+ *!     @index "blob"
+ *!       The column is a @tt{BLOB@} or @tt{TEXT@}, or is stored like
+ *!       one.
+ *!     @index "auto_increment"
+ *!       The column has the @tt{AUTO_INCREMENT@} attribute.
+ *!     @index "zerofill"
+ *!       The column has the @tt{ZEROFILL@} attribute.
+ *!     @index "binary"
+ *!       The value is compared as binary data. It's also set for dates
+ *!       and some numbers.
+ *!     @index "enum"
+ *!       The column is an @tt{ENUM@}.
+ *!     @index "set"
+ *!       The column is a @tt{SET@}.
+ *!     @index "unsigned"
+ *!       The column has the @tt{UNSIGNED@} attribute.
+ *!     @index "numeric"
+ *!       The value is a number.
+ *!   @endmultiset
  *!
  *! @note
- *!   Michael Widenius recomends use of the following query instead:
- *!   @tt{show fields in 'table' like "wild"@}.
+ *!   The function that this uses in the client library is deprecated.
+ *!   The query @tt{SHOW FIELDS FROM table LIKE 'wild'@} can be used
+ *!   instead.
  *!
  *! @seealso
  *!   @[list_dbs()], @[list_tables()], @[list_processes()],
- *!   @[Mysql.mysql()->Result()->fetch_field()]
+ *!   @[Result()->fetch_fields()]
  */
 PIKEFUN array(int|mapping(string:mixed)) list_fields(string(1..255) table,
 						     string(1..255)|void wild)
@@ -1795,18 +2137,23 @@ PIKEFUN array(int|mapping(string:mixed)) list_fields(string(1..255) table,
     i++;
   }
   f_aggregate(i);
+
+  mysql_free_result(result);
 }
 
-/*! @decl object(Mysql.mysql.Result) list_processes()
+/*! @decl Result list_processes()
  *!
- *! List all processes in the Mysql-server
+ *! List the connections to the server.
  *!
- *! Returns a table containing the names of all processes in the
- *! Mysql-server.
+ *! The user needs the @tt{PROCESS@} privilege to see the connections of
+ *! other users.
+ *!
+ *! @returns
+ *!   Returns the same result as the query @tt{SHOW PROCESSLIST@}, with a
+ *!   row for every connection.
  *!
  *! @seealso
- *!   @[list_dbs()], @[list_tables()], @[list_fields()],
- *!   @[Mysql.mysql()->Result]
+ *!   @[list_dbs()], @[list_tables()], @[list_fields()]
  */
 PIKEFUN object list_processes()
 {
@@ -1831,21 +2178,17 @@ PIKEFUN object list_processes()
   }
 
   /* Return the result-object */
-  push_object(make_mysql_result(result, 0));
+  push_object(make_mysql_result(result, PIKE_MYSQL->conn,
+                                PIKE_MYSQL_FLAG_STORE_RESULT));
 }
 
-/*! @decl int binary_data()
+/*! @decl int(0..1) binary_data()
  *!
- *! Inform if this version of @[Mysql.mysql] supports binary data
- *!
- *! This function returns non-zero if binary data can be reliably stored
- *! and retreived with this version of the mysql-module.
- *!
- *! Usually, there is no problem storing binary data in mysql-tables,
- *! but data containing @expr{'\0'@} (NUL) couldn't be fetched with old
- *! versions (prior to 3.20.5) of the mysql-library.
+ *! Returns @expr{1@} if values that contain NUL characters can be
+ *! fetched, which is the case with all client libraries since MySQL
+ *! 3.20.5.
  */
-PIKEFUN int binary_data()
+PIKEFUN int(0..1) binary_data()
 {
   pop_n_elems(args);
 #ifdef HAVE_MYSQL_FETCH_LENGTHS
@@ -1855,10 +2198,29 @@ PIKEFUN int binary_data()
 #endif /* HAVE_MYSQL_FETCH_LENGTHS */
 }
 
+/*! @decl void set_charset(string(8bit) charset)
+ *!
+ *! Set the character set of the connection, i.e. the one that queries
+ *! are sent in and text is returned in.
+ *!
+ *! @param charset
+ *!   The MySQL name of the character set, for example
+ *!   @expr{"utf8mb4"@}.
+ *!
+ *! @throws
+ *!   Throws an error if the client library or the server doesn't
+ *!   support @[charset].
+ *!
+ *! @note
+ *!   @expr{"latin1"@} in MySQL is actually windows-1252.
+ *!
+ *! @seealso
+ *!   @[get_charset()], @[Sql.mysql()->set_charset()]
+ */
 PIKEFUN void set_charset(string(8bit) charset)
 {
   if (string_has_null (charset))
-    SIMPLE_ARG_ERROR ("set_charset", 0,
+    SIMPLE_ARG_ERROR ("set_charset", 1,
 		      "The charset name cannot contain a NUL character.");
 
   connection_set_charset (charset);
@@ -1868,6 +2230,15 @@ PIKEFUN void set_charset(string(8bit) charset)
   pop_n_elems (args);
 }
 
+/*! @decl string(8bit) get_charset()
+ *!
+ *! Returns the character set that was set with @[set_charset()] or the
+ *! @expr{"mysql_charset_name"@} option to @[create()]. Changes made with
+ *! queries aren't noticed.
+ *!
+ *! @seealso
+ *!   @[set_charset()]
+ */
 PIKEFUN string(8bit) get_charset()
 {
   pop_n_elems (args);
@@ -1960,11 +2331,11 @@ PIKEFUN string(8bit) _real_escape_string(string(8bit) str)
 
 /*! @decl string client_info()
  *!
- *! Get some information about the Mysql-server client library.
+ *! Returns the name and version of the client library, for example
+ *! @expr{"MariaDB/10.6.23"@}.
  *!
  *! @seealso
- *!   @[mysql()->statistics()], @[mysql()->server_info()],
- *!   @[mysql()->protocol_info()], @[mysql()->info()]
+ *!   @[mysql()->server_info()]
  */
 PIKEFUN string(8bit) client_info()
 {
