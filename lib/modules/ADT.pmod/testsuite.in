@@ -872,4 +872,4957 @@ test_any([[
   return 0;
 ]], 0)
 
+dnl ADT.BinaryStruct
+
+test_any_equal([[
+  class NewVersion {
+    inherit ADT.BinaryStruct.Annotation;
+    @constant;
+    constant annotation_api_version =
+      ADT.BinaryStruct.Annotation.annotation_api_version + 1;
+  }
+  class UnknownModifier {
+    inherit ADT.BinaryStruct.Annotation;
+    @constant;
+  }
+  class Unrelated {
+    inherit Pike.Annotation;
+    @constant;
+  }
+  class BaseRecord {
+    inherit ADT.BinaryStruct.Record;
+    @Unrelated(): @ADT.BinaryStruct.Field(1, "u8"): int value = 42;
+  }
+  class NewClassVersion {
+    inherit BaseRecord;
+    @NewVersion();
+  }
+  class UnknownFieldModifier {
+    inherit ADT.BinaryStruct.Record;
+    @UnknownModifier(): @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class UnknownInheritModifier {
+    @UnknownModifier(): inherit BaseRecord;
+  }
+  class NewArrayElement {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 1, NewVersion()): array values;
+  }
+  array result = ({
+    ADT.BinaryStruct.Field->annotation_api_version ==
+      ADT.BinaryStruct.Annotation.annotation_api_version,
+    ADT.BinaryStruct.compile(BaseRecord)->encode(BaseRecord())
+  });
+  string version_diagnostic = sprintf(
+    "Unsupported BinaryStruct annotation API version %d on ",
+    NewVersion.annotation_api_version);
+  foreach (({
+    ({ NewClassVersion, version_diagnostic }),
+    ({ UnknownFieldModifier, "Unsupported BinaryStruct annotation " }),
+    ({ UnknownInheritModifier, "Unsupported BinaryStruct annotation " }),
+    ({ NewArrayElement, version_diagnostic })
+  }), [program record, string diagnostic]) {
+    mixed err = catch { ADT.BinaryStruct.compile(record); };
+    result += ({ !!err && has_prefix(describe_error(err), diagnostic) });
+  }
+  return result;
+]], ({ 1, "*", 1, 1, 1, 1 }))
+
+dnl Byte extents and explicit end-marker termination.
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16be"):
+    @ADT.BinaryStruct.LengthOf("values", 8): int length;
+    @ADT.BinaryStruct.Field(2, "u8"): int flags;
+    @ADT.BinaryStruct.Field(3, "array", "length", "u16be"):
+    @ADT.BinaryStruct.Align(4):
+    @ADT.BinaryStruct.Extent("bytes", 4): array values;
+    @ADT.BinaryStruct.Field(4, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->length = 99; p->flags = 7; p->tail = 9;
+  p->values = ({ 1, 2 });
+  string wire = "\0\10\7\0\0\1\0\2\11";
+  if (layout->encode(p) != wire || p->length != 99 ||
+      !equal(layout->decode(wire)->values, p->values)) return 1;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 2;
+  }
+  Stdio.Buffer input = Stdio.Buffer("\0\3");
+  if (!catch { layout->try_decode(input); } || (string)input != "\0\3")
+    return 3;
+  input = Stdio.Buffer("\0\11");
+  if (!catch { layout->try_decode(input); } || (string)input != "\0\11")
+    return 4;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  p->values = ({ 1, 2, 3 });
+  return !!catch { layout->encode(p, output); } &&
+         (string)output == "prefix" ? 0 : 5;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text"): int bytes;
+    @ADT.BinaryStruct.Field(2, "array", "bytes", "u16be"):
+    @ADT.BinaryStruct.Extent("bytes"): string text;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->text = "\u03b1\0"; p->tail = 7;
+  string wire = "\4\3\261\0\0\7";
+  Stdio.Buffer input = Stdio.Buffer(wire + "suffix");
+  return layout->encode(p) == wire &&
+         layout->try_decode(input)->text == p->text &&
+         (string)input == "suffix";
+]], 1)
+
+test_any([[
+  class Cell {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(2);
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text", 3): int bytes;
+    @ADT.BinaryStruct.Field(2, "utf8", "bytes"): string text;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16be"):
+    @ADT.BinaryStruct.LengthOf("cells"): int length;
+    @ADT.BinaryStruct.Field(2, "array", "length", Cell):
+    @ADT.BinaryStruct.Extent("bytes", 2): array cells;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->cells = ({ Cell(), Cell() }); p->tail = 7;
+  p->cells[0]->text = ""; p->cells[1]->text = "\u00e9";
+  string wire = "\0\10\0\0\2\303\251\0\7";
+  object q = layout->decode(wire);
+  if (layout->encode(p) != wire || q->length != 8 ||
+      sizeof(q->cells) != 2 || q->cells[1]->text != "\u00e9") return 1;
+  // The last cell cannot borrow bytes from outside its declared extent.
+  string bad = "\0\5\0\0\2XX\7";
+  Stdio.Buffer input = Stdio.Buffer(bad);
+  return !!catch { layout->try_decode(input); } && (string)input == bad ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Cell {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(2);
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text"): int bytes;
+    @ADT.BinaryStruct.Field(2, "utf8", "bytes"): string text;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 4, Cell):
+    @ADT.BinaryStruct.Extent("bytes"): array cells;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->tail = 7; p->cells = ({ Cell() });
+  p->cells[0]->text = "\u00e9";
+  if (layout->is_variable_size() || layout->byte_size() != 5 ||
+      layout->offset_of("tail") != 4 ||
+      layout->encode(p) != "\2\303\251\0\7") return 1;
+  p->cells = ({ Cell(), Cell() });
+  p->cells[0]->text = p->cells[1]->text = "";
+  return layout->encode(p) == "\0\0\0\0\7" &&
+         sizeof(layout->decode("\0\0\0\0\7")->cells) == 2 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 6,
+      ADT.BinaryStruct.Array(3, "u8")):
+    @ADT.BinaryStruct.Extent("bytes"): array(array(int)) matrix;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->matrix = ({ ({ 1, 2, 3 }), ({ 4, 5, 6 }) });
+  return layout->byte_size() == 6 && layout->encode(p) == "\1\2\3\4\5\6" &&
+         equal(layout->decode("\1\2\3\4\5\6")->matrix, p->matrix);
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int bytes;
+    @ADT.BinaryStruct.Field(2, "array", "bytes", "u16be"):
+    @ADT.BinaryStruct.Extent("bytes"): array values;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  Stdio.Buffer input = Stdio.Buffer("\3\0\1");
+  if (layout->try_decode(input) || (string)input != "\3\0\1") return 1;
+  string bad = "\3\0\1\0\7";
+  input = Stdio.Buffer(bad);
+  if (!catch { layout->try_decode(input); } || (string)input != bad) return 2;
+  object p = Packet(); p->bytes = 0; p->values = ({}); p->tail = 7;
+  return layout->encode(p) == "\0\7" &&
+         equal(layout->decode("\0\7")->values, ({})) ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("data"): int length;
+    @ADT.BinaryStruct.Field(2, "bytes", "length"):
+    @ADT.BinaryStruct.Extent("bytes", 1): string data;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->data = "abc";
+  return layout->encode(p) == "\4abc" &&
+         layout->decode("\4abc")->data == "abc";
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text"): int length;
+    @ADT.BinaryStruct.Field(2, "utf8", "length"):
+    @ADT.BinaryStruct.Extent("bytes", 1): string text;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->text = "\u00e9";
+  if (layout->encode(p) != "\3\303\251" ||
+      layout->decode("\3\303\251")->text != p->text) return 1;
+  p->text = "";
+  return layout->encode(p) == "\1" && layout->decode("\1")->text == "" ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("data"): int length;
+    @ADT.BinaryStruct.Field(2, "array", "length", "u8"):
+    @ADT.BinaryStruct.Extent("bytes", 1): array data;
+  }
+  object p = Packet(); p->data = allocate(255, 1);
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  return !!catch { ADT.BinaryStruct.compile(Packet)->encode(p, output); } &&
+         (string)output == "prefix";
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("values"): int length;
+    @ADT.BinaryStruct.Field(2, "array", 6, "u16be"):
+    @ADT.BinaryStruct.Extent("bytes", 2): array values;
+  }
+  Stdio.Buffer input = Stdio.Buffer("\1");
+  return !!catch { ADT.BinaryStruct.compile(Packet)->try_decode(input); } &&
+         (string)input == "\1";
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes"):
+    @ADT.BinaryStruct.Terminated("\0", 4): string text;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->text = "abc"; p->tail = 7;
+  string wire = "abc\0\7";
+  if (layout->encode(p) != wire || layout->minimum_size() != 2 ||
+      !layout->is_variable_size() ||
+      !catch { layout->offset_of("tail"); }) return 1;
+  Stdio.Buffer input = Stdio.Buffer(wire + "suffix");
+  object q = layout->try_decode(input);
+  if (q->text != "abc" || q->tail != 7 || (string)input != "suffix") return 2;
+  p->text = "";
+  if (layout->encode(p) != "\0\7") return 3;
+  foreach (({ "a\0b", "abcde" }), string bad) {
+    p->text = bad;
+    Stdio.Buffer output = Stdio.Buffer("prefix");
+    if (!catch { layout->encode(p, output); } || (string)output != "prefix")
+      return 4;
+  }
+  input = Stdio.Buffer("abcde");
+  return !!catch { layout->try_decode(input); } &&
+         (string)input == "abcde" ? 0 : 5;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes"):
+    @ADT.BinaryStruct.Terminated("\r\n", 5): string text;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->text = "ab\0cd"; p->tail = 7;
+  string wire = "ab\0cd\r\n\7";
+  if (layout->encode(p) != wire) return 1;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 2;
+  }
+  return layout->decode(wire)->text == p->text ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes"):
+    @ADT.BinaryStruct.Terminated("aba", 4): string text;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->text = "ab";
+  if (!catch { layout->encode(p); }) return 1;
+  p->text = "a";
+  return layout->encode(p) == "aaba" && layout->decode("aaba")->text == "a"
+         ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "utf8"):
+    @ADT.BinaryStruct.Terminated("\0", 4): string text;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->text = "\U0001f600"; p->tail = 7;
+  string wire = "\360\237\230\200\0\7";
+  if (layout->encode(p) != wire || layout->decode(wire)->text != p->text)
+    return 1;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 2;
+  }
+  Stdio.Buffer bad = Stdio.Buffer("\303\0\7");
+  if (!catch { layout->try_decode(bad); } || (string)bad != "\303\0\7")
+    return 3;
+  p->text = "\u00e9\u00e9\u00e9";
+  return !!catch { layout->encode(p); };
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text"): int bytes;
+    @ADT.BinaryStruct.Field(2, "utf8"):
+    @ADT.BinaryStruct.Terminated("\0", 4): string text;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->text = "\u00e9";
+  if (layout->encode(p) != "\2\303\251\0" ||
+      layout->decode("\2\303\251\0")->text != p->text) return 1;
+  Stdio.Buffer input = Stdio.Buffer("\3\303\251\0");
+  return !!catch { layout->try_decode(input); } &&
+         (string)input == "\3\303\251\0" ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int head;
+    @ADT.BinaryStruct.Field(2, "array", UNDEFINED, "u16be"):
+    @ADT.BinaryStruct.Terminated(0, 3): array values;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->head = 7; p->values = ({ 1, 256, 0x1001 });
+  p->tail = 9;
+  string wire = "\7\0\1\1\0\20\1\0\0\11";
+  if (layout->encode(p) != wire ||
+      !equal(layout->decode(wire)->values, p->values)) return 1;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 2;
+  }
+  p->values = ({ 1, 0, 2 });
+  if (!catch { layout->encode(p); }) return 3;
+  p->values = ({ 1, 2, 3, 4 });
+  if (!catch { layout->encode(p); }) return 4;
+  string bad = "\7\0\1\0\2\0\3\0\4";
+  Stdio.Buffer input = Stdio.Buffer(bad);
+  return !!catch { layout->try_decode(input); } && (string)input == bad ? 0 : 5;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", UNDEFINED, "u32be"):
+    @ADT.BinaryStruct.Terminated(0xffffffff, 2): string text;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->text = "A\u03b1";
+  string wire = "\0\0\0A\0\0\3\261\377\377\377\377";
+  return layout->encode(p) == wire && layout->decode(wire)->text == p->text;
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", UNDEFINED, "i8"):
+    @ADT.BinaryStruct.Terminated(-1, 3): array values;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->values = ({ -128, 1, 127 });
+  return layout->encode(p) == "\200\1\177\377" &&
+         equal(layout->decode("\200\1\177\377")->values, p->values);
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes"):
+    @ADT.BinaryStruct.Terminated("\0", 0): string empty;
+    @ADT.BinaryStruct.Field(2, "array", UNDEFINED, "u16be"):
+    @ADT.BinaryStruct.Terminated(0, 0): array values;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->empty = ""; p->values = ({});
+  object q = layout->decode("\0\0\0");
+  return layout->encode(p) == "\0\0\0" && layout->byte_size() == 3 &&
+         !layout->is_variable_size() && layout->offset_of("values") == 1 &&
+         q->empty == "" && equal(q->values, ({}));
+]], 1)
+
+test_any([[
+  class Cell {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "utf8"):
+    @ADT.BinaryStruct.Terminated("\0", 4): string text;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("cells"): int bytes;
+    @ADT.BinaryStruct.Field(2, "array", "bytes", Cell):
+    @ADT.BinaryStruct.Extent("bytes"): array cells;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->cells = ({ Cell(), Cell() }); p->tail = 7;
+  p->cells[0]->text = "a"; p->cells[1]->text = "\u00e9";
+  string wire = "\5a\0\303\251\0\7";
+  if (layout->encode(p) != wire ||
+      layout->decode(wire)->cells[1]->text != "\u00e9") return 1;
+  string bad = "\4a\0\303\251\0\7";
+  Stdio.Buffer input = Stdio.Buffer(bad);
+  return !!catch { layout->try_decode(input); } && (string)input == bad ? 0 : 2;
+]], 0)
+
+test_eval_error([[ ADT.BinaryStruct.Extent("words"); ]])
+test_eval_error([[ ADT.BinaryStruct.Extent("bytes", -1); ]])
+test_eval_error([[ ADT.BinaryStruct.Extent("elements", 1); ]])
+test_eval_error([[ ADT.BinaryStruct.Terminated("", 4); ]])
+test_eval_error([[ ADT.BinaryStruct.Terminated("\u0100", 4); ]])
+test_eval_error([[ ADT.BinaryStruct.Terminated("\0", -1); ]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 3, "u16be"):
+    @ADT.BinaryStruct.Extent("bytes"): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 1, "u8"):
+    @ADT.BinaryStruct.Extent("bytes", 2): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Extent("bytes"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 4):
+    @ADT.BinaryStruct.Extent("elements"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 4):
+    @ADT.BinaryStruct.Terminated("\0", 4): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes"):
+    @ADT.BinaryStruct.Extent("bytes"):
+    @ADT.BinaryStruct.Terminated("\0", 4): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes"):
+    @ADT.BinaryStruct.Terminated(0, 4): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", UNDEFINED, "u16be"):
+    @ADT.BinaryStruct.Terminated("\0", 4): array value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Cell {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", UNDEFINED, Cell):
+    @ADT.BinaryStruct.Terminated(0, 4): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", UNDEFINED, "u8"):
+    @ADT.BinaryStruct.Terminated(256, 4): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Base { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    @ADT.BinaryStruct.Field(1, "binarystruct"):
+    @ADT.BinaryStruct.Extent("bytes"): inherit Base;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "u8")): array(array(int)) matrix;
+  }
+  class Derived {
+    @ADT.BinaryStruct.Field(20, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "u8")): array(array(int)) matrix;
+    @ADT.BinaryStruct.Field(10, "u8"): int prefix;
+  }
+  object layout = ADT.BinaryStruct.compile(Derived);
+  object p = Derived(); p->prefix = 3;
+  p->matrix = ({ ({ 1, 2 }), ({ 3, 4 }) });
+  return layout->encode(p) == "\3\1\2\3\4" &&
+         equal(layout->decode("\3\1\2\3\4")->matrix, p->matrix) &&
+         layout->offset_of("matrix") == 1;
+]], 1)
+
+test_eval_error([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "u8")): array(array(int)) matrix;
+  }
+  class Derived {
+    inherit Base;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(3, "u8")): array(array(int)) matrix;
+  }
+  ADT.BinaryStruct.compile(Derived);
+]])
+
+
+dnl Recursive Array descriptors describe fixed inner dimensions.
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(3, "u16le")):
+    array(array(int)) matrix;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->matrix = ({ ({ 1, 2, 3 }), ({ 4, 5, 6 }) });
+  p->tail = 7;
+  string wire = "\1\0\2\0\3\0\4\0\5\0\6\0\7";
+  if (layout->encode(p) != wire || layout->byte_size() != 13 ||
+      layout->offset_of("tail") != 12 ||
+      !equal(layout->decode(wire)->matrix, p->matrix)) return 1;
+  p->matrix = ({ ({ 1, 2 }), ({ 4, 5, 6 }) });
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  return !!catch { layout->encode(p, output); } &&
+         (string)output == "prefix" ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("rows", 2): int count;
+    @ADT.BinaryStruct.Field(2, "array", "count",
+      ADT.BinaryStruct.Array(2, "u16be")): array(string) rows;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->count = 99; p->rows = ({ "ab", "\u03b1\0" });
+  string wire = "\2\0a\0b\3\261\0\0";
+  if (layout->encode(p) != wire || p->count != 99 ||
+      !equal(layout->decode(wire)->rows, p->rows) ||
+      layout->minimum_size() != 1 || !layout->is_variable_size()) return 1;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 2;
+  }
+  Stdio.Buffer input = Stdio.Buffer("\3");
+  if (!catch { layout->try_decode(input); } || (string)input != "\3")
+    return 3;
+  p->rows = ({});
+  return layout->encode(p) == "\0" &&
+         equal(layout->decode("\0")->rows, ({})) ? 0 : 4;
+]], 0)
+
+test_any([[
+  class Cube {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, ADT.BinaryStruct.Array(2, "u8"))):
+    array values;
+  }
+  object layout = ADT.BinaryStruct.compile(Cube);
+  object p = Cube();
+  p->values = ({ ({ ({ 1, 2 }), ({ 3, 4 }) }),
+                  ({ ({ 5, 6 }), ({ 7, 8 }) }) });
+  string wire = "\1\2\3\4\5\6\7\10";
+  return layout->byte_size() == 8 && layout->encode(p) == wire &&
+         equal(layout->decode(wire)->values, p->values);
+]], 1)
+
+test_any([[
+  class Cube {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, ADT.BinaryStruct.Array(2, "u8"))):
+    array(array(string)) values;
+  }
+  object layout = ADT.BinaryStruct.compile(Cube);
+  object p = Cube(); p->values = ({ ({ "ab", "cd" }), ({ "ef", "gh" }) });
+  return layout->encode(p) == "abcdefgh" &&
+         equal(layout->decode("abcdefgh")->values, p->values);
+]], 1)
+
+test_any([[
+  class Cell {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int head;
+    @ADT.BinaryStruct.Field(2, "array", 2,
+      ADT.BinaryStruct.Array(2, Cell)): array(array(Cell)) cells;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->head = 7; p->tail = 9;
+  p->cells = ({ ({ Cell(), Cell() }), ({ Cell(), Cell() }) });
+  for (int i = 0; i < 4; i++) p->cells[i/2][i%2]->value = i + 1;
+  string wire = "\7\0\0\0";
+  for (int i = 1; i <= 4; i++) wire += sprintf("%c\0\0\0", i);
+  wire += "\11";
+  object q = layout->decode(wire);
+  return layout->byte_size() == 21 && layout->offset_of("cells") == 4 &&
+         layout->offset_of("tail") == 20 && layout->encode(p) == wire &&
+         q->cells[0][0]->value == 1 && q->cells[1][1]->value == 4;
+]], 1)
+
+test_any([[
+  class Cell {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text", 4): int length;
+    @ADT.BinaryStruct.Field(2, "utf8", "length"): string text;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int head;
+    @ADT.BinaryStruct.Field(2, "array", 2,
+      ADT.BinaryStruct.Array(2, Cell)): array(array(Cell)) cells;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->head = 7; p->tail = 9;
+  p->cells = ({ ({ Cell(), Cell() }), ({ Cell(), Cell() }) });
+  p->cells[0][0]->text = "\u00e9"; p->cells[0][1]->text = "";
+  p->cells[1][0]->text = "\U0001f600"; p->cells[1][1]->text = "x";
+  string wire = "\7\2\303\251\0\4\360\237\230\200\1x\11";
+  if (layout->encode(p) != wire || !layout->is_variable_size() ||
+      layout->minimum_size() != 6 ||
+      !catch { layout->offset_of("tail"); }) return 1;
+  object q = layout->decode(wire);
+  if (q->cells[0][0]->text != "\u00e9" ||
+      q->cells[1][0]->text != "\U0001f600") return 2;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 3;
+  }
+  return 0;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 0,
+      ADT.BinaryStruct.Array(3, "u16")): array(array(int)) empty;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->empty = ({}); p->tail = 7;
+  return layout->byte_size() == 1 && layout->encode(p) == "\7" &&
+         equal(layout->decode("\7")->empty, ({}));
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "u8")): array(array(int)) matrix;
+  }
+  object descriptor;
+  Serializer.serialize(Packet(),
+    lambda(mixed value, string name, mixed t, mixed annotations,
+           mixed inherited_annotations) {
+      if (name == "matrix")
+        foreach (annotations, object annotation)
+          if (object_program(annotation) == ADT.BinaryStruct.Field)
+            descriptor = annotation->element;
+    });
+  object layout = ADT.BinaryStruct.compile(Packet);
+  descriptor->count = 99;
+  descriptor->element = "u64be";
+  object p = Packet(); p->matrix = ({ ({ 1, 2 }), ({ 3, 4 }) });
+  return layout->encode(p) == "\1\2\3\4" &&
+         equal(layout->decode("\1\2\3\4")->matrix, p->matrix);
+]], 1)
+
+test_any([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "u8")): array values;
+  }
+  object descriptor;
+  Serializer.serialize(Bad(),
+    lambda(mixed value, string name, mixed t, mixed annotations,
+           mixed inherited_annotations) {
+      if (name == "values")
+        foreach (annotations, object annotation)
+          if (object_program(annotation) == ADT.BinaryStruct.Field)
+            descriptor = annotation->element;
+    });
+  descriptor->element = descriptor;
+  mixed err = catch { ADT.BinaryStruct.compile(Bad); };
+  descriptor->element = "u8";
+  return !!err && has_prefix(err[0], "Recursive array descriptor");
+]], 1)
+
+test_eval_error([[ ADT.BinaryStruct.Array(0, "u8"); ]])
+test_eval_error([[ ADT.BinaryStruct.Array(-1, "u8"); ]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "u8")): string values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "u8")): array(int) values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "u24")): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, Stdio.Buffer()): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+
+test_any([[
+  class Small {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Large {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16be"): int value;
+  }
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Small, 1: Large ])):
+    Small|Large payload;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, Entry): array entries;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->entries = ({ Entry(), Entry() });
+  p->entries[0]->kind = 0; p->entries[0]->payload = Small();
+  p->entries[0]->payload->value = 7;
+  p->entries[1]->kind = 1; p->entries[1]->payload = Large();
+  p->entries[1]->payload->value = 0x1234;
+  string wire = "\0\7\1\22\64";
+  if (layout->encode(p) != wire ||
+      layout->decode(wire)->entries[1]->payload->value != 0x1234) return 1;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  p->entries[1]->payload->value = 65536;
+  if (!catch { layout->encode(p, output); } || (string)output != "prefix")
+    return 2;
+  return 0;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("values"): int count;
+    @ADT.BinaryStruct.Field(2, "u8"): int other;
+    @ADT.BinaryStruct.Field(3, "array", "other", "u8"): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+dnl Arrays have explicit element formats and element counts.
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 3, "i16le"): array(int) data;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->data = ({ -32768, -1, 32767 }); p->tail = 7;
+  string wire = "\0\200\377\377\377\177\7";
+  object q = layout->decode(wire);
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  if (layout->encode(p, output) != output ||
+      (string)output != "prefix" + wire) return 1;
+  return layout->encode(p) == wire && equal(q->data, p->data) &&
+         q->tail == 7 && layout->byte_size() == 7 &&
+         layout->size_of(p) == 7 && layout->offset_of("tail") == 6 ? 0 : 2;
+]], 0)
+
+test_any([[
+  // Exercise every integer width and byte order, including bignum values.
+  foreach (({ 8, 16, 32, 64 }), int bits)
+    foreach (({ "i", "u" }), string sign)
+      foreach (({ "be", "le" }), string order) {
+        string format = sign + bits + order;
+        program P = compile_string(sprintf(#{
+inherit ADT.BinaryStruct.Record;
+@ADT.BinaryStruct.Field(1, "array", 2, %q): array(int) values;
+#}, format));
+        object layout = ADT.BinaryStruct.compile(P);
+        int limit = 1 << (bits - (sign == "i"));
+        object p = P(); p->values = ({ sign == "i" ? -limit : 0, limit - 1 });
+        string bytes = layout->encode(p);
+        if (sizeof(bytes) != bits / 4 ||
+            !equal(layout->decode(bytes)->values, p->values)) return format;
+        p->values = ({ limit, 0 });
+        if (!catch { layout->encode(p); }) return "range " + format;
+      }
+  return 0;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("values", 4): int count;
+    @ADT.BinaryStruct.Field(2, "array", "count", "u16be"): array values;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->count = 99; p->values = ({ 1, 256 }); p->tail = 7;
+  string wire = "\2\0\1\1\0\7";
+  if (layout->encode(p) != wire || p->count != 99 ||
+      !equal(layout->decode(wire)->values, p->values) ||
+      !layout->is_variable_size() || layout->byte_size() ||
+      layout->minimum_size() != 2 || layout->offset_of("values") != 1 ||
+      !catch { layout->offset_of("tail"); }) return 1;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = wire[..i-1]; if (!i) prefix = "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 2;
+  }
+  Stdio.Buffer input = Stdio.Buffer(wire + "suffix");
+  if (!equal(layout->try_decode(input)->values, p->values) ||
+      (string)input != "suffix") return 3;
+  input = Stdio.Buffer("\5");
+  if (!catch { layout->try_decode(input); } || (string)input != "\5")
+    return 4;
+  p->values = ({});
+  return layout->encode(p) == "\0\7" &&
+         equal(layout->decode("\0\7")->values, ({})) ? 0 : 5;
+]], 0)
+
+test_any([[
+  class Text {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, "u16be"): string characters;
+  }
+  object layout = ADT.BinaryStruct.compile(Text);
+  object p = Text(); p->characters = "\u03b1\uffff";
+  return layout->encode(p) == "\3\261\377\377" &&
+         layout->decode("\3\261\377\377")->characters == p->characters;
+]], 1)
+
+test_any([[
+  class Text {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("characters", 3): int count;
+    @ADT.BinaryStruct.Field(2, "array", "count", "u32le"): string characters;
+  }
+  object layout = ADT.BinaryStruct.compile(Text);
+  object p = Text(); p->characters = "\0\U0001f600\U7fffffff";
+  string wire = "\3\0\0\0\0\0\366\1\0\377\377\377\177";
+  if (layout->encode(p) != wire ||
+      layout->decode(wire)->characters != p->characters) return 1;
+  Stdio.Buffer input = Stdio.Buffer("\1\0\0\0\200");
+  if (!catch { layout->try_decode(input); } ||
+      (string)input != "\1\0\0\0\200") return 2;
+  p->characters = "";
+  return layout->encode(p) == "\0" && layout->decode("\0")->characters == ""
+         ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Field(1, "u16"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int head;
+    @ADT.BinaryStruct.Field(2, "array", 2, Entry): array(Entry) entries;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet, ([ "byte_order":"little" ]));
+  object p = Packet(); p->head = 7; p->tail = 9;
+  p->entries = ({ Entry(), Entry() });
+  p->entries[0]->value = 0x1234; p->entries[1]->value = 0xabcd;
+  string wire = "\7\0\0\0\64\22\0\0\315\253\0\0\11";
+  object q = layout->decode(wire);
+  return layout->encode(p) == wire && layout->byte_size() == 13 &&
+         layout->offset_of("entries") == 4 && layout->offset_of("tail") == 12 &&
+         q->entries[0]->value == 0x1234 && q->entries[1]->value == 0xabcd;
+]], 1)
+
+test_any([[
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text", 4): int length;
+    @ADT.BinaryStruct.Field(2, "bytes", "length"): string text;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int head;
+    @ADT.BinaryStruct.Field(2, "array", 2, Entry): array entries;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->head = 7; p->tail = 9;
+  p->entries = ({ Entry(), Entry() });
+  p->entries[0]->text = "abcd"; p->entries[1]->text = "x";
+  string wire = "\7\0\0\0\4abcd\0\0\0\1x\0\0\11";
+  if (layout->encode(p) != wire || layout->size_of(p) != 17 ||
+      !layout->is_variable_size() || layout->minimum_size() != 13 ||
+      !catch { layout->offset_of("tail"); }) return 1;
+  object q = layout->decode(wire);
+  if (q->entries[0]->text != "abcd" || q->entries[1]->text != "x") return 2;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 3;
+  }
+  return 0;
+]], 0)
+
+test_any([[
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "i8"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("entries", 4): int count;
+    @ADT.BinaryStruct.Field(2, "array", "count", Entry): array entries;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->entries = ({ Entry(), Entry() });
+  p->entries[0]->value = -128; p->entries[1]->value = 127;
+  if (layout->encode(p) != "\2\200\177" ||
+      layout->decode("\2\200\177")->entries[0]->value != -128) return 1;
+  p->entries = ({});
+  return layout->encode(p) == "\0" &&
+         equal(layout->decode("\0")->entries, ({})) ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Field(1, "array", 2, "u8"): string values;
+  }
+  class Extended {
+    @ADT.BinaryStruct.Field(1, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Extended);
+  object p = Extended(); p->values = "ab"; p->tail = 7;
+  return layout->encode(p) == "ab\0\0\7" &&
+         layout->decode("ab\0\0\7")->values == "ab" &&
+         layout->offset_of("tail") == 4;
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u64be"): int count;
+    @ADT.BinaryStruct.Field(2, "array", "count", "u16"): array values;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string prefix = "\200" + "\0" * 7;
+  Stdio.Buffer input = Stdio.Buffer(prefix);
+  return !layout->try_decode(input) && (string)input == prefix;
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text", 8): int bytes;
+    @ADT.BinaryStruct.Field(2, "utf8", "bytes"): string text;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  foreach (({ "", "h\u00e9\u20ac", "\0\U0001f600" }), string text) {
+    object p = Packet(); p->bytes = 99; p->text = text;
+    string encoded = string_to_utf8(text);
+    string wire = sprintf("%c", sizeof(encoded)) + encoded;
+    if (layout->encode(p) != wire || p->bytes != 99 || p->text != text ||
+        layout->decode(wire)->text != text) return 1;
+    for (int i = 0; i < sizeof(wire); i++) {
+      string prefix = i ? wire[..i-1] : "";
+      Stdio.Buffer input = Stdio.Buffer(prefix);
+      if (layout->try_decode(input) || (string)input != prefix) return 2;
+    }
+  }
+  foreach (({ "\200", "\300\200", "\355\240\200", "\364\220\200\200",
+               "\303" }), string bad) {
+    string wire = sprintf("%c", sizeof(bad)) + bad;
+    Stdio.Buffer input = Stdio.Buffer(wire);
+    if (!catch { layout->try_decode(input); } || (string)input != wire)
+      return 3;
+  }
+  return 0;
+]], 0)
+
+test_any([[
+  class Text {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text", 4): int length;
+    @ADT.BinaryStruct.Field(2, "utf8", "length"): string text;
+  }
+  object layout = ADT.BinaryStruct.compile(Text);
+  object p = Text(); p->text = "\u00e9\u00e9\u00e9";
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  if (!catch { layout->encode(p, output); } || (string)output != "prefix")
+    return 1;
+  Stdio.Buffer input = Stdio.Buffer("\5");
+  if (!catch { layout->try_decode(input); } || (string)input != "\5")
+    return 2;
+  p->text = "\ud800";
+  return !!catch { layout->encode(p); };
+]], 1)
+
+test_any([[
+  class Text {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("text"): int length;
+    @ADT.BinaryStruct.Field(2, "utf8", 4): string text;
+  }
+  object layout = ADT.BinaryStruct.compile(Text);
+  object p = Text(); p->text = "\U0001f600";
+  string bytes = "\4\360\237\230\200";
+  if (layout->encode(p) != bytes || layout->decode(bytes)->text != p->text)
+    return 1;
+  p->text = "x";
+  return !!catch { layout->encode(p); };
+]], 1)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 0, "u8"): array empty;
+    @ADT.BinaryStruct.Field(2, "array", 0, "u16"): string text;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->empty = ({}); p->text = ""; p->tail = 7;
+  object q = layout->decode("\7");
+  return layout->byte_size() == 1 && layout->encode(p) == "\7" &&
+         equal(q->empty, ({})) && q->text == "";
+]], 1)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", -1, "u8"): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, "u24"): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, "u8"): int values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Empty { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, Empty): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, Entry): string values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", "count", "u8"): array values;
+    @ADT.BinaryStruct.Field(2, "u8"): int count;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8", 1, "u8"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, "u8"):
+    @ADT.BinaryStruct.Magic(1): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("values"): int count;
+    @ADT.BinaryStruct.Field(2, "array", "other", "u8"): array values;
+    @ADT.BinaryStruct.Field(3, "u8"): int other;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, "u8"): array values;
+  }
+  object p = Packet(); p->values = ({ 1 });
+  ADT.BinaryStruct.compile(Packet)->encode(p);
+]])
+test_eval_error([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 1, "u8"): array values;
+  }
+  object p = Packet(); p->values = ({ "bad" });
+  ADT.BinaryStruct.compile(Packet)->encode(p);
+]])
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "utf8", 4): array values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+
+// Classes that refer to enclosing declarations are bound constructors.
+test_any([[
+  object scope = compile_string(#{
+constant limit = 4;
+class Payload {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Align(2);
+  @ADT.BinaryStruct.Field(1, "u8"):
+  @ADT.BinaryStruct.LengthOf("data", 4): int size;
+  @ADT.BinaryStruct.Field(2, "bytes", "size"): string data;
+}
+class Packet {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(1, "u8"): int kind;
+  @ADT.BinaryStruct.Field(2, "object"):
+  @ADT.BinaryStruct.TaggedBy("kind", ([ 1: Payload ])): Payload payload;
+}
+class Bound {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(1, "u8"):
+  @ADT.BinaryStruct.Magic(limit): int value;
+}
+class Plain {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(1, "object", Payload): Payload payload;
+}
+#})();
+  object bound_layout = ADT.BinaryStruct.compile(scope->Bound);
+  if (bound_layout->encode(scope->Bound()) != "\4" ||
+      bound_layout->decode("\4")->value != 4) return 3;
+  object p = scope->Packet(); p->kind = 1;
+  p->payload = scope->Payload(); p->payload->data = "ab";
+  object layout = ADT.BinaryStruct.compile(scope->Packet);
+  string bytes = "\1\0\2ab\0";
+  if (layout->encode(p) != bytes ||
+      layout->decode(bytes)->payload->data != "ab") return 1;
+  object plain = scope->Plain(); plain->payload = p->payload;
+  object plain_layout = ADT.BinaryStruct.compile(scope->Plain);
+  return plain_layout->encode(plain) == "\2ab\0" &&
+         plain_layout->decode("\2ab\0")->payload->data == "ab" ? 0 : 2;
+]], 0)
+
+dnl Tagged object layouts.
+test_any([[
+  class Small {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Large {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16le"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(10, "u8"): int kind;
+    @ADT.BinaryStruct.Field(20, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Small, 1: Large ])):
+    Small|Large payload;
+    @ADT.BinaryStruct.Field(30, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (!layout->is_variable_size() || layout->byte_size() ||
+      layout->minimum_size() != 3 || layout->offset_of("payload") != 1 ||
+      !catch { layout->offset_of("tail"); }) return 1;
+  object p = Packet(); p->tail = 255;
+  string joined = "";
+  foreach (({ 0, 1 }), int kind) {
+    p->kind = kind;
+    p->payload = kind ? Large() : Small();
+    p->payload->value = kind ? 0x1234 : 17;
+    string expected = kind ? "\1\64\22\377" : "\0\21\377";
+    if (layout->encode(p) != expected ||
+        layout->size_of(p) != sizeof(expected)) return 2;
+    object q = layout->decode(expected);
+    if (object_program(q->payload) != object_program(p->payload) ||
+        q->payload->value != p->payload->value || q->tail != 255) return 3;
+    for (int n = 0; n < sizeof(expected); n++) {
+      Stdio.Buffer input = Stdio.Buffer(n ? expected[..n-1] : "");
+      string before = (string)input;
+      if (layout->try_decode(input) || (string)input != before) return 4;
+    }
+    joined += expected;
+  }
+  Stdio.Buffer input = Stdio.Buffer(joined);
+  if (layout->try_decode(input)->kind != 0 ||
+      layout->try_decode(input)->kind != 1 || sizeof(input)) return 5;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  p->kind = 0; // Large is not a Small record.
+  if (!catch { layout->encode(p, output); } ||
+      (string)output != "prefix") return 6;
+  p->kind = 2;
+  if (!catch { layout->encode(p, output); } ||
+      (string)output != "prefix") return 7;
+  input = Stdio.Buffer("\2");
+  return !!catch { layout->try_decode(input); } &&
+         (string)input == "\2" ? 0 : 8;
+]], 0)
+
+test_any([[
+  class First {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int value;
+  }
+  class Second {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 4):
+    @ADT.BinaryStruct.Magic("DATA"): string tag;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("tag", ([ "DATA": First, "MORE": Second ])):
+    First|Second payload;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet,
+    ([ "byte_order": "little" ]));
+  object p = Packet(); p->tag = "MORE"; p->payload = First();
+  p->payload->value = 0x1234; p->tail = 9;
+  string expected = "DATA\64\22\11";
+  if (layout->is_variable_size() || layout->byte_size() != 7 ||
+      layout->offset_of("tail") != 6 || layout->encode(p) != expected ||
+      p->tag != "MORE") return 1;
+  object q = layout->decode(expected);
+  return object_program(q->payload) == First && q->payload->value == 0x1234 &&
+         q->tag == "DATA" ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Value {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int number;
+  }
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "i8"): int kind;
+  }
+  class Packet {
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(20, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ -1: Value, 0: Value ])):
+    Value payload;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->kind = -1; p->payload = Value();
+  p->payload->number = 23;
+  string bytes = "\377\27";
+  if (layout->encode(p) != bytes || layout->byte_size() != 2) return 1;
+  object q = layout->decode(bytes);
+  return q->kind == -1 && q->payload->number == 23 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Small {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(2);
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Large {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(8);
+    @ADT.BinaryStruct.Field(1, "u32be"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Small, 1: Large ])):
+    Small|Large payload;
+  }
+  class Packed {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.Align(1):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Small, 1: Large ])):
+    Small|Large payload;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (layout->offset_of("payload") != 8 || layout->minimum_size() != 10)
+    return 1;
+  object p = Packet(); p->payload = Small(); p->payload->value = 7;
+  string expected = "\0" * 8 + "\7\0";
+  if (layout->encode(p) != expected ||
+      layout->decode(expected)->payload->value != 7) return 2;
+  Stdio.Buffer input = Stdio.Buffer("\2");
+  if (!catch { layout->try_decode(input); } || (string)input != "\2")
+    return 3; // Unknown tags fail even before alignment padding arrives.
+  object packed = Packed(); packed->payload = p->payload;
+  object packed_layout = ADT.BinaryStruct.compile(Packed);
+  return packed_layout->offset_of("payload") == 1 &&
+         packed_layout->encode(packed) == "\0\7\0" ? 0 : 4;
+]], 0)
+
+test_any([[
+  class Payload {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("data", 4): int length;
+    @ADT.BinaryStruct.Field(2, "bytes", "length"): string data;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 3: Payload ])): Payload payload;
+  }
+  class Envelope {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object", Packet): Packet packet;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object p = Envelope(); p->packet = Packet(); p->packet->kind = 3;
+  p->packet->payload = Payload(); p->packet->payload->data = "abc";
+  p->tail = 255;
+  object layout = ADT.BinaryStruct.compile(Envelope);
+  string bytes = "\3\3abc\377";
+  if (!layout->is_variable_size() || layout->minimum_size() != 3 ||
+      layout->encode(p) != bytes || p->packet->payload->length != 0)
+    return 1;
+  object q = layout->decode(bytes);
+  if (q->packet->payload->data != "abc" ||
+      q->packet->payload->length != 3 || q->tail != 255) return 2;
+  Stdio.Buffer input = Stdio.Buffer("\3\5");
+  return !!catch { layout->try_decode(input); } &&
+         (string)input == "\3\5" ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Empty { inherit ADT.BinaryStruct.Record; }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 0): string kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ "": Empty ])): Empty payload;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->kind = ""; p->payload = Empty();
+  return !layout->is_variable_size() && !layout->byte_size() &&
+         layout->encode(p) == "" &&
+         object_program(layout->decode("")->payload) == Empty ? 0 : 1;
+]], 0)
+
+test_eval_error([[
+  ADT.BinaryStruct.TaggedBy("kind", ([]));
+]])
+
+test_eval_error([[
+  class Value { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Value ])): Value payload;
+    @ADT.BinaryStruct.Field(2, "u8"): int kind;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Value { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "bytes", "kind"): string tag;
+    @ADT.BinaryStruct.Field(3, "object"):
+    @ADT.BinaryStruct.TaggedBy("tag", ([ "": Value ])): Value payload;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Value { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 256: Value ])): Value payload;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Value { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 4): string kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ "bad": Value ])): Value payload;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Value { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Value ])): int kind;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Value { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "object", Value):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Value ])): Value payload;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Bad ])): Bad payload;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Value { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ "zero": Value ])): Value payload;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Value { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 1): string kind;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ "\u0100": Value ])): Value payload;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(8);
+    @ADT.BinaryStruct.Padding(15, 2);
+    @ADT.BinaryStruct.Field(10, "u8"): int tag;
+    @ADT.BinaryStruct.Field(20, "u32be"):
+    @ADT.BinaryStruct.Align(4): int value;
+    @ADT.BinaryStruct.Field(30, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet();
+  p->tag = 1; p->value = 0x02030405; p->tail = 6;
+  string bytes = "\1\0\0\0\2\3\4\5\6" + "\0" * 7;
+  if (layout->alignment() != 8 || layout->byte_size() != 16 ||
+      layout->minimum_size() != 16 || layout->is_variable_size() ||
+      layout->offset_of("value") != 4 || layout->offset_of("tail") != 8 ||
+      layout->encode(p) != bytes || layout->size_of(p) != 16) return 1;
+  Stdio.Buffer output = Stdio.Buffer("odd");
+  if (layout->encode(p, output) != output ||
+      (string)output != "odd" + bytes) return 2;
+  string dirty = "\1xxx\2\3\4\5\6" + "x" * 7;
+  object q = layout->decode(dirty);
+  if (q->tag != 1 || q->value != p->value || q->tail != 6) return 3;
+  for (int n = 0; n < sizeof(bytes); n++) {
+    string partial = n ? bytes[..n-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(partial);
+    if (layout->try_decode(input) || (string)input != partial) return 4;
+    if (!catch { layout->decode(input); } ||
+        (string)input != partial) return 5;
+  }
+  Stdio.Buffer input = Stdio.Buffer(bytes + bytes);
+  if (!layout->try_decode(input) || (string)input != bytes) return 6;
+  return layout->try_decode(input)->value == p->value &&
+         !sizeof(input) ? 0 : 7;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(8);
+    @ADT.BinaryStruct.Field(10, "u8"):
+    @ADT.BinaryStruct.LengthOf("payload"): int length;
+    @ADT.BinaryStruct.Field(20, "bytes", "length"):
+    @ADT.BinaryStruct.Align(4): string payload;
+    @ADT.BinaryStruct.Field(30, "u16le"):
+    @ADT.BinaryStruct.Align(4): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (!layout->is_variable_size() || layout->byte_size() ||
+      layout->minimum_size() != 8 || layout->offset_of("payload") != 4 ||
+      !catch { layout->offset_of("tail"); }) return 1;
+  object p = Packet(); p->tail = 0x1234;
+  foreach (({ 0, 1, 4, 5, 12 }), int size) {
+    p->payload = "p" * size;
+    int tail_at = (4 + size + 3) & ~3;
+    int total = (tail_at + 2 + 7) & ~7;
+    string expected = sprintf("%c", size) + "\0" * 3 + p->payload +
+                      "\0" * (tail_at - 4 - size) + "\x34\x12" +
+                      "\0" * (total - tail_at - 2);
+    string bytes = layout->encode(p);
+    if (bytes != expected || layout->size_of(p) != total) return 2;
+    object q = layout->decode(bytes);
+    if (q->payload != p->payload || q->tail != p->tail ||
+        q->length != size) return 3;
+    for (int n = 0; n < total; n++) {
+      string partial = n ? bytes[..n-1] : "";
+      Stdio.Buffer input = Stdio.Buffer(partial);
+      if (layout->try_decode(input) || (string)input != partial) return 4;
+    }
+  }
+  p->tail = -1;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  return !!catch { layout->encode(p, output); } &&
+         (string)output == "prefix" ? 0 : 5;
+]], 0)
+
+test_any([[
+  class Child {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Field(1, "u8"): int first;
+    @ADT.BinaryStruct.Field(2, "u16be"):
+    @ADT.BinaryStruct.Align(2): int second;
+    @ADT.BinaryStruct.Field(3, "u8"): int last;
+  }
+  class Parent {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int lead;
+    @ADT.BinaryStruct.Field(2, "object", Child): Child child;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object p = Parent(); p->lead = 1; p->tail = 5;
+  p->child = Child(); p->child->first = 2;
+  p->child->second = 0x0304; p->child->last = 6;
+  object layout = ADT.BinaryStruct.compile(Parent);
+  string expected = "\1\0\0\0\2\0\3\4\6\0\0\0\5";
+  if (layout->alignment() != 1 || layout->byte_size() != 13 ||
+      layout->minimum_size() != 13 || layout->offset_of("child") != 4 ||
+      layout->offset_of("tail") != 12 || layout->encode(p) != expected)
+    return 1;
+  object q = layout->decode(expected);
+  return q->child->last == 6 && q->child->second == 0x0304 &&
+         q->tail == 5 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Padding(2, 1);
+    @ADT.BinaryStruct.Field(1, "u8"): int first;
+    @ADT.BinaryStruct.Field(3, "u8"): int last;
+  }
+  class Derived {
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Field(1, "u8"): int lead;
+    @ADT.BinaryStruct.Field(2, "binarystruct"):
+    @ADT.BinaryStruct.Align(8): inherit Base;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object p = Derived();
+  p->lead = 1; p->first = 2; p->last = 3; p->tail = 4;
+  object layout = ADT.BinaryStruct.compile(Derived);
+  string expected = "\1" + "\0" * 7 + "\2\0\3" + "\0" * 5 +
+                    "\4" + "\0" * 3;
+  if (layout->byte_size() != 20 || layout->offset_of("first") != 8 ||
+      layout->offset_of("last") != 10 || layout->offset_of("tail") != 16 ||
+      layout->encode(p) != expected) return 1;
+  object q = layout->decode(expected);
+  if (q->lead != 1 || q->first != 2 || q->last != 3 || q->tail != 4)
+    return 2;
+  class DefaultAlignment {
+    @ADT.BinaryStruct.Field(1, "u8"): int lead;
+    @ADT.BinaryStruct.Field(2, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object default_layout = ADT.BinaryStruct.compile(DefaultAlignment);
+  object d = default_layout->decode("\1\0\0\0\2\0\3\0\4");
+  return default_layout->byte_size() == 9 &&
+         default_layout->offset_of("first") == 4 &&
+         default_layout->offset_of("tail") == 8 &&
+         d->first == 2 && d->last == 3 && d->tail == 4 ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int first;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.Align(8): int last;
+  }
+  class Middle {
+    @ADT.BinaryStruct.Field(10, "binarystruct"):
+    @ADT.BinaryStruct.Align(2): inherit Base;
+    @ADT.BinaryStruct.Field(20, "u8"): int tail;
+  }
+  class Outer {
+    @ADT.BinaryStruct.Field(1, "u8"): int lead;
+    @ADT.BinaryStruct.Field(2, "binarystruct"): inherit Middle;
+  }
+  object p = Outer();
+  p->lead = 1; p->first = 2; p->last = 3; p->tail = 4;
+  object layout = ADT.BinaryStruct.compile(Outer);
+  // Middle begins at offset one; Base's alignment is relative to Middle.
+  string expected = "\1\2" + "\0" * 7 + "\3\0\4";
+  if (layout->byte_size() != 12 || layout->offset_of("last") != 9 ||
+      layout->offset_of("tail") != 11 || layout->encode(p) != expected)
+    return 1;
+  object q = layout->decode(expected);
+  return q->first == 2 && q->last == 3 && q->tail == 4 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(8);
+    @ADT.BinaryStruct.Padding(15, 2);
+    @ADT.BinaryStruct.Field(10, "u8"): int first;
+  }
+  class Derived {
+    inherit Base;
+    @ADT.BinaryStruct.Field(20, "u8"): int last;
+  }
+  object p = Derived(); p->first = 1; p->last = 2;
+  object layout = ADT.BinaryStruct.compile(Derived);
+  return layout->alignment() == 1 && layout->byte_size() == 4 &&
+         layout->offset_of("last") == 3 &&
+         layout->encode(p) == "\1\0\0\2" ? 0 : 1;
+]], 0)
+
+test_any([[
+  class PaddingOnly {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Padding(0, 0);
+    @ADT.BinaryStruct.Padding(5, 3);
+    @ADT.BinaryStruct.Padding(10, 2);
+  }
+  object layout = ADT.BinaryStruct.compile(PaddingOnly);
+  if (layout->byte_size() != 8 ||
+      layout->encode(PaddingOnly()) != "\0" * 8) return 1;
+  return objectp(layout->decode("garbage!")) ? 0 : 2;
+]], 0)
+
+test_eval_error([[ ADT.BinaryStruct.Align(0); ]])
+test_eval_error([[ ADT.BinaryStruct.Align(-2); ]])
+test_eval_error([[ ADT.BinaryStruct.Align(3); ]])
+test_eval_error([[ ADT.BinaryStruct.Padding(-1, 2); ]])
+test_eval_error([[ ADT.BinaryStruct.Padding(1, -2); ]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(2); @ADT.BinaryStruct.Align(4);
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Align(2): @ADT.BinaryStruct.Align(4): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Padding(1, 2);
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    constant padding = ADT.BinaryStruct.Padding(1, 2);
+    @padding; @padding;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Padding(1, 2): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Base { inherit ADT.BinaryStruct.Record; }
+  class Bad { @ADT.BinaryStruct.Align(4): inherit Base; }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Align(4): int value;
+  }
+  class Bad {
+    inherit Base;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Align(2): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+
+test_any([[
+  class Packet {
+    constant magic = ADT.BinaryStruct.Magic("PK");
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(0, "bytes", 2): @magic: string first;
+    @ADT.BinaryStruct.Field(1, "bytes", 2): @magic: string second;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.LengthOf("payload", 0): int length;
+    @ADT.BinaryStruct.Field(3, "bytes", "length"): string payload;
+  }
+  object p = Packet();
+  p->payload = "";
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (layout->encode(p) != "PKPK\0") return 1;
+  p->payload = "a";
+  return !!catch { layout->encode(p); } ? 0 : 2;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    constant magic = ADT.BinaryStruct.Magic("PK");
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 2):
+    @magic: @magic: string tag;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    constant length = ADT.BinaryStruct.LengthOf("payload");
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): @length: @length: int size;
+    @ADT.BinaryStruct.Field(2, "bytes", "size"): string payload;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(0, "u16be"):
+    @ADT.BinaryStruct.Magic(0x1234): int signature;
+    @ADT.BinaryStruct.Field(10, "bytes", 4):
+    @ADT.BinaryStruct.Magic("PKT!"): string tag;
+    @ADT.BinaryStruct.Field(20, "u16le"):
+    @ADT.BinaryStruct.LengthOf("payload", 6): int length;
+    @ADT.BinaryStruct.Field(30, "bytes", "length"): string payload;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet();
+  p->length = 99;
+  p->payload = "abcdef";
+  string bytes = "\x12\x34PKT!\6\0abcdef";
+  if (layout->encode(p) != bytes || layout->size_of(p) != sizeof(bytes) ||
+      p->length != 99 || p->signature || p->tag) return 1;
+  object q = layout->decode(bytes);
+  if (q->signature != 0x1234 || q->tag != "PKT!" ||
+      q->length != 6 || q->payload != p->payload) return 2;
+  Stdio.Buffer input = Stdio.Buffer(bytes[..<1]);
+  if (layout->try_decode(input) || (string)input != bytes[..<1]) return 3;
+  input->add(bytes[sizeof(bytes)-1..]);
+  q = layout->try_decode(input);
+  if (!q || q->payload != "abcdef" || sizeof(input)) return 4;
+  input->add("\x12\x34PKT!\7\0");
+  if (!catch { layout->try_decode(input); } ||
+      (string)input != "\x12\x34PKT!\7\0") return 5;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  p->payload += "g";
+  if (!catch { layout->encode(p, output); } ||
+      (string)output != "prefix" || p->length != 99) return 6;
+  p->payload = "";
+  q = layout->decode(layout->encode(p));
+  return q->length == 0 && q->payload == "" ? 0 : 7;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("data", 10): protected int length;
+    int get_length() { return length; }
+  }
+  class Payload {
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit Header;
+    @ADT.BinaryStruct.Field(20, "bytes", "length"): string data;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object", Payload): Payload payload;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.Magic(0): int tail;
+  }
+  object p = Packet();
+  p->payload = Payload();
+  p->payload->data = "abc";
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (layout->encode(p) != "\3abc\0") return 1;
+  object q = layout->decode("\3abc\0");
+  if (q->payload->data != "abc" || q->payload->get_length() != 3 ||
+      q->tail) return 2;
+  return !!catch { layout->decode("\3abc\1"); } ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 3): string data;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.LengthOf("data", 3): int length;
+  }
+  object p = Packet();
+  p->data = "abc";
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object q = layout->decode(layout->encode(p));
+  if (q->length != 3 || q->data != "abc") return 1;
+  Stdio.Buffer input = Stdio.Buffer("abc\2");
+  return !!catch { layout->decode(input); } &&
+         (string)input == "abc\2" ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("payload"): int length;
+    @ADT.BinaryStruct.Field(2, "bytes", "length"): string payload;
+  }
+  object p = Packet();
+  p->payload = "a" * 256;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  return !!catch { ADT.BinaryStruct.compile(Packet)->encode(p, output); } &&
+         (string)output == "prefix" && !p->length ? 0 : 1;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "i16"):
+    @ADT.BinaryStruct.LengthOf("data"): int length;
+    @ADT.BinaryStruct.Field(2, "bytes", 2): string data;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("absent"): int length;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Magic(256): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 2):
+    @ADT.BinaryStruct.Magic("bad"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("data"):
+    @ADT.BinaryStruct.Magic(0): int length;
+    @ADT.BinaryStruct.Field(2, "bytes", "length"): string data;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(30, "u16le"): protected int code;
+    @ADT.BinaryStruct.Field(10, "u8"): int version;
+    void set_code(int value) { code = value; }
+    int get_code() { return code; }
+  }
+  class Packet {
+    @ADT.BinaryStruct.Field(20, "binarystruct"): inherit Header;
+    @ADT.BinaryStruct.Field(30, "u8"): int tail;
+    @ADT.BinaryStruct.Field(10, "u8"): int prefix;
+  }
+  object p = Packet();
+  p->prefix = 1;
+  p->version = 2;
+  p->set_code(0x1234);
+  p->tail = 3;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string bytes = layout->encode(p);
+  if (bytes != "\1\2\x34\x12\3" || layout->byte_size() != 5 ||
+      layout->offset_of("prefix") != 0 ||
+      layout->offset_of("version") != 1 ||
+      layout->offset_of("code") != 2 || layout->offset_of("tail") != 4)
+    return 1;
+  object q = layout->decode(bytes);
+  return q->prefix == 1 && q->version == 2 &&
+         q->get_code() == 0x1234 && q->tail == 3 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class A {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int a;
+  }
+  class B {
+    @ADT.BinaryStruct.Field(1, "binarystruct"): inherit A;
+    @ADT.BinaryStruct.Field(2, "u8"): int b;
+  }
+  class C {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int c;
+  }
+  class Packet {
+    @ADT.BinaryStruct.Field(20, "binarystruct"): inherit B;
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit C;
+    @ADT.BinaryStruct.Field(30, "u8"): int tail;
+  }
+  object p = Packet();
+  p->a = 1; p->b = 2; p->c = 3; p->tail = 4;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string bytes = layout->encode(p);
+  if (bytes != "\3\1\2\4" || layout->offset_of("a") != 1) return 1;
+  object q = layout->decode(bytes);
+  return q->a == 1 && q->b == 2 && q->c == 3 && q->tail == 4 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(10, "u8"): int length;
+    @ADT.BinaryStruct.Field(20, "bytes", "length"): string data;
+  }
+  class Packet {
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(20, "u8"): int tail;
+  }
+  object p = Packet();
+  p->length = 2; p->data = "ab"; p->tail = 7;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (layout->byte_size() || layout->encode(p) != "\2ab\7" ||
+      !catch { layout->offset_of("tail"); }) return 1;
+  Stdio.Buffer input = Stdio.Buffer("\2ab");
+  if (layout->try_decode(input) || (string)input != "\2ab") return 2;
+  input->add("\7");
+  object q = layout->try_decode(input);
+  return q && q->data == "ab" && q->length == 2 && q->tail == 7 &&
+         !sizeof(input) ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Derived {
+    @ADT.BinaryStruct.Field(20, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+    @ADT.BinaryStruct.Field(10, "u8"): int prefix;
+  }
+  object p = Derived();
+  p->prefix = 3; p->value = 7;
+  object layout = ADT.BinaryStruct.compile(Derived);
+  object q = layout->decode(layout->encode(p));
+  return layout->encode(p) == "\3\7" && q->value == 7 ? 0 : 1;
+]], 0)
+
+test_eval_error([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Derived {
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(1, "u16"): int value;
+  }
+  ADT.BinaryStruct.compile(Derived);
+]])
+
+test_eval_error([[
+  class A {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class B {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Derived {
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit A;
+    @ADT.BinaryStruct.Field(20, "binarystruct"): inherit B;
+  }
+  ADT.BinaryStruct.compile(Derived);
+]])
+
+test_eval_error([[
+  class Empty { inherit ADT.BinaryStruct.Record; }
+  class Derived {
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit Empty;
+    @ADT.BinaryStruct.Field(10, "u8"): int value;
+  }
+  ADT.BinaryStruct.compile(Derived);
+]])
+
+test_eval_error([[
+  class A {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class B { inherit ADT.BinaryStruct.Record; int value; }
+  class Derived {
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit A;
+    inherit B;
+  }
+  ADT.BinaryStruct.compile(Derived);
+]])
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(20, "u8"): int base;
+  }
+  class Derived {
+    inherit Base;
+    @ADT.BinaryStruct.Field(10, "u8"): int prefix;
+  }
+  object p = Derived();
+  p->base = 2; p->prefix = 1;
+  object layout = ADT.BinaryStruct.compile(Derived);
+  object q = layout->decode(layout->encode(p));
+  return layout->encode(p) == "\1\2" && q->base == 2 ? 0 : 1;
+]], 0)
+
+test_eval_error([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Derived {
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit Base;
+    int value;
+  }
+  ADT.BinaryStruct.compile(Derived);
+]])
+
+test_eval_error([[
+  class Base { inherit ADT.BinaryStruct.Record; }
+  class Derived {
+    @ADT.BinaryStruct.Field(10, "u8"): inherit Base;
+  }
+  ADT.BinaryStruct.compile(Derived);
+]])
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(10, "u16le"): int code;
+    @ADT.BinaryStruct.Field(30, "bytes", 2): string tag;
+  }
+  class Packet {
+    inherit Serializer.Serializable;
+    @ADT.BinaryStruct.Field(5, "u8"): int kind;
+    @ADT.BinaryStruct.Field(20, "object", Header): Header header;
+    @ADT.BinaryStruct.Field(90, "i8"): int tail;
+  }
+  object p = Packet();
+  p->kind = 7;
+  p->header = Header();
+  p->header->code = 0x1234;
+  p->header->tag = "xy";
+  p->tail = -2;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string bytes = layout->encode(p);
+  if (bytes != "\7\x34\x12xy\xfe" || layout->byte_size() != 6 ||
+      layout->offset_of("header") != 1 ||
+      layout->offset_of("tail") != 5 || layout->size_of(p) != 6)
+    return 1;
+  object q = layout->decode(bytes);
+  return q->kind == 7 && q->header->code == 0x1234 &&
+         q->header->tag == "xy" && q->tail == -2 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Payload {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int length;
+    @ADT.BinaryStruct.Field(2, "bytes", "length"): string data;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object", Payload): Payload payload;
+    @ADT.BinaryStruct.Field(2, "u8"): int trailer;
+  }
+  object p = Packet();
+  p->payload = Payload();
+  p->payload->length = 3;
+  p->payload->data = "abc";
+  p->trailer = 9;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string bytes = layout->encode(p);
+  if (bytes != "\3abc\11" || layout->byte_size() ||
+      layout->size_of(p) != 5) return 1;
+  Stdio.Buffer input = Stdio.Buffer(bytes[..2]);
+  if (layout->try_decode(input) || (string)input != bytes[..2]) return 2;
+  input->add(bytes[3..<1]);
+  if (layout->try_decode(input) || (string)input != bytes[..<1]) return 3;
+  input->add(bytes[sizeof(bytes)-1..]);
+  object q = layout->try_decode(input);
+  if (!q || q->payload->data != "abc" || q->trailer != 9 ||
+      sizeof(input)) return 4;
+  return 0;
+]], 0)
+
+test_eval_error([[
+  class Child {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Parent {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object", Child): Child child;
+  }
+  ADT.BinaryStruct.compile(Parent)->encode(Parent());
+]])
+
+test_eval_error([[
+  class Node {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object", Node): Node child;
+  }
+  ADT.BinaryStruct.compile(Node);
+]])
+
+test_any([[
+  class Integers {
+    // Direct Serializer.Serializable inheritance remains supported.
+    inherit Serializer.Serializable;
+    @ADT.BinaryStruct.Field(10, "u8"): int u8;
+    @ADT.BinaryStruct.Field(20, "i8"): int i8;
+    @ADT.BinaryStruct.Field(30, "u16be"): int u16;
+    @ADT.BinaryStruct.Field(40, "i16le"): int i16;
+    @ADT.BinaryStruct.Field(50, "u32be"): int u32;
+    @ADT.BinaryStruct.Field(60, "i32le"): int i32;
+    @ADT.BinaryStruct.Field(70, "u64be"): int u64;
+    @ADT.BinaryStruct.Field(80, "i64le"): int i64;
+  }
+  object p = Integers();
+  p->u8 = 255;
+  p->i8 = -128;
+  p->u16 = 0x1234;
+  p->i16 = -2;
+  p->u32 = 0x01020304;
+  p->i32 = -2147483648;
+  p->u64 = 0x0102030405060708;
+  p->i64 = -2;
+  object layout = ADT.BinaryStruct.compile(Integers);
+  string bytes = layout->encode(p);
+  string expected = "\xff\x80\x12\x34\xfe\xff\x01\x02\x03\x04"
+                    "\x00\x00\x00\x80\x01\x02\x03\x04\x05\x06\x07\x08"
+                    "\xfe\xff\xff\xff\xff\xff\xff\xff";
+  if (bytes != expected || layout->byte_size() != 30 ||
+      layout->offset_of("u64") != 14 || layout->size_of(p) != 30)
+    return 1;
+  object q = layout->decode(bytes);
+  return q->u8 == p->u8 && q->i8 == p->i8 &&
+         q->u16 == p->u16 && q->i16 == p->i16 &&
+         q->u32 == p->u32 && q->i32 == p->i32 &&
+         q->u64 == p->u64 && q->i64 == p->i64 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(100, "bytes", "length"): string payload;
+    @ADT.BinaryStruct.Field(10, "u16"): int length;
+    @ADT.BinaryStruct.Field(50, "bytes", 2): protected string tag;
+    @ADT.BinaryStruct.Field(75, "bytes", 0): string empty;
+    void set_tag(string value) { tag = value; }
+    string get_tag() { return tag; }
+  }
+  object layout = ADT.BinaryStruct.compile(Packet,
+                                            ([ "byte_order": "little" ]));
+  object p = Packet();
+  p->length = 3;
+  p->set_tag("xy");
+  p->empty = "";
+  p->payload = "abc";
+  string bytes = layout->encode(p);
+  if (bytes != "\3\0xyabc" || layout->byte_size() ||
+      layout->offset_of("payload") != 4 || layout->size_of(p) != 7)
+    return 1;
+  Stdio.Buffer input = Stdio.Buffer(bytes[..4]);
+  if (layout->try_decode(input) || (string)input != bytes[..4]) return 2;
+  input->add(bytes[5..]);
+  object q = layout->try_decode(input);
+  if (!q || q->length != 3 || q->get_tag() != "xy" || q->empty != "" ||
+      q->payload != "abc" ||
+      sizeof(input)) return 3;
+  Stdio.Buffer output = Stdio.Buffer("head");
+  if (layout->encode(p, output) != output ||
+      (string)output != "head" + bytes) return 4;
+  Stdio.Buffer pair = Stdio.Buffer(bytes + bytes);
+  if (layout->decode(pair)->payload != "abc" ||
+      (string)pair != bytes) return 5;
+  p->length = 0;
+  p->payload = "";
+  q = layout->decode(layout->encode(p));
+  return q->payload == "" && q->length == 0 ? 0 : 6;
+]], 0)
+
+test_any([[
+  class Endian {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16le"): int u16;
+    @ADT.BinaryStruct.Field(2, "i16be"): int i16;
+    @ADT.BinaryStruct.Field(3, "u32le"): int u32;
+    @ADT.BinaryStruct.Field(4, "i32be"): int i32;
+    @ADT.BinaryStruct.Field(5, "u64le"): int u64;
+    @ADT.BinaryStruct.Field(6, "i64be"): int i64;
+  }
+  object p = Endian();
+  p->u16 = 0x1234;
+  p->i16 = -2;
+  p->u32 = 0x01020304;
+  p->i32 = -2;
+  p->u64 = 0x0102030405060708;
+  p->i64 = -2;
+  object layout = ADT.BinaryStruct.compile(Endian);
+  string bytes = layout->encode(p);
+  string expected = "\x34\x12\xff\xfe\x04\x03\x02\x01"
+                    "\xff\xff\xff\xfe\x08\x07\x06\x05"
+                    "\x04\x03\x02\x01\xff\xff\xff\xff"
+                    "\xff\xff\xff\xfe";
+  if (bytes != expected) return 1;
+  object q = layout->decode(bytes);
+  return q->u16 == p->u16 && q->i16 == p->i16 &&
+         q->u32 == p->u32 && q->i32 == p->i32 &&
+         q->u64 == p->u64 && q->i64 == p->i64 ? 0 : 2;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int a;
+    @ADT.BinaryStruct.Field(1, "i8"): int b;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", "length"): string payload;
+    @ADT.BinaryStruct.Field(2, "u16"): int length;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Small {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  object p = Small();
+  p->value = 256;
+  ADT.BinaryStruct.compile(Small)->encode(p);
+]])
+
+test_eval_error([[
+  class Small {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "i8"): int value;
+  }
+  object p = Small();
+  p->value = -129;
+  ADT.BinaryStruct.compile(Small)->encode(p);
+]])
+
+test_eval_error([[
+  class Small {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u64"): int value;
+  }
+  object p = Small();
+  p->value = 1 << 64;
+  ADT.BinaryStruct.compile(Small)->encode(p);
+]])
+
+test_eval_error([[
+  class Fixed {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 2): string value;
+  }
+  object p = Fixed();
+  p->value = "abc";
+  ADT.BinaryStruct.compile(Fixed)->encode(p);
+]])
+
+test_eval_error([[
+  class Short {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u32be"): int value;
+  }
+  ADT.BinaryStruct.compile(Short)->decode("\0\1");
+]])
+
+test_eval_error([[
+  class Short {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  ADT.BinaryStruct.compile(Short)->decode("\1\2");
+]])
+
+dnl IEEE floating-point fields and byte-order defaults.
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32be"): float a;
+    @ADT.BinaryStruct.Field(2, "f64le"): float b;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->a = 1.5; p->b = -2.0; p->tail = 7;
+  string wire = "\77\300\0\0\0\0\0\0\0\0\0\300\7";
+  if (layout->encode(p) != wire || layout->byte_size() != 13 ||
+      layout->offset_of("tail") != 12) return 1;
+  object q = layout->decode(wire);
+  if (q->a != p->a || q->b != p->b || q->tail != 7) return 2;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 3;
+  }
+  Stdio.Buffer input = Stdio.Buffer(wire + "tail");
+  if (layout->try_decode(input)->a != 1.5 ||
+      (string)input != "tail") return 4;
+  return 0;
+]], 0)
+
+test_any([[
+  foreach (({ "f32be", "f32le", "f64be", "f64le" }), string format) {
+    program P = compile_string(sprintf(#{
+inherit ADT.BinaryStruct.Record;
+@ADT.BinaryStruct.Field(1, %q): float value;
+#}, format));
+    object layout = ADT.BinaryStruct.compile(P);
+    int width = has_prefix(format, "f32") ? 4 : 8;
+    foreach (({ 0.0, -0.0, 1.0, -1.5, 0.125 }), float value) {
+      object p = P(); p->value = value;
+      string bytes = layout->encode(p);
+      if (sizeof(bytes) != width ||
+          layout->decode(bytes)->value != value) return format;
+      if (layout->encode(layout->decode(bytes)) != bytes) return "zero sign";
+    }
+    // Decode infinities and NaNs independently of native float width.
+    foreach (({ 0, 1 }), int negative) {
+      string wire = width == 4 ? "\177\200\0\0" :
+                                 "\177\360\0\0\0\0\0\0";
+      if (negative) wire[0] |= 128;
+      if (has_suffix(format, "le")) wire = reverse(wire);
+      object q = layout->decode(wire);
+      if (q->value - q->value == 0.0 || layout->encode(q) != wire)
+        return "infinity " + format;
+    }
+    string nan = width == 4 ? "\177\300\0\1" :
+                              "\177\370\0\0\0\0\0\1";
+    if (has_suffix(format, "le")) nan = reverse(nan);
+    object q = layout->decode(nan);
+    if (q->value == q->value) return "nan decode";
+    q = layout->decode(layout->encode(q));
+    if (q->value == q->value) return "nan encode";
+  }
+  return 0;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.ByteOrder("little");
+    @ADT.BinaryStruct.Field(1, "u16"): int count;
+    @ADT.BinaryStruct.Field(2, "f32"): float value;
+    @ADT.BinaryStruct.Field(3, "array", "count", "f64"):
+    @ADT.BinaryStruct.Extent("bytes"):
+    array(float) values;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet, ([ "byte_order": "big" ]));
+  object p = Packet(); p->count = 16; p->value = -2.0;
+  p->values = ({ 1.0, -2.0 });
+  string wire = "\20\0\0\0\0\300" +
+                "\0\0\0\0\0\0\360\77\0\0\0\0\0\0\0\300";
+  if (layout->encode(p) != wire) return 1;
+  object q = layout->decode(wire);
+  return q->value == -2.0 && equal(q->values, p->values) ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.ByteOrder("little");
+    @ADT.BinaryStruct.Field(1, "array", 2,
+      ADT.BinaryStruct.Array(2, "f32")):
+    @ADT.BinaryStruct.ByteOrder("big"): array(array(float)) values;
+    @ADT.BinaryStruct.Field(2, "f32le"):
+    @ADT.BinaryStruct.ByteOrder("big"): float tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->values = ({ ({ 1.0, -2.0 }), ({ 0.0, 0.5 }) });
+  p->tail = 1.0;
+  string wire = "\77\200\0\0\300\0\0\0\0\0\0\0\77\0\0\0" +
+                "\0\0\200\77";
+  return layout->encode(p) == wire &&
+         equal(layout->decode(wire)->values, p->values) ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.ByteOrder("little");
+    @ADT.BinaryStruct.Field(10, "u16"): int a;
+  }
+  class Derived {
+    inherit Base;
+    @ADT.BinaryStruct.ByteOrder("big");
+    @ADT.BinaryStruct.Field(20, "u16"): int b;
+  }
+  class Segment {
+    @ADT.BinaryStruct.ByteOrder("big");
+    @ADT.BinaryStruct.Field(10, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(20, "u16"): int b;
+  }
+  foreach (({ Derived, Segment }), program P) {
+    object layout = ADT.BinaryStruct.compile(P);
+    object p = P(); p->a = 0x1234; p->b = 0x5678;
+    if (layout->encode(p) != "\64\22\126\170") return 1;
+    object q = layout->decode("\64\22\126\170");
+    if (q->a != p->a || q->b != p->b) return 2;
+  }
+  return 0;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(10, "u16"): int a;
+  }
+  class Derived {
+    inherit Base;
+    @ADT.BinaryStruct.ByteOrder("little");
+    @ADT.BinaryStruct.Field(20, "u16"): int b;
+  }
+  object p = Derived(); p->a = 0x1234; p->b = 0x5678;
+  return ADT.BinaryStruct.compile(Derived)->encode(p);
+]], "\64\22\170\126")
+
+test_any([[
+  class Leaf {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int value;
+  }
+  class OwnOrder {
+    inherit Leaf;
+    @ADT.BinaryStruct.ByteOrder("big");
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object", Leaf):
+    @ADT.BinaryStruct.ByteOrder("little"): object first;
+    @ADT.BinaryStruct.Field(2, "array", 1, OwnOrder):
+    @ADT.BinaryStruct.ByteOrder("little"): array(object) second;
+  }
+  object p = Packet(); p->first = Leaf(); p->first->value = 0x1234;
+  p->second = ({ OwnOrder() }); p->second[0]->value = 0x5678;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string wire = "\64\22\126\170";
+  object q = layout->decode(wire);
+  return layout->encode(p) == wire && q->first->value == 0x1234 &&
+         q->second[0]->value == 0x5678 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32"): float value;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet();
+  // The overflow case requires a native float wider than binary32.
+  p->value = pow(2.0, 128.0);
+  if (p->value - p->value != 0.0) return 0;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  if (!catch { layout->encode(p, output); }) return 1;
+  return (string)output == "prefix" ? 0 : 2;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.ByteOrder("middle");
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.ByteOrder("big");
+    @ADT.BinaryStruct.ByteOrder("little");
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.ByteOrder("big"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f16"): float value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32", 4): float value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32"):
+    @ADT.BinaryStruct.Magic(1): float value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32"):
+    @ADT.BinaryStruct.LengthOf("data"): float length;
+    @ADT.BinaryStruct.Field(2, "bytes", 0): string data;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32"): float length;
+    @ADT.BinaryStruct.Field(2, "bytes", "length"): string data;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 1, "f32"): string values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", UNDEFINED, "f32"):
+    @ADT.BinaryStruct.Terminated(0, 10): array(float) values;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 1):
+    @ADT.BinaryStruct.ByteOrder("little"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"):
+    @ADT.BinaryStruct.ByteOrder("big"):
+    @ADT.BinaryStruct.ByteOrder("little"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32"): mixed value;
+  }
+  object p = Bad(); p->value = 1;
+  ADT.BinaryStruct.compile(Bad)->encode(p);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 1, "f32"): mixed value;
+  }
+  object p = Bad(); p->value = ({ 1 });
+  ADT.BinaryStruct.compile(Bad)->encode(p);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u32"): mixed value;
+  }
+  object p = Bad(); p->value = 1.0;
+  ADT.BinaryStruct.compile(Bad)->encode(p);
+]])
+
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32be"): float value;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  // Include explicit negative zero, subnormals, and finite boundary values.
+  foreach (({ "\200\0\0\0", "\0\0\0\1", "\0\177\377\377",
+              "\0\200\0\0", "\177\177\377\377" }), string wire)
+    if (layout->encode(layout->decode(wire)) != wire) return wire;
+  object p = Packet(); p->value = 1.0 + pow(2.0, -25.0);
+  return layout->encode(p) == "\77\200\0\0" ? 0 : 1;
+]], 0)
+
+test_eval_error([[
+  class Empty { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32"): float tag;
+    @ADT.BinaryStruct.Field(2, "object"):
+    @ADT.BinaryStruct.TaggedBy("tag", ([ 1: Empty ])): object value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Base { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    @ADT.BinaryStruct.ByteOrder("little"): inherit Base;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+dnl Named bitfields share explicit integer storage units.
+test_any([[
+  class Identifier {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(10, "u8"): int identifier;
+    @ADT.BinaryStruct.Field(20, "bits", "identifier"):
+    @ADT.BinaryStruct.Bits(6, 2): int cls;
+    @ADT.BinaryStruct.Field(30, "bits", "identifier"):
+    @ADT.BinaryStruct.Bits(5, 1): int constructed;
+    @ADT.BinaryStruct.Field(40, "bits", "identifier"):
+    @ADT.BinaryStruct.Bits(0, 5): int tag;
+  }
+  object layout = ADT.BinaryStruct.compile(Identifier);
+  object p = Identifier(); p->cls = 2; p->constructed = 1; p->tag = 16;
+  if (layout->encode(p) != "\260" || p->identifier != 0 ||
+      layout->byte_size() != 1 || layout->minimum_size() != 1 ||
+      layout->offset_of("tag") != 0) return 1;
+  object q = layout->decode("\260");
+  if (q->cls != 2 || q->constructed != 1 || q->tag != 16 ||
+      q->identifier != 0xb0) return 2;
+  return layout->encode(q) == "\260" ? 0 : 3;
+]], 0)
+
+test_any([[
+  // A Typelib-style word: a high tag, a flag, and preserved unknown bits.
+  class TypeWord {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.ByteOrder("little");
+    @ADT.BinaryStruct.Field(10, "u32"):
+    @ADT.BinaryStruct.ReservedBits(6): int flags;
+    @ADT.BinaryStruct.Field(20, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(27, 5): int tag;
+    @ADT.BinaryStruct.Field(30, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(0, 1): int pointer;
+  }
+  object p = TypeWord(); p->flags = 0x00123406; p->tag = 17; p->pointer = 1;
+  object layout = ADT.BinaryStruct.compile(TypeWord);
+  string wire = "\1\64\22\210";
+  if (layout->encode(p) != wire || p->flags != 0x00123406) return 1;
+  object q = layout->decode(wire);
+  if (q->flags != 0x88123401 || q->tag != 17 || q->pointer != 1) return 2;
+  q->pointer = 0;
+  return layout->encode(q) == "\0\64\22\210" ? 0 : 3;
+]], 0)
+
+test_any([[
+  // Signed and unsigned ranges, cross-byte ranges, both orders and widths.
+  foreach (({ 8, 16, 32, 64 }), int width)
+    foreach (({ "be", "le" }), string order)
+      foreach (({ 0, 1 }), int signed_value) {
+        int bits = width - 2;
+        program P = compile_string(sprintf(#{
+inherit ADT.BinaryStruct.Record;
+@ADT.BinaryStruct.Field(1, "u%d%s"): int storage;
+@ADT.BinaryStruct.Field(2, "bits", "storage"):
+@ADT.BinaryStruct.Bits(1, %d, %d): int value;
+#}, width, order, bits, signed_value));
+        object layout = ADT.BinaryStruct.compile(P);
+        int limit = 1 << (bits - signed_value);
+        foreach (({ signed_value ? -limit : 0, limit - 1 }), int value) {
+          object p = P(); p->storage = (1 << (width - 1)) | 1;
+          p->value = value;
+          int packed = p->storage | ((value & ((1 << bits) - 1)) << 1);
+          string wire = "";
+          for (int i = 0; i < width / 8; i++)
+            wire += sprintf("%c", (packed >> (8 * i)) & 255);
+          if (order == "be") wire = reverse(wire);
+          if (layout->encode(p) != wire) return "encode";
+          object q = layout->decode(wire);
+          if (q->storage != packed || q->value != value) return "decode";
+        }
+        object p = P(); p->value = limit;
+        Stdio.Buffer output = Stdio.Buffer("prefix");
+        if (!catch { layout->encode(p, output); } ||
+            (string)output != "prefix") return "overflow";
+        p->value = signed_value ? -limit - 1 : -1;
+        if (!catch { layout->encode(p); }) return "underflow";
+      }
+  return 0;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u64be"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 64): int value;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object p = Packet(); p->value = (1 << 64) - 1; p->tail = 7;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string wire = "\377" * 8 + "\7";
+  return layout->encode(p) == wire &&
+         layout->decode(wire)->value == p->value &&
+         layout->offset_of("tail") == 8 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.ReservedBits(0xc0, 0x80): int flags;
+    @ADT.BinaryStruct.Field(2, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(0, 1, 1): int signed_bit;
+    @ADT.BinaryStruct.Field(3, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(1, 5):
+    @ADT.BinaryStruct.Magic(7): int magic;
+  }
+  object p = Packet(); p->flags = 0xff; p->signed_bit = -1;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (layout->encode(p) != "\217") return 1;
+  object q = layout->decode("\217");
+  if (q->signed_bit != -1 || q->magic != 7) return 2;
+  foreach (({ "\17", "\377", "\201" }), string bad) {
+    Stdio.Buffer input = Stdio.Buffer(bad + "tail");
+    if (!catch { layout->try_decode(input); } ||
+        (string)input != bad + "tail") return 3;
+  }
+  return 0;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flags;
+    @ADT.BinaryStruct.Field(2, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(0, 5):
+    @ADT.BinaryStruct.LengthOf("payload", 20): int length;
+    @ADT.BinaryStruct.Field(3, "bytes", "length"): string payload;
+  }
+  object p = Packet(); p->flags = 0xe0; p->length = 99; p->payload = "abc";
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (layout->encode(p) != "\343abc" || p->length != 99) return 1;
+  object q = layout->decode("\343abc");
+  if (q->length != 3 || q->payload != "abc") return 2;
+  foreach (({ "", "\343", "\343a", "\343ab" }), string prefix) {
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 3;
+  }
+  Stdio.Buffer input = Stdio.Buffer("\365");
+  if (!catch { layout->try_decode(input); } ||
+      (string)input != "\365") return 4;
+  p->payload = "x" * 21;
+  return catch { layout->encode(p); } ? 0 : 5;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 2):
+    @ADT.BinaryStruct.LengthOf("values"): int count;
+    @ADT.BinaryStruct.Field(3, "array", "count", "u16be"): array values;
+  }
+  object p = Packet(); p->values = ({ 1, 2, 3 });
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string wire = "\3\0\1\0\2\0\3";
+  if (layout->encode(p) != wire ||
+      !equal(layout->decode(wire)->values, p->values)) return 1;
+  p->values += ({ 4 });
+  return catch { layout->encode(p); } ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Leaf {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flags;
+    @ADT.BinaryStruct.Field(2, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(4, 2): int tag;
+    @ADT.BinaryStruct.Field(3, "object"):
+    @ADT.BinaryStruct.TaggedBy("tag", ([ 2: Leaf ])): object leaf;
+  }
+  object p = Packet(); p->tag = 2; p->leaf = Leaf(); p->leaf->value = 7;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (layout->encode(p) != "\40\7" ||
+      layout->decode("\40\7")->leaf->value != 7) return 1;
+  Stdio.Buffer input = Stdio.Buffer("\20");
+  return catch { layout->try_decode(input); } &&
+         (string)input == "\20" ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(2);
+    @ADT.BinaryStruct.Field(10, "u16le"): int raw;
+    @ADT.BinaryStruct.Field(20, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(3, 9, 1): int value;
+  }
+  class Packet {
+    inherit Base;
+    @ADT.BinaryStruct.Field(30, "u8"): int tail;
+  }
+  class Segment {
+    @ADT.BinaryStruct.Field(1, "u8"): int prefix;
+    @ADT.BinaryStruct.Field(2, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object p = Packet(); p->value = -1; p->tail = 7;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  if (layout->encode(p) != "\370\17\7" ||
+      layout->decode("\370\17\7")->value != -1) return 1;
+  p = Segment(); p->prefix = 5; p->value = -1; p->tail = 7;
+  layout = ADT.BinaryStruct.compile(Segment);
+  string wire = "\5\0\370\17\7";
+  return layout->encode(p) == wire && layout->offset_of("value") == 2 &&
+         layout->decode(wire)->value == -1 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.ReservedBits(0xf0, 0xa0): int flags;
+  }
+  object p = Packet(); p->flags = 7;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  return layout->encode(p) == "\247" &&
+         layout->decode("\247")->flags == 0xa7 ? 0 : 1;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(-1, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 0): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1, 2): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(16, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(1, 16): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bits", "raw"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bits", 0):
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "missing"):
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 8): int a;
+    @ADT.BinaryStruct.Field(3, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(7, 2): int b;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "i16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32"): float raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.ReservedBits(1): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.ReservedBits(256): int raw;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "i16"):
+    @ADT.BinaryStruct.ReservedBits(1): int raw;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.ReservedBits(3, 4): int raw;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.ReservedBits(0): int raw;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1):
+    @ADT.BinaryStruct.Align(2): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1):
+    @ADT.BinaryStruct.ByteOrder("little"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Magic(1): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1): int a;
+    @ADT.BinaryStruct.Field(3, "bits", "a"):
+    @ADT.BinaryStruct.Bits(0, 1): int b;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+
+test_any([[
+  class Word {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(2, 3, 1):
+    @ADT.BinaryStruct.Magic(-3): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, Word): array(object) words;
+  }
+  object p = Packet(); p->words = ({ Word(), Word() });
+  p->words[0]->raw = 0x81; p->words[1]->raw = 2;
+  object layout = ADT.BinaryStruct.compile(Packet);
+  string wire = "\225\26";
+  object q = layout->decode(wire);
+  return layout->encode(p) == wire && q->words[0]->value == -3 &&
+         q->words[1]->value == -3 && layout->byte_size() == 2 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Word {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 8): int value;
+  }
+  object layout = ADT.BinaryStruct.compile(Word);
+  foreach (({ -1, 256 }), int raw) {
+    object p = Word(); p->raw = raw; p->value = 7;
+    Stdio.Buffer output = Stdio.Buffer("prefix");
+    if (!catch { layout->encode(p, output); } ||
+        (string)output != "prefix") return 1;
+  }
+  return 0;
+]], 0)
+
+test_eval_error([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int raw;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1): int value;
+  }
+  class Bad {
+    inherit Base;
+    @ADT.BinaryStruct.Field(2, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(1, 1): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Bits(0, 1);
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.ReservedBits(1);
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+dnl Indirect fields share a bounded input context and consume no inline bytes.
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16le"): int name_offset;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+    @ADT.BinaryStruct.Field(3, "bytes"):
+    @ADT.BinaryStruct.Terminated("\0", 20):
+    @ADT.BinaryStruct.Indirect("name_offset", "root", "empty"): string name;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\5\0\7xxhello\0";
+  Stdio.Buffer input = Stdio.Buffer("prefix" + wire);
+  input->consume(6);
+  object context = ADT.BinaryStruct.DecodeContext(input,
+    ([ "end": sizeof(wire), "metadata": ([ "format": "typelib" ]) ]));
+  if ((string)input != wire) return 1;
+  input->consume(sizeof(input));
+  object p = context->decode(layout);
+  if (p->name != "hello" || p->tail != 7 ||
+      context->root_record() != p || context->offset_of(p) != 0 ||
+      context->metadata->format != "typelib" || layout->byte_size() != 3 ||
+      layout->minimum_size() != 3 || layout->is_variable_size() ||
+      !catch { layout->offset_of("name"); }) return 1;
+  input = Stdio.Buffer("prefix" + wire);
+  input->consume(6);
+  p = layout->try_decode(input);
+  if (!p || p->name != "hello" || (string)input != wire[3..]) return 2;
+  input = Stdio.Buffer(wire);
+  p = layout->decode(input);
+  if (p->name != "hello" || (string)input != wire[3..]) return 3;
+  // A zero pointer supplies an empty value, not a read at the root header.
+  p = ADT.BinaryStruct.DecodeContext("\0\0\7")->decode(layout);
+  return p->name == "" && p->tail == 7 ? 0 : 4;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u8"): int length;
+    @ADT.BinaryStruct.Field(3, "utf8", "length"):
+    @ADT.BinaryStruct.Indirect("offset"): string name;
+    @ADT.BinaryStruct.Field(4, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\4\3\7x\303\245!";
+  object context = ADT.BinaryStruct.DecodeContext("prefix" + wire,
+    ([ "start": 6, "origin": 6, "end": 6 + sizeof(wire) ]));
+  object p = context->decode(layout);
+  return p->name == "\345!" && p->tail == 7 &&
+         context->offset_of(p) == 6 && layout->byte_size() == 3 &&
+         layout->offset_of("tail") == 2 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 2):
+    @ADT.BinaryStruct.Indirect("offset", "record"): string name;
+  }
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int count;
+    @ADT.BinaryStruct.Field(2, "u8"): int directory;
+    @ADT.BinaryStruct.Field(3, "array", "count", Entry):
+    @ADT.BinaryStruct.Indirect("directory"): array(object) entries;
+    @ADT.BinaryStruct.Field(4, "u8"): int tail;
+  }
+  string wire = "\2\4\7x\4\6xxABxCD";
+  object layout = ADT.BinaryStruct.compile(Header);
+  object context = ADT.BinaryStruct.DecodeContext(wire,
+                                                ([ "end": sizeof(wire) ]));
+  object p = context->decode(layout);
+  return sizeof(p->entries) == 2 && p->entries[0]->name == "AB" &&
+         p->entries[1]->name == "CD" && p->tail == 7 &&
+         context->offset_of(p->entries[0]) == 4 &&
+         context->offset_of(p->entries[1]) == 5 && layout->byte_size() == 3 ?
+         0 : 1;
+]], 0)
+
+test_any([[
+  class Leaf {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16be"): int value;
+  }
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "object", Leaf):
+    @ADT.BinaryStruct.Indirect("offset", "root", "null"): object leaf;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  object context = ADT.BinaryStruct.DecodeContext("\3\7x\22\64");
+  object p = context->decode(layout);
+  if (p->leaf->value != 0x1234 || p->tail != 7 ||
+      context->offset_of(p->leaf) != 3 || layout->byte_size() != 2) return 1;
+  p = ADT.BinaryStruct.DecodeContext("\0\7")->decode(layout);
+  return !p->leaf && p->tail == 7 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.LengthOf("values"): int bytes;
+    @ADT.BinaryStruct.Field(3, "array", "bytes", "u16be"):
+    @ADT.BinaryStruct.Extent("bytes"):
+    @ADT.BinaryStruct.Indirect("offset", "root", "empty"): array values;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\4\4xx\0\1\0\2";
+  object p = ADT.BinaryStruct.DecodeContext(wire)->decode(layout);
+  if (!equal(p->values, ({ 1, 2 })) || layout->byte_size() != 2) return 1;
+  p = ADT.BinaryStruct.DecodeContext("\0\0")->decode(layout);
+  if (!equal(p->values, ({}))) return 2;
+  if (!catch { ADT.BinaryStruct.DecodeContext("\0\4")->decode(layout); })
+    return 3;
+  return catch { layout->decode(Stdio.Buffer("\2\3\0\1\0")); } ? 0 : 4;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 1):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  // Follow zero is distinct from treating a zero pointer as empty.
+  object layout = ADT.BinaryStruct.compile(Header);
+  return ADT.BinaryStruct.DecodeContext("\0")->decode(layout)->value;
+]], "\0")
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u64be"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 2):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\0\0\0\0\0\0\0\12xxAB";
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 1;
+    object context = ADT.BinaryStruct.DecodeContext(prefix,
+                                                  ([ "end": sizeof(wire) ]));
+    if (context->try_decode(layout)) return 2;
+  }
+  Stdio.Buffer input = Stdio.Buffer(wire);
+  if (layout->try_decode(input)->value != "AB" ||
+      (string)input != "xxAB") return 3;
+  object context = ADT.BinaryStruct.DecodeContext("\377" * 8,
+                                                ([ "end": 100 ]));
+  return catch { context->decode(layout); } ? 0 : 4;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes"):
+    @ADT.BinaryStruct.Terminated("\0", 4):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  foreach (({ "", "\3", "\3xx", "\3xxa", "\3xxab" }), string prefix) {
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 1;
+  }
+  Stdio.Buffer input = Stdio.Buffer("\3xxabcde");
+  if (!catch { layout->try_decode(input); } ||
+      (string)input != "\3xxabcde") return 2;
+  return ADT.BinaryStruct.DecodeContext("\3xxab\0")->decode(layout)->value;
+]], "ab")
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 3):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  foreach (({ ([ "origin": 2, "start": 2, "end": 5 ]),
+              ([ "end": 4 ]) }), mapping options) {
+    object context = ADT.BinaryStruct.DecodeContext("\3x\1AB", options);
+    if (!catch { context->decode(layout); }) return 1;
+  }
+  object context = ADT.BinaryStruct.DecodeContext("prefix\0AB",
+                       ([ "start": 6, "origin": 6, "end": 9 ]));
+  if (!catch { context->decode(layout, -1); }) return 2;
+  return 0;
+]], 0)
+
+test_any([[
+  class Leaf {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "object", Leaf):
+    @ADT.BinaryStruct.Indirect("offset"): object leaf;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  object context = ADT.BinaryStruct.DecodeContext("\2x\7");
+  object p = context->decode(layout);
+  if (p->leaf->value != 7) return 1;
+  // Reusing a context must reset work counters and retain the old result
+  // after an incomplete attempt, including its record offset lookup.
+  if (context->try_decode(layout, 3) || context->root_record() != p ||
+      context->offset_of(p->leaf) != 2) return 2;
+  object q = context->decode(layout);
+  return q->leaf->value == 7 && context->root_record() == q ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Leaf {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "array", 2, Leaf):
+    @ADT.BinaryStruct.Indirect("offset"): array(object) values;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  foreach (({ ([ "max_work": 2 ]), ([ "max_bytes": 2 ]),
+              ([ "max_depth": 1 ]) }), mapping options) {
+    object context = ADT.BinaryStruct.DecodeContext("\1\5\7", options);
+    if (!catch { context->decode(layout); }) return 1;
+  }
+  object context = ADT.BinaryStruct.DecodeContext("\1\5\7",
+    ([ "max_bytes": 3, "max_work": 100, "max_depth": 2 ]));
+  return context->decode(layout)->values[1]->value == 7 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "utf8", 2):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  Stdio.Buffer input = Stdio.Buffer("\1\303x");
+  if (!catch { layout->try_decode(input); } ||
+      (string)input != "\1\303x") return 1;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  if (!catch { layout->encode(Header(), output); } ||
+      (string)output != "prefix") return 2;
+  return 0;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Indirect("offset"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "bytes", 1):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "i8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 1):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 1):
+    @ADT.BinaryStruct.Indirect("offset", "bad"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 1):
+    @ADT.BinaryStruct.Indirect("offset", "root", "null"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 1):
+    @ADT.BinaryStruct.Align(2):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Indirect("offset");
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+
+test_any([[
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 2):
+    @ADT.BinaryStruct.Indirect("offset"): string name;
+  }
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int bytes;
+    @ADT.BinaryStruct.Field(2, "array", "bytes", Entry):
+    @ADT.BinaryStruct.Extent("bytes"): array(object) entries;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\2\4\6xABCD";
+  // The table's complete byte extent is present before its strings arrive.
+  for (int i = 0; i < sizeof(wire); i++) {
+    string prefix = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 1;
+  }
+  Stdio.Buffer input = Stdio.Buffer(wire);
+  object p = layout->try_decode(input);
+  return p->entries[0]->name == "AB" && p->entries[1]->name == "CD" &&
+         (string)input == wire[3..] ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes"):
+    @ADT.BinaryStruct.Terminated("\0", 100):
+    @ADT.BinaryStruct.Indirect("offset"): string name;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\1name";
+  object context = ADT.BinaryStruct.DecodeContext(wire,
+                                                ([ "end": sizeof(wire) ]));
+  // A fully available hard-bounded region cannot acquire a missing marker.
+  if (!catch { context->try_decode(layout); }) return 1;
+  context = ADT.BinaryStruct.DecodeContext(wire,
+                                         ([ "end": sizeof(wire) + 1 ]));
+  return context->try_decode(layout) ? 2 : 0;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 2):
+    @ADT.BinaryStruct.Indirect("offset"):
+    @ADT.BinaryStruct.Magic("OK"): string value;
+    @ADT.BinaryStruct.Field(3, "bytes", 2):
+    @ADT.BinaryStruct.Indirect("offset"): string alias;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  object context = ADT.BinaryStruct.DecodeContext("\1OK");
+  object p = context->decode(layout);
+  if (p->value != "OK" || p->alias != "OK") return 1;
+  // Repeated targets count against the byte budget too.
+  context = ADT.BinaryStruct.DecodeContext("\1OK", ([ "max_bytes": 4 ]));
+  if (!catch { context->decode(layout); }) return 2;
+  Stdio.Buffer input = Stdio.Buffer("\1NO");
+  return catch { layout->try_decode(input); } && (string)input == "\1NO" ?
+         0 : 3;
+]], 0)
+
+test_any([[
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bytes", 1):
+    @ADT.BinaryStruct.Indirect("offset", "record"): string name;
+  }
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "array", 2, Entry):
+    @ADT.BinaryStruct.Indirect("offset"): array(object) entries;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\3\7x\1Axx\1Bxx";
+  object context = ADT.BinaryStruct.DecodeContext(wire);
+  object p = context->decode(layout);
+  return layout->byte_size() == 2 && p->tail == 7 &&
+         p->entries[0]->name == "A" && p->entries[1]->name == "B" &&
+         context->offset_of(p->entries[1]) == 7 ? 0 : 1;
+]], 0)
+
+test_eval_error(ADT.BinaryStruct.DecodeContext("", ([ "start": -1 ])))
+
+test_eval_error(ADT.BinaryStruct.DecodeContext("", ([ "start": 1, "origin": 0 ])))
+
+test_eval_error(ADT.BinaryStruct.DecodeContext("", ([ "end": -1 ])))
+
+test_eval_error(ADT.BinaryStruct.DecodeContext("", ([ "max_work": -1 ])))
+
+test_eval_error(ADT.BinaryStruct.DecodeContext("", ([ "max_bytes": -1 ])))
+
+test_eval_error(ADT.BinaryStruct.DecodeContext("", ([ "max_depth": 0 ])))
+
+
+test_any([[
+  class Leaf {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16be"): int value;
+  }
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flags;
+    @ADT.BinaryStruct.Field(2, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(0, 4): int offset;
+    @ADT.BinaryStruct.Field(3, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(4, 2): int tag;
+    @ADT.BinaryStruct.Field(4, "object"):
+    @ADT.BinaryStruct.TaggedBy("tag", ([ 1: Leaf ])):
+    @ADT.BinaryStruct.Indirect("offset"): object leaf;
+    @ADT.BinaryStruct.Field(5, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\23\7x\22\64";
+  object context = ADT.BinaryStruct.DecodeContext(wire);
+  object p = context->decode(layout);
+  return p->leaf->value == 0x1234 && p->tail == 7 &&
+         context->offset_of(p->leaf) == 3 && layout->byte_size() == 2 &&
+         layout->offset_of("tail") == 1 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(10, "u8"): int offset;
+    @ADT.BinaryStruct.Field(20, "bytes", 2):
+    @ADT.BinaryStruct.Indirect("offset"): string value;
+  }
+  class Header {
+    inherit Base;
+    @ADT.BinaryStruct.Field(30, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  object p = ADT.BinaryStruct.DecodeContext("\3\7xAB")->decode(layout);
+  return p->value == "AB" && p->tail == 7 &&
+         layout->offset_of("tail") == 1 && layout->uses_indirect() ? 0 : 1;
+]], 0)
+
+dnl Conditional fields select complementary alternatives without extra bytes.
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u16be"):
+    @ADT.BinaryStruct.When("flag"): int large;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.Unless("flag"): int small;
+    @ADT.BinaryStruct.Field(4, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->flag = 2; p->large = 0x1234;
+  p->small = -1; p->tail = 7;
+  string wire = "\2\22\64\7";
+  if (layout->encode(p) != wire || layout->size_of(p) != 4) return 1;
+  object q = layout->decode(wire);
+  if (q->large != 0x1234 || q->small != 0 || q->tail != 7) return 2;
+  p->flag = 0; p->large = -1; p->small = 5;
+  wire = "\0\5\7";
+  q = layout->decode(wire);
+  return layout->encode(p) == wire && q->large == 0 && q->small == 5 &&
+         q->tail == 7 && layout->is_variable_size() &&
+         layout->byte_size() == 0 && layout->minimum_size() == 2 &&
+         catch { layout->offset_of("tail"); } &&
+         catch { layout->offset_of("large"); } ? 0 : 3;
+]], 0)
+
+test_any([[
+  // Typelib's local bit selects an offset or an external namespace offset.
+  class Entry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16le"):
+    @ADT.BinaryStruct.ReservedBits(0xfffe): int flags;
+    @ADT.BinaryStruct.Field(2, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(0, 1): int is_local;
+    @ADT.BinaryStruct.Field(3, "u32le"):
+    @ADT.BinaryStruct.When("is_local"): int blob_offset;
+    @ADT.BinaryStruct.Field(4, "u32le"):
+    @ADT.BinaryStruct.Unless("is_local"): int namespace_offset;
+    @ADT.BinaryStruct.Field(5, "utf8"):
+    @ADT.BinaryStruct.Terminated("\0", 100):
+    @ADT.BinaryStruct.Indirect("namespace_offset"):
+    @ADT.BinaryStruct.Unless("is_local"): string namespace;
+  }
+  object layout = ADT.BinaryStruct.compile(Entry);
+  object p = Entry(); p->flags = 0xfffe; p->is_local = 1;
+  p->blob_offset = 0x12345678; p->namespace_offset = -1;
+  string wire = "\1\0\170\126\64\22";
+  if (layout->encode(p) != wire || p->flags != 0xfffe) return 1;
+  object q = layout->decode(wire);
+  if (!q->is_local || q->blob_offset != 0x12345678 ||
+      q->namespace_offset != 0 || q->namespace != 0) return 2;
+  wire = "\0\0\6\0\0\0GLib\0";
+  object context = ADT.BinaryStruct.DecodeContext(wire);
+  q = context->decode(layout);
+  if (q->is_local || q->blob_offset || q->namespace_offset != 6 ||
+      q->namespace != "GLib") return 3;
+  Stdio.Buffer input = Stdio.Buffer(wire);
+  q = layout->try_decode(input);
+  return q->namespace == "GLib" && (string)input == "GLib\0" ? 0 : 4;
+]], 0)
+
+test_any([[
+  // Typelib directory entries have a 12-byte known prefix.
+  class DirEntry {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16le"): int blob_type;
+    @ADT.BinaryStruct.Field(2, "u16le"): int flags;
+    @ADT.BinaryStruct.Field(3, "u32le"): int name_offset;
+    @ADT.BinaryStruct.Field(4, "u32le"): int blob_offset;
+  }
+  class Directory {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16le"): int n_entries;
+    @ADT.BinaryStruct.Field(2, "u16le"): int entry_blob_size;
+    @ADT.BinaryStruct.Field(3, "array", "n_entries", DirEntry):
+    @ADT.BinaryStruct.Stride("entry_blob_size"): array(DirEntry) entries;
+  }
+  object layout = ADT.BinaryStruct.compile(Directory);
+  string header = "\2\0\16\0";
+  string first = "\1\0\1\0\44\0\0\0\50\0\0\0";
+  string second = "\2\0\1\0\46\0\0\0\60\0\0\0";
+  string wire = header + first + "AB" + second + "CD";
+  Stdio.Buffer input = Stdio.Buffer(wire + "tail");
+  object decoded = layout->try_decode(input);
+  if (!decoded || decoded->entries[0]->name_offset != 36 ||
+      decoded->entries[1]->blob_offset != 48 ||
+      (string)input != "tail") return 1;
+  if (layout->encode(decoded) != header + first + "\0\0" + second + "\0\0")
+    return 2;
+  input = Stdio.Buffer(wire[..sizeof(wire)-2]);
+  if (layout->try_decode(input) || (string)input != wire[..sizeof(wire)-2])
+    return 3;
+  string bad = "\2\0\13\0" + wire[4..];
+  input = Stdio.Buffer(bad);
+  return catch { layout->try_decode(input); } && (string)input == bad ? 0 : 4;
+]], 0)
+
+test_any([[
+  // ConstantBlob stores the type, size and offset separately.
+  class ConstantBlob {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u32le"): int type_flags;
+    @ADT.BinaryStruct.Field(2, "bits", "type_flags"):
+    @ADT.BinaryStruct.Bits(27, 5): int tag;
+    @ADT.BinaryStruct.Field(3, "u32le"): int size;
+    @ADT.BinaryStruct.Field(4, "u32le"): int offset;
+    @ADT.BinaryStruct.Field(5, "bytes", "size"):
+    @ADT.BinaryStruct.TaggedBy("tag", ([ 4: "i16le", 10: "f32le" ]), "bytes"):
+    @ADT.BinaryStruct.Indirect("offset"): mixed value;
+  }
+  object layout = ADT.BinaryStruct.compile(ConstantBlob);
+  string header = "\0\0\0\40\2\0\0\0\14\0\0\0";
+  Stdio.Buffer input = Stdio.Buffer(header + "\376\377");
+  object result = layout->try_decode(input);
+  if (!result || result->value != -2 || (string)input != "\376\377") return 1;
+  input = Stdio.Buffer(header + "\376");
+  if (layout->try_decode(input) || (string)input != header + "\376") return 2;
+  string invalid = header[..3] + "\1" + header[5..] + "\376\377";
+  input = Stdio.Buffer(invalid);
+  if (!catch { layout->try_decode(input); } || (string)input != invalid)
+    return 3;
+  if (layout->try_decode(Stdio.Buffer("\0\0\0\120\4\0\0\0"
+                                      "\14\0\0\0\0\0\300\77"))
+        ->value != 1.5) return 4;
+  return layout->try_decode(Stdio.Buffer("\0\0\0\150\2\0\0\0"
+                                         "\14\0\0\0x\0"))
+           ->value == "x\0" ? 0 : 5;
+]], 0)
+
+test_any([[
+  class Value {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int tag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.LengthOf("payload"): int size;
+    @ADT.BinaryStruct.Field(3, "bytes", "size"):
+    @ADT.BinaryStruct.TaggedBy("tag", ([ 1: "u16be", 2: "bytes" ])):
+    mixed payload;
+  }
+  object layout = ADT.BinaryStruct.compile(Value);
+  object v = Value();
+  v->tag = 1; v->payload = 0x1234;
+  if (layout->encode(v) != "\1\2\22\64") return 1;
+  v->tag = 2; v->payload = "raw";
+  if (layout->encode(v) != "\2\3raw" ||
+      layout->decode("\2\3raw")->payload != "raw") return 2;
+  return catch { layout->decode("\3\0"); } ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "bytes", 2):
+    @ADT.BinaryStruct.When("flag"): string bytes;
+    @ADT.BinaryStruct.Field(3, "utf8", 2):
+    @ADT.BinaryStruct.When("flag"): string text;
+    @ADT.BinaryStruct.Field(4, "array", 2, "u16be"):
+    @ADT.BinaryStruct.When("flag"): array(int) numbers;
+    @ADT.BinaryStruct.Field(5, "f32be"):
+    @ADT.BinaryStruct.When("flag"): float value;
+    @ADT.BinaryStruct.Field(6, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->tail = 7;
+  if (layout->encode(p) != "\0\7") return 1;
+  object q = layout->decode("\0\7");
+  if (q->bytes != 0 || q->text != 0 || q->numbers != 0 || q->value != 0.0)
+    return 2;
+  p->flag = 1; p->bytes = "AB"; p->text = "\345";
+  p->numbers = ({ 1, 2 }); p->value = 1.0;
+  string wire = "\1AB\303\245\0\1\0\2\77\200\0\0\7";
+  q = layout->decode(wire);
+  return layout->encode(p) == wire && q->text == "\345" &&
+         equal(q->numbers, p->numbers) && q->value == 1.0 ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Align(4);
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u16be"):
+    @ADT.BinaryStruct.Align(4):
+    @ADT.BinaryStruct.When("flag"): int value;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->tail = 7;
+  if (layout->encode(p) != "\0\7\0\0" ||
+      layout->minimum_size() != 4) return 1;
+  p->flag = 1; p->value = 0x1234;
+  string wire = "\1\0\0\0\22\64\7\0";
+  return layout->encode(p) == wire && layout->decode(wire)->tail == 7 ? 0 : 2;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u16be"):
+    @ADT.BinaryStruct.When("flag"): int value;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  foreach (({ "", "\1", "\1\22", "\1\22\64" }), string prefix) {
+    Stdio.Buffer input = Stdio.Buffer(prefix);
+    if (layout->try_decode(input) || (string)input != prefix) return 1;
+  }
+  Stdio.Buffer input = Stdio.Buffer("\0\7suffix");
+  object p = layout->try_decode(input);
+  if (p->value || p->tail != 7 || (string)input != "suffix") return 2;
+  p->flag = 1; p->value = 65536;
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  return catch { layout->encode(p, output); } &&
+         (string)output == "prefix" ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Leaf {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int tag;
+    @ADT.BinaryStruct.Field(2, "u8"): int flag;
+    @ADT.BinaryStruct.Field(3, "object"):
+    @ADT.BinaryStruct.TaggedBy("tag", ([ 1: Leaf ])):
+    @ADT.BinaryStruct.When("flag"): object leaf;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->tag = 99;
+  if (layout->encode(p) != "\143\0" ||
+      layout->decode("\143\0")->leaf != 0) return 1;
+  if (!catch { layout->decode("\143\1"); }) return 2;
+  p->tag = 1; p->flag = 1; p->leaf = Leaf(); p->leaf->value = 7;
+  return layout->encode(p) == "\1\1\7" &&
+         layout->decode("\1\1\7")->leaf->value == 7 ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Magic(1): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"):
+    @ADT.BinaryStruct.Magic(7): int yes;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.Unless("flag"):
+    @ADT.BinaryStruct.Magic(9): int no;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet();
+  return layout->encode(p) == "\1\7" && p->flag == 0 &&
+         layout->decode("\1\7")->no == 0 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.ReservedBits(1, 1): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"): int yes;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.Unless("flag"): int no;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->yes = 7; p->no = -1;
+  return layout->encode(p) == "\1\7" && p->flag == 0 &&
+         layout->decode("\1\7")->no == 0 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "i8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"):
+    @ADT.BinaryStruct.Magic(0): int second;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.Unless("second"): int value;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->value = 7; p->second = 99;
+  if (layout->encode(p) != "\0\7") return 1;
+  p->flag = -1;
+  if (layout->encode(p) != "\377\0\7") return 2;
+  return layout->decode("\0\7")->second == 0 &&
+         layout->decode("\377\0\7")->value == 7 ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("data"): int length;
+    @ADT.BinaryStruct.Field(2, "u8"): int flag;
+    @ADT.BinaryStruct.Field(3, "bytes", "length"):
+    @ADT.BinaryStruct.Extent("bytes", 2):
+    @ADT.BinaryStruct.When("flag"): string data;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet();
+  if (layout->encode(p) != "\0\0") return 1;
+  object q = layout->decode("\0\0");
+  if (q->length || q->data != 0) return 2;
+  p->flag = 1; p->data = "AB";
+  if (layout->encode(p) != "\4\1AB" ||
+      layout->decode("\4\1AB")->data != "AB") return 3;
+  if (!catch { layout->decode("\1\1"); } ||
+      !catch { layout->decode("\2\0"); }) return 4;
+  return 0;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.LengthOf("data"):
+    @ADT.BinaryStruct.When("flag"): int length;
+    @ADT.BinaryStruct.Field(3, "bytes", "length"):
+    @ADT.BinaryStruct.When("flag"): string data;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->length = 99;
+  if (layout->encode(p) != "\0") return 1;
+  object q = layout->decode("\0");
+  if (q->length || q->data != 0) return 2;
+  p->flag = 1; p->data = "AB";
+  return layout->encode(p) == "\1\2AB" &&
+         layout->decode("\1\2AB")->data == "AB" ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Row {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u16be"):
+    @ADT.BinaryStruct.When("flag"): int value;
+  }
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, Row): array(object) rows;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->rows = ({ Row(), Row() });
+  p->rows[1]->flag = 1; p->rows[1]->value = 0x1234; p->tail = 7;
+  string wire = "\0\1\22\64\7";
+  object q = layout->decode(wire);
+  return layout->encode(p) == wire && q->rows[0]->value == 0 &&
+         q->rows[1]->value == 0x1234 && q->tail == 7 &&
+         layout->minimum_size() == 3 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(10, "u8"): int flag;
+    @ADT.BinaryStruct.Field(20, "u16be"):
+    @ADT.BinaryStruct.When("flag"): int value;
+  }
+  class Packet {
+    @ADT.BinaryStruct.Field(1, "binarystruct"): inherit Base;
+    @ADT.BinaryStruct.Field(2, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->tail = 7;
+  if (layout->encode(p) != "\0\7" ||
+      layout->decode("\0\7")->value != 0) return 1;
+  p->flag = 1; p->value = 0x1234;
+  return layout->encode(p) == "\1\22\64\7" &&
+         layout->decode("\1\22\64\7")->value == 0x1234 ? 0 : 2;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.When("flag"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.When("missing"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.Unless("value"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.When("flag"): int value;
+    @ADT.BinaryStruct.Field(2, "u8"): int flag;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "f32"): float flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"):
+    @ADT.BinaryStruct.Unless("flag"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"):
+    @ADT.BinaryStruct.When("flag"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flags;
+    @ADT.BinaryStruct.Field(2, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(0, 1): int bit;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.When("flags"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flags;
+    @ADT.BinaryStruct.Field(2, "bits", "flags"):
+    @ADT.BinaryStruct.Bits(0, 1):
+    @ADT.BinaryStruct.When("flags"): int bit;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"):
+    @ADT.BinaryStruct.LengthOf("data"): int length;
+    @ADT.BinaryStruct.Field(2, "bytes", "length"):
+    @ADT.BinaryStruct.When("length"): string data;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.When("flag");
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "bytes"):
+    @ADT.BinaryStruct.Terminated("\0", 3):
+    @ADT.BinaryStruct.Unless("flag"): string value;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->flag = 1; p->value = "too long\0";
+  if (layout->encode(p) != "\1" || layout->decode("\1")->value != 0)
+    return 1;
+  p->flag = 0; p->value = "AB";
+  if (layout->encode(p) != "\0AB\0" ||
+      layout->decode("\0AB\0")->value != "AB") return 2;
+  Stdio.Buffer input = Stdio.Buffer("\0AB");
+  return !layout->try_decode(input) && (string)input == "\0AB" ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): mixed flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"): int value;
+  }
+  object p = Packet(); p->flag = "bad";
+  Stdio.Buffer output = Stdio.Buffer("prefix");
+  return catch { ADT.BinaryStruct.compile(Packet)->encode(p, output); } &&
+         (string)output == "prefix" ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Packet {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"): int offset;
+    @ADT.BinaryStruct.Field(3, "bytes", 2):
+    @ADT.BinaryStruct.Indirect("offset"):
+    @ADT.BinaryStruct.When("flag"): string value;
+    @ADT.BinaryStruct.Field(4, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Packet);
+  object p = Packet(); p->offset = 255; p->tail = 7;
+  if (layout->encode(p) != "\0\377\7" || layout->byte_size() != 3 ||
+      layout->is_variable_size() || layout->offset_of("tail") != 2)
+    return 1;
+  object context = ADT.BinaryStruct.DecodeContext("\0\377\7",
+                                                ([ "end": 3 ]));
+  if (context->decode(layout)->value != 0) return 2;
+  p->flag = 1;
+  return catch { layout->encode(p); } ? 0 : 3;
+]], 0)
+
+test_eval_error([[
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"): int value;
+  }
+  class Bad {
+    inherit Base;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.Unless("flag"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int flag;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.When("flag"): int raw;
+    @ADT.BinaryStruct.Field(3, "bits", "raw"):
+    @ADT.BinaryStruct.Bits(0, 1): int bit;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Base { inherit ADT.BinaryStruct.Record; }
+  class Bad {
+    @ADT.BinaryStruct.Unless("flag"): inherit Base;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+dnl Bounded integer lookahead and dispatch through named header bits.
+test_any([[
+  foreach (({ 8, 16, 32, 64 }), int bits)
+    foreach (({ "u", "i" }), string sign)
+      foreach (({ "be", "le" }), string order) {
+        program P = compile_string(sprintf(#{
+inherit ADT.BinaryStruct.Record;
+@ADT.BinaryStruct.Field(1, "u8"): int offset;
+@ADT.BinaryStruct.Field(2, "%s%d%s"):
+@ADT.BinaryStruct.Indirect("offset"): int value;
+@ADT.BinaryStruct.Field(3, "u8"): int tail;
+#}, sign, bits, order));
+        int value = sign == "i" ? -(1 << (bits - 1)) + 3 : (1 << bits) - 3;
+        string payload = "";
+        for (int i = 0; i < bits / 8; i++)
+          payload += sprintf("%c", (value >> (8 * i)) & 255);
+        if (order == "be") payload = reverse(payload);
+        string wire = "\4\7xx" + payload;
+        object layout = ADT.BinaryStruct.compile(P);
+        Stdio.Buffer input = Stdio.Buffer(wire);
+        object p = layout->try_decode(input);
+        if (p->value != value || p->tail != 7 ||
+            (string)input != wire[2..] || layout->byte_size() != 2 ||
+            layout->offset_of("tail") != 1 ||
+            !catch { layout->offset_of("value"); }) return 1;
+      }
+  return 0;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u16be"):
+    @ADT.BinaryStruct.Indirect("offset", "root", "null"): int header;
+    @ADT.BinaryStruct.Field(3, "bits", "header"):
+    @ADT.BinaryStruct.Bits(0, 4): int tag;
+    @ADT.BinaryStruct.Field(4, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  object context = ADT.BinaryStruct.DecodeContext("\0\7", ([ "end": 2 ]));
+  object p = context->decode(layout);
+  return p->header == 0 && p->tag == 0 && p->tail == 7 &&
+         layout->minimum_size() == 2 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u16be"):
+    @ADT.BinaryStruct.Indirect("offset"): int value;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  object p = ADT.BinaryStruct.DecodeContext("\0\7")->decode(
+    ADT.BinaryStruct.compile(Header));
+  return p->value == 7 && p->tail == 7 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class ArrayHead {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int header;
+    @ADT.BinaryStruct.Field(2, "u8"): int flags;
+    @ADT.BinaryStruct.Field(3, "u16le"): int length;
+    // Raw-word variant; recursive element layouts are tested below.
+    @ADT.BinaryStruct.Field(4, "u32le"): int element_type;
+  }
+  class InterfaceHead {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int header;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.Magic(0): int reserved;
+    @ADT.BinaryStruct.Field(3, "u16le"): int index;
+  }
+  class SimpleType {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u32le"): int word;
+    @ADT.BinaryStruct.Field(2, "bits", "word"):
+    @ADT.BinaryStruct.Bits(0, 24): int reference_bits;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.Indirect("word", "root", "null"):
+    @ADT.BinaryStruct.When("reference_bits"): int header;
+    @ADT.BinaryStruct.Field(4, "bits", "header"):
+    @ADT.BinaryStruct.Bits(3, 5): int kind;
+    @ADT.BinaryStruct.Field(5, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([ 15: ArrayHead, 16: InterfaceHead ])):
+    @ADT.BinaryStruct.Indirect("word"):
+    @ADT.BinaryStruct.When("reference_bits"): object target;
+    @ADT.BinaryStruct.Field(6, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(SimpleType);
+  string prefix = "\10\0\0\0\7xxx";
+  string wire = prefix + "\201\0\64\22";
+  object context = ADT.BinaryStruct.DecodeContext(wire,
+                                                ([ "end": sizeof(wire) ]));
+  object p = context->decode(layout);
+  if (p->kind != 16 || p->header != 0x81 || p->target->index != 0x1234 ||
+      p->tail != 7 || context->offset_of(p->target) != 8 ||
+      layout->byte_size() != 5) return 1;
+  wire = prefix + "\171\0\2\0\0\0\0\30";
+  p = ADT.BinaryStruct.DecodeContext(wire)->decode(layout);
+  if (p->kind != 15 || p->target->length != 2 ||
+      p->target->element_type != 0x18000000) return 2;
+  // An inline type word is nonzero but does not point to a type blob.
+  wire = "\0\0\0\30\7";
+  p = ADT.BinaryStruct.DecodeContext(wire, ([ "end": 5 ]))->decode(layout);
+  if (p->reference_bits || p->header || p->kind || p->target ||
+      p->tail != 7) return 3;
+  p->kind = 1 << 64; // Inactive bit views must be ignored when encoding.
+  if (layout->encode(p) != wire || p->kind != (1 << 64)) return 4;
+  wire = prefix + "\201\0\64\22";
+  for (int i = 0; i < sizeof(wire); i++) {
+    string partial = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(partial);
+    if (layout->try_decode(input) || (string)input != partial) return 5;
+  }
+  Stdio.Buffer input = Stdio.Buffer(prefix + "\211");
+  if (!catch { layout->try_decode(input); } ||
+      (string)input != prefix + "\211") return 6;
+  context = ADT.BinaryStruct.DecodeContext(wire, ([ "end": 9 ]));
+  if (!catch { context->decode(layout); }) return 7;
+  context = ADT.BinaryStruct.DecodeContext(wire, ([ "max_bytes": 9 ]));
+  if (!catch { context->decode(layout); }) return 8;
+  context = ADT.BinaryStruct.DecodeContext(wire, ([ "max_bytes": 10 ]));
+  if (context->decode(layout)->target->index != 0x1234) return 9;
+  // Low bits decide reference presence; they are not a truncated address.
+  string high_word = "\10\0\0\1\7xxx\201\0\64\22";
+  context = ADT.BinaryStruct.DecodeContext(high_word,
+                                         ([ "end": sizeof(high_word) ]));
+  return catch { context->decode(layout); } ? 0 : 10;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u16be"):
+    @ADT.BinaryStruct.Indirect("offset"): int pointer;
+    @ADT.BinaryStruct.Field(3, "u32le"):
+    @ADT.BinaryStruct.Indirect("pointer"): int value;
+    @ADT.BinaryStruct.Field(4, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  string wire = "\2\7\0\6xx\170\126\64\22";
+  object p = ADT.BinaryStruct.DecodeContext(wire)->decode(layout);
+  return p->pointer == 6 && p->value == 0x12345678 && p->tail == 7 &&
+         layout->byte_size() == 2 ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u8"): int flag;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.ReservedBits(0x7f):
+    @ADT.BinaryStruct.Indirect("offset"):
+    @ADT.BinaryStruct.When("flag"): int header;
+    @ADT.BinaryStruct.Field(4, "bits", "header"):
+    @ADT.BinaryStruct.Bits(7, 1):
+    @ADT.BinaryStruct.Magic(1): int bit;
+    @ADT.BinaryStruct.Field(5, "u8"):
+    @ADT.BinaryStruct.When("bit"): int marker;
+    @ADT.BinaryStruct.Field(6, "u8"): int tail;
+  }
+  object layout = ADT.BinaryStruct.compile(Header);
+  object p = Header(); p->offset = 255; p->bit = 999; p->tail = 7;
+  if (layout->encode(p) != "\377\0\7") return 1;
+  object context = ADT.BinaryStruct.DecodeContext("\377\0\7",
+                                                ([ "end": 3 ]));
+  p = context->decode(layout);
+  if (p->header || p->bit || p->marker || p->tail != 7) return 2;
+  context = ADT.BinaryStruct.DecodeContext("\5\1\11\7x\200");
+  p = context->decode(layout);
+  return p->header == 128 && p->bit == 1 && p->marker == 9 &&
+         p->tail == 7 ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Header {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.Indirect("offset", "record"): int value;
+    @ADT.BinaryStruct.Field(3, "u8"): int tail;
+  }
+  class Table {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 2, Header): array(object) rows;
+  }
+  object layout = ADT.BinaryStruct.compile(Table);
+  string wire = "\5\7\4\11xAB";
+  object context = ADT.BinaryStruct.DecodeContext("prefix" + wire,
+    ([ "start": 6, "origin": 6, "end": 6 + sizeof(wire) ]));
+  object p = context->decode(layout);
+  return p->rows[0]->value == 'A' && p->rows[1]->value == 'B' &&
+         p->rows[0]->tail == 7 && p->rows[1]->tail == 9 &&
+         layout->byte_size() == 4 ? 0 : 1;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "f32"):
+    @ADT.BinaryStruct.Indirect("offset"): float value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.Indirect("offset", "root", "empty"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "bits", "offset"):
+    @ADT.BinaryStruct.Bits(0, 1):
+    @ADT.BinaryStruct.Indirect("offset"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "i8"):
+    @ADT.BinaryStruct.Indirect("offset"): int pointer;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.Indirect("pointer"): int value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+
+dnl Lazy indirect layouts and named forward references.
+test_any([[
+  class Node {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+    @ADT.BinaryStruct.Field(2, "u8"): int offset;
+    @ADT.BinaryStruct.Field(3, "object",
+      ADT.BinaryStruct.RecordType("node")):
+    @ADT.BinaryStruct.Indirect("offset", "root", "null"): object next;
+  }
+  mapping options = ([ "record_types": ([ "node": Node ]) ]);
+  object layout = ADT.BinaryStruct.compile(Node, options);
+  // Compiled layouts retain their own name bindings.
+  options->record_types->node = 0;
+  string wire = "\1\2\3\4\5\0";
+  object ctx = ADT.BinaryStruct.DecodeContext(wire, ([ "end": 6 ]));
+  object p = ctx->decode(layout);
+  if (p->value != 1 || p->next->value != 3 ||
+      p->next->next->value != 5 || p->next->next->next ||
+      ctx->offset_of(p->next->next) != 4 ||
+      layout->byte_size() != 2 || !layout->uses_indirect()) return 1;
+  for (int i = 0; i < sizeof(wire); i++) {
+    Stdio.Buffer input = Stdio.Buffer(wire[..i-1]);
+    if (!i) input = Stdio.Buffer();
+    if (layout->try_decode(input) || sizeof(input) != i) return 2;
+  }
+  Stdio.Buffer input = Stdio.Buffer(wire);
+  if (!layout->try_decode(input) || (string)input != wire[2..]) return 3;
+  foreach (({ ([ "max_depth": 2 ]), ([ "max_work": 2 ]),
+              ([ "max_bytes": 5 ]), ([ "end": 5 ]) }), mapping limits)
+    if (!catch { ADT.BinaryStruct.DecodeContext(wire, limits)->decode(layout); })
+      return 4;
+  ctx = ADT.BinaryStruct.DecodeContext("\1\2\3\2\5\0");
+  object previous = ctx->decode(layout, 4);
+  mixed err = catch { ctx->decode(layout); };
+  if (!err || !has_prefix(err[0], "Cyclic binary record reference") ||
+      ctx->root_record() != previous || ctx->offset_of(previous) != 4)
+    return 5;
+  // A failed attempt must not leave active references in the context.
+  return ctx->decode(layout, 4)->value == 5 ? 0 : 6;
+]], 0)
+
+test_any([[
+  class Node {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+    @ADT.BinaryStruct.Field(2, "u8"): int offset;
+    @ADT.BinaryStruct.Field(3, "object",
+      ADT.BinaryStruct.RecordType("node")):
+    @ADT.BinaryStruct.Indirect("offset", "record", "null"): object next;
+  }
+  object layout = ADT.BinaryStruct.compile(Node,
+    ([ "record_types": ([ "node": Node ]) ]));
+  object p = ADT.BinaryStruct.DecodeContext("\1\2\3\2\5\0")->decode(layout);
+  return p->next->next->value == 5 && !p->next->next->next ? 0 : 1;
+]], 0)
+
+test_any([[
+  class Node {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int count;
+    @ADT.BinaryStruct.Field(2, "u8"): int offset;
+    @ADT.BinaryStruct.Field(3, "array", "count",
+      ADT.BinaryStruct.RecordType("node")):
+    @ADT.BinaryStruct.Indirect("offset", "root", "empty"):
+    array(object) children;
+  }
+  object layout = ADT.BinaryStruct.compile(Node,
+    ([ "record_types": ([ "node": Node ]) ]));
+  string wire = "\2\2\1\6\0\0\0\0";
+  object p = ADT.BinaryStruct.DecodeContext(wire)->decode(layout);
+  if (sizeof(p->children) != 2 || sizeof(p->children[0]->children) != 1 ||
+      sizeof(p->children[1]->children)) return 1;
+  mixed err = catch {
+    ADT.BinaryStruct.DecodeContext("\1\2\1\2")->decode(layout);
+  };
+  if (!err || !has_prefix(err[0], "Cyclic binary record reference")) return 2;
+  // Fixed byte extents still reject a partial element after lazy resolution.
+  Stdio.Buffer input = Stdio.Buffer(wire[..<1]);
+  return !layout->try_decode(input) && (string)input == wire[..<1] ? 0 : 3;
+]], 0)
+
+test_any([[
+  class Node {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "u8"): int present;
+    @ADT.BinaryStruct.Field(3, "array", 1,
+      ADT.BinaryStruct.Array(2, ADT.BinaryStruct.RecordType("node"))):
+    @ADT.BinaryStruct.Indirect("offset"):
+    @ADT.BinaryStruct.When("present"): array(array(object)) rows;
+  }
+  object layout = ADT.BinaryStruct.compile(Node,
+    ([ "record_types": ([ "node": Node ]) ]));
+  object p = ADT.BinaryStruct.DecodeContext("\2\1\0\0\0\0")->decode(layout);
+  return sizeof(p->rows[0]) == 2 && !p->rows[0][0]->rows &&
+         !p->rows[0][1]->rows ? 0 : 1;
+]], 0)
+
+test_any([[
+  class ArrayHead {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int header;
+    @ADT.BinaryStruct.Field(2, "u8"): int flags;
+    @ADT.BinaryStruct.Field(3, "u16le"): int length;
+    @ADT.BinaryStruct.Field(4, "object",
+      ADT.BinaryStruct.RecordType("simple")): object element;
+  }
+  class InterfaceHead {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int header;
+    @ADT.BinaryStruct.Field(2, "u8"):
+    @ADT.BinaryStruct.Magic(0): int reserved;
+    @ADT.BinaryStruct.Field(3, "u16le"): int index;
+  }
+  class SimpleType {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u32le"): int word;
+    @ADT.BinaryStruct.Field(2, "bits", "word"):
+    @ADT.BinaryStruct.Bits(0, 24): int reference_bits;
+    @ADT.BinaryStruct.Field(3, "u8"):
+    @ADT.BinaryStruct.Indirect("word"):
+    @ADT.BinaryStruct.When("reference_bits"): int header;
+    @ADT.BinaryStruct.Field(4, "bits", "header"):
+    @ADT.BinaryStruct.Bits(3, 5): int kind;
+    @ADT.BinaryStruct.Field(5, "object"):
+    @ADT.BinaryStruct.TaggedBy("kind", ([
+      15: ADT.BinaryStruct.RecordType("array"), 16: InterfaceHead ])):
+    @ADT.BinaryStruct.Indirect("word"):
+    @ADT.BinaryStruct.When("reference_bits"): object target;
+  }
+  object layout = ADT.BinaryStruct.compile(SimpleType, ([ "record_types":
+    ([ "simple": SimpleType, "array": ArrayHead ]) ]));
+  string wire = "\4\0\0\0\171\0\2\0\14\0\0\0\171\0\3\0\24\0\0\0"
+                "\201\0\64\22";
+  object ctx = ADT.BinaryStruct.DecodeContext(wire, ([ "end": 24 ]));
+  object p = ctx->decode(layout);
+  object inner = p->target->element;
+  if (p->kind != 15 || p->target->length != 2 || inner->kind != 15 ||
+      inner->target->length != 3 ||
+      inner->target->element->target->index != 0x1234 ||
+      ctx->offset_of(inner) != 8 || layout->minimum_size() != 4) return 1;
+  for (int i = 0; i < sizeof(wire); i++) {
+    string partial = i ? wire[..i-1] : "";
+    Stdio.Buffer input = Stdio.Buffer(partial);
+    if (layout->try_decode(input) || (string)input != partial) return 2;
+  }
+  string cycle = "\4\0\0\0\171\0\2\0\4\0\0\0";
+  mixed err = catch { ADT.BinaryStruct.DecodeContext(cycle)->decode(layout); };
+  if (!err || !has_prefix(err[0], "Cyclic binary record reference")) return 3;
+  p = ADT.BinaryStruct.DecodeContext("\0\0\0\30")->decode(layout);
+  return !p->target && layout->encode(p) == "\0\0\0\30" ? 0 : 4;
+]], 0)
+
+test_any([[
+  class Word {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u16"): int value;
+  }
+  class Pair {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "object", Word):
+    @ADT.BinaryStruct.ByteOrder("big"):
+    @ADT.BinaryStruct.Indirect("offset"): object big;
+    @ADT.BinaryStruct.Field(3, "object", Word):
+    @ADT.BinaryStruct.ByteOrder("little"):
+    @ADT.BinaryStruct.Indirect("offset"): object little;
+    @ADT.BinaryStruct.Field(4, "object", Word):
+    @ADT.BinaryStruct.ByteOrder("big"):
+    @ADT.BinaryStruct.Indirect("offset"): object again;
+  }
+  object layout = ADT.BinaryStruct.compile(Pair);
+  object p = ADT.BinaryStruct.DecodeContext("\1\22\64")->decode(layout);
+  return p->big->value == 0x1234 && p->little->value == 0x3412 &&
+         p->again->value == 0x1234 ? 0 : 1;
+]], 0)
+
+test_eval_error([[
+  class Node {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object",
+      ADT.BinaryStruct.RecordType("node")): object child;
+  }
+  ADT.BinaryStruct.compile(Node, ([ "record_types": ([ "node": Node ]) ]));
+]])
+
+test_eval_error([[
+  class Node {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "array", 1,
+      ADT.BinaryStruct.RecordType("node")): array(object) children;
+  }
+  ADT.BinaryStruct.compile(Node, ([ "record_types": ([ "node": Node ]) ]));
+]])
+
+test_any([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object",
+      ADT.BinaryStruct.RecordType("bad")): object child;
+  }
+  class Parent {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int offset;
+    @ADT.BinaryStruct.Field(2, "object", Bad):
+    @ADT.BinaryStruct.Indirect("offset", "root", "null"): object child;
+  }
+  object layout = ADT.BinaryStruct.compile(Parent,
+    ([ "record_types": ([ "bad": Bad ]) ]));
+  // A null target need not have its layout constructed.
+  if (layout->decode("\0")->child) return 1;
+  mixed err = catch { ADT.BinaryStruct.DecodeContext("\1x")->decode(layout); };
+  return err && has_prefix(err[0], "Recursive binary object layout") ? 0 : 2;
+]], 0)
+
+test_eval_error([[
+  class Bad {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object",
+      ADT.BinaryStruct.RecordType("missing")): object value;
+  }
+  ADT.BinaryStruct.compile(Bad);
+]])
+test_eval_error([[ ADT.BinaryStruct.RecordType(""); ]])
+test_eval_error([[
+  ADT.BinaryStruct.compile(ADT.BinaryStruct.Record,
+    ([ "record_types": ({}) ]));
+]])
+test_eval_error([[
+  ADT.BinaryStruct.compile(ADT.BinaryStruct.Record,
+    ([ "record_types": ([ "bad": 0 ]) ]));
+]])
+
+test_any([[
+  class Leaf {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+  }
+  class Base {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "object",
+      ADT.BinaryStruct.RecordType("leaf")): object child;
+  }
+  class Derived {
+    inherit Base;
+    @ADT.BinaryStruct.Field(1, "object",
+      ADT.BinaryStruct.RecordType("leaf")): object child;
+  }
+  object layout = ADT.BinaryStruct.compile(Derived,
+    ([ "record_types": ([ "leaf": Leaf ]) ]));
+  object p = layout->decode("\7");
+  return p->child->value == 7 && layout->encode(p) == "\7" ? 0 : 1;
+]], 0)
+
+test_any([[
+  // Issue #10238: A recursive field can name its class directly.
+  class Node {
+    inherit ADT.BinaryStruct.Record;
+    @ADT.BinaryStruct.Field(1, "u8"): int value;
+    @ADT.BinaryStruct.Field(2, "u8"): int offset;
+    @ADT.BinaryStruct.Field(3, "object", this_program):
+    @ADT.BinaryStruct.Indirect("offset", "root", "null"): object next;
+  }
+  object layout = ADT.BinaryStruct.compile(Node);
+  object p = ADT.BinaryStruct.DecodeContext("\1\2\3\4\5\0")->decode(layout);
+  return p->value == 1 && p->next->value == 3 &&
+         p->next->next->value == 5 && !p->next->next->next ? 0 : 1;
+]], 0)
+
 END_MARKER

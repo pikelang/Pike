@@ -698,6 +698,18 @@ o predef::tzname()
 
   Returns an array with the names of the non-dst and dst timezones.
 
+o ADT.BinaryStruct
+
+  Compile annotated classes into reusable layouts for packed binary
+  records. Encode and decode records as byte strings or through
+  Stdio.Buffer, with explicit byte order, alignment and padding.
+
+  Layouts support numeric fields, byte strings and UTF-8 text, nested
+  records, arrays, bitfields, and conditional and tagged fields.
+
+  Incomplete or invalid records leave the input buffer unchanged.
+  Fields addressed by stored offsets support bounded decoding only.
+
 o ADT.Scheduler & ADT.TreeScheduler
 
   These are variants of ADT.Heap where elements typically aren't
