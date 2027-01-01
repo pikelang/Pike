@@ -555,35 +555,31 @@ void async_got_host(array(string) server,int port)
       return;
    }
 
-   con = Stdio.File();
-   if( !con->async_connect(server[0], port,
-                           lambda(int success)
-                           {
-                             if (success) {
-                               // Connect ok.
-                               if(https) {
-                                 start_tls(0, 1);
-                               }
-                               else
-                                 async_connected();
-                             } else {
-                               // Connect failed.
-                               if (!con->is_open())
-                                 // Other code assumes an existing con is
-                                 // an open one.
-                                 con = 0;
-                               if (sizeof(server) > 1)
-                                 // Try the next IP address if available.
-                                 async_got_host(server[1..], port);
-                               else
-                                 async_failed();
-                             }
-                           }))
-   {
-     DBG("Failed to open socket: %s.\n", strerror(con->errno()));
-     async_failed();
+   foreach (server; int i; string address) {
+     con = Stdio.File();
+     int started;
+     mixed err = catch {
+       started = con->async_connect(address, port, lambda(int success) {
+         if (success) {
+           if (https)
+             start_tls(0, 1);
+           else
+             async_connected();
+         } else {
+           // Other code assumes an existing con is an open one.
+           if (!con->is_open()) con = 0;
+           if (i + 1 < sizeof(server))
+             async_got_host(server[i + 1..], port);
+           else
+             async_failed();
+         }
+       });
+     };
+     if (started) return;
+     DBG("Failed to open socket: %s.\n",
+         err ? describe_error(err) : strerror(con->errno()));
    }
-   // NOTE: In case of failure the timeout is already in place.
+   async_failed();
 }
 
 void async_fetch_read(mixed dummy,string data)
