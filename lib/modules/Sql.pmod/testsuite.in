@@ -547,6 +547,23 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
 ]])
 ]])
 
+dnl The default list_dbs() uses SHOW DATABASES, and SQL wildcards.
+test_do([[
+  add_constant("SqlListDbs", class {
+      inherit Sql.Connection;
+      protected void create() {}
+      array(mapping(string:mixed)) query(object|string q, mixed ... args)
+      {
+        if (q != "SHOW DATABASES") predef::error("Unexpected query.\n");
+        return ({ ([ "Database": "test" ]), ([ "Database": "other" ]) });
+      }
+    });
+]])
+test_equal(SqlListDbs()->list_dbs(), ({ "test", "other" }))
+test_equal(SqlListDbs()->list_dbs("t%"), ({ "test" }))
+test_equal(SqlListDbs()->list_dbs("x%"), ({}))
+test_do([[ add_constant("SqlListDbs"); ]])
+
 dnl Sql.pgsql should only replace named parameters in the SQL code,
 dnl not in literals, quoted identifiers, dollar quotes or comments.
 dnl Needs PIKE_TEST_PGSQL_URL.

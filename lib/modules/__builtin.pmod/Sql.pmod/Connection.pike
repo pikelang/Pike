@@ -1162,7 +1162,7 @@ protected array(string)|zero low_list_dbs()
 //!   @[low_list_dbs()]
 array(string) list_dbs(string|void wild)
 {
-  array(string) res = list_dbs();
+  array(string) res = low_list_dbs();
 
   if (res && wild) {
     res = glob(.wild_to_glob(wild), res);
