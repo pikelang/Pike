@@ -104,7 +104,13 @@ Rule.pmod
         Contains the classes for the Timezone and Language objects
         used in a Ruleset object.
 Language.pmod
-	This module keeps the base classes of languages.
+        This module keeps the base classes of languages, and
+        the default language, ISO.
+Languages.pmod
+        This module has all other languages. It is loaded by
+        Language.pmod when one of them is needed.
+language.h
+        Macros used by the language classes.
 Timezone.pmod
 	This module keeps the base classes of timezones,
         and creates the timezones and their DST rules from

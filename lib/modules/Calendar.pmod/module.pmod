@@ -293,7 +293,7 @@ protected array _indices()
 //!
 //! Not all languages are supported. If you miss your favourite language,
 //! or find errors in one, the languages are in the file
-//! @tt{Language.pmod@}. These languages are supported, with the names
+//! @tt{Languages.pmod@}. These languages are supported, with the names
 //! and codes that can be given to @expr{set_language()@}:
 //!
 //! @dl

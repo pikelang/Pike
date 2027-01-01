@@ -287,6 +287,17 @@ test_eq([[ Calendar.ISO.Week(2004, 1)->format_ymd() ]], "2003-12-29")
 test_eq([[ Calendar.ISO.Week(2005, 1)->format_ymd() ]], "2005-01-03")
 
 test_eq([[Calendar.Language["swe"]->week_day_name_from_number(1)]], "m\u00e5ndag")
+test_any([[
+  // Names with more than the name of the day.
+  foreach (({ "cy", "la", "roman" }), string code) {
+    object lang = Calendar.Language[code];
+    for (int i = 1; i <= 7; i++)
+      if (lang->week_day_number_from_name(lang->week_day_name_from_number(i))
+          != i)
+        return ({ code, i });
+  }
+  return 1;
+]], 1)
 
 test_any([[
   object k=Calendar.Events.se["midsummers eve"]->next(Calendar.Year());
