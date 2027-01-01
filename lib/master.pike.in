@@ -6102,7 +6102,8 @@ class Encoder
 //! In the array format, the first element is a string as above and
 //! the rest specify a series of things to do with the result:
 //!
-//! A string   Look up this string in the result.
+//! A string   Look up this string in the result. Protected and
+//!            private classes are found too.
 //! 'm'        Get module object in dirnode.
 //! 'p'        Do object_program(result).
 //!
@@ -6158,6 +6159,16 @@ class Encoder
 	    break find_id;
 	  }
 	}
+
+        // Protected and private classes can't be found by indexing.
+        if ((programp(child) || functionp(child)) && !mappingp(parent)) {
+          string|zero name = function_name([program]child);
+          if (name && Builtin.find_class(parent, name) == child) {
+            id = ({ name });
+            ENC_MSG("  found as non-public class %O\n", name);
+            break find_id;
+          }
+        }
 
 	if (try) {
 	  ENC_MSG("Cannot find %O in %O.\n", child, parent);
@@ -6661,9 +6672,13 @@ class Decoder(void|string fname,
 	  if (!programp (subres) && !objectp (subres) && !mappingp (subres))
 	    error ("Cannot subindex %O%{[%O]%} since it's a %t.\n",
 		   res, sublist[1..i-1], subres);
-	  if (undefinedp (subres = ([mapping]subres)[op]))
-	    error ("Cannot find %O in %O%{[%O]%}.\n",
-		   op, res, sublist[1..i-1]);
+          mixed parent = subres;
+          if (undefinedp (subres = ([mapping]parent)[op]) &&
+              // The class may be protected or private.
+              (mappingp (parent) ||
+               !(subres = Builtin.find_class([object|program]parent, op))))
+            error ("Cannot find %O in %O%{[%O]%}.\n",
+                   op, res, sublist[1..i-1]);
 	  DEC_MSG ("  indexed with %O: %O\n", op, subres);
 	}
 	else switch (op) {

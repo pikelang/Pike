@@ -1589,6 +1589,66 @@ PIKEFUN int program_inherits(program|object child, program parent)
   RETURN low_get_storage(p, parent) != -1;
 }
 
+/*! @decl program|zero find_class(program|object parent, string name)
+ *! @belongs Builtin
+ *!
+ *! Find the class @[name] in @[parent], even if it is protected or private.
+ *!
+ *! This is used by @[Pike.Encoder] and @[Pike.Decoder] to refer to
+ *! classes in other modules.
+ *!
+ *! @returns
+ *!   Returns the class, or @expr{0@} (zero) if there is no symbol
+ *!   @[name] in @[parent], or if it isn't a class.
+ */
+PIKEFUN program|zero find_class(program|object parent, string name)
+{
+  struct program *p;
+  struct object *o = NULL;
+  struct identifier *id;
+  struct svalue res;
+  int level = 0;
+  int parent_identifier = -1;
+  int e;
+
+  if (TYPEOF(*parent) == T_OBJECT) {
+    o = parent->u.object;
+    if ((p = o->prog)) {
+      struct inherit *inh = p->inherits + SUBTYPEOF(*parent);
+      p = inh->prog;
+      level = inh->identifier_level;
+    }
+  } else {
+    p = program_from_svalue(parent);
+    if (TYPEOF(*parent) == T_FUNCTION) {
+      o = parent->u.object;
+      parent_identifier = SUBTYPEOF(*parent);
+    }
+  }
+
+  SET_SVAL(res, T_INT, NUMBER_NUMBER, integer, 0);
+
+  if (p &&
+      ((e = really_low_find_shared_string_identifier(name, p, SEE_PROTECTED|
+                                                     SEE_PRIVATE)) >= 0)) {
+    id = ID_FROM_INT(p, e);
+    if (!IDENTIFIER_IS_ALIAS(id->identifier_flags) &&
+        IDENTIFIER_IS_CONSTANT(id->identifier_flags) &&
+        (id->func.const_info.offset >= 0) &&
+        (TYPEOF(PROG_FROM_INT(p, e)->
+                constants[id->func.const_info.offset].sval) == T_PROGRAM)) {
+      if (TYPEOF(*parent) == T_OBJECT) {
+        low_object_index_no_free(&res, o, e + level);
+      } else {
+        low_program_index_no_free(&res, p, e, o, parent_identifier);
+      }
+    }
+  }
+
+  pop_n_elems(args);
+  *Pike_sp++ = res;
+}
+
 /*! @decl string|zero defined(program p)
  *! @belongs Program
  *!

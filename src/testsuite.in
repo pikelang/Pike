@@ -7727,6 +7727,60 @@ test_program_recode([[
   array test() { object c = C(5); return ({ c->x, c->y, c->z }); }
 ]], ({ 5, 0, 7 }))
 
+// Protected and private classes in other modules.
+test_do([[
+  add_constant("codec_parent", compile_string(#"
+    class Pub { protected class Sub { int z = 3; } }
+    protected class Prot { int x = 1; class Sub { int y = 2; } }
+    private class Priv { int x = 4; }
+    protected int not_class = 5;
+    protected int fun() { return 6; }
+  "));
+]])
+test_any_equal([[
+  program parent = all_constants()->codec_parent;
+  function find = _static_modules.Builtin()->find_class;
+  program prot = find(parent, "Prot");
+  array(program) classes = ({
+    parent->Pub, find(parent->Pub, "Sub"), prot, prot->Sub,
+    find(parent, "Priv"),
+  });
+  object enc = master()->Encoder(), dec = master()->Decoder();
+  return map(classes, lambda(program p) {
+    array name = enc->nameof(p);
+    return ({ name * ".", dec->programof(name) == p });
+  });
+]], ({ ({ "ccodec_parent.Pub", 1 }), ({ "ccodec_parent.Pub.Sub", 1 }),
+       ({ "ccodec_parent.Prot", 1 }), ({ "ccodec_parent.Prot.Sub", 1 }),
+       ({ "ccodec_parent.Priv", 1 }) }))
+test_any_equal([[
+  program parent = all_constants()->codec_parent;
+  object o = parent();
+  function find = _static_modules.Builtin()->find_class;
+  // Only classes are found, in both programs and objects.
+  return map(({ "Pub", "Prot", "Priv", "not_class", "fun", "missing" }),
+             lambda(string name) {
+               return ({ !!find(parent, name), !!find(o, name) });
+             });
+]], ({ ({ 1, 1 }), ({ 1, 1 }), ({ 1, 1 }),
+       ({ 0, 0 }), ({ 0, 0 }), ({ 0, 0 }) }))
+test_any([[
+  // Inheriting and instantiating a protected class.
+  program prot =
+    _static_modules.Builtin()->find_class(all_constants()->codec_parent,
+                                          "Prot");
+  add_constant("codec_prot", prot);
+  program p = compile_string("inherit codec_prot; object s = Sub();");
+  add_constant("codec_prot");
+  string data = encode_value(p, master()->Encoder(p));
+  object o = decode_value(data, master()->Decoder())();
+  return o->x + o->s->y;
+]], 3)
+test_eval_error([[
+  master()->Decoder()->programof(({ "ccodec_parent", "Missing" }));
+]])
+test_do([[ add_constant("codec_parent"); ]])
+
 // Variants that extend or override inherited functions.
 test_program_recode([[
   class A { variant int f(int a) { return 1; }
