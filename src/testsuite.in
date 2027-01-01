@@ -262,6 +262,19 @@ test_equal(array_sscanf("0xg", "%i%s"), ({ 0, "xg" }))
 test_equal(array_sscanf("0b2", "%i%s"), ({ 0, "b2" }))
 test_equal(array_sscanf("0o8", "%i%s"), ({ 0, "o8" }))
 
+dnl Return-type inference must not revisit nodes rewritten by the optimizer.
+test_any_equal([[
+  function(string:string) classify = lambda(string input) {
+    string word;
+    sscanf(input, "%s", word);
+    switch (word) {
+    case "array": return "array";
+    default: return "";
+    }
+  };
+  return ({ classify("array"), classify("mapping") });
+]], ({ "array", "" }))
+
 test_true(1e-100000000000000000000000000000000000000000000000000000000000<=1e-10000)
 test_true(1e-10000<=1e-1000)
 test_true(1e-1000<=1e-100)
