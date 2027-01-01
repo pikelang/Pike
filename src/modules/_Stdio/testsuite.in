@@ -1861,6 +1861,15 @@ test_port_close_in_cb([[ p->close() ]])
 test_port_close_in_cb([[ destruct(p) ]])
 test_port_close_in_cb([[ object|zero q = p; p = 0; q->close(); q = 0 ]])
 
+cond([[ !has_value(cpp("__NT__"), "__NT__") ]], [[
+test_any([[
+  array(int) before = Stdio.get_all_active_fd();
+  string missing = sprintf("pike-missing-%d-%d/file", getpid(), random(1<<30));
+  if (Stdio.File()->open(missing, "r")) return "Opened a missing file.";
+  return equal(Stdio.get_all_active_fd(), before);
+]], 1)
+]])
+
 cond([[ !all_constants()->OMIT_SLOW_TESTS ]], [[
 test_any([[
   // Stress the evaluator stack where the descriptor limit allows it.
