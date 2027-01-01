@@ -451,6 +451,31 @@ void f_resolvepath(INT32 args)
     if (!res) {
       report_os_error("resolvepath");
     }
+    if (res->str[0] != '/') {
+      char *cwd;
+      size_t cwd_len, separator;
+      struct pike_string *absolute;
+      ONERROR cleanup;
+
+      push_string(res);
+      cwd = fd_get_current_dir_name();
+      if (!cwd) report_os_error("resolvepath");
+
+      SET_ONERROR(cleanup, free, cwd);
+      cwd_len = strlen(cwd);
+      separator = cwd_len && cwd[cwd_len - 1] != '/';
+      absolute = begin_shared_string(cwd_len + separator + res->len);
+      memcpy(absolute->str, cwd, cwd_len);
+      if (separator) absolute->str[cwd_len] = '/';
+      memcpy(absolute->str + cwd_len + separator, res->str, res->len);
+      CALL_AND_UNSET_ONERROR(cleanup);
+      push_string(end_shared_string(absolute));
+
+      /* Resolve again to collapse any remaining leading ".." components. */
+      res = call_with_path_buf(resolvepath_buf, Pike_sp[-1].u.string->str);
+      if (!res) report_os_error("resolvepath");
+      pop_n_elems(2);
+    }
     pop_n_elems(args);
     push_string(res);
     return;
