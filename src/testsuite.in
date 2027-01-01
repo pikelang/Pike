@@ -4324,6 +4324,28 @@ test_any([[
   return 0;
 ]], 0)
 
+// Changing a backtrace frame.
+test_any_equal([[
+  array f(int a, int b) { return backtrace(); };
+  object frame = f(1, 2)[-1];
+  frame[0] = "file";
+  frame[1] = 17;
+  frame[4] = "x";
+  return ({ frame[0], frame[1], frame[3], frame[4], catch(frame[5] = 1) && 1 });
+]], ({ "file", 17, 1, "x", 1 }))
+
+// The previous value is returned.
+test_any_equal([[
+  class Frame {
+    inherit __builtin.backtrace_frame;
+    mixed set(int i, mixed v) { return ::`[]=(i, v); }
+  };
+  object frame = Frame();
+  return ({ frame->set(0, "file"), frame->set(0, 0), frame->set(0, "x"),
+            frame[0], intp(frame->set(1, 17)), frame->set(-2, 18),
+            frame->set(2, "f"), frame->set(-1, 0), frame[1..] });
+]], ({ 0, "file", 0, "x", 1, 17, 0, "f", ({ 18, 0 }) }))
+
 // Generators and async functions with varargs.
 test_any_equal([[
   array res = ({});

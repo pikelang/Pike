@@ -3695,18 +3695,18 @@ PIKECLASS backtrace_frame
     flags ID_PROTECTED;
   {
     INT_TYPE end = index;
-    INT32 numargs = 3;
+    INT32 num_elements = 3;
     INT32 i;
     struct svalue *base = NULL;
 
     if (THIS->args)
-      numargs += THIS->args->size;
+      num_elements += THIS->args->size;
 
     if (!end_or_none) {
       if (index < 0)
         index_error("pike_frame->`[]", args, NULL, Pike_sp-args,
 		    "Indexing with negative index (%"PRINTPIKEINT"d)\n", index);
-      else if (index >= numargs)
+      else if (index >= num_elements)
         index_error("pike_frame->`[]", args, NULL, Pike_sp-args,
 		    "Indexing with too large index (%"PRINTPIKEINT"d)\n", index);
     } else
@@ -3715,13 +3715,13 @@ PIKECLASS backtrace_frame
     pop_n_elems(args);
 
     if (end_or_none) {
-      if ((end < 0) || (end < index) || (index >= numargs)) {
+      if ((end < 0) || (end < index) || (index >= num_elements)) {
 	f_aggregate(0);
 	return;
       }
 
-      if (end >= numargs)
-	end = numargs-1;
+      if (end >= num_elements)
+        end = num_elements - 1;
     }
 
     apply_current(f_backtrace_frame_fill_in_file_and_line_fun_num, 0);
@@ -3758,7 +3758,7 @@ PIKECLASS backtrace_frame
 			"int(0..)", Pike_sp-args,
 			"Bad argument 1 to backtrace_frame->`[](): "
 			"Expected int(0..%d)\n",
-			numargs + 2);
+                        num_elements - 1);
         }
         UNREACHABLE();
       }
@@ -3770,21 +3770,30 @@ PIKECLASS backtrace_frame
   }
 
   /*! @decl mixed `[]=(int index, mixed value)
+   *! Changes an element of the frame. The elements are the same as in
+   *! @[`[]()], but negative indices count from the end.
+   *!
+   *! @returns
+   *!   Returns the previous value of the element.
    */
-  PIKEFUN mixed `[]=(int index, mixed value)
+  PIKEFUN mixed `[]=(int index, mixed value, mixed|void context,
+                     int|void access)
     flags ID_PROTECTED;
   {
-    INT32 numargs = 3;
+    /* context and access are always passed by the interpreter, but are
+     * not relevant here.
+     */
+    INT32 num_elements = 3;
 
     if (THIS->args)
-      numargs += THIS->args->size;
+      num_elements += THIS->args->size;
 
-    if ((index < -numargs) || (index >= numargs))
+    if ((index < -num_elements) || (index >= num_elements))
         index_error("pike_frame->`[]=", args, NULL, Pike_sp-args,
 		    "Index %"PRINTPIKEINT"d is out of array range 0..%d,\n",
-		    index, numargs-1);
+                    index, num_elements - 1);
     else if (index < 0)
-      index += numargs;
+      index += num_elements;
 
     if (args > 2) {
       pop_n_elems(args - 2);
@@ -3794,37 +3803,54 @@ PIKECLASS backtrace_frame
     apply_current(f_backtrace_frame_fill_in_file_and_line_fun_num, 0);
     pop_stack();
 
+    /* Swap the new value on the stack with the old one, which is then
+     * returned.
+     */
     switch(index) {
-    case 0:	/* Filename */
-      if (TYPEOF(*value) != PIKE_T_STRING) {
-	if ((TYPEOF(*value) != PIKE_T_INT) ||
-	    (value->u.integer)) {
-	  SIMPLE_ARG_TYPE_ERROR("`[]=", 2, "string|int(0..0)");
-	}
-	if (THIS->filename) {
-	  free_string(THIS->filename);
-	  THIS->filename = NULL;
-	}
-      } else {
-	if (THIS->filename) {
-	  free_string(THIS->filename);
-	  THIS->filename = NULL;
-	}
-	copy_shared_string(THIS->filename, value->u.string);
+    case 0:     /* Filename */
+      {
+        struct pike_string *old = THIS->filename;
+
+        if (TYPEOF(*value) == PIKE_T_STRING) {
+          THIS->filename = value->u.string;
+        } else if ((TYPEOF(*value) == PIKE_T_INT) && !value->u.integer) {
+          THIS->filename = NULL;
+        } else {
+          SIMPLE_ARG_TYPE_ERROR("`[]=", 2, "string|int(0..0)");
+        }
+
+        if (old) {
+          SET_SVAL(*value, PIKE_T_STRING, 0, string, old);
+        } else {
+          SET_SVAL(*value, PIKE_T_INT, NUMBER_NUMBER, integer, 0);
+        }
       }
       break;
 
-    case 1:	/* Linenumber */
-      if (TYPEOF(*value) != PIKE_T_INT)
-	SIMPLE_ARG_TYPE_ERROR("`[]=", 2, "int(1..)");
-      THIS->lineno = value->u.integer;
+    case 1:     /* Linenumber */
+      {
+        INT_TYPE old = THIS->lineno;
+
+        if (TYPEOF(*value) != PIKE_T_INT)
+          SIMPLE_ARG_TYPE_ERROR("`[]=", 2, "int(1..)");
+        THIS->lineno = value->u.integer;
+        SET_SVAL(*value, PIKE_T_INT, NUMBER_NUMBER, integer, old);
+      }
       break;
 
-    case 2:	/* Function */
-      assign_svalue(&THIS->_fun, value);
-      break;
-    default:	/* Arguments */
-      assign_svalue(THIS->args->item + index - 3, value);
+    default:    /* Function and arguments */
+      {
+        struct svalue *element = &THIS->_fun;
+        struct svalue old;
+
+        if (index > 2) {
+          element = ITEM(THIS->args) + index - 3;
+          THIS->args->type_field |= 1 << TYPEOF(*value);
+        }
+        move_svalue(&old, element);
+        move_svalue(element, value);
+        move_svalue(value, &old);
+      }
       break;
     }
     stack_swap();
@@ -4069,14 +4095,14 @@ PIKECLASS LiveBacktraceFrame
     flags ID_PROTECTED;
   {
     INT_TYPE end = index;
-    INT32 numargs = 3;
+    INT32 num_elements = 3;
     INT32 i;
     struct svalue *base = NULL;
     struct pike_frame *fp = THIS->fp;
     struct array *extra = NULL;
 
     if (THIS->fp) {
-      numargs += THIS->fp->num_args;
+      num_elements += THIS->fp->num_args;
 
       if (fp->context && fp->current_object && fp->current_object->prog &&
 	  (fp->fun != FUNCTION_BUILTIN)) {
@@ -4086,7 +4112,7 @@ PIKECLASS LiveBacktraceFrame
 	    (fp->num_args < fp->num_locals) &&
 	    TYPEOF(fp->locals[fp->num_args]) == T_ARRAY) {
 	  extra = fp->locals[fp->num_args].u.array;
-	  numargs += extra->size;
+          num_elements += extra->size;
 	}
       }
     }
@@ -4095,7 +4121,7 @@ PIKECLASS LiveBacktraceFrame
       if (index < 0)
         index_error("pike_frame->`[]", args, NULL, Pike_sp-args,
 		    "Indexing with negative index (%"PRINTPIKEINT"d)\n", index);
-      else if (index >= numargs)
+      else if (index >= num_elements)
         index_error("pike_frame->`[]", args, NULL, Pike_sp-args,
 		    "Indexing with too large index (%"PRINTPIKEINT"d)\n", index);
     } else
@@ -4104,13 +4130,13 @@ PIKECLASS LiveBacktraceFrame
     pop_n_elems(args);
 
     if (end_or_none) {
-      if ((end < 0) || (end < index) || (index >= numargs)) {
+      if ((end < 0) || (end < index) || (index >= num_elements)) {
 	f_aggregate(0);
 	return;
       }
 
-      if (end >= numargs)
-	end = numargs-1;
+      if (end >= num_elements)
+        end = num_elements - 1;
     }
 
     apply_current(f_LiveBacktraceFrame_fill_in_file_and_line_fun_num, 0);
@@ -4155,7 +4181,7 @@ PIKECLASS LiveBacktraceFrame
 			"int(0..)", Pike_sp-args,
 			"Bad argument 1 to backtrace_frame->`[](): "
 			"Expected int(0..%d)\n",
-			numargs + 2);
+                        num_elements - 1);
         }
         UNREACHABLE();
       }
