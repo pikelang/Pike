@@ -2405,6 +2405,7 @@ PMOD_EXPORT FD debug_fd_open(const char *file, int open_mode, int create_mode)
   if(x == INVALID_HANDLE_VALUE)
   {
     unsigned long err = GetLastError();
+    free_fd(fd);
     free(fname);
     if (err == ERROR_INVALID_NAME)
       /* An invalid name means the file doesn't exist. This is

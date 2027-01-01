@@ -82,10 +82,14 @@ MAKE_PUSH_TOKEN(2);
 #define PUSH_TOKEN push_token0
 #define TOKENIZE     tokenize0
 #define CHAR       p_wchar0
+#define TOKEN_ISPRINT(c) isprint(c)
 #include "c_tokenizer.h"
+#undef TOKEN_ISPRINT
 #undef TOKENIZE
 #undef CHAR
 #undef PUSH_TOKEN
+
+#define TOKEN_ISPRINT(c) (!((c) & ~0xff) && isprint(c))
 
 #define PUSH_TOKEN push_token1
 #define TOKENIZE   tokenize1
@@ -103,6 +107,8 @@ MAKE_PUSH_TOKEN(2);
 #undef TOKENIZE
 #undef CHAR
 #undef PUSH_TOKEN
+
+#undef TOKEN_ISPRINT
 
 static void do_free_arrayptr( struct array **x )
 {

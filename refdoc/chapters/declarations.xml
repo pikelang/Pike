@@ -657,6 +657,547 @@ mapping(string:function(string|int...:mapping(string:array(string)))) x;
       three-argument field callbacks.</p>
     </subsection>
 
+    <subsection title="Binary record annotations">
+      <p><ref>ADT.BinaryStruct</ref> maps annotated variables to packed
+      binary records. <ref>ADT.BinaryStruct.Field</ref> supplies a sort key
+      and a wire format. Keys need not be contiguous. An annotated inherit
+      with the <tt>binarystruct</tt> format occupies one ordered segment;
+      its internal keys are independent of the derived class's keys.</p>
+
+      <p>BinaryStruct annotations and descriptor objects inherit
+      <ref>ADT.BinaryStruct.Annotation</ref> and expose an
+      <tt>annotation_api_version</tt> constant, currently 1.
+      <ref>ADT.BinaryStruct.compile</ref> rejects unsupported versions
+      and BinaryStruct annotations it cannot apply. This version describes
+      the schema API and occupies no bytes in the record. Other annotation
+      APIs can share the same declaration.</p>
+
+      <example>
+class Packet {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(0, "bytes", 4):
+  @ADT.BinaryStruct.Magic("PKT!"): string tag;
+  @ADT.BinaryStruct.Field(10, "u16be"):
+  @ADT.BinaryStruct.LengthOf("payload", 4096): int length;
+  @ADT.BinaryStruct.Field(20, "bytes", "length"): string payload;
+}
+
+Packet packet = Packet();
+packet-&gt;payload = "hello";
+ADT.BinaryStruct.Layout layout = ADT.BinaryStruct.compile(Packet);
+string bytes = layout-&gt;encode(packet);
+// bytes is "PKT!\0\5hello"; packet itself is not modified.
+      </example>
+
+      <p>Numeric formats include signed and unsigned 8-, 16-, 32- and
+      64-bit integers (<tt>i8</tt>, <tt>u8</tt>, etc.) and IEEE 754 binary32
+      and binary64 floats (<tt>f32</tt> and <tt>f64</tt>). Append <tt>be</tt>
+      or <tt>le</tt> to select byte order explicitly. Without a suffix,
+      <ref>ADT.BinaryStruct.ByteOrder</ref> on the field overrides the
+      class default. A class annotation overrides the <tt>byte_order</tt>
+      compile option, whose default is <tt>big</tt>.</p>
+
+      <p>Field byte order also supplies the default for nested arrays and
+      records. A nested or inherited class with its own byte-order annotation
+      retains that default for its fields. Inherited classes without one
+      use the enclosing default. Explicit format suffixes always win.</p>
+
+      <example>
+class Coordinates {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.ByteOrder("little");
+  @ADT.BinaryStruct.Field(10, "array", 3, "f32"): array(float) position;
+  @ADT.BinaryStruct.Field(20, "f64be"): float timestamp;
+}
+// Three little-endian binary32 values followed by a big-endian binary64.
+      </example>
+
+      <p>Float fields and array elements require float values. Encoding
+      rounds to the selected wire width and rejects finite overflow;
+      infinities, NaNs and signed zero are supported. Decoded precision
+      depends on Pike's native float configuration, so binary64 values may
+      lose precision on interpreters built with narrower floats. Float
+      arrays cannot use string representations. Lengths, magic numbers,
+      tags and integer end markers still require integer or byte fields
+      as appropriate.</p>
+
+      <p>Named bitfields use <tt>Field(key, "bits", "storage")</tt> and
+      <ref>ADT.BinaryStruct.Bits</ref><tt>(offset, width, signed_value)</tt>.
+      The storage must be an earlier unsigned integer field, with an explicit
+      width from 8 to 64 bits. Bit zero is the least significant bit of that
+      integer, independently of byte order. Widths must be positive and ranges
+      must fit the storage without overlapping. The optional sign flag selects
+      signed two's-complement values; the default is unsigned.</p>
+
+      <example>
+class Identifier {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u8"): int identifier;
+  @ADT.BinaryStruct.Field(20, "bits", "identifier"):
+  @ADT.BinaryStruct.Bits(6, 2): int cls;
+  @ADT.BinaryStruct.Field(30, "bits", "identifier"):
+  @ADT.BinaryStruct.Bits(5, 1): int constructed;
+  @ADT.BinaryStruct.Field(40, "bits", "identifier"):
+  @ADT.BinaryStruct.Bits(0, 5): int tag;
+}
+// ASN.1 identifier octet; high-tag continuation octets are separate.
+      </example>
+
+      <p>Bitfields have ordinary field keys and can supply lengths and tags.
+      They consume no additional bytes, and <tt>offset_of</tt> returns the
+      storage field's offset. Encoding packs their values into the storage
+      integer with range checks; decoding extracts them. Neither operation
+      mutates the source object, and assigning a named field does not
+      immediately update its storage variable. Unassigned bits retain the
+      storage variable's value. Put <tt>Magic</tt> and <tt>LengthOf</tt> on
+      named fields rather than storage shared with bitfields. Alignment and
+      byte order belong on the storage field.</p>
+
+      <p><ref>ADT.BinaryStruct.ReservedBits</ref><tt>(mask, value)</tt> marks
+      required bits on an unsigned storage field. Encoding supplies the
+      selected bits; decoding checks them. The default value is zero. Masks
+      must be positive, fit the storage width and not overlap named ranges;
+      values must have no bits outside the mask. For example,
+      <tt>ReservedBits(0xc0, 0x80)</tt> requires the top two bits of an octet
+      to be <tt>10</tt>. Do not combine it with <tt>Magic</tt> or
+      <tt>LengthOf</tt> on the same storage variable. These explicit wire
+      ranges do not infer native C bitfield allocation rules.</p>
+
+      <p><ref>ADT.BinaryStruct.When</ref><tt>("flag")</tt> includes a
+      field when an earlier integer field is nonzero;
+      <ref>ADT.BinaryStruct.Unless</ref> includes it when that field is zero.
+      The source can be a named bitfield. Each field accepts one condition,
+      and the source must precede it in binary key order. Complementary
+      alternatives can therefore occupy the same wire position.</p>
+
+      <example>
+class Entry {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u16le"):
+  @ADT.BinaryStruct.ReservedBits(0xfffe): int flags;
+  @ADT.BinaryStruct.Field(20, "bits", "flags"):
+  @ADT.BinaryStruct.Bits(0, 1): int is_local;
+  @ADT.BinaryStruct.Field(30, "u32le"):
+  @ADT.BinaryStruct.When("is_local"): int blob_offset;
+  @ADT.BinaryStruct.Field(40, "u32le"):
+  @ADT.BinaryStruct.Unless("is_local"): int namespace_offset;
+}
+// A Typelib-style local bit selects one of two interpretations of a word.
+// is_local is used because local is a reserved Pike word.
+      </example>
+
+      <p>Absent fields consume neither bytes nor their field alignment
+      padding. Decoding assigns zero (or <expr>0.0</expr> for float formats),
+      replacing any constructor-supplied value. Encoding ignores their
+      contents without changing the source object. Inactive fields do not
+      validate payloads, check tags, derive lengths or follow references.
+      Conditions use the values actually encoded, including <tt>Magic</tt>,
+      reserved bits and zero values of earlier absent fields. Conditions on
+      conditional integer fields are allowed, so presence can be chained.</p>
+
+      <p><tt>LengthOf</tt> of an absent target is zero, excluding any
+      configured included header bytes. An absent length field itself is
+      ignored. Presence controls cannot use <tt>LengthOf</tt>-derived
+      fields, since deriving the length can depend on presence. Packed
+      storage with named <tt>Bits</tt> cannot serve as a presence control;
+      use its named bitfields. Individual bit ranges and their shared inline
+      storage cannot themselves be optional. Indirect integer storage can be
+      conditional: its bitfields inherit its presence, decode to zero when
+      absent, and skip validation and encoding along with the storage.
+      Conditions apply to fields, rather than whole inherits.</p>
+
+      <p>Conditional inline fields make <tt>byte_size()</tt> return zero
+      and <tt>is_variable_size()</tt> return true. <tt>minimum_size()</tt>
+      is a conservative lower bound with conditional fields omitted. It
+      does not infer that complementary alternatives always contribute the
+      same number of bytes. <tt>offset_of()</tt> rejects conditional fields
+      and offsets following conditional inline data. Conditional indirect
+      fields do not change the inline size or following offsets.</p>
+
+      <p><ref>ADT.BinaryStruct.Indirect</ref> decodes an integer, sequence
+      or object at an offset stored in an earlier unsigned field. The indirect field
+      consumes no inline bytes and has no inline <tt>offset_of</tt> value.
+      Sizes and counts retain their usual meaning. The default origin is
+      the root input origin; select <tt>record</tt> for offsets relative to
+      the current record. Referenced records keep their own internal layout,
+      while alignment on the indirect field itself is rejected.</p>
+
+      <example>
+class Entry {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u32le"): int name_offset;
+  @ADT.BinaryStruct.Field(20, "utf8"):
+  @ADT.BinaryStruct.Terminated("\0", 4096):
+  @ADT.BinaryStruct.Indirect("name_offset", "root", "empty"): string name;
+}
+class Directory {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u32le"): int count;
+  @ADT.BinaryStruct.Field(20, "u32le"): int offset;
+  @ADT.BinaryStruct.Field(30, "array", "count", Entry):
+  @ADT.BinaryStruct.Indirect("offset"): array(object) entries;
+}
+// A directory and its entry names share offsets into the original input.
+string data = Stdio.read_file("input.bin");
+ADT.BinaryStruct.DecodeContext context = ADT.BinaryStruct.DecodeContext(
+  data, ([ "end": sizeof(data) ]));
+Directory directory = context-&gt;decode(ADT.BinaryStruct.compile(Directory));
+      </example>
+
+      <p>The third <tt>Indirect</tt> argument specifies zero-offset behavior.
+      Its default, <tt>follow</tt>, reads at the selected origin even when
+      the offset is zero. <tt>empty</tt> supplies an empty sequence, and
+      <tt>null</tt> supplies zero for an object or integer field without
+      accessing target bytes. An empty counted
+      sequence must also have a zero payload count. A null pointer to a
+      terminated string needs no marker bytes.</p>
+
+      <p>Indirect scalar reads support signed and unsigned 8-, 16-, 32- and
+      64-bit integer formats with their ordinary byte order. Floating-point
+      formats and direct indirection on a <tt>bits</tt> field are not
+      supported; instead, put bitfields on an indirect unsigned integer.
+      A peek can supply tags, lengths or another offset. References are
+      checked against the same context bounds and resource limits, including
+      repeated reads of a header for dispatch and subsequent record decoding.</p>
+
+      <example>
+class InterfaceHead {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u8"): int header;
+  @ADT.BinaryStruct.Field(20, "u8"):
+  @ADT.BinaryStruct.Magic(0): int reserved;
+  @ADT.BinaryStruct.Field(30, "u16le"): int index;
+}
+class SimpleType {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u32le"): int word;
+  @ADT.BinaryStruct.Field(20, "bits", "word"):
+  @ADT.BinaryStruct.Bits(0, 24): int reference_bits;
+  @ADT.BinaryStruct.Field(30, "u8"):
+  @ADT.BinaryStruct.Indirect("word", "root", "null"):
+  @ADT.BinaryStruct.When("reference_bits"): int header;
+  @ADT.BinaryStruct.Field(40, "bits", "header"):
+  @ADT.BinaryStruct.Bits(3, 5): int kind;
+  @ADT.BinaryStruct.Field(50, "object"):
+  @ADT.BinaryStruct.TaggedBy("kind", ([ 16: InterfaceHead ])):
+  @ADT.BinaryStruct.Indirect("word"):
+  @ADT.BinaryStruct.When("reference_bits"): object target;
+}
+// A nonrecursive Typelib type case; use a DecodeContext for the whole file.
+      </example>
+
+      <p>Here the low 24 bits decide whether the word is a reference, while
+      the complete word supplies its address. An inline type word can be
+      nonzero; the <tt>When</tt> guard prevents treating it as a pointer.
+      The guarded header and its bitfields are zero when absent. For a
+      reference, <tt>TaggedBy</tt> selects the target layout from the peeked
+      tag. Unknown tags in a selected branch are errors.</p>
+
+      <p>Indirect object and record-array layouts are resolved lazily and
+      cached within the compiled layout graph, separately by byte order.
+      Recursive schemas such as SimpleTypeBlob referring to ArrayTypeBlob,
+      whose element is another SimpleTypeBlob, are supported. Inline
+      dependencies remain eager; infinitely recursive inline layouts are
+      errors. An invalid indirect target layout can fail on its first
+      selected use rather than during the initial compilation.</p>
+
+      <p>Use <ref>ADT.BinaryStruct.RecordType</ref> to name a record program
+      before it is available as an annotation constant, including forward
+      and self references. Supply the names explicitly in the
+      <tt>record_types</tt> option to <tt>compile()</tt>. Names can replace
+      record programs in object fields, array elements and TaggedBy cases.
+      They are not resolved through the enclosing object's namespace.
+      A self reference can also use <tt>this_program</tt> directly in the
+      annotation, without a name map:</p>
+
+      <example>
+class Node {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u8"): int value;
+  @ADT.BinaryStruct.Field(20, "u32be"): int next_offset;
+  @ADT.BinaryStruct.Field(30, "object", this_program):
+  @ADT.BinaryStruct.Indirect("next_offset", "root", "null"):
+  object next;
+}
+ADT.BinaryStruct.Layout layout = ADT.BinaryStruct.compile(Node);
+object first = ADT.BinaryStruct.DecodeContext(file_bytes)-&gt;decode(layout);
+      </example>
+
+      <p>This describes a linked chain terminated by a zero offset.
+      Returning to the same layout at an input offset already being decoded
+      is a cyclic reference and raises an error. Repeated references to a
+      completed target are allowed and decode to separate objects. Depth,
+      byte and work limits still apply to acyclic chains and repeated
+      references; failed attempts preserve the previous context result.</p>
+
+      <p><ref>ADT.BinaryStruct.DecodeContext</ref> retains an 8-bit snapshot
+      of the original input. Its options are <tt>start</tt> (lowest allowed
+      absolute input offset, default zero), <tt>origin</tt> (root origin,
+      default start), and <tt>end</tt> (exclusive hard bound). The hard bound
+      may extend beyond currently available input. Access outside it is an
+      error; missing bytes within it cause <tt>try_decode</tt> to return zero.
+      Once the whole bounded region is available, incomplete records or
+      targets are invalid. Without an explicit end, missing bytes may still
+      arrive later. Create a new context snapshot when more input arrives.</p>
+
+      <p>Context <tt>decode(layout, offset)</tt> and <tt>try_decode</tt>
+      start at a root-relative offset (default zero), without consuming a
+      source buffer or requiring the record to occupy the whole input.
+      <tt>root_record()</tt> and <tt>offset_of(record)</tt> expose the latest
+      successful result and absolute input offsets of its decoded records.
+      Failed attempts preserve that result. Caller-supplied <tt>metadata</tt>
+      is retained for interpretation; it does not implicitly supply counts
+      or sizes from a parent record.</p>
+
+      <p>Resource options <tt>max_bytes</tt>, <tt>max_work</tt> and
+      <tt>max_depth</tt> default to 64 MiB of examined data, one million work
+      units and 128 nested records, and reset for each context decode attempt.
+      Repeated references count repeatedly. Limits apply before array
+      allocation or string copying. Ordinary layout decoding also uses these
+      defaults. Buffer decoding consumes only inline bytes after the entire
+      record and all targets succeed; failures leave the buffer unchanged.
+      Direct string <tt>Layout.decode</tt> retains its exact-record rule;
+      use a context to decode a file containing out-of-line data.</p>
+
+      <p>Selected indirect fields are currently decode-only. Encoding them
+      requires a future policy for allocating offsets, shared targets and
+      overlapping writes. An inactive conditional reference is skipped and
+      does not prevent encoding the remaining fields. Layout
+      <tt>uses_indirect()</tt> reports potential indirect use, including
+      for nested layouts.</p>
+
+      <p><ref>ADT.BinaryStruct.LengthOf</ref> derives an unsigned integer
+      field from a byte, UTF-8 or array field in the same flattened record.
+      Byte and UTF-8 fields count encoded bytes; arrays count elements
+      unless <ref>ADT.BinaryStruct.Extent</ref> selects bytes. This also
+      applies to arrays represented as strings. A variable-size counted
+      target names that integer field as its size. The length must precede such
+      a target on the wire. An optional nonnegative maximum bounds the
+      length, including zero; the integer's own range is enforced too.</p>
+
+      <p><ref>ADT.BinaryStruct.Magic</ref> supplies a required integer or
+      fixed byte-string value. Encoding writes magic and derived lengths
+      without modifying the source object. Decoding validates them and
+      rejects over-limit lengths as soon as their length field is read.
+      Byte fields require 8-bit strings.</p>
+
+      <p>Array fields use <tt>Field(key, "array", count, element)</tt>.
+      The count is either fixed or supplied by an earlier unsigned integer
+      field. The element is a numeric format or a record program. Record
+      elements can have variable sizes; each retains its own internal
+      alignment and tail padding. Record elements must have a positive
+      minimum encoded size. An <tt>Align</tt> on the array aligns its start.
+      Element byte order follows the same defaults and overrides as scalar
+      fields.</p>
+
+      <example>
+class Samples {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u16be"):
+  @ADT.BinaryStruct.LengthOf("values", 1024): int count;
+  @ADT.BinaryStruct.Field(20, "array", "count", "i16le"):
+  array(int) values;
+  @ADT.BinaryStruct.Field(30, "array", 4, "u16be"): string name;
+}
+// values uses a derived element count; name contains four 16-bit values.
+      </example>
+
+      <p>A declared string field decodes integer elements directly to a
+      string. Values must fit Pike's signed 32-bit character range; arrays
+      retain wider integer values, including unsigned 64-bit values.</p>
+
+      <p>Use <ref>ADT.BinaryStruct.Array</ref> descriptors for fixed inner
+      dimensions. Their counts must be positive; the outer field can still
+      have an empty or length-prefixed count. Descriptors can be nested to
+      any depth. A declared <tt>array(string)</tt> produces string rows for
+      integer elements, and untyped arrays default to array rows. Each
+      dimension checks its element count. <tt>LengthOf</tt> counts the outer
+      dimension, rather than the total number of scalar elements. For ragged
+      rows, use record elements with their own count and array fields.</p>
+
+      <example>
+class Matrix {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "array", 2,
+    ADT.BinaryStruct.Array(3, "i16le")):
+  array(array(int)) values;
+}
+// Two rows of three signed 16-bit integers, in row-major order.
+      </example>
+
+      <p>The <tt>utf8</tt> format automatically converts between Pike strings
+      and UTF-8. Use <tt>Field(key, "utf8", size)</tt>, with a fixed byte
+      count or an earlier unsigned length field. <tt>LengthOf</tt> and its
+      maximum count encoded bytes, regardless of the number of characters.
+      No padding or NUL termination is implicit, and embedded NULs are
+      preserved. Invalid UTF-8 in a complete field is an error; incomplete
+      input makes <tt>try_decode()</tt> return zero. Both leave the input
+      buffer unchanged. Encoding rejects invalid Unicode characters.</p>
+
+      <p>Use <ref>ADT.BinaryStruct.Extent</ref> to select an array's length
+      unit explicitly. <tt>Extent("elements")</tt> retains element counts;
+      <tt>Extent("bytes")</tt> uses the encoded payload size, including
+      nested record padding. With <tt>Extent("bytes", included)</tt>, the
+      stored length also includes the specified number of header bytes.
+      For a length that includes its own field, supply that integer's byte
+      width. Include intervening header fields or padding explicitly;
+      leading and trailing padding are otherwise outside the extent.</p>
+
+      <example>
+class ByteArray {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u16be"):
+  @ADT.BinaryStruct.LengthOf("values", 4096): int length;
+  @ADT.BinaryStruct.Field(20, "array", "length", "u16be"):
+  @ADT.BinaryStruct.Extent("bytes", 2): array(int) values;
+}
+// length is two header bytes plus two bytes per value.
+      </example>
+
+      <p>The optional <tt>LengthOf</tt> maximum applies to the stored value,
+      including any header bytes. Values smaller than the included header
+      are errors. Byte-counted arrays decode within their declared region:
+      an element may not cross its end or borrow bytes from following fields.
+      A complete region ending in a partial element is an error; a region
+      that has not fully arrived needs more input. Arrays of variable-size
+      records use their actual encoded sizes. A fixed byte extent fixes the
+      total field size even if the number or sizes of its elements vary.</p>
+
+      <p><ref>ADT.BinaryStruct.Terminated</ref> selects end-marker termination.
+      Omit the Field size, using <tt>UNDEFINED</tt> before an array's element
+      format. Byte and UTF-8 fields use a nonempty 8-bit byte-string marker;
+      flat integer arrays use a marker value in their integer format.
+      Integer markers match whole elements, even at an odd stream offset.
+      Record and multidimensional array markers are not supported.</p>
+
+      <example>
+class EndMarkers {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "utf8"):
+  @ADT.BinaryStruct.Terminated("\0", 4096): string text;
+  @ADT.BinaryStruct.Field(20, "array", UNDEFINED, "u16be"):
+  @ADT.BinaryStruct.Terminated(0, 1024): string words;
+}
+      </example>
+
+      <p>Encoding appends the marker; decoding consumes it without returning
+      it. The mandatory nonnegative maximum counts payload bytes for byte
+      and UTF-8 fields, or payload elements for integer arrays, excluding
+      the marker. Embedded marker values and byte patterns that would
+      terminate early are rejected; escaping is not implicit. Empty values
+      encode just the marker. A missing or partial marker needs more input,
+      while exceeding the maximum is an error. UTF-8 is validated after its
+      marker is found. Incomplete input and errors leave the input buffer
+      unchanged.</p>
+
+      <p><tt>Terminated</tt> cannot be combined with a Field size or
+      <tt>Extent</tt>. A separate <tt>LengthOf</tt> field can measure and
+      validate a terminated payload in its default units, excluding the
+      marker. Existing counted fields retain embedded NULs and their
+      original length behavior unless termination is explicitly selected.</p>
+
+      <p>Layouts remain packed unless explicit alignment is requested.
+      <ref>ADT.BinaryStruct.Align</ref> takes a positive power-of-two byte
+      alignment. On a field, it pads before that field. On a class, it
+      rounds the total record size up to that alignment and supplies the
+      default alignment when nested as an object or inherited segment.
+      Scalar fields still need their own alignment annotations:</p>
+
+      <example>
+class AlignedHeader {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Align(4);
+  @ADT.BinaryStruct.Padding(15, 2);
+  @ADT.BinaryStruct.Field(10, "u8"): int tag;
+  @ADT.BinaryStruct.Field(20, "u32be"):
+  @ADT.BinaryStruct.Align(4): int value;
+  @ADT.BinaryStruct.Field(30, "u8"): int flags;
+}
+// value starts at offset 4, flags at 8, and total size is 12 bytes.
+      </example>
+
+      <p><ref>ADT.BinaryStruct.Padding</ref> is a standalone class
+      annotation with a sort key and a nonnegative byte count. It reserves
+      bytes without a dummy variable. Its key shares the enclosing field
+      and inherit key space, so it must be unique there.</p>
+
+      <p>Alignment is relative to the start of the record or inherited
+      segment, independent of the destination buffer's existing contents.
+      Nested records and annotated inherits preserve their own alignment
+      origins and tail padding. An <tt>Align</tt> on a nested object field
+      or a <tt>binarystruct</tt> inherit overrides that nested alignment.
+      Ordinary, unannotated inherits share the enclosing key space and
+      do not retain the base class's record alignment or tail padding.</p>
+
+      <p>Encoding writes zero bytes for all padding. Decoding skips them
+      without checking their values, but requires them to be present,
+      including tail padding. Derived byte-string lengths exclude padding.
+      <ref>ADT.BinaryStruct.Layout.alignment</ref> reports the declared
+      record alignment; size and offset queries include padding.
+      After a variable-size field, later offsets may depend on the data
+      and <ref>ADT.BinaryStruct.Layout.offset_of</ref> reports an error.
+      Native C ABI alignment is never inferred: supply requirements from
+      the target C compiler explicitly.</p>
+
+      <p><ref>ADT.BinaryStruct.TaggedBy</ref> selects the class of an object
+      field from an earlier integer or fixed-size byte-string field in
+      the same flattened record. Use <tt>Field(key, "object")</tt> without
+      a size, and map tag values to the possible record programs:</p>
+
+      <example>
+class Small {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(1, "u8"): int value;
+}
+class Large {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(1, "u32be"): int value;
+}
+class Packet {
+  inherit ADT.BinaryStruct.Record;
+  @ADT.BinaryStruct.Field(10, "u8"): int kind;
+  @ADT.BinaryStruct.Field(20, "object"):
+  @ADT.BinaryStruct.TaggedBy("kind", ([ 0: Small, 1: Large ])):
+  Small|Large payload;
+}
+Packet packet = Packet();
+packet-&gt;kind = 1;
+packet-&gt;payload = Large();
+packet-&gt;payload-&gt;value = 42;
+string bytes = ADT.BinaryStruct.compile(Packet)-&gt;encode(packet);
+// bytes is "\1\0\0\0\52".
+      </example>
+
+      <p>Each case key must fit the tag's declared binary format. The
+      selected object must have exactly the corresponding program; the
+      encoder does not infer or change the tag from the object's type.
+      A <tt>Magic</tt> annotation on the tag supplies its wire value before
+      selecting the case. Cases may have different sizes or contain
+      variable-size fields. Each program needs a zero-argument constructor,
+      and recursive record layouts are rejected.</p>
+
+      <p>A tagged object field defaults to the largest alignment required
+      by its cases. An <tt>Align</tt> on the field overrides that default.
+      Only the selected case is encoded, with its own internal and tail
+      padding; no space is reserved for larger alternatives. Offsets after
+      the field are fixed only if every case has the same fixed size.</p>
+
+      <p>Unknown tags are rejected as soon as the discriminator is decoded,
+      even if the payload has not arrived. Incomplete known payloads make
+      <tt>try_decode()</tt> return zero; neither case consumes the input
+      buffer. Tagged fields do not introduce length prefixes or skip
+      unknown chunks.</p>
+
+      <p>Record classes need zero-argument constructors; constructors bound
+      to an enclosing object retain that context. The source example
+      <tt>src/post_modules/GI/examples/ilbm-viewer.pike</tt> demonstrates
+      IFF chunk framing and tagged bitmap metadata in a GTK 4 viewer.</p>
+
+      <p>For an incomplete record, <ref>ADT.BinaryStruct.Layout.try_decode</ref>
+      returns zero without consuming input. Invalid magic or lengths throw
+      errors, also without consuming input. Encoding into a supplied
+      <ref>Stdio.Buffer</ref> appends the record only after validation succeeds.</p>
+    </subsection>
   </section>
 
   <section title="Type attributes">
