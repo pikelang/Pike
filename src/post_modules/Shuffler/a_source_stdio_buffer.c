@@ -60,9 +60,6 @@ struct source *source_stdio_buffer_make( struct svalue *s,
    || find_identifier("read_buffer", s->u.object->prog) < 0)
     return 0;
 
-  if (!(res = calloc(1, sizeof(struct sb_source))))
-    return 0;
-
   o = s->u.object;
 
   {
@@ -87,6 +84,12 @@ struct source *source_stdio_buffer_make( struct svalue *s,
 
   if (TYPEOF(Pike_sp[-1]) != PIKE_T_OBJECT)
     Pike_error("Some data went missing.\n");
+
+  /* Allocated last, as read_buffer() may throw an error. */
+  if (!(res = calloc(1, sizeof(struct sb_source)))) {
+    pop_stack();
+    return 0;
+  }
 
   o = Pike_sp[-1].u.object;
   Pike_sp--;

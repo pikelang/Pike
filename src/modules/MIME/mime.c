@@ -1090,8 +1090,6 @@ static void f_decode_uue( INT32 args )
     char *src, *start;
     ptrdiff_t cnt;
 
-    init_string_builder( &buf, 0 );
-
     start = src = sp[-1].u.string->str;
     cnt = sp[-1].u.string->len;
 
@@ -1113,6 +1111,8 @@ static void f_decode_uue( INT32 args )
       push_int( 0 );
       return;
     }
+
+    init_string_builder( &buf, 0 );
 
     for (;;) {
       int l, g;

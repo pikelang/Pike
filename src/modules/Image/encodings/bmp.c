@@ -207,7 +207,6 @@ void img_bmp_encode(INT32 args)
 	 if (!(nct=
 	       get_storage(oc=sp[1-args].u.object,image_colortable_program)))
 	    SIMPLE_ARG_TYPE_ERROR("encode",2,"Image.Colortable");
-	 add_ref(oc);
       }
       else if (TYPEOF(sp[1-args]) == T_MAPPING)
       {
@@ -224,7 +223,6 @@ void img_bmp_encode(INT32 args)
 		!(nct=
 		  get_storage(oc=v->u.object,image_colortable_program)))
 	       SIMPLE_ARG_TYPE_ERROR("encode",2,"colortable object at index \"colortable\"");
-	    add_ref(oc);
 	 }
       }
       else if (TYPEOF(sp[1-args]) == T_INT)
@@ -262,12 +260,10 @@ void img_bmp_encode(INT32 args)
 	    /* make one */
 	    ref_push_object(o);
 	    push_int(1<<bpp);
-	    oc = clone_object(image_colortable_program, 2);
-	    if (!(nct=
-		  get_storage(oc, image_colortable_program))) {
-	      free_object(oc);
+            push_object(oc = clone_object(image_colortable_program, 2));
+            args++;
+            if (!(nct = get_storage(oc, image_colortable_program)))
 	      Pike_error("Unexpected result from clone_object().\n");
-	    }
 	 }
          else if (image_colortable_size(nct)<1)
             bad_arg_error("encode", args, 2, "mapping",
@@ -291,17 +287,14 @@ void img_bmp_encode(INT32 args)
 		       bpp);
    }
 
-   add_ref(o);
-   pop_n_elems(args);
-
    apply(o,"mirrory",0);
-   free_object(o);
    if (TYPEOF(sp[-1]) != T_OBJECT ||
-       !(img=get_storage(o=sp[-1].u.object,image_program))) {
-      if (oc)
-         free_object(oc);
+       !(img=get_storage(o=sp[-1].u.object,image_program)))
       Pike_error("Weird result from ->mirrory()\n");
-   }
+
+   /* The arguments may hold the only reference to the colortable. */
+   if (nct) add_ref(oc);
+   stack_pop_n_elems_keep_top(args);
    if (nct) push_object(oc);
 
    /* bitmapinfo */

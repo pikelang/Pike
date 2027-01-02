@@ -1054,6 +1054,30 @@ test_any([[
                                       "rle": 1 ])));
   return n;
 ]], 4)
+
+dnl The colortable isn't leaked, neither on success nor on errors.
+test_any_equal([[
+  object i = Image.Image(16, 16);
+  object ok = Image.Colortable(({ ({ 0, 0, 0 }), ({ 255, 255, 255 }) }));
+  object empty = Image.Colortable(({ 0 }));
+  array(int) refs(object ct) {
+    array(int) res = ({});
+    for (int n = 0; n < 2; n++) {
+      catch(Image.BMP.encode(i, ct));
+      foreach (({ 1, 4, 5, 8, 24 }), int bpp)
+        foreach (({ 0, 1 }), int rle)
+          catch(Image.BMP.encode(i, ([ "colortable": ct, "bpp": bpp,
+                                       "rle": rle ])));
+      res += ({ Debug.refs(ct) });
+    }
+    return res;
+  };
+  array(int) a = refs(ok), b = refs(empty);
+  return ({ a[1] - a[0], b[1] - b[0],
+            Image.BMP.decode(Image.BMP.encode(i, ([ "colortable": ok ])))
+            == i });
+]], ({ 0, 0, 1 }))
+
 dnl Invalid bits per pixel and alignments. A negative alignment wrote
 dnl outside the result.
 test_eval_error( Image.X.encode_pseudocolor(Image.Image(8, 6), 8, -8, 8,

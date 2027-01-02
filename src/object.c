@@ -840,6 +840,8 @@ static int call_destruct(struct object *o, enum object_destruct_reason reason)
 	    pop_stack();
 	  }
 	  UNSETJMP (jmp);
+          /* Set if the above failed, e.g. as err can't be indexed. */
+          free_svalue (&throw_value);
 	  move_svalue (&throw_value, &err);
 	}
 #endif
