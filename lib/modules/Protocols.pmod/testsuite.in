@@ -512,8 +512,13 @@ cond([[ all_constants()->thread_create ]], [[
 test_any_equal([[
   Stdio.Port p = Stdio.Port(0, 0, "127.0.0.1");
   int port = (int)(p->query_address() / " ")[1];
-  string file = (Program.defined(object_program(Protocols.Ident)) / ":")[0];
-  string src = replace(Stdio.read_file(file),
+  string file = Program.defined(object_program(Protocols.Ident));
+  if (sscanf(file, "%s.pmod:%d", string stem, int line) == 2)
+    file = stem + ".pmod";
+  if (master()->relocate_module) file = master()->relocate_module(file);
+  string source = Stdio.read_file(file);
+  if (!source) error("Could not read Ident fixture source %O.\n", file);
+  string src = replace(source,
                        "remote_fd->connect(raddr[0], 113);",
                        "remote_fd->connect(raddr[0], " + port + ");");
   object ident = compile_string(src, file)();
