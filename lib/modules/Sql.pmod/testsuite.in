@@ -767,6 +767,80 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
   ]], [[ ({ "template1", 1, 1, 1, 1 }) ]])
 ]])
 
+dnl Sql.pgsql should make a new connection if it is lost, but not hide
+dnl that a transaction or a query was interrupted. Needs
+dnl PIKE_TEST_PGSQL_URL.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any([[
+    mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #{
+      Thread.Thread(lambda() { sleep(30); _exit(3); });
+      string url = getenv("PIKE_TEST_PGSQL_URL");
+      object killer = Sql.Sql(url);
+      string pid(object db) {
+        return db->query("SELECT pg_backend_pid() AS p")[0]->p;
+      };
+      void lose(string p) {
+        killer->query("SELECT pg_terminate_backend(" + p + ")");
+        sleep(0.2);
+      };
+      string try_query(object db, string q) {
+        return catch(db->query(q)) ? "error" : "ok";
+      };
+      array(string) res = ({});
+      object db = Sql.Sql(url);
+      lose(pid(db));
+      res += ({ "idle", try_query(db, "SELECT 1") });
+      db->query("BEGIN");
+      lose(pid(db));
+      res += ({ "transaction", try_query(db, "SELECT 1"),
+                try_query(db, "SELECT 1") });
+      string p = pid(db);
+      Thread.Thread(lambda() { sleep(0.3); lose(p); });
+      res += ({ "query", try_query(db, "SELECT 1 FROM pg_sleep(3)"),
+                try_query(db, "SELECT 1") });
+      db = Sql.Sql(url, ([ "reconnect": 0 ]));
+      lose(pid(db));
+      res += ({ "disabled", try_query(db, "SELECT 1"),
+                try_query(db, "SELECT 1") });
+      write(res * " ");
+      _exit(0);
+    #} }));
+    return r->exitcode ? sprintf("exit %d: %s", r->exitcode, r->stderr) :
+      r->stdout;
+  ]], "idle ok transaction error ok query error ok disabled error error")
+]])
+
+dnl A process with an Sql.pgsql result that isn't read to the end should
+dnl exit, and a command that was sent should be finished. Needs
+dnl PIKE_TEST_PGSQL_URL.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any([[
+    string table = sprintf("pike_exit_test_%d", getpid());
+    object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    db->query("CREATE TABLE " + table + " (a int)");
+    string run(string query, int fetch) {
+      Process.Process p = Process.Process(RUNPIKE_ARRAY + ({ "-e", #{
+        object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+        object res = db->big_query(argv[1]);
+        if ((int)argv[2]) res->fetch_row();
+        return 0;
+      #}, query, (string)fetch }));
+      for (int i = 0; i < 300 && !p->status(); i++) sleep(0.1);
+      if (p->status()) return "exits";
+      p->kill(signum("SIGKILL"));
+      p->wait();
+      return "hangs";
+    };
+    array res = ({
+      run("SELECT generate_series(1,50000)", 1),
+      run("INSERT INTO " + table + " SELECT 1 FROM pg_sleep(0.3)", 0),
+      db->query("SELECT count(*) AS n FROM " + table)[0]->n,
+    });
+    db->query("DROP TABLE " + table);
+    return res * " ";
+  ]], "exits exits 1")
+]])
+
 dnl Sql.pgsql should only replace named parameters in the SQL code,
 dnl not in literals, quoted identifiers, dollar quotes or comments.
 dnl Needs PIKE_TEST_PGSQL_URL.

@@ -651,6 +651,19 @@ o Sql.pgsql
 
   - The callback for "_lost" is called also if selfnotify isn't set.
 
+  - A query after the connection has been lost makes a new connection, as
+    documented. It used to throw an error, and so did all later queries.
+    If the connection was lost in a transaction or during a query, an
+    error is thrown first. The option "reconnect" set to 0 disables it.
+
+  - Queries that are interrupted by a lost connection throw an error. They
+    could return an empty or incomplete result, or never return.
+
+  - Queries after close() throw an error.
+
+  - A process no longer hangs at exit if there are results that haven't
+    been read to the end, or commands that haven't finished.
+
 o Sql.Result()->fetch_json_result()
 
   - SQL NULL is now the JSON literal null. It used to be 0 in untyped

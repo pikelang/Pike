@@ -175,12 +175,28 @@ protected void create() {
   call_out(default_backend_runs, 0);
 }
 
+//! Returns true in the thread that receives data from the servers. It must
+//! never wait for an answer from a server.
+final int(0..1) in_local_backend() {
+  return Thread.this_thread() == local_backend.executing_thread();
+}
+
 private Thread.Mutex destructmux = Thread.Mutex();
 
 //! Destructs @[client] unless another thread is doing so: the local
 //! backend destructs freed connections, and exit the rest.
 final void destruct_client(proxy client) {
-  Thread.MutexKey lock = destructmux->lock(2);
+  void|Thread.MutexKey lock;
+  if (in_local_backend()) {
+    // Don't wait here, neither for the lock nor for running commands, as
+    // it is the local backend that receives the results of the commands.
+    conxion c = client && client.c;
+    if (c && sizeof(c->runningportals) || !(lock = destructmux->trylock(2))) {
+      Thread.Thread(destruct_client, client);
+      return;
+    }
+  } else
+    lock = destructmux->lock(2);
   if (client)
     destruct(client);
 }
@@ -511,11 +527,41 @@ class sfile {
   }
 };
 
+// Tells the results that a connection is gone, and closes its socket. The
+// conxion object itself may already be destructed.
+private void purge_conxion(zero|Thread.Queue qportals, zero|MUTEX nostash,
+                           multiset(Result) runningportals, object socket,
+                           zero|object shuffle) {
+  int|Result portal;
+  if (qportals)  // CancelRequest does not use qportals
+    while (portal = qportals->try_read())
+      if (objectp(portal))
+        catch(portal->_lostportal());
+  if (nostash) {
+    while (sizeof(runningportals))
+      foreach (indices(runningportals), Result result) {
+        runningportals[result] = 0;
+        if (result && catch(result->_lostportal()) && result)
+          destruct(result);
+      }
+    destruct(nostash);
+    catch {
+      if (socket->set_non_blocking)
+        socket->set_non_blocking();  // Drop all callbacks
+      PD("%d>Close socket\n", socket->query_fd());
+      if (shuffle)
+        shuffle->stop();
+    };
+    catch(socket->close());  // This will be an asynchronous close
+  }
+}
+
 class conxion {
   inherit Stdio.Buffer:o;
   final conxiin i;
 
   private zero|Thread.Queue qportals;
+  private mapping(string:int) lostinfo;  // From the proxy
   final MUTEX shortmux;
   private int closenext;
 
@@ -702,44 +748,38 @@ outer:
       return -1;
   }
 
+  // Makes the following queries fail or reconnect.
+  private void mark_lost() {
+    stashcount = 0;
+    if (!qportals)    // CancelRequest
+      return;
+    lostinfo->lost = 1;
+    foreach (indices(runningportals), Result result)
+      if (result && (result._state < CLOSED || result.delayederror))
+        lostinfo->untold = 1;
+  }
+
   final void purge() {
     if (stashcount) {
-      stashcount = 0;
+      mark_lost();
       PD("%d>Purge conxion %d\n", socket ? socket->query_fd() : -1, !!nostash);
-      int|Result portal;
-      if (qportals)			// CancelRequest does not use qportals
-        while (portal = qportals->try_read())
-          if (objectp(portal))
-            portal->_purgeportal();
-      if (nostash) {
-        while (sizeof(runningportals))
-          catch {
-            foreach (runningportals; Result result; )
-              if (!result.datarowtypes) {
-                void|Thread.MutexKey lock = result._ddescribemux->lock(2);
-                result.datarowtypes = ({});
-                if (result._state != PURGED && !result.delayederror)
-                  result.delayederror = LOSTERROR;
-                result._ddescribe->broadcast();
-                lock = 0;
-                runningportals[result] = 0;
-              } else
-                destruct(result);
-          };
-        destruct(nostash);
-        if (socket->set_non_blocking)
-          socket->set_non_blocking();			// Drop all callbacks
-        PD("%d>Close socket\n", socket->query_fd());
-        shuffle->stop();
-        socket->close();		// This will be an asynchronous close
-      }
+      purge_conxion(qportals, nostash, runningportals, socket, shuffle);
       destruct(this);
     }
   }
 
   protected void _destruct() {
     PD("%d>Close conxion %d\n", socket ? socket->query_fd() : -1, !!nostash);
-    catch(purge());
+    if (!stashcount)
+      return;
+    mark_lost();
+    // Locks can't be used if this is called at an arbitrary point in some
+    // thread, and not by an explicit destruct().
+    if (__builtin.signal_contextp())
+      Thread.Thread(purge_conxion, qportals, nostash, runningportals, socket,
+                    shuffle);
+    else
+      catch(purge_conxion(qportals, nostash, runningportals, socket, shuffle));
   }
 
   final void connectloop(proxy pgsqlsess, int nossl) {
@@ -825,6 +865,7 @@ outer:
   protected void create(proxy pgsqlsess, zero|Thread.Queue _qportals, int nossl) {
     o::create();
     qportals = _qportals;
+    lostinfo = pgsqlsess.lostinfo;
     synctransact = 1;
     socket = sfile();
     i = conxiin();
@@ -874,6 +915,7 @@ class Result {
   inherit __builtin.Sql.Result;
 
   private proxy pgsqlsess;
+  private mapping(string:int) lostinfo; // From pgsqlsess
   private int(0..1) eoffound;
   private conxion c;
   private conxiin cr;
@@ -953,6 +995,7 @@ class Result {
    int _portalbuffersize, int alltyped, array params, int forcetext,
    int _timeout, int _syncparse, int _transtype) {
     pgsqlsess = _pgsqlsess;
+    lostinfo = pgsqlsess.lostinfo;
     if (c = _c)
       cr = c->i;
     else
@@ -1045,16 +1088,17 @@ class Result {
     }
   }
 
-  private void waitfordescribe() {
+  // Errors are left for the program to get if keep_error is set.
+  private void waitfordescribe(int(0..1)|void keep_error) {
     {
       Thread.MutexKey lock = _ddescribemux->lock();
       if (!datarowtypes)
         PT(_ddescribe->wait(lock));
     }
-    if (this)		// If object already destructed, skip the next call
-      trydelayederror();	// since you cannot call functions anymore
-    else
+    if (!this)                  // Already destructed
       error(LOSTERROR);
+    if (!keep_error)
+      trydelayederror();
   }
 
   //! @seealso
@@ -1096,6 +1140,10 @@ class Result {
   //! came from, while still attached, no longer has an untold error.
   //! The session's own delayed error, if any, is kept for its next call.
   final void _errortold() {
+    if (lostinfo && (!c || lostinfo->lost)) {
+      lostinfo->told = 1;
+      m_delete(lostinfo, "untold");
+    }
     if (pgsqlsess)
       pgsqlsess->_errortold();
     else
@@ -1613,10 +1661,11 @@ class Result {
         if (_tprepared && dontcacheprefix->match(_query))
           m_delete(pgsqlsess->prepareds, _query), _tprepared = 0;
         PD("WaitForDescribe\n");
-        waitfordescribe();
+        // This is often called in a thread of our own.
+        waitfordescribe(1);
       }
       PD("About to bind %d\n", _state);
-      if (_state >= CLOSING)
+      if (_state >= CLOSING || delayederror)
         lock = _unnamedstatementkey = 0;
       else {
         plugbuffer->add_int16(sizeof(datarowtypes));
@@ -1686,6 +1735,8 @@ class Result {
 
   final void _bindportal() {
     Thread.MutexKey lock = closemux->lock();
+    if (_state == PURGED)  // The connection was lost
+      error(LOSTERROR "\n");
     _state = BOUND;
     portalsifkey = pgsqlsess->portalsinflight->acquire();
   }
@@ -1700,6 +1751,16 @@ class Result {
       _state = PURGED;
     }
     releaseconditions();
+  }
+
+  //! Like @[_purgeportal()], but when the connection is lost: an unfinished
+  //! result must throw an error, rather than look like it has no more rows.
+  final void _lostportal() {
+    if (_state >= CLOSED)
+      return;
+    if (!delayederror)
+      delayederror = LOSTERROR;
+    _purgeportal();
   }
 
   final int _closeportal(conxsess cs, array(Thread.MutexKey) reflock) {
@@ -1752,7 +1813,8 @@ class Result {
       Thread.MutexKey lock;
       for (;;) {
         lock = closemux->lock();
-        if (_fetchlimit) {
+        // There is no session if it is being closed.
+        if (_fetchlimit && pgsqlsess) {
           _fetchlimit = pgsqlsess._fetchlimit;
           if (bytesreceived)
             _fetchlimit = min((portalbuffersize >> 1)
@@ -2045,6 +2107,10 @@ class proxy {
   private string cancelsecret;
   final int backendpid;
   final int(-128..127) backendstatus;
+  // "lost" is set just before the connection is torn down.
+  // "untold" is set if that interrupted a query, until some error has been
+  // thrown for it, and "told" when one has.
+  final mapping(string:int) lostinfo = ([]);
   final mapping(string:mixed) options;
   private array(string) lastmessage = ({});
   final int(0..1) clearmessage;
@@ -2267,6 +2333,11 @@ class proxy {
   private void tryprepbind(Result portal, array dtoid) {
     mixed err = catch(portal->_preparebind(dtoid));
     if (err) {
+      if (!c || lostinfo->lost) {
+        if (portal)
+          portal->_lostportal();
+        return;
+      }
       stasherror(portal, err);
       if (!stringp(err))
         throw(err);
@@ -2952,7 +3023,7 @@ class proxy {
 #ifdef PG_DEBUG
       showportal(0);
 #endif
-      portal->_purgeportal();
+      portal->_lostportal();
     }
     destruct(waitforauthready);
     termlock = 1;
@@ -2982,16 +3053,19 @@ class proxy {
       if (us && !termlock)
         termlock = us->lock(1);
       err = catch {
-        foreach (c->runningportals; Result result; )
-          if (result->_state < CLOSED)
-            catch(result->status_command_complete());
+        if (!in_local_backend())
+          foreach (c->runningportals; Result result; )
+            if (result->_state < CLOSED && !result->delayederror)
+              catch(result->status_command_complete());
         if (c)				// Prevent trivial backtraces
           c->close();
       };
       if (err && c)
         throw(err);
       us = unnamedstatement;
-      if (us)
+      // Wait for processloop() to finish. It isn't running if the
+      // connection never was established, or is gone.
+      if (us && c && backendstatus)
         lock = us->lock(1);
       err = catch {
         if (c)
@@ -3030,10 +3104,11 @@ class proxy {
   }
 
   private void runcallback(int pid, string condition, string extrainfo) {
-    array cb;
-    if (condition == "_lost")
+    array cb = notifylist[condition] || notifylist[""];
+    if (condition == "_lost") {
       destruct(c);
-    if ((cb = notifylist[condition] || notifylist[""])
+    }
+    if (cb
        && (condition == "_lost" || pid != backendpid || cb[1]))
       callout(cb[0], 0, pid, condition, extrainfo, @cb[2..]);
   }

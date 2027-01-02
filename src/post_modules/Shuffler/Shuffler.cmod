@@ -142,6 +142,8 @@ PIKECLASS Shuffle
 
   CVAR int sent;
   CVAR int autopause;
+  CVAR int sending;             /* In __send_more_callback() */
+  CVAR int stopped;             /* Stopped while sending */
   CVAR ShuffleState state;
 
   CVAR struct iovec *iov;
@@ -268,20 +270,18 @@ PIKECLASS Shuffle
   }
 
   static void _free_all_sources( struct Shuffle_struct *t, int dataref ) {
-    struct source *sp;
-    /* Freeing a source may run Pike code (the _destruct() of its
-     * object), which may stop this Shuffle and so get here again: unlink
-     * each source before it is freed. */
-    while ((sp = t->current_source) &&
-           (!dataref || (sp->eof && (sp->dataref == dataref)))) {
-      t->current_source = sp->next;
-      free_source( sp );
+    struct source *first = t->current_source, *sp = first;
+    while (sp && (!dataref || (sp->eof && (sp->dataref == dataref))))
+      sp = sp->next;
+    /* Freeing a source may run Pike code, which may use or destruct this
+     * object, so remove them from the list first, and don't use t after it.
+     */
+    t->current_source = sp;
+    while (first != sp) {
+      struct source *n = first->next;
+      free_source( first );
+      first = n;
     }
-  }
-
-  /* True if the Shuffle was stopped or destructed while Pike code ran. */
-  static int shuffle_ended( struct Shuffle_struct *t ) {
-    return t->state != RUNNING || !t->self->prog;
   }
 
   INIT
@@ -419,9 +419,25 @@ PIKECLASS Shuffle
 
   static void _all_done( struct Shuffle_struct *t, int reason )
   {
+    struct object *self = t->self;
+    ONERROR uwp;
+
     SHUFFLE_DEBUG2("_all_done(%d)\n", t,reason );
 
+    if (t->sending) {
+      /* Stopped from a callback, or from another thread during a write, so
+       * the sources and the fd are in use. __send_more_callback() calls this
+       * function again when it is done with them.
+       */
+      t->stopped = 1;
+      t->state = USER_ABORT;
+      return;
+    }
+
     restore_fdstate(t);
+
+    add_ref(self);
+    SET_ONERROR(uwp, do_free_object, self);
 
     /* Remove our callbacks. */
     _remove_callbacks( t );
@@ -433,6 +449,7 @@ PIKECLASS Shuffle
         if (t->autopause) {
           t->state = PAUSED;
           call_done_callback(t, reason);
+          CALL_AND_UNSET_ONERROR(uwp);
           return;
         }
         t->state = DONE;
@@ -454,7 +471,8 @@ PIKECLASS Shuffle
     }
 
     /* Destroy all our sources. */
-    _free_all_sources(t, 0);
+    if (self->prog)
+      _free_all_sources(t, 0);
 
     /* If a callback exists, we call it at the end, because done_callback might
      * explicitly destruct this object. This happened in one of the testcases.
@@ -462,14 +480,17 @@ PIKECLASS Shuffle
      * 95865471b36a441ad345cd7f23fe7d3260578c2f.
      *	/arne
      */
-    call_done_callback(t, reason);
+    if (self->prog)
+      call_done_callback(t, reason);
 
     /* Destroy file_obj if any. */
-    if (t->file_obj) {
-      debug_malloc_touch(t->file_obj);
-      free_object (t->file_obj);
+    if (self->prog && t->file_obj) {
+      struct object *file_obj = t->file_obj;
+      debug_malloc_touch(file_obj);
       t->file_obj = 0;
+      free_object (file_obj);
     }
+    CALL_AND_UNSET_ONERROR(uwp);
   }
 
   PIKEFUN void set_done_callback( function(object, int:void)|zero cb )
@@ -563,9 +584,19 @@ PIKECLASS Shuffle
     return res;
   }
 
-  static void ___send_more_callback( struct Shuffle_struct *t,
-                                    ptrdiff_t amount )
+  /* Called with an extra reference to the Shuffle object. */
+  static void sending_done( struct object *self )
   {
+    if (self->prog)
+      ((struct Shuffle_struct *)self->storage)->sending = 0;
+    free_object(self);
+  }
+
+  /* Returns the reason for being done, or a negative value if not done. */
+  static int low_send_more( struct Shuffle_struct *t, struct object *self,
+                            ptrdiff_t *amount_left )
+  {
+    ptrdiff_t amount = *amount_left;
     struct source *cursource = t->current_source;
     int reason = -2;
     SHUFFLE_DEBUG2("__send_more_callback(%"PRINTPTRDIFFT"d)\n", t, amount );
@@ -666,6 +697,10 @@ PIKECLASS Shuffle
           ref_push_object(t->box.ref_obj);
           push_int(leftovers.len);
           apply_svalue(&cursource->wrap_callback, 2);
+          if (!self->prog || t->stopped) {
+            pop_stack();
+            return 2;
+          }
           assign_svalue(&cursource->wrap_array, Pike_sp - 1);
           pop_stack();
         }
@@ -692,6 +727,8 @@ PIKECLASS Shuffle
           THREADS_ALLOW();
           sent = fd_writev(t->box.fd, iov, t->iovamount);
           THREADS_DISALLOW();
+          if (!self->prog || t->stopped)
+            return 2;
           if (sent < 0 && (errno == EAGAIN || errno == EINTR))
             break;
         } else if (t->file_obj) {
@@ -702,6 +739,10 @@ PIKECLASS Shuffle
              make_shared_binary_string(iov[i].iov_base, len);
             push_string(s);
             apply (t->file_obj, "write", 1);
+            if (!self->prog || t->stopped) {
+              pop_stack();
+              return 2;
+            }
             if (TYPEOF(Pike_sp[-1]) == PIKE_T_INT)
               wret = Pike_sp[-1].u.integer;
             else {
@@ -739,13 +780,13 @@ PIKECLASS Shuffle
               break;
             }
             _free_all_sources(t, ++i);
-            if (shuffle_ended(t))
-              return;
+            if (!self->prog || t->stopped)
+              return 2;
           }
           if (!iov[i].iov_len) {
             _free_all_sources(t, ++i);
-            if (shuffle_ended(t))
-              return;
+            if (!self->prog || t->stopped)
+              return 2;
           }
           memmove(iov, iov + i, (t->iovfilled - i) * sizeof(*iov));
           t->iovfilled -= i;
@@ -758,20 +799,41 @@ PIKECLASS Shuffle
       } else if (!cursource && !(cursource = _nextactive_source(t->current_source)))
         reason = 0;
     } while (reason < -1 && amount);
-      
-    if (amount)
-      _give_back( t, amount );
-    if (reason >= 0)
-      _all_done( t, reason );
+
+    *amount_left = amount;
+    return reason;
   }
 
   static void __send_more_callback( struct Shuffle_struct *t, ptrdiff_t amount )
   {
-    /* Keep the storage while the sources may run Pike code. */
     struct object *self = t->self;
-    add_ref(self);
-    ___send_more_callback(t, amount);
-    free_object(self);
+    ONERROR uwp;
+    int reason;
+
+    if (t->sending) {     /* By another thread, or called from a callback. */
+      _give_back( t, amount );
+      return;
+    }
+
+    add_ref(self);        /* For the code below. */
+    add_ref(self);        /* For sending_done(). */
+    t->sending = 1;
+    SET_ONERROR(uwp, do_free_object, self);
+    {
+      ONERROR uwp2;
+      SET_ONERROR(uwp2, sending_done, self);
+      reason = low_send_more(t, self, &amount);
+      CALL_AND_UNSET_ONERROR(uwp2);
+    }
+    if (self->prog && amount)
+      _give_back( t, amount );
+    if (self->prog && t->stopped) {
+      t->stopped = 0;
+      reason = 2;
+    }
+    if (self->prog && reason >= 0)
+      _all_done( t, reason );
+    CALL_AND_UNSET_ONERROR(uwp);
   }
 
   /* internal use.. */

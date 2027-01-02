@@ -83,6 +83,8 @@ private int portalbuffersize = PORTALBUFFERSIZE;
 private int timeout = QUERYTIMEOUT;
 private array connparmcache;
 private int reconnected;
+private int(0..1) closed;
+private Thread.Mutex reconnectmux = Thread.Mutex();
 private int lastping = time(1);
 private Thread.Condition resynced;
 private Thread.Mutex resyncmux;
@@ -125,11 +127,19 @@ protected string _sprintf(int type) {
 //! Currently supports at least the following:
 //! @mapping
 //!   @member int "reconnect"
-//!    Set it to zero to disable automatic reconnects upon losing
-//!     the connection to the database.  Not setting it, or setting
-//!     it to one, will cause one timed reconnect to take place.
-//!     Setting it to -1 will cause the system to try and reconnect
-//!     indefinitely.
+//!     What to do when a query is made after the connection to the
+//!     database has been lost.  Zero disables reconnects.  Other values
+//!     are the number of extra attempts, a second apart, if the first
+//!     attempt to reconnect fails.  The default is one.  Setting it to -1
+//!     will cause the system to try and reconnect indefinitely, unless the
+//!     server refuses the user or the database.
+//!
+//!     Queries that were running when the connection was lost throw an
+//!     error, and aren't repeated.  If it was lost in a transaction, the
+//!     next query throws an error before there is any reconnect.
+//!
+//!     Temporary tables, changed settings and which events the session
+//!     listens to are lost.
 //!   @member int "use_ssl"
 //!	If the database supports and allows SSL connections, the session
 //!	will be SSL encrypted, if not, the connection will fallback
@@ -257,8 +267,12 @@ protected void create(void|string host, void|string database,
 //!   @int
 //!     @value 0
 //!       Everything ok.
+//!     @value 1
+//!       Everything ok, but the connection has been lost, and a new one
+//!       made, at some point.
 //!     @value -1
-//!       The server has gone away, and the connection is dead.
+//!       The connection is lost. The next query makes a new one, unless
+//!       the option @expr{"reconnect"@} is zero.
 //!   @endint
 //!
 //! @seealso
@@ -487,12 +501,85 @@ private void waitauthready(void|.pgsql_util.proxy proxy) {
   }
 }
 
+// Waits for a new connection. Returns the reason if it fails.
+private string|zero wait_connected(.pgsql_util.proxy new_proxy) {
+  waitauthready(new_proxy);
+  if (new_proxy.backendstatus)    // It is ready for queries
+    return 0;
+  string reason = new_proxy.geterror(1) || "Couldn't connect to the database.";
+  new_proxy.delayederror = 0;
+  destruct(new_proxy);
+  return reason;
+}
+
+// Replaces the connection.
+private void use_proxy(.pgsql_util.proxy new_proxy) {
+  .pgsql_util.proxy old_proxy = proxy;
+  new_proxy._fetchlimit = old_proxy._fetchlimit;
+  new_proxy.notifylist = old_proxy.notifylist;
+  old_proxy.notifylist = ([]);     // It isn't a lost connection
+  proxy = new_proxy;
+  old_proxy.unnamedstatement = 0;  // Forget about pending statements
+  destruct(old_proxy);
+}
+
+private int(0..1) is_lost() {
+  return !proxy.c || proxy.lostinfo->lost;
+}
+
+// Makes a new connection if it has been lost.
+private void reconnect() {
+  Thread.MutexKey lock = reconnectmux->lock();
+  // There isn't any backend status if it never was connected.
+  if (!is_lost() || closed || !proxy.backendstatus
+      || .pgsql_util.in_local_backend())
+    return;
+  mapping options = proxy.options;
+  int retries = undefinedp(options->reconnect) ? 1 : options->reconnect;
+  if (!retries)
+    return;
+
+  // Errors that the program doesn't know about must be thrown first: if the
+  // connection was lost in a transaction or query, or if an earlier query
+  // failed for some other reason.
+  int(0..1) in_transaction = proxy.intransaction
+    || (<'T', 'E'>)[proxy.backendstatus];
+  if (m_delete(proxy.lostinfo, "untold")
+      || in_transaction && !proxy.lostinfo->told) {
+    proxy.lostinfo->told = 1;
+    proxy.delayederror = 0;
+    ERROR("%s\n", proxy.geterror(1) || "Database connection lost");
+  }
+  if (stringp(proxy.delayederror) && has_prefix(proxy.delayederror, "ERROR "))
+    throwdelayederror(proxy);
+
+  for (;;) {
+    .pgsql_util.proxy new_proxy = .pgsql_util.proxy(@connparmcache);
+    string|zero reason = wait_connected(new_proxy);
+    if (!reason) {
+      proxy.geterror(1);
+      proxy.delayederror = 0;
+      use_proxy(new_proxy);
+      reconnected++;
+      return;
+    }
+    // Don't retry if the server refuses the user or the database.
+    if (!retries || has_prefix(reason, "FATAL 28")
+        || has_prefix(reason, "FATAL 3D"))
+      ERROR("Database connection lost. Reconnect failed: %s\n", reason);
+    if (retries > 0)
+      retries--;
+    sleep(BACKOFFDELAY);
+  }
+}
+
 //! Closes the connection to the database, any running queries are
 //! terminated instantly.
 //!
 //! @note
 //! This function is PostgreSQL-specific.
 /*semi*/final void close() {
+  closed = 1;
   proxy.close();
 }
 
@@ -620,19 +707,14 @@ private void resync_cb() {
 /*semi*/final void select_db(string dbname) {
   if (proxy.database == dbname)
     return;
-  if (Thread.this_thread() == .pgsql_util.local_backend.executing_thread())
+  if (.pgsql_util.in_local_backend())
     ERROR("The database can't be changed from a callback.\n");
 
   array params = connparmcache + ({});
   params[1] = dbname;
   .pgsql_util.proxy new_proxy = .pgsql_util.proxy(@params);
-  waitauthready(new_proxy);
-  if (!new_proxy.backendstatus) {  // It never got ready for queries
-    string|zero reason = new_proxy.geterror(1);
-    new_proxy.delayederror = 0;
-    destruct(new_proxy);
-    ERROR("%s\n", reason || "Couldn't connect to the database.");
-  }
+  if (string reason = wait_connected(new_proxy))
+    ERROR("%s\n", reason);
 
   .pgsql_util.conxion c = proxy.c;
   if (c && sizeof(c->runningportals)) {
@@ -645,14 +727,9 @@ private void resync_cb() {
           result->delayederror = "The database has been changed.\n";
   }
 
-  .pgsql_util.proxy old_proxy = proxy;
   connparmcache = params;
-  new_proxy._fetchlimit = old_proxy._fetchlimit;
-  new_proxy.notifylist = old_proxy.notifylist;
-  old_proxy.notifylist = ([]);  // It isn't a lost connection
-  proxy = new_proxy;
-  old_proxy.unnamedstatement = 0;  // Forget about pending statements
-  destruct(old_proxy);
+  use_proxy(new_proxy);
+  closed = 0;
 }
 
 // Calls a callback that only wants the name of the event.
@@ -1025,16 +1102,20 @@ private inline void throwdelayederror(object parent) {
 
 private void startquery(int forcetext, .pgsql_util.Result portal, string q,
  mapping(string:mixed) tp, string preparedname) {
+  .pgsql_util.proxy used_proxy = proxy;
+  mixed err = catch(low_startquery(forcetext, portal, q, tp, preparedname));
+  // The results are told when the connection is lost, but that may already
+  // have been done before this one was added.
+  if (used_proxy && !used_proxy.lostinfo->lost && used_proxy.c) {
+    if (err)
+      throw(err);
+  } else if (portal)
+    portal->_lostportal();
+}
+
+private void low_startquery(int forcetext, .pgsql_util.Result portal, string q,
+ mapping(string:mixed) tp, string preparedname) {
   .pgsql_util.conxion c = proxy.c;
-  if (!c && (proxy.options["reconnect"]
-             || zero_type(proxy.options["reconnect"]))) {
-    sleep(BACKOFFDELAY);	// Force a backoff delay
-    if (!proxy.c) {
-      reconnected++;
-      proxy = .pgsql_util.proxy(@connparmcache);
-    }
-    c = proxy.c;
-  }
   if (forcetext) {	// FIXME What happens if portals are still open?
     portal._unnamedportalkey = proxy.unnamedportalmux->lock(1);
     portal._portalname = "";
@@ -1096,6 +1177,8 @@ private void startquery(int forcetext, .pgsql_util.Result portal, string q,
       if (!this)				// Already destructed?
         throw(e);
       if (e) {
+        if (is_lost())
+          portal->_lostportal();
         portal->_purgeportal();
         if (!portal.delayederror)
           throw(e);
@@ -1256,14 +1339,22 @@ private int(0..1) is_identifier_char(int c) {
                                    void|mapping(string|int:mixed) bindings,
                                    void|int _alltyped) {
   string preparedname = "";
+  if (proxy.waitforauthready)
+    waitauthready();
+  if (closed)
+    ERROR("The connection has been closed.\n");
+  if (is_lost())
+    reconnect();
   mapping(string:mixed) options = proxy.options;
   .pgsql_util.conxion c = proxy.c;
   int forcecache = -1, forcetext = options.text_query;
   int syncparse = zero_type(options.sync_parse)
                    ? -1 : options.sync_parse;
   int debuglevel;
-  if (proxy.waitforauthready)
-    waitauthready();
+  if (is_lost()) {
+    throwdelayederror(proxy);
+    ERROR("Database connection lost\n");
+  }
   string cenc = proxy.runtimeparameter[CLIENT_ENCODING];
   switch(cenc) {
     case UTF8CHARSET:

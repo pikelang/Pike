@@ -162,6 +162,31 @@ test_any([[
   return r->exitcode + " " + r->stdout;
 ]], "0 1 abc\n")
 
+dnl Freeing a source may run code that stops the same Shuffle, or adds to
+dnl it. The sources must not be freed twice.
+test_any([[
+  object sf;
+  int stopped;
+  class Source {
+    inherit Stdio.Buffer;
+    function(:void) destruct_cb;
+    protected void _destruct() { destruct_cb && destruct_cb(); }
+  };
+  for (int i = 0; i < 100; i++) {
+    Stdio.File f = Stdio.File(), f2 = f->pipe();
+    sf = Shuffler.Shuffler()->shuffle(f);
+    for (int j = 0; j < 3; j++) {
+      object|zero source = Source();
+      source->destruct_cb = lambda() { stopped++; sf->stop(); };
+      source->add("x" * 100);
+      sf->add_source(source);
+      source = 0;
+    }
+    sf->stop();
+  }
+  return stopped;
+]], 300)
+
 cond_end // Shuffler.Shuffle
 
 END_MARKER
