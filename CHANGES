@@ -2276,9 +2276,9 @@ o Mysql
   connection and login were not encrypted, and Sql.mysqls was
   missing. They are used again, connecting now fails when SSL can't
   be used, and with ssl_ca or ssl_capath the server certificate is
-  checked. Clients without an SSL mode option now require certificate
-  verification, since their SSL enforcement option permits plaintext
-  fallback.
+  checked. MariaDB Connector/C requires certificate verification to
+  prevent plaintext fallback. Older MySQL client libraries without
+  the SSL mode option reject requests for TLS before connecting.
 
 o Mysql.SqlTable
 
