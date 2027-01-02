@@ -134,7 +134,13 @@ class protocol
   int command(string cmd)
   {
     check_command(cmd);
-    sock::write(cmd+"\r\n");
+    return send_command(cmd);
+  }
+
+  // Like command(), but for data that may contain several lines.
+  protected int send_command(string data)
+  {
+    sock::write(data+"\r\n");
     return readreturncode();
   }
 
@@ -396,7 +402,13 @@ class asyncprotocol
   void command(string cmd, function|void cb)
   {
     check_command(cmd);
-    write(cmd+"\r\n");
+    send_command(cmd, cb);
+  }
+
+  // Like command(), but for data that may contain several lines.
+  protected void send_command(string data, function|void cb)
+  {
+    write(data+"\r\n");
     readreturncode(cb);
   }
 }
