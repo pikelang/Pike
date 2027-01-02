@@ -4057,6 +4057,7 @@ dnl The size of the page is checked as soon as the header comes.
 
 dnl Without PATH, Ghostscript is started through the shell, and gets the
 dnl same arguments.
+cond([[ has_value(cpp("__NT__"), "__NT__") ]], [[
 cond([[ (file_stat("/usr/bin/gs") || file_stat("/bin/gs")) && master()->resolv("Image.PS.decode") ]], [[
   test_any([[
     string path = getenv("PATH");
@@ -4070,6 +4071,7 @@ cond([[ (file_stat("/usr/bin/gs") || file_stat("/bin/gs")) && master()->resolv("
     putenv("PATH", path);
     return err;
   ]], 3)
+]])
 ]])
 
 dnl DWG previews may not overlap. The argument is the preview entries,
