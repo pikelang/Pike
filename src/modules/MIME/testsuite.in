@@ -298,7 +298,12 @@ dnl A generated boundary that occurs in a part is not used. MIME is
 dnl compiled again here with a random() that gives the boundary in the
 dnl first part on its first call.
 test_any_equal([[
-  string path = (Program.defined(MIME.Message) / ":")[..<1] * ":";
+  string path = Program.defined(MIME.Message);
+  if (sscanf(path, "%s.pmod:%d", string stem, int line) == 2)
+    path = stem + ".pmod";
+  if (master()->relocate_module) path = master()->relocate_module(path);
+  string source = Stdio.read_file(path);
+  if (!source) error("Could not read MIME fixture source %O.\n", path);
   int calls;
   mapping consts = all_constants() + ([
     "random": lambda(mixed x) { return calls++ ? 42 : 123456789; } ]);
@@ -307,7 +312,7 @@ test_any_equal([[
       protected void create(mapping c) { this::c = c; }
       mapping get_default_module() { return c; }
     }(consts);
-  object m = compile_string(Stdio.read_file(path), path, handler)();
+  object m = compile_string(source, path, handler)();
   object msg = m->Message("x\r\n", ([ "content-type": "multipart/mixed" ]),
                           ({ m->Message("--'ThIs-RaNdOm-StRiNg-/=_.123456789:\r\n"
                                         "Content-Type: text/x-no\r\n\r\nno\r\n",
