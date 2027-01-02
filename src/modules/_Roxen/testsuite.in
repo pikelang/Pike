@@ -7,6 +7,29 @@ test_eq(_Roxen.html_encode_string("a&b<c>d"), "a&amp;b&lt;c&gt;d")
 test_eq(_Roxen.html_encode_string("\0<>&\"'x"), "&#0;&lt;&gt;&amp;&#34;&#39;x")
 test_eq(_Roxen.html_encode_string("\x1234'\x10000<"), "\x1234&#39;\x10000&lt;")
 
+// Encoded characters at all positions, in strings of different lengths
+test_any([[
+  mapping enc = ([ 0: "&#0;", '&': "&amp;", '<': "&lt;", '>': "&gt;",
+                   '"': "&#34;", '\'': "&#39;" ]);
+  foreach (enc; int c; string e)
+    foreach (({ 1, 47, 48, 49, 96, 150 }), int len)
+      for (int i = 0; i < len; i++) {
+        string before = "a" * i, after = "\xe5" * (len - i - 1);
+        if (_Roxen.html_encode_string(sprintf("%s%c%s", before, c, after)) !=
+            before + e + after)
+          return sprintf("%c %d %d", c, len, i);
+      }
+  return 0;
+]], 0)
+test_eq(_Roxen.html_encode_string("&" * 1000), "&amp;" * 1000)
+test_any([[
+  string s = (string)enumerate(256);
+  string t = s * 3;
+  return _Roxen.html_encode_string(t) ==
+    replace(t, ({ "\0", "&", "<", ">", "\"", "'" }),
+            ({ "&#0;", "&amp;", "&lt;", "&gt;", "&#34;", "&#39;" }));
+]], 1)
+
 test_eq(_Roxen.http_decode_string(""), "")
 test_eq(_Roxen.http_decode_string("abc+d%20e%41"), "abc+d eA")
 test_eq(_Roxen.http_decode_string(""), "")

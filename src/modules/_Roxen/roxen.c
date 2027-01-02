@@ -66,7 +66,8 @@ struct  header_buf
 {
   unsigned char *headers;       /* Buffer containing the data so far. */
   ptrdiff_t size, len;          /* Size of the buffer, and amount used. */
-  int slash_n, tslash_n, spc;   /* Number of consecutive nl, nl, spaces. */
+  int slash_n, tslash_n, spc;   /* Number of consecutive nl, nl, spaces.
+                                 * Spaces aren't always counted after two. */
   int mode;
 };
 
@@ -122,6 +123,17 @@ static int is_token(const unsigned char *in, ptrdiff_t len)
       return 0;
   }
   return len > 0;
+}
+
+/* Return the position of the first newline in in[pos..len-1], or len. */
+static ptrdiff_t hp_find_newline(const unsigned char *in, ptrdiff_t pos,
+                                 ptrdiff_t len)
+{
+  const unsigned char *nl = memchr(in + pos, '\n', len - pos);
+  const unsigned char *cr;
+  if( nl ) len = nl - in;
+  cr = memchr(in + pos, '\r', len - pos);
+  return cr ? cr - in : len;
 }
 
 /* Return the position after the newline at in[i]. *crlf is set to whether
@@ -257,6 +269,19 @@ static void f_hp_feed( INT32 args )
   /* FIXME: The below does not support lines terminated with just \r. */
   max = MINIMUM(data_len, MAX_HEADER_SIZE - hp->len);
   for( i = 0; i < max && slash_n < 2; i++ )
+  {
+    if( !slash_n && spc >= 2 )
+    {
+      /* Only newlines matter now. */
+      const char *nl = memchr(data + i, '\n', max - i);
+      if( !nl )
+      {
+        i = max;
+        break;
+      }
+      i = nl - data;
+    }
+
     if( data[i] == ' ' )
     {
       spc++;
@@ -271,6 +296,7 @@ static void f_hp_feed( INT32 args )
     {
       slash_n=0;
     }
+  }
 
   if( slash_n != 2 && max < data_len )
     Pike_error("Too many headers\n");
@@ -363,8 +389,7 @@ static void f_hp_feed( INT32 args )
      *       (Opera uses this...).
      */
     do {
-      for( j = pos; j < l && !IS_NEWLINE(in[j]); j++ )  /* Find end of line */
-        ;
+      j = hp_find_newline(in, pos, l);
 
       if( throw_errors && memchr(in+pos, 0, j-pos) )
         hp_malformed();
@@ -760,6 +785,81 @@ static void f_http_decode_string(INT32 args)
    push_string(finish_string_builder(&newstr));
 }
 
+/* Maximum 63, or the sum may not fit in an unsigned char. */
+#define HTML_BLOCK 48
+
+/* The number of characters that encoding adds to a whole block. Written
+ * without branches, so that the compiler can vectorize it. */
+static inline unsigned int html_extra_block(const unsigned char *s)
+{
+  unsigned char extra = 0;
+  int i;
+  for (i = 0; i < HTML_BLOCK; i++) {
+    unsigned char c = s[i];
+    extra += ((c == 0) | (c == '<') | (c == '>')) * 3 +
+      ((c == '&') | (c == '"') | (c == '\'')) * 4;
+  }
+  return extra;
+}
+
+/* Encode s[0..len-1] to d. Returns the end of the result. */
+static unsigned char *html_encode_chars(unsigned char *d,
+                                        const unsigned char *s, size_t len)
+{
+#define ADD_ENTITY(X) (memcpy(d, X, sizeof(X) - 1), d += sizeof(X) - 1)
+  for (; len; len--, s++)
+    switch (*s) {
+    case 0:    ADD_ENTITY("&#0;");  break;
+    case '&':  ADD_ENTITY("&amp;"); break;
+    case '<':  ADD_ENTITY("&lt;");  break;
+    case '>':  ADD_ENTITY("&gt;");  break;
+    case '"':  ADD_ENTITY("&#34;"); break;
+    case '\'': ADD_ENTITY("&#39;"); break;
+    default:   *(d++) = *s;         break;
+    }
+#undef ADD_ENTITY
+  return d;
+}
+
+/* Encode the 8-bit string at the top of the stack. */
+static void html_encode_narrow(void)
+{
+  struct pike_string *str = Pike_sp[-1].u.string;
+  const unsigned char *s = STR0(str);
+  size_t len = str->len, newlen = len, i;
+  struct pike_string *res;
+  unsigned char *d;
+
+  for (i = 0; i + HTML_BLOCK <= len; i += HTML_BLOCK)
+    add_length(&newlen, html_extra_block(s + i));
+  for (; i < len; i++)
+    switch (s[i]) {
+    case 0: case '<': case '>':
+      add_length(&newlen, 3);
+      break;
+    case '&': case '"': case '\'':
+      add_length(&newlen, 4);
+      break;
+    }
+
+  if (newlen == len)
+    return; /* Already on stack. */
+
+  res = begin_shared_string(newlen);
+  d = STR0(res);
+  for (i = 0; i + HTML_BLOCK <= len; i += HTML_BLOCK)
+    if (html_extra_block(s + i))
+      d = html_encode_chars(d, s + i, HTML_BLOCK);
+    else {
+      memcpy(d, s + i, HTML_BLOCK);
+      d += HTML_BLOCK;
+    }
+  html_encode_chars(d, s + i, len - i);
+
+  pop_stack();
+  push_string(end_shared_string(res));
+}
+
 static void f_html_encode_string( INT32 args )
 /*! @decl string html_encode_string(mixed in)
  *!
@@ -821,6 +921,11 @@ static void f_html_encode_string( INT32 args )
   }
 
   str = Pike_sp[-1].u.string;
+  if (!str->size_shift) {
+    html_encode_narrow();
+    return;
+  }
+
   newlen = str->len;
 
   check_string_range(str, 1, &min, NULL);
@@ -869,7 +974,6 @@ static void f_html_encode_string( INT32 args )
 
   switch( str->size_shift )
   {
-    case 0: COUNT(p_wchar0); break;
     case 1: COUNT(p_wchar1); break;
     case 2: COUNT(p_wchar2); break;
   }
@@ -881,7 +985,6 @@ static void f_html_encode_string( INT32 args )
     struct pike_string *res = begin_wide_shared_string(newlen,str->size_shift);
     switch( str->size_shift )
     {
-      case 0: REPLACE(p_wchar0); break;
       case 1: REPLACE(p_wchar1); break;
       case 2: REPLACE(p_wchar2); break;
     }
