@@ -61,6 +61,9 @@ protected void new_connection()
 
 protected void resume_accept()
 {
-  if( port )
+  if( port ) {
     port->set_accept_callback(new_connection);
+    // The connection that triggered the pause may still be pending.
+    new_connection();
+  }
 }
