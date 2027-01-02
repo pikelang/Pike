@@ -334,7 +334,10 @@ void pike_mysql_set_ssl(struct mapping *options)
       }
 #endif
 #elif defined(HAVE_MYSQL_OPTIONS) && \
-      defined(HAVE_MYSQL_OPT_SSL_VERIFY_SERVER_CERT)
+      defined(HAVE_MYSQL_OPT_SSL_VERIFY_SERVER_CERT) && \
+      defined(HAVE_MARIADB_CLIENT_VERSION)
+      /* This option requires TLS in MariaDB Connector/C. Older
+       * libmysqlclient can still connect without TLS. */
       my_bool verify = 1;
       if (mysql_options(PIKE_MYSQL->mysql,
                         MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify))
