@@ -2698,6 +2698,10 @@ o Sql
     from the server doesn't match its length, or is a short message
     type over 30000 bytes.
 
+  - Sql.pgsql establishes TLS before sending the startup message, and
+    uses the TLS stream for queries. Query cancellation, including
+    query timeouts, also uses TLS when the session does.
+
 o SSL
 
   Improved session reuse and handling of session tickets, key exchange

@@ -677,6 +677,19 @@ test_any([[
   return refused;
 ]], 3)
 
+dnl A query timeout cancels the running statement and leaves the session usable.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any([[
+    object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"), ([ "use_ssl": 1 ]));
+    db->settimeout(1);
+    mixed err = catch { db->query("SELECT pg_sleep(5)"); };
+    if (!err || !has_value(describe_error(err), "57014"))
+      error("Expected the server to cancel the query, got %O.\n", err);
+    db->settimeout(10);
+    return (int)db->query("SELECT 1 AS n")[0]->n;
+  ]], 1)
+]])
+
 dnl Sql.pgsql should end the connection with a protocol error when the
 dnl server sends a message whose length doesn't match its contents, or
 dnl an over-long short message, instead of reading on into the next

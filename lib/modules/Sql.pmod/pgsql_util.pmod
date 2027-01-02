@@ -504,6 +504,42 @@ class conxiin {
   }
 };
 
+#if constant(SSL.File)
+private SSL.File|zero negotiate_tls(Stdio.File file, void|float timeout) {
+  string request = sprintf("%4c%4c", 8, PG_PROTOCOL(1234, 5679));
+  if (file->write(request) != sizeof(request) ||
+      (timeout && file->peek(timeout, 1) != 1))
+    error("Could not send SSLRequest or read its reply.\n");
+  string reply = file->read(1);
+  if (reply == "N")
+    return 0;
+  if (reply != "S")
+    error("Invalid reply to SSLRequest.\n");
+  SSL.File tls = SSL.File(file, SSL.Context());
+  tls->set_blocking();
+  if (timeout)
+    tls->set_timeout(timeout);
+  if (!tls->connect())
+    error("PostgreSQL TLS handshake failed.\n");
+  return tls;
+}
+
+// Shuffler must send query data through the TLS write API.
+private class TLSOutput(SSL.File file) {
+  int write(string data) {
+    return file->write(data);
+  }
+
+  void set_write_callback(Stdio.write_callback_t|zero cb) {
+    file->set_write_callback(cb);
+  }
+
+  void set_nonblocking_keep_callbacks() {
+    file->set_nonblocking_keep_callbacks();
+  }
+}
+#endif
+
 class sfile {
   inherit Stdio.File;
   final int query_fd() {
@@ -707,7 +743,7 @@ outer:
       stashcount = 0;
       PD("%d>Purge conxion %d\n", socket ? socket->query_fd() : -1, !!nostash);
       int|Result portal;
-      if (qportals)			// CancelRequest does not use qportals
+      if (qportals)
         while (portal = qportals->try_read())
           if (objectp(portal))
             portal->_purgeportal();
@@ -742,56 +778,40 @@ outer:
     catch(purge());
   }
 
-  final void connectloop(proxy pgsqlsess, int nossl) {
+  final void connectloop(proxy pgsqlsess) {
 #ifdef PG_DEBUG
     mixed err =
 #endif
     catch {
-      for (; ; clear()) {
-        socket->connect(pgsqlsess. host, pgsqlsess. port);
-        socket->set_nodelay(1);
-#if constant(SSL.File)
-        if (!nossl && !pgsqlsess->nossl
-         && (pgsqlsess.options.use_ssl || pgsqlsess.options.force_ssl)) {
-          PD("SSLRequest\n");
-          start()->add_int32(8)->add_int32(PG_PROTOCOL(1234, 5679))
-           ->sendcmd(SENDOUT);
-          string s = socket.read(1);
-          switch (sizeof(s) && s[0]) {
-            case 'S':
-              SSL.File fcon = SSL.File(socket, SSL.Context());
-              if (fcon->connect()) {
-                socket->set_backend(local_backend);
-                socket = fcon;
-                break;
-              }
-            default:
-              PD("%d>Close socket short\n", socket->query_fd());
-              socket->close();
-              pgsqlsess.nossl = 1;
-              continue;
-            case 'N':
-              if (pgsqlsess.options.force_ssl)
-                error("Encryption not supported on connection to %s:%d\n",
-                      pgsqlsess.host, pgsqlsess.port);
-          }
-        }
-#else
-        if (pgsqlsess.options.force_ssl)
-          error("Encryption library missing,"
-                " cannot establish connection to %s:%d\n",
-                pgsqlsess.host, pgsqlsess.port);
-#endif
-        break;
-      }
-      if (!socket->is_open())
+      if (!socket->connect(pgsqlsess.host, pgsqlsess.port))
         error(strerror(socket->errno()) + ".\n");
+      socket->set_nodelay(1);
+#if constant(SSL.File)
+      if (pgsqlsess.options.use_ssl || pgsqlsess.options.force_ssl) {
+        PD("SSLRequest\n");
+        SSL.File tls = negotiate_tls(socket);
+        if (tls)
+          socket = tls;
+        else if (pgsqlsess.options.force_ssl)
+          error("Encryption not supported on connection to %s:%d\n",
+                pgsqlsess.host, pgsqlsess.port);
+      }
+#else
+      if (pgsqlsess.options.force_ssl)
+        error("Encryption library missing,"
+              " cannot establish connection to %s:%d\n",
+              pgsqlsess.host, pgsqlsess.port);
+#endif
       socket->set_backend(local_backend);
       socket->set_buffer_mode(i, 0);
       socket->set_nonblocking(i->read_cb, 0, close);
-      shuffle = shuffler->shuffle(socket);
-      if (nossl != 2)
-        connection_thread(pgsqlsess->processloop, this);
+      object output = socket;
+#if constant(SSL.File)
+      if (object_program(socket) == SSL.File)
+        output = TLSOutput(socket);
+#endif
+      shuffle = shuffler->shuffle(output);
+      connection_thread(pgsqlsess->processloop, this);
       return;
     };
     PD("Connect error %s\n", describe_backtrace(err));
@@ -822,7 +842,7 @@ outer:
     return res;
   }
 
-  protected void create(proxy pgsqlsess, zero|Thread.Queue _qportals, int nossl) {
+  protected void create(proxy pgsqlsess, Thread.Queue _qportals) {
     o::create();
     qportals = _qportals;
     synctransact = 1;
@@ -834,7 +854,7 @@ outer:
     stashqueue = Thread.Queue();
     stash = Stdio.Buffer();
     stashcount = Thread.ResourceCount();
-    Thread.Thread(connectloop, pgsqlsess, nossl);
+    Thread.Thread(connectloop, pgsqlsess);
   }
 };
 
@@ -2030,6 +2050,36 @@ class Result {
 
 };
 
+// Establish the cancellation connection before sending the request.
+private void send_cancel_request(string host, int port, int pid,
+                                 string secret, int use_tls) {
+  float timeout = 10.0;
+  Stdio.File file = Stdio.File();
+  object stream = file;
+  mixed err = catch {
+    if (!file->connect(host, port))
+      error("CancelRequest connect failed: %s.\n", strerror(file->errno()));
+    if (use_tls) {
+#if constant(SSL.File)
+      stream = negotiate_tls(file, timeout);
+      if (!stream)
+        error("Encryption not supported on the cancellation connection.\n");
+#else
+      error("Encryption library missing.\n");
+#endif
+    }
+    string request = sprintf("%4c%4c%4c%s", 12 + sizeof(secret),
+                             PG_PROTOCOL(1234, 5678), pid, secret);
+    if (stream->write(request) != sizeof(request))
+      error("Could not write the CancelRequest.\n");
+    // The server closes the connection after processing the request.
+    if (use_tls || file->peek(timeout, 1) == 1)
+      stream->read(1);
+  };
+  catch { (stream || file)->close(); };
+  PD("CancelRequest %s\n", err ? describe_error(err) : "sent");
+}
+
 //! pgsql connection proxy.
 class proxy {
   final int _fetchlimit = FETCHLIMIT;
@@ -2123,7 +2173,7 @@ class proxy {
     portalsinflight = Thread.ResourceCount();
     statementsinflight = Thread.ResourceCount();
     wasparallelisable = 0;
-    if (!(c = conxion(this, qportals, 0)))
+    if (!(c = conxion(this, qportals)))
       error("Couldn't connect to database on %s:%d\n", host, port);
   }
 
@@ -2151,24 +2201,17 @@ class proxy {
   }
 
   final void cancelquery() {
-    if (cancelsecret > "") {
-      PD("CancelRequest\n");
-      conxion lcon = conxion(this, 0, 2);
-#ifdef PG_DEBUG
-      mixed err =
-#endif
-      catch(lcon->add_int32(16)->add_int32(PG_PROTOCOL(1234, 5678))
-        ->add_int32(backendpid)->add(cancelsecret)->sendcmd(FLUSHSEND));
-#ifdef PG_DEBUG
-      if (err)
-        PD("CancelRequest failed to connect %s\n", describe_backtrace(err));
-#endif
-      destruct(lcon);		// Destruct explicitly to avoid delayed close
-#ifdef PG_DEBUGMORE
-      PD("Closetrace %O\n", backtrace());
-#endif
-    } else
+    string secret = cancelsecret;
+    int pid = backendpid;
+    conxion conn = c;
+    if (secret <= "" || !conn)
       error("Connection not established, cannot cancel any query\n");
+    int use_tls = !!options.force_ssl;
+#if constant(SSL.File)
+    if (conn->socket && object_program(conn->socket) == SSL.File)
+      use_tls = 1;
+#endif
+    Thread.Thread(send_cancel_request, host, port, pid, secret, use_tls);
   }
 
   private string a2nls(array(string) msg) {
