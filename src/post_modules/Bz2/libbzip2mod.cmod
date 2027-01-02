@@ -9,6 +9,7 @@
 #include "svalue.h"
 #include "stralloc.h"
 #include "array.h"
+#include "bignum.h"
 #include "pike_macros.h"
 #include "program.h"
 #include "object.h"
@@ -1007,10 +1008,10 @@ PIKECLASS File
    *! If there is no more data to read, the empty string is returned.
    */
 
-  PIKEFUN string read(int|void bytes){
+  PIKEFUN string read(bignum|void bytes){
     void *buf = NULL;
     struct string_builder retstr;
-    INT_TYPE to_be_read = INFL_BUF_SIZE;
+    INT64 to_be_read = INFL_BUF_SIZE;
     int buf_size = INFL_BUF_SIZE;
     int was_read;
 
@@ -1022,7 +1023,8 @@ PIKECLASS File
     }
 
     if (bytes) {
-      to_be_read = bytes->u.integer;
+      if (!int64_from_svalue(&to_be_read, bytes))
+        SIMPLE_ARG_ERROR("read", 1, "Length is too large.");
       if (to_be_read < 0)
         SIMPLE_ARG_ERROR("read", 1, "Expected a non-negative length.");
       /* Read in pieces no larger than the default. */
@@ -1038,7 +1040,7 @@ PIKECLASS File
       was_read = bzRead( &THIS->bzerror, THIS->file, buf,
                          (int)MINIMUM(to_be_read, buf_size) );
       string_builder_binary_strcat0( &retstr, buf, was_read );
-      if( args != 0 )
+      if (bytes)
         to_be_read -= was_read;
 
       switch(THIS->bzerror){
