@@ -326,7 +326,6 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Sql.pmod/pgsql.h mixed_indent
 /lib/modules/Sql.pmod/pgsql.pike mixed_indent
 /lib/modules/Sql.pmod/pgsql_util.pmod mixed_indent
-/lib/modules/Sql.pmod/postgres.pike mixed_indent
 /lib/modules/Sql.pmod/rsql.pike mixed_indent
 /lib/modules/Sql.pmod/sql_util.pmod mixed_indent
 /lib/modules/Sql.pmod/sqlite.pike mixed_indent
@@ -631,13 +630,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/Parser/testsuite.in mixed_indent
 /src/modules/Parser/xml.cmod mixed_indent
 /src/modules/Pipe/pipe.c mixed_indent
-/src/modules/Postgres/configure.in mixed_indent
-/src/modules/Postgres/extras/test_notify.pike mixed_indent
-/src/modules/Postgres/extras/test_schema.pike mixed_indent
-/src/modules/Postgres/pg_types.h mixed_indent
-/src/modules/Postgres/pgresult.cmod mixed_indent
-/src/modules/Postgres/pgresult.h mixed_indent
-/src/modules/Postgres/postgres.cmod mixed_indent
 /src/modules/Regexp/glue.c mixed_indent
 /src/modules/Regexp/module.pmod.in mixed_indent
 /src/modules/Regexp/pike_regexp.c mixed_indent

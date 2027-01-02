@@ -226,7 +226,7 @@ protected program find_dbm(string program_name) {
 //!  PostgreSQL direct network access.
 //!  This module is independent of any external libraries.
 //! @item postgres
-//!  PostgreSQL libray access. Uses the @[Postgres] module.
+//!  Alias for pgsql.
 //! @item rsql
 //!  Remote SQL api, requires a rsql server running on another host.
 //!  This is an API that uses sockets to communicate with a remote pike

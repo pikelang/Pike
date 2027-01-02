@@ -661,6 +661,8 @@ o Sql.pgsql
 
   - Queries after close() throw an error.
 
+  - URLs without a host, like pgsql:///database, connect to localhost.
+
   - A process no longer hangs at exit if there are results that haven't
     been read to the end, or commands that haven't finished.
 
@@ -789,6 +791,33 @@ o Image.TTF
   The module FreeType 1 has been discontinued since 2011, and has been
   replaced by FreeType 2. Use Image.Fonts or Image.FreeType
   instead. The class Image.Fonts.TTFont has also been removed.
+
+o Postgres
+
+  The module that used the library libpq has been removed, together with
+  Sql.postgres_result. It had long been deprecated in favour of Sql.pgsql.
+
+  Sql.postgres, which is used for postgres:// URLs, now always uses
+  Sql.pgsql. It used to do that only if Pike was compiled without libpq.
+  Some differences:
+
+  - Connections are always made over TCP/IP, to localhost by default, and
+    not through a Unix socket. SSL is only used if the option "use_ssl" or
+    "force_ssl" is set.
+
+  - The environment variables PGHOST, PGPORT, PGDATABASE, PGUSER and
+    PGPASSWORD are still used as defaults. Other settings of libpq, like
+    PGSSLMODE, PGSERVICE and the file ~/.pgpass, aren't.
+
+  - The name of the user must be given, in the URL or in PGUSER. It used
+    to default to the login name.
+
+  - Notifications are received without any polling, so the second argument
+    to set_notify_callback() is ignored.
+
+  - The methods _quote(), select() and trace(), and the variable version,
+    have been removed. Use quote() and select_db() instead of the first
+    two.
 
 
 C-level API changes

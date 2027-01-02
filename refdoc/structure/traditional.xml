@@ -198,7 +198,6 @@
 	  <insert-move entity="Sql.pgsql"/>
 	  <insert-move entity="Sql.pgsqls"/>
 	  <insert-move entity="Sql.postgres"/>
-	  <insert-move entity="Postgres"/>
 	</subsection>
 	<subsection title="SQLite">
 	  <!-- insert-move entity="SQL.sqlite"/ -->

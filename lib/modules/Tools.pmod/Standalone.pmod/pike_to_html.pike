@@ -121,7 +121,6 @@ Pango
 Parser
 Pike
 Pipe
-Postgres
 Process
 Program
 Protocols

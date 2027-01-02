@@ -8,9 +8,6 @@
 //! PostgreSQL server running on @b{your@} host to use this module: you can
 //! connect to the database over a TCP/IP socket on a different host.
 //!
-//! This module replaces the functionality of the older @[Sql.postgres]
-//! and @[Postgres.postgres] modules.
-//!
 //! This module supports the following features:
 //! @ul
 //! @item
@@ -194,7 +191,7 @@ protected string _sprintf(int type) {
 //! attempt to actually use the database instead.
 //!
 //! @seealso
-//!   @[Postgres.postgres], @[Sql.Connection], @[select_db()],
+//!   @[Sql.Connection], @[select_db()],
 //!   @url{https://www.postgresql.org/docs/current/static/runtime-config-client.html@}
 protected void create(void|string host, void|string database,
                       void|string user, void|string pass,

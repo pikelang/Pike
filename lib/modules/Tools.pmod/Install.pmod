@@ -66,7 +66,7 @@ array(string) features()
              "_Image_WebP",
 	     "Java.machine", "Mird", "Msql", "Mysql", "Odbc", "Oracle",
 	     "PDF.PDFlib", "Perl",
-             "Postgres", "SANE", "SDL", "Ssleay", "Yp", "sybase", "_WhiteFish",
+             "SANE", "SDL", "Ssleay", "Yp", "sybase", "_WhiteFish",
              "X", "Bz2", "COM", "Fuse", "GI", "GTK2", "Gettext", "HTTPAccept",
              "Kerberos", "SQLite", "_Image_SVG", "Regexp.PCRE", "_Regexp_PCRE",
              "_Regexp_PCRE2", "GSSAPI",

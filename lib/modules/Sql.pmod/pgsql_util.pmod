@@ -2169,7 +2169,7 @@ class proxy {
     this::database = database;
     this::options = options;
 
-    if (!host) host = PGSQL_DEFAULT_HOST;
+    if (!host || host == "") host = PGSQL_DEFAULT_HOST;
     if (has_value(host,":") && sscanf(host,"%s:%d", host, port) != 2)
       error("Error in parsing the hostname argument\n");
     this::host = host;

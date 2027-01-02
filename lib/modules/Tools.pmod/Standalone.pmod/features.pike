@@ -322,10 +322,6 @@ int main(int num, array(string) args) {
   write("\nProtocols\n");
   M(Protocols.DNS_SD.Service);
 
-  write("\nPostgres\n");
-  M(Postgres.postgres);
-  M(_PGsql.PGsql);
-
   write("\nRandom\n");
   F(Random.Hardware);
 

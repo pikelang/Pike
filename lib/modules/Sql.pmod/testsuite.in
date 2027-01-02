@@ -339,6 +339,36 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
 ]])
 ]])
 
+dnl postgres:// URLs use the same driver as pgsql:// URLs.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any_equal([[
+    string url = getenv("PIKE_TEST_PGSQL_URL");
+    sscanf(url, "%*s://%s", url);
+    return Sql.Sql("postgres://" + url)->query("SELECT :a AS x",
+                                              ([ ":a":"y" ]));
+  ]], [[ ({ ([ "x":"y" ]) }) ]])
+
+  dnl What isn't in a postgres:// URL is taken from the environment.
+  test_any([[
+    Standards.URI url = Standards.URI(getenv("PIKE_TEST_PGSQL_URL"));
+    string database = url->path[1..];
+    mapping env = getenv() + ([
+      "PGHOST": url->host,
+      "PGPORT": (string)(url->port || 5432),
+      "PGUSER": url->user,
+      "PGPASSWORD": url->password || "",
+    ]);
+    string run(string url, string database) {
+      return Process.run(RUNPIKE_ARRAY + ({ "-e", #{
+          write(Sql.Sql(argv[1])->query("SELECT current_database() AS d")
+                [0]->d);
+        #}, url }), ([ "env": env + ([ "PGDATABASE": database ]) ]))->stdout;
+    };
+    return run("postgres://", database) == database &&
+      run("postgres:///" + database, "no_such_database") == database;
+  ]], 1)
+]])
+
 dnl Freed Sql.pgsql connections should be closed on the server, without
 dnl "Operation not supported in a signal context": counts the server's
 dnl connections before and after freeing 20, each after a failed query

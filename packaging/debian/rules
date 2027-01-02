@@ -95,9 +95,6 @@ CFARGS=$(CFARGSEXTRA) \
        --without-sybase \
        --with-odbc \
        --with-sane \
-       --with-postgres \
-       --with-postgres-include-dir=/usr/include/postgresql \
-       --with-libpq-dir=/usr/lib \
        --with-perl \
        --without-ffmpeg \
        --without-libpdf \
