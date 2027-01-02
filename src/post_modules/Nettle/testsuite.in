@@ -19,6 +19,19 @@ define(test_hash, [[
       test_eq(String.string2hex(Nettle.$1()->hash("")),#"$2"-" "-"\n")
       test_eq(String.string2hex(Nettle.$1()->hash((string)enumerate(256)*2)),#"$3"-" "-"\n")
       test_eq(String.string2hex(Nettle.$1()->hash("abc")),#"$4"-" "-"\n")
+      test_any([[
+        object state = Nettle.$1()->State();
+        string full = H(#"$4" - " " - "\n");
+        string empty = H(#"$2" - " " - "\n");
+        foreach (({ 0, 1, sizeof(full) - 1, sizeof(full) }), int bytes) {
+          string expected = bytes ? full[..bytes - 1] : "";
+          if (state->update("abc")->digest(bytes) != expected)
+            error("$1 digest(%d) mismatch.\n", bytes);
+          if (state->digest() != empty)
+            error("$1 digest(%d) did not reset the state.\n", bytes);
+        }
+        return 1;
+      ]], 1)
   ]])
 ]])
 
@@ -424,6 +437,16 @@ test_umac(Crypto.AES, 6162636465666768696a6b6c6d6e6f70, 6263646566676869,
 	616263,
 	ABF3A3A0, D4D7B9F6BD4FBFCF, 883C3D4B97A61976FFCF2323,
 	883c3d4b97a61976ffcf232308cba5a5)
+
+cond_resolv(Crypto.AES.UMAC128, [[
+  test_any_equal([[
+    object mac = Crypto.AES.UMAC128.State("abcdefghijklmnop");
+    mac->set_iv("bcdefghi");
+    string prefix = mac->update("abc")->digest(1);
+    mac->set_iv("bcdefghi");
+    return ({ prefix, mac("abc") });
+  ]], ({ H("88"), H("883c3d4b97a61976ffcf232308cba5a5") }))
+]])
 
 // Ciphers
 
@@ -1333,6 +1356,11 @@ test_aead(Crypto.AES.CCM,
 
 test_generic_aead(Crypto.AES.EAX)
 
+test_aead(Crypto.AES.EAX,
+  "233952DEE4D5ED5F9B9C6D6FF80FF478",
+  "62EC67F9C3A4A407FCB2A8C49031A8B3",
+  "6BFB914FD07EAE6B", "", "", "E037830E", 4)
+
 dnl EAX-AES128 test vectors from www.cs.ucdavis.edu/~rogaway/papers/eax.pdf.
 
 test_aead(Crypto.AES.EAX,
@@ -1847,6 +1875,23 @@ cond_resolv(Crypto.AES.Buffer, [[
     x->set_encrypt_key ("0" * 32);
     x->crypt ("x" * 10000000);
   ]])
+]])
+
+cond_resolv(Crypto.ChaCha20.POLY1305, [[
+  test_any([[
+    string full;
+    foreach (({ 16, 0, 1, 15 }), int bytes) {
+      object state = Crypto.ChaCha20.POLY1305()->set_encrypt_key("k"*32);
+      state->set_iv("n"*12);
+      state->update("authenticated data");
+      state->crypt("plaintext");
+      string got = state->digest(bytes);
+      if (bytes == 16) full = got;
+      else if (got != (bytes ? full[..bytes - 1] : ""))
+        error("ChaCha20/Poly1305 digest(%d) mismatch.\n", bytes);
+    }
+    return 1;
+  ]], 1)
 ]])
 
 // Random numbers

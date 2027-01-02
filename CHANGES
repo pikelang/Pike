@@ -289,6 +289,9 @@ o Protocols.WebSocket
 
 o Nettle
 
+  Support Nettle 4.0 while retaining the existing truncated digest
+  and authentication tag APIs.
+
   The unpad() method of cipher Buffer states now returns 0 for a
   padding length larger than the data, as for other invalid padding,
   instead of throwing an error. PAD_ZERO no longer throws an error

@@ -27,7 +27,12 @@ DECLARATIONS
 #include <nettle/md4.h>
 #include <nettle/md2.h>
 #endif
+#ifdef HAVE_NETTLE_SHA2_H
+#include <nettle/sha1.h>
+#include <nettle/sha2.h>
+#else
 #include <nettle/sha.h>
+#endif
 #ifdef HAVE_NETTLE_SHA3_H
 #include <nettle/sha3.h>
 #endif
@@ -136,7 +141,8 @@ PIKECLASS Hash
 
     digest_length = meta->digest_size;
     out = begin_shared_string(digest_length);
-    meta->digest(ctx, digest_length, (uint8_t *)out->str);
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(digest_length)
+                 (uint8_t *)out->str);
 
     pop_n_elems(args);
     push_string(end_shared_string(out));
@@ -222,7 +228,8 @@ PIKECLASS Hash
 
     THREADS_DISALLOW();
     out = begin_shared_string(meta->digest_size);
-    meta->digest(ctx, meta->digest_size, (uint8_t *)out->str);
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(meta->digest_size)
+                 (uint8_t *)out->str);
 
     pop_n_elems(args);
     push_string(end_shared_string(out));
@@ -347,7 +354,7 @@ PIKECLASS Hash
     meta->update(ctx, plen, p);					/* 5 */
     meta->update(ctx, slen, s);					/* 6 */
     meta->update(ctx, plen, p);					/* 7 */
-    meta->digest(ctx, dsz, abcbuf);				/* 8 */
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) abcbuf); /* 8 */
 
     meta->init(ctx);						/* 1 */
     meta->update(ctx, plen, p);					/* 2 */
@@ -367,13 +374,13 @@ PIKECLASS Hash
       }
     }
 
-    meta->digest(ctx, dsz, abcbuf);				/* 12 */
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) abcbuf); /* 12 */
 
     meta->init(ctx);						/* 13 */
     for (i = 0; i < plen; i++) {				/* 14 */
       meta->update(ctx, plen, p);
     }
-    meta->digest(ctx, dsz, dpbuf);				/* 15 */
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) dpbuf); /* 15 */
 
     /* Sequence P is implicit. */				/* 16 */
 
@@ -381,7 +388,7 @@ PIKECLASS Hash
     for(i = 0; i < 16 + abcbuf[0]; i++) {			/* 18 */
       meta->update(ctx, slen, s);
     }
-    meta->digest(ctx, dsz, dsbuf);				/* 19 */
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) dsbuf); /* 19 */
 
     /* Sequence S is implicit. */				/* 20 */
 
@@ -415,7 +422,7 @@ PIKECLASS Hash
 	}
 	meta->update(ctx, plen - i, dpbuf);
       }
-      meta->digest(ctx, dsz, abcbuf);				/* h */
+      meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) abcbuf); /* h */
     }
     THREADS_DISALLOW();
 
@@ -561,7 +568,7 @@ PIKECLASS Hash
     meta->update(ctx, plen, p);					/* 5 */
     meta->update(ctx, slen, s);					/* 6 */
     meta->update(ctx, plen, p);					/* 7 */
-    meta->digest(ctx, dsz, abcbuf);				/* 8 */
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) abcbuf); /* 8 */
 
     meta->init(ctx);						/* 1 */
     meta->update(ctx, plen, p);					/* 2 */
@@ -581,13 +588,13 @@ PIKECLASS Hash
       }
     }
 
-    meta->digest(ctx, dsz, abcbuf);				/* 12 */
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) abcbuf); /* 12 */
 
     meta->init(ctx);						/* 13 */
     for (i = 0; i < plen; i++) {				/* 14 */
       meta->update(ctx, plen, p);
     }
-    meta->digest(ctx, dsz, dpbuf);				/* 15 */
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) dpbuf); /* 15 */
 
     /* Sequence P is implicit. */				/* 16 */
 
@@ -595,7 +602,7 @@ PIKECLASS Hash
     for(i = 0; i < 16 + abcbuf[0]; i++) {			/* 18 */
       meta->update(ctx, slen, s);
     }
-    meta->digest(ctx, dsz, dsbuf);				/* 19 */
+    meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) dsbuf); /* 19 */
 
     /* Sequence S is implicit. */				/* 20 */
 
@@ -629,7 +636,7 @@ PIKECLASS Hash
         }
         meta->update(ctx, plen - i, dpbuf);
       }
-      meta->digest(ctx, dsz, abcbuf);				/* h */
+      meta->digest(ctx, PIKE_NETTLE_DIGEST_LENGTH(dsz) abcbuf); /* h */
     }
     THREADS_DISALLOW();
 
@@ -802,9 +809,10 @@ PIKECLASS Hash
 	  length = arg->u.integer;
 	}
       
-      digest = begin_shared_string(length);
-      meta->digest(THIS->ctx, length, (uint8_t *)digest->str);
-      push_string(end_shared_string(digest));
+      digest = begin_shared_string(meta->digest_size);
+      meta->digest(THIS->ctx, PIKE_NETTLE_DIGEST_LENGTH(meta->digest_size)
+                   (uint8_t *)digest->str);
+      push_string(end_and_resize_shared_string(digest, length));
     }
 
     INIT

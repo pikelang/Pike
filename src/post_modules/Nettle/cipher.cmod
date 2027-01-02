@@ -42,6 +42,9 @@ DECLARATIONS
 #include <nettle/des.h>
 #ifdef HAVE_NETTLE_SALSA20_CRYPT
 #include <nettle/salsa20.h>
+#ifndef SALSA20_NONCE_SIZE
+#define SALSA20_NONCE_SIZE SALSA20_IV_SIZE
+#endif
 #endif
 #ifdef HAVE_NETTLE_SERPENT_DECRYPT
 #include <nettle/serpent.h>
@@ -4033,7 +4036,7 @@ PIKECLASS BlockCipher16
 	  bytes = EAX_DIGEST_SIZE;
 	}
 
-	res = begin_shared_string(bytes);
+        res = begin_shared_string(EAX_DIGEST_SIZE);
 
 	if (THIS->crypt_state && THIS->crypt_state->crypt) {
 	  func = THIS->crypt_state->crypt;
@@ -4041,9 +4044,10 @@ PIKECLASS BlockCipher16
 	}
 
 	eax_digest(&THIS->eax_ctx, &THIS->eax_key,
-		   ctx, func, bytes, STR0(res));
+                   ctx, func, PIKE_NETTLE_DIGEST_LENGTH(EAX_DIGEST_SIZE)
+                   STR0(res));
 
-	push_string(end_shared_string(res));
+        push_string(end_and_resize_shared_string(res, bytes));
       }
     }
     /*! @endclass State
@@ -4589,7 +4593,7 @@ PIKECLASS BlockCipher16
 	}
 
 	gcm_digest(&THIS->gcm_ctx, &THIS->gcm_key, ctx, func,
-		   GCM_BLOCK_SIZE, STR0(result));
+                   PIKE_NETTLE_DIGEST_LENGTH(GCM_BLOCK_SIZE) STR0(result));
 
 	THIS->dmode |= NO_ADATA | NO_CDATA;
 
@@ -4645,15 +4649,65 @@ PIKECLASS BlockCipher16
 
 #define BLOCKCIPHER16_CIPHER_INHERIT	(BLOCKCIPHER_CIPHER_INHERIT + 1)
 
+#ifndef AES128_KEY_SIZE
+#define AES128_KEY_SIZE	16
+#endif
+#ifndef AES192_KEY_SIZE
+#define AES192_KEY_SIZE	24
+#endif
+#ifndef AES256_KEY_SIZE
+#define AES256_KEY_SIZE	32
+#endif
+
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+/* Nettle 4.0 removed the variable-key-size AES context. Keep our own
+ * dispatcher over the fixed-key-size interfaces available since 3.0.
+ */
+struct pike_aes_ctx {
+  unsigned key_size;
+  union {
+    struct aes128_ctx ctx128;
+    struct aes192_ctx ctx192;
+    struct aes256_ctx ctx256;
+  } u;
+};
+#define aes_ctx pike_aes_ctx
+#ifndef AES_KEY_SIZE
+#define AES_KEY_SIZE AES256_KEY_SIZE
+#endif
+#endif
+
 static void
 pike_aes_set_encrypt_key(void *ctx,
 			 ptrdiff_t length, const char *key,
 			 int UNUSED(force))
 {
-  if (length == 16 || length == 24 || length == 32)
+  if (length == AES128_KEY_SIZE) {
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+    aes128_set_encrypt_key(&((struct aes_ctx*)ctx)->u.ctx128,
+                           (const uint8_t *)key);
+#else
     aes_set_encrypt_key(ctx, length, (const uint8_t *)key);
-  else
+#endif
+  } else if (length == AES192_KEY_SIZE) {
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+    aes192_set_encrypt_key(&((struct aes_ctx*)ctx)->u.ctx192,
+                           (const uint8_t *)key);
+#else
+    aes_set_encrypt_key(ctx, length, (const uint8_t *)key);
+#endif
+  } else if (length == AES256_KEY_SIZE) {
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+    aes256_set_encrypt_key(&((struct aes_ctx*)ctx)->u.ctx256,
+                           (const uint8_t *)key);
+#else
+    aes_set_encrypt_key(ctx, length, (const uint8_t *)key);
+#endif
+  } else
     Pike_error("AES: Bad keysize for AES.\n");
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+  ((struct aes_ctx*)ctx)->key_size = length;
+#endif
 }
 
 static void
@@ -4661,11 +4715,71 @@ pike_aes_set_decrypt_key(void *ctx,
 			 ptrdiff_t length, const char *key,
 			 int UNUSED(force))
 {
-  if (length == 16 || length == 24 || length == 32)
+  if (length == AES128_KEY_SIZE) {
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+    aes128_set_decrypt_key(&((struct aes_ctx*)ctx)->u.ctx128,
+                           (const uint8_t *)key);
+#else
     aes_set_decrypt_key(ctx, length, (const uint8_t *)key);
-  else
+#endif
+  } else if (length == AES192_KEY_SIZE) {
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+    aes192_set_decrypt_key(&((struct aes_ctx*)ctx)->u.ctx192,
+                           (const uint8_t *)key);
+#else
+    aes_set_decrypt_key(ctx, length, (const uint8_t *)key);
+#endif
+  } else if (length == AES256_KEY_SIZE) {
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+    aes256_set_decrypt_key(&((struct aes_ctx*)ctx)->u.ctx256,
+                           (const uint8_t *)key);
+#else
+    aes_set_decrypt_key(ctx, length, (const uint8_t *)key);
+#endif
+  } else
     Pike_error("AES: Bad keysize for AES.\n");
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+  ((struct aes_ctx*)ctx)->key_size = length;
+#endif
 }
+
+#ifdef HAVE_NETTLE_AES128_ENCRYPT
+/* Dispatch the generic AES interface without the deprecated API. */
+static void pike_aes_encrypt(const struct aes_ctx *ctx, size_t length,
+                             uint8_t *dst, const uint8_t *src)
+{
+  switch(ctx->key_size) {
+  case AES128_KEY_SIZE:
+    aes128_encrypt(&ctx->u.ctx128, length, dst, src);
+    break;
+  case AES192_KEY_SIZE:
+    aes192_encrypt(&ctx->u.ctx192, length, dst, src);
+    break;
+  case AES256_KEY_SIZE:
+    aes256_encrypt(&ctx->u.ctx256, length, dst, src);
+    break;
+  }
+}
+static void pike_aes_decrypt(const struct aes_ctx *ctx, size_t length,
+                             uint8_t *dst, const uint8_t *src)
+{
+  switch(ctx->key_size) {
+  case AES128_KEY_SIZE:
+    aes128_decrypt(&ctx->u.ctx128, length, dst, src);
+    break;
+  case AES192_KEY_SIZE:
+    aes192_decrypt(&ctx->u.ctx192, length, dst, src);
+    break;
+  case AES256_KEY_SIZE:
+    aes256_decrypt(&ctx->u.ctx256, length, dst, src);
+    break;
+  }
+}
+#undef aes_encrypt
+#undef aes_decrypt
+#define aes_encrypt pike_aes_encrypt
+#define aes_decrypt pike_aes_decrypt
+#endif
 
 #cmod_define CIPHER_MODE	BLOCK16_MODE
 #cmod_define PIKE_NAME AES
@@ -5738,10 +5852,14 @@ PIKECLASS SALSA20
       rawtype tFunc(tStr8, tObjImpl_NETTLE_CIPHER_STATE);
     {
       NO_WIDE_STRING(iv);
-      if (iv->len != SALSA20_IV_SIZE)
-        Pike_error("SALSA20 IV needs to be %d bytes.\n", SALSA20_IV_SIZE);
+      if (iv->len != SALSA20_NONCE_SIZE)
+        Pike_error("SALSA20 IV needs to be %d bytes.\n", SALSA20_NONCE_SIZE);
       iv->flags |= STRING_CLEAR_ON_EXIT;
+#ifdef salsa20_set_nonce
+      salsa20_set_nonce(&THIS->salsa20, STR0(iv));
+#else
       salsa20_set_iv(&THIS->salsa20, STR0(iv));
+#endif
       push_object(this_object());
     }
 
