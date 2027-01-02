@@ -603,11 +603,19 @@ test_any_equal([[
   // A server that acks everything: a job until the client closes
   // (then it stops), other commands with one ack and a close.
   string log = "";
+  p->set_accept_callback(lambda() {});
   Thread.Thread srv = Thread.Thread(lambda() {
-      while (Stdio.File f = p->accept()) {
+      int deadline = gethrtime() + 10000000;
+      while (gethrtime() < deadline) {
+        Stdio.File f = p->accept();
+        if (!f) {
+          sleep(0.01);
+          continue;
+        }
         int job;
-        while (string s = f->read(65536, 1)) {
-          if (!sizeof(s)) break;
+        while (f->peek(5) > 0) {
+          string s = f->read(65536, 1);
+          if (!sizeof(s || "")) break;
           if (!job && s[0] == 2) job = 1;
           log += s;
           f->write("\0");
@@ -625,12 +633,14 @@ test_any_equal([[
   res += ({ !!catch { cl->send_job("lp\rY", "hello\n"); } });
   cl->set_job_name("report");
   Stdio.File saved = Stdio.stderr->dup();
-  Stdio.File r = Stdio.File(), w = r->pipe();
+  string logfile = "test_lpd_stderr";
+  Stdio.File w = Stdio.File(logfile, "wct");
   w->dup2(Stdio.stderr);
   mixed err = catch { res += ({ cl->send_job("lp", "hello\n") }); };
   saved->dup2(Stdio.stderr);
   w->close();
-  res += ({ r->read() });
+  res += ({ Stdio.read_file(logfile) });
+  rm(logfile);
   srv->wait();
   if (err) throw(err);
   return res + ({ has_value(log, "\nJreport\n"), has_value(log, "injected") });
