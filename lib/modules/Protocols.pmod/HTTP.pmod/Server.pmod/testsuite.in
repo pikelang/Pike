@@ -338,6 +338,7 @@ test_do([[
     };
     array(string) seen = ({});
     string received = "";
+    int closed;
 
     void got_request(object r)
     {
@@ -367,12 +368,22 @@ test_do([[
     Stdio.File client = Stdio.File();
     Stdio.File server = client->pipe(Stdio.PROP_BIDIRECTIONAL);
     client->set_nonblocking(lambda(mixed id, string s) { received += s; },
-                            0, 0);
+                            0, lambda() { closed = 1; });
     Protocols.HTTP.Server.Request()->attach_fd(server, FakePort(),
                                                got_request);
     foreach (data; int i; string s) {
       if (i) run_backend(0.2);
-      client->write(s);
+      System.Timer write_timer = System.Timer();
+      while (sizeof(s) && !closed) {
+        int written = client->write(s);
+        if (written > 0) s = s[written..];
+        if (!sizeof(s)) break;
+        if (write_timer->peek() >= 5.0)
+          error("Timed out writing the HTTP test request (%d bytes left).\n",
+                sizeof(s));
+        Pike.DefaultBackend(0.02);
+      }
+      if (closed) break;
     }
     run_backend(0.3);
     client->set_blocking();
