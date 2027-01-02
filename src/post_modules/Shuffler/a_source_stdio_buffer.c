@@ -19,7 +19,7 @@
 
 
 /* Source: Stdio.Buffer object
- * Argument: Stdio.Buffer lookalike with read_buffer and consume
+ * Argument: Stdio.Buffer, or an object that inherits it
  */
 
 struct sb_source
@@ -35,9 +35,16 @@ static struct data get_data( struct source *src, off_t PIKE_UNUSED(len) )
   struct data res;
   Buffer *io = io_buffer_from_object(s->obj);
 
+  s->s.eof = 1;
+  if (!io) {
+    /* The buffer has been destructed. */
+    res.data = NULL;
+    res.len = 0;
+    return res;
+  }
+
   res.data = (char*)io_read_pointer(io);
   res.len = io_len(io);
-  s->s.eof = 1;
   return res;
 }
 
@@ -64,7 +71,13 @@ struct source *source_stdio_buffer_make( struct svalue *s,
 
   {
     Buffer *io = io_buffer_from_object(o);
-    INT64 slen = io_len(io);
+    INT64 slen;
+
+    /* Has a read_buffer(), but isn't a Stdio.Buffer. */
+    if (!io)
+      return 0;
+
+    slen = io_len(io);
 
     if (start) {
       if (start > slen)
@@ -82,7 +95,8 @@ struct source *source_stdio_buffer_make( struct svalue *s,
     apply(o, "read_buffer", 1);
   }
 
-  if (TYPEOF(Pike_sp[-1]) != PIKE_T_OBJECT)
+  if (TYPEOF(Pike_sp[-1]) != PIKE_T_OBJECT ||
+      !io_buffer_from_object(Pike_sp[-1].u.object))
     Pike_error("Some data went missing.\n");
 
   /* Allocated last, as read_buffer() may throw an error. */

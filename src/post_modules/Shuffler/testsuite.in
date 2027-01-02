@@ -187,6 +187,50 @@ test_any([[
   return res + (Debug.refs(pipe) - refs);
 ]], "No buffer.\nNo fd.\n0")
 
+dnl Objects with a read_buffer() that aren't a Stdio.Buffer, or where it
+dnl doesn't return one, or where the buffer is destructed before it's sent.
+dnl These crashed, so they are run in a child process.
+test_any([[
+  mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #{
+    class Lookalike {
+      object read_buffer(int len) { return this; }
+    };
+    class Readable {
+      inherit Lookalike;
+      string data = "abc";
+      string read(int len, int|void not_all) {
+        string res = data;
+        data = "";
+        return res;
+      }
+    };
+    class Overridden (object|zero result) {
+      inherit Stdio.Buffer;
+      object|zero read_buffer(mixed ... args) { return result; }
+    };
+    object|zero gone = Stdio.Buffer("gone");
+    foreach (({ Lookalike(), Overridden(Lookalike()), Readable(),
+                Overridden(gone) }), object source) {
+      Stdio.File f = Stdio.File(), f2 = f->pipe();
+      object sf = Shuffler.Shuffler()->shuffle(f);
+      if (mixed err = catch(sf->add_source(source))) {
+        write(describe_error(err));
+        continue;
+      }
+      if (gone && source->result == gone) destruct(gone);
+      sf->add_source("def");
+      sf->start();
+      for (int i = 0; i < 20 && sf->state() == Shuffler.RUNNING; i++)
+        Pike.DefaultBackend(0.05);
+      f->close();
+      write("%s\n", f2->read());
+    }
+    return 0;
+  #} }));
+  return r->exitcode + " " + r->stdout;
+]], "0 Failed to convert argument to a source\n"
+    "Some data went missing.\nabcdef\ndef\n")
+
 dnl Freeing a source may run code that stops the same Shuffle, or adds to
 dnl it. The sources must not be freed twice.
 test_any([[
