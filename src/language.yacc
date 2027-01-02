@@ -2333,7 +2333,8 @@ local_constant_name: TOK_IDENTIFIER '=' safe_assignment_expr
   ;
 
 local_constant_list: local_constant_name
-  | local_constant_list ',' local_constant_name
+  /* The midrule action borrows the type node from local_constant. */
+  | local_constant_list ',' { $<n>$ = $<n>0; } local_constant_name
   ;
 
 local_constant: TOK_CONSTANT optional_type local_constant_list ';'
