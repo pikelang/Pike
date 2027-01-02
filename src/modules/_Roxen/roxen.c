@@ -111,7 +111,7 @@ static void DECLSPEC(noreturn) hp_malformed(void)
 }
 
 /* Is in[0..len-1] a token, i.e. a valid header name (RFC 9110 5.6.2)? */
-static int hp_valid_name(const unsigned char *in, ptrdiff_t len)
+static int is_token(const unsigned char *in, ptrdiff_t len)
 {
   ptrdiff_t i;
   for( i = 0; i < len; i++ )
@@ -341,7 +341,7 @@ static void f_hp_feed( INT32 args )
       ;
 
     if( in[i] != ':' || IS_BLANK(in[pos]) ||
-        (throw_errors && !hp_valid_name(in + pos, i - pos)) )
+        (throw_errors && !is_token(in + pos, i - pos)) )
     {
       if( throw_errors )
         hp_malformed();
@@ -478,16 +478,7 @@ static void f_hp_create( INT32 args )
 
 static int valid_header_name(struct pike_string *s)
 {
-  ptrdiff_t i;
-  if (s->size_shift || !s->len) return 0;
-  for (i = 0; i < s->len; i++) {
-    int c = s->str[i];
-    if ((c == '\n') || (c == '\r') || (c == '\t') || (c == ' ') || (c == ':')) {
-      // The header formatting should not be broken by strange header names.
-      return 0;
-    }
-  }
-  return 1;
+  return !s->size_shift && is_token(STR0(s), s->len);
 }
 
 static int valid_header_value(struct pike_string *s)
@@ -496,7 +487,7 @@ static int valid_header_value(struct pike_string *s)
   if (s->size_shift) return 0;
   for (i = 0; i < s->len; i++) {
     int c = s->str[i];
-    if ((c == '\n') || (c == '\r')) {
+    if ((c == '\n') || (c == '\r') || !c) {
       // The header formatting should not be broken by strange header values.
       return 0;
     }
@@ -533,9 +524,11 @@ static void f_make_http_headers( INT32 args )
  *!   the same order as there.
  *!
  *! @throws
- *!   Throws an error if a name is empty or contains a space, tab, colon or
- *!   newline, if a value contains a newline, or if any of them isn't an 8-bit
- *!   string. Other characters aren't checked.
+ *!   Throws an error if a name is empty or contains other characters than
+ *!   those allowed by @rfc{9110:5.6.2@}, i.e. ASCII letters, digits and
+ *!   @expr{!#$%&'*+-.^_`|~@}. Also throws an error if a value contains a
+ *!   CR, LF, NUL or wide character. Other characters in values aren't
+ *!   checked.
  *!
  *! @example
  *!   _Roxen.make_http_headers(([ "Vary": ({ "Accept", "Cookie" }) ]));

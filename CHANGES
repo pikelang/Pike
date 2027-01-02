@@ -711,7 +711,9 @@ o _Roxen.HeaderParser and Protocols.HTTP.Server.HeaderParser
 
 o _Roxen.make_http_headers()
 
-  Empty header names are now an error.
+  Header names must now be valid tokens. Empty names and names with
+  e.g. parentheses or 8-bit characters are errors, and so are values
+  with NUL characters.
 
 o SQLite.SQLite and Sql.sqlite
 

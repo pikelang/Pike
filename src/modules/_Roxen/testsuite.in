@@ -81,6 +81,29 @@ test_eq(_Roxen.make_http_headers((["a":"1"])), "a: 1\r\n\r\n")
 test_eq(_Roxen.make_http_headers((["a":"1"]), 1), "a: 1\r\n")
 test_eq(_Roxen.make_http_headers(([])), "\r\n")
 test_eval_error(_Roxen.make_http_headers((["": "1"])))
+test_any([[
+  // Exactly the token characters are allowed in names.
+  string allowed = "!#$%&'*+-.^_`|~";
+  for (int c = 0; c < 256; c++) {
+    string name = sprintf("a%c", c);
+    int ok = !catch(_Roxen.make_http_headers(([ name: "1" ])));
+    int expected = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+      (c >= 'a' && c <= 'z') || (c && has_value(allowed, sprintf("%c", c)));
+    if (ok != expected) return c;
+  }
+  return -1;
+]], -1)
+test_any([[
+  // All characters but CR, LF and NUL are allowed in values.
+  array(int) refused = ({});
+  for (int c = 0; c < 256; c++) {
+    string value = sprintf("a%cb", c);
+    if (!!catch(_Roxen.make_http_headers(([ "a": value ]))) +
+        !!catch(_Roxen.make_http_headers(([ "a": ({ "b", value }) ]))) == 2)
+      refused += ({ c });
+  }
+  return equal(refused, ({ 0, 10, 13 }));
+]], 1)
 test_eval_error(_Roxen.make_http_headers((["a:1": "1"])))
 test_eval_error(_Roxen.make_http_headers((["a\rb": "1"])))
 test_eval_error(_Roxen.make_http_headers((["a\nb": "1"])))
