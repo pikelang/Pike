@@ -162,6 +162,31 @@ test_any([[
   return r->exitcode + " " + r->stdout;
 ]], "0 1 abc\n")
 
+dnl add_source() when the source throws an error.
+test_any([[
+  class Source {
+    inherit Stdio.Buffer;
+    Stdio.Buffer read_buffer(mixed ... args) { error("No buffer.\n"); }
+  };
+  class File {
+    inherit Stdio.File;
+    int calls;
+    int query_fd() {
+      if (calls++) error("No fd.\n");
+      return ::query_fd();
+    }
+  };
+  Stdio.File f = Stdio.File(), f2 = f->pipe();
+  object sf = Shuffler.Shuffler()->shuffle(f);
+  File pipe = File();
+  Stdio.File other = pipe->pipe();
+  int refs = Debug.refs(pipe);
+  string res = "";
+  foreach (({ Source("abc"), pipe }), object source)
+    res += describe_error(catch(sf->add_source(source)));
+  return res + (Debug.refs(pipe) - refs);
+]], "No buffer.\nNo fd.\n0")
+
 cond_end // Shuffler.Shuffle
 
 END_MARKER

@@ -156,11 +156,17 @@ static void free_source(struct source *src) {
 struct source *source_stream_make(struct svalue *sv,
 				  INT64 start, INT64 len) {
   struct fd_source *s;
+  int fd;
 
   if (TYPEOF(*sv) != PIKE_T_OBJECT
    || !is_stdio_file(sv->u.object)
    || find_identifier("query_fd", sv->u.object->prog) < 0)
     return 0;
+
+  /* Called before the source is allocated, as it may throw an error. */
+  apply(sv->u.object, "query_fd", 0);
+  fd = Pike_sp[-1].u.integer;
+  pop_stack();
 
   {
     struct object *p;
@@ -174,10 +180,7 @@ struct source *source_stream_make(struct svalue *sv,
 
   add_ref(s->obj = sv->u.object);
 
-  apply(s->obj, "query_fd", 0);
-  s->fd = Pike_sp[-1].u.integer;
-  pop_stack();
-
+  s->fd = fd;
   s->len = len;
   s->skip = start;
   s->s.get_data = get_data;

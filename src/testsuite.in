@@ -9749,6 +9749,23 @@ test_do(add_constant("blatinka");)
     return res;
   }]], 1);
 
+  dnl An error object thrown by _destruct() during the final cleanup. The
+  dnl leak check is only done when Pike is built with the cleanup code.
+  test_any([[
+    mapping r = Process.run(RUNPIKE_ARRAY + ({ "-e", #{
+      class Foo {
+        object self = this;
+        protected void _destruct() {
+          object|zero o;
+          o->foo();
+        }
+      };
+      add_constant("beltbent_cleanup", Foo());
+      return 0;
+    #} }));
+    return r->exitcode + " " + has_value(r->stderr, "Leak(s) found");
+  ]], "0 0")
+
   test_any([[{
     gc();
     array|zero x = set_weak_flag (({0}), 1);
