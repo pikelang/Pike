@@ -872,13 +872,18 @@ this_program set_callbacks(function(object,mixed...:mixed) _ok,
 //!
 //!	@[headers] will be encoded and sent after the first line,
 //!	and @[data] will be sent after the headers.
+//!	When both arguments are omitted, @[query] may contain an
+//!	already serialized request. In that case it is sent without
+//!	request-line or header validation, with a final CRLF pair appended.
+//!	Use this form only with trusted request data.
 //!
 //! @returns
 //!     Returns the called object.
 this_program thread_request(string server, int port, string query,
 			    void|mapping|string headers, void|string data)
 {
-   query = request_line(query);
+   if (!undefinedp(headers) || !undefinedp(data))
+     query = request_line(query);
    // The host name for HTTPS, as in sync_request(). server is replaced
    // by its address below.
    this::real_host = server;
@@ -933,7 +938,8 @@ this_program sync_request(string server, int port, string query,
 {
   int kept_alive;
 
-  query = request_line(query);
+  if (!undefinedp(http_headers) || !undefinedp(data))
+    query = request_line(query);
   this::real_host = server;
   // start open the connection
   if(con && con->is_open() &&
@@ -1038,7 +1044,8 @@ this_program sync_request(string server, int port, string query,
 this_program async_request(string server,int port,string query,
 			   void|mapping|string headers,void|string data)
 {
-   query = request_line(query);
+   if (!undefinedp(headers) || !undefinedp(data))
+     query = request_line(query);
    DBG("async_request %s:%d %q\n", server, port, query);
 
   this::real_host = server;

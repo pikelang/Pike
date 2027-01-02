@@ -254,7 +254,9 @@ o Protocols.HTTP
     Protocols.HTTP.Session, throw an error for a request header name
     or value with CR, LF or NUL, and for a method with control
     characters. Spaces and control characters in the path and query
-    of the URL are percent-encoded.
+    of the URL are percent-encoded. The low-level Query methods
+    also accept a preformatted request when headers and data are
+    omitted. Use that form only with trusted request data.
 
 o Protocols.HTTP.Server
 

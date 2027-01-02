@@ -609,6 +609,36 @@ test_any_equal([[
        "GET /a%0D%0AX-Injected:%201 HTTP/1.0" }))
 ]])
 
+dnl Query accepts an already serialized request when headers and data
+dnl are omitted, as used by the Roxen Print InDesign connector.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  object srv = HCT(lambda(Stdio.File f, object s) {
+      s->read_request(f);
+      f->write("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n");
+    });
+  string raw = "POST /ids-request HTTP/1.1\r\n"
+    "Connection: close\r\nContent-Length: 4\r\n\r\ntest";
+  object q = Protocols.HTTP.Query();
+  q->sync_request("127.0.0.1", srv->portno, raw);
+  int sync_ok = q->request == raw + "\r\n\r\n";
+  q->close();
+
+  q = Protocols.HTTP.Query();
+  q->thread_request("127.0.0.1", srv->portno, raw);
+  q();
+  int thread_ok = q->request == raw + "\r\n\r\n";
+  q->close();
+
+  q = Protocols.HTTP.Query();
+  q->async_request("127.0.0.1", srv->portno, raw);
+  int async_ok = q->request == raw + "\r\n\r\n";
+  q->close();
+  srv->stop();
+  return ({ sync_ok, thread_ok, async_ok });
+]], ({ 1, 1, 1 }))
+]])
+
 dnl A cookie's path matches the same path and those below it.
 test_any_equal([[
   Protocols.HTTP.Session sess = Protocols.HTTP.Session();
