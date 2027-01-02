@@ -138,7 +138,13 @@ class Client
   int errorcode = 0;
   protected int cmd(string c, string|void comment)
   {
-    int r = errorcode = command(c);
+    return check_reply(command(c), c, comment);
+  }
+
+  // Throws an error if the server refused the command c.
+  protected int check_reply(int r, string c, string|void comment)
+  {
+    errorcode = r;
     switch(r) {
     case 200..399:
       break;
@@ -239,7 +245,7 @@ class Client
     }
     cmd("DATA");
 
-    cmd(data_block(body));
+    check_reply(send_command(data_block(body)), "DATA");
     cmd("QUIT");
   }
 
@@ -368,7 +374,14 @@ class AsyncClient
 		     mixed ... extra)
   {
     error_string = 0;
-    command(c, lambda(int i) {
+    command(c, check_reply(c, comment, cb, @extra));
+  }
+
+  // Returns a callback that gets the reply to the command c.
+  protected function(int:void) check_reply(string c, string comment,
+                                           function cb, mixed ... extra)
+  {
+    return lambda(int i) {
       int r = errorcode = i;
 
       switch(r) {
@@ -383,7 +396,7 @@ class AsyncClient
       }
 
       if(cb) cb(r, @extra);
-    });
+    };
   }
 
   void add_sequence(function cb, function error_cb, array err_args,
@@ -689,7 +702,9 @@ class AsyncClient
   }
 
   void send_message3(int succ, string body, function|void cb, mixed ... args) {
-    cmd(data_block(body), 0, send_message_done, cb, @args);
+    error_string = 0;
+    send_command(data_block(body),
+                 check_reply("DATA", 0, send_message_done, cb, @args));
   }
 
   void send_message_done(int|array succ, function|void cb, mixed ... args)

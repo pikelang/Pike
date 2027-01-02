@@ -80,6 +80,26 @@ test_any([[
   return refused;
 ]], 6)
 
+dnl An error is reported if the server refuses the message body.
+test_any([[
+  [object c, Stdio.File b] =
+    SMTP_CLIENT("220 x\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n"
+                "554 no\r\n");
+  mixed err = catch(c->send_message("a@example.com", ({ "b@example.com" }),
+                                    "x\r\ny\r\n"));
+  return err && has_prefix(describe_error(err), "SMTP: DATA\n") &&
+    c->errorcode;
+]], 554)
+test_any([[
+  mixed res;
+  [object ac, function(function:string) run] =
+    SMTP_ASYNC("220 x\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n554 no\r\n");
+  ac->send_message("a@example.com", ({ "b@example.com" }), "x\r\ny\r\n",
+                   lambda(mixed r) { res = ({ r }); });
+  run(lambda() { return !!res; });
+  return res && res[0];
+]], 0)
+
 dnl The message body is dot-stuffed after its line ends are made CRLF:
 dnl a "." line after a bare LF or CR must not end the DATA early.
 test_any([[
