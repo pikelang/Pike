@@ -103,13 +103,36 @@ static void hp_append(struct header_buf *hp, const char *data, ptrdiff_t len)
   hp->headers[hp->len] = 0;
 }
 
-/* Is in[0..len-1] a name to accept when FLAG_THROW_ERROR is set? */
+static void DECLSPEC(noreturn) hp_malformed(void)
+  ATTRIBUTE((noreturn));
+static void DECLSPEC(noreturn) hp_malformed(void)
+{
+  Pike_error("Malformed HTTP header.\n");
+}
+
+/* Is in[0..len-1] a token, i.e. a valid header name (RFC 9110 5.6.2)? */
 static int hp_valid_name(const unsigned char *in, ptrdiff_t len)
 {
   ptrdiff_t i;
   for( i = 0; i < len; i++ )
-    if( IS_BLANK(in[i]) ) return 0;
+  {
+    int c = in[i];
+    if( !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+          (c >= '0' && c <= '9') || (c && strchr("!#$%&'*+-.^_`|~", c))) )
+      return 0;
+  }
   return len > 0;
+}
+
+/* Return the position after the newline at in[i]. *crlf is set to whether
+ * it was CR LF. A CR without LF is also a newline, unless strict. */
+static ptrdiff_t hp_skip_newline(const unsigned char *in, ptrdiff_t i,
+                                 int strict, int *crlf)
+{
+  *crlf = (in[i] == '\r') && (in[i+1] == '\n');
+  if( *crlf ) return i + 2;
+  if( strict && in[i] == '\r' ) hp_malformed();
+  return i + 1;
 }
 
 /* Remove blanks around the string on the top of the stack. */
@@ -178,9 +201,9 @@ static void f_hp_feed( INT32 args )
  *!
  *! @note
  *!   Lines without a colon are malformed, and so are lines that begin with a
- *!   space or a tab but don't continue a header. They are skipped. With
- *!   @expr{throw_errors@}, header names that are empty or contain spaces or
- *!   tabs are also malformed. They are otherwise accepted.
+ *!   space or a tab but don't continue a header. They are skipped, unless
+ *!   @expr{throw_errors@} is used. See @[create()] for what else is malformed
+ *!   then.
  *!
  *! @note
  *!   A header value can continue on the next line, if that line begins with a
@@ -194,6 +217,7 @@ static void f_hp_feed( INT32 args )
   int keep_case = hp->mode & FLAG_KEEP_CASE;
   int fold = !(hp->mode & FLAG_NO_FOLD);
   int throw_errors = hp->mode & FLAG_THROW_ERROR;
+  int crlf, any_crlf;
   int tot_slash_n=hp->tslash_n, slash_n = hp->slash_n, spc = hp->spc;
   struct svalue *tmp;
   struct mapping *headers;
@@ -266,6 +290,14 @@ static void f_hp_feed( INT32 args )
       /* one newline, but less than 2 space,
        *    --> HTTP/0.9 or broken request
        */
+      if( throw_errors )
+      {
+        /* There must not be anything after the line. */
+        for( i = 0; !IS_NEWLINE(hp->headers[i]); i++ )
+          ;
+        if( hp_skip_newline(hp->headers, i, 1, &crlf) != hp->len )
+          hp_malformed();
+      }
       push_empty_string();
       /* This includes (all eventual) \r\n etc. */
       push_string(make_shared_binary_string((char *)hp->headers, hp->len));
@@ -291,9 +323,8 @@ static void f_hp_feed( INT32 args )
 
   push_string(make_shared_binary_string((char *)in, i));
 
-  if((in[i] == '\r') && (in[i+1] == '\n'))
-    i++;
-  i++;
+  i = hp_skip_newline(in, i, throw_errors, &crlf);
+  any_crlf = crlf;
 
   in += i; l -= i;
 
@@ -313,11 +344,10 @@ static void f_hp_feed( INT32 args )
         (throw_errors && !hp_valid_name(in + pos, i - pos)) )
     {
       if( throw_errors )
-        Pike_error("Malformed HTTP header.\n");
+        hp_malformed();
 
       while( i < l && !IS_NEWLINE(in[i]) ) i++;
-      if( (in[i] == '\r') && (in[i+1] == '\n') ) i++;
-      pos = i+1;
+      pos = hp_skip_newline(in, i, 0, &crlf);
       continue;
     }
 
@@ -336,6 +366,9 @@ static void f_hp_feed( INT32 args )
       for( j = pos; j < l && !IS_NEWLINE(in[j]); j++ )  /* Find end of line */
         ;
 
+      if( throw_errors && memchr(in+pos, 0, j-pos) )
+        hp_malformed();
+
       push_string(make_shared_binary_string((char*)in+pos, j-pos));
       val_cnt++;
       if (val_cnt > 32) {
@@ -344,8 +377,8 @@ static void f_hp_feed( INT32 args )
         val_cnt = 1;
       }
 
-      if( (in[j] == '\r') && (in[j+1] == '\n') ) j++;
-      pos = j+1;
+      pos = hp_skip_newline(in, j, throw_errors, &crlf);
+      any_crlf |= crlf;
       /* Check for continuation line. */
     } while( (pos < l) && fold && IS_BLANK(in[pos]) );
 
@@ -375,6 +408,13 @@ static void f_hp_feed( INT32 args )
 
     pop_n_elems(2);
   }
+
+  /* The header must end with CR LF CR LF if there are any CR LF, or other
+   * parsers may not agree on where it ends. */
+  if( throw_errors && (any_crlf || l - pos == 2) &&
+      !(crlf && l - pos == 2) )
+    hp_malformed();
+
   f_aggregate( 3 );             /* data, firstline, headers */
   stack_pop_n_elems_keep_top( args );
 }
@@ -385,7 +425,25 @@ static void f_hp_create( INT32 args )
  *!
  *! @param throw_errors
  *!   If true, @[feed()] throws an error if a header is malformed, instead of
- *!   skipping it.
+ *!   skipping it. It is then also stricter, and doesn't accept:
+ *!   @ul
+ *!     @item
+ *!       Header names that are empty or contain other characters than those
+ *!       allowed by @rfc{9110:5.6.2@}, e.g. a space before the colon.
+ *!     @item
+ *!       NUL characters in header values.
+ *!     @item
+ *!       @expr{"\r"@} without a following @expr{"\n"@}. It otherwise ends
+ *!       the line.
+ *!     @item
+ *!       An empty line that isn't preceded by and written as
+ *!       @expr{"\r\n"@}, if there are any @expr{"\r\n"@} before it.
+ *!     @item
+ *!       Anything after the line in an HTTP/0.9 request.
+ *!   @endul
+ *!
+ *!   Servers should use this together with @[no_fold], as other software may
+ *!   interpret such headers differently.
  *!
  *! @param keep_case
  *!   If true, the names of the headers are kept as they are, instead of being

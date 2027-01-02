@@ -164,6 +164,22 @@ int main()
   Case("NUL", ({ "GET /a HTTP/1.1\r\nHost: x\r\nX: a\0b\r\n\r\n" }),
        ({ "400:" }), ({}));
 
+  // Lines without a valid name directly followed by a colon.
+  foreach (({ "Content-Length : 3", "Content-Length\t: 3", ": y", "foo",
+              "X Y: z", "X\1: y", "X(y): z", "X\xe5: y" }), string line)
+    foreach (({ "\r\n", "\n" }), string nl) {
+      Case(sprintf("Bad header line %O, last", line),
+           ({ ({ "GET /a HTTP/1.1", "Host: x", line, "", "" }) * nl }),
+           ({ "400:" }), ({}));
+      Case(sprintf("Bad header line %O, first", line),
+           ({ ({ "GET /a HTTP/1.1", line, "Host: x", "", "" }) * nl }),
+           ({ "400:" }), ({}));
+    }
+  Case("Odd but valid header lines",
+       ({ "GET /a HTTP/1.1\r\nHost: x\r\nX-!#$%&'*+.^_`|~9:y\r\n"
+          "Empty:\r\nColons: a:b : c\r\n\r\n" }),
+       ({ "200:/a:" }), ({ "GET /a:" }));
+
   // Content-Length is digits only.
   foreach (({ "3", " 3 ", "003" }), string cl)
     Case("Content-Length " + cl,

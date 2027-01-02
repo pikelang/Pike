@@ -187,7 +187,9 @@ void attach_fd(Stdio.NonblockingStream _fd, object(Port)|zero server,
 {
    my_fd=_fd;
    server_port=server;
-   headerparser = .HeaderParser();
+   // Throw errors for headers that are malformed or folded. Other parsers
+   // may see something else in them.
+   headerparser = .HeaderParser(1, 0, 1);
    request_callback=_request_callback;
    error_callback = _error_callback;
    my_fd->set_nonblocking(read_cb,0,close_cb);
@@ -286,23 +288,6 @@ protected int flatten_headers()
   return bad;
 }
 
-// Returns 1 if the request line and headers in head can't be framed
-// safely: a bare CR, a NUL in a header (RFC 9110 5.5), a line folded
-// onto the previous one (obs-fold, RFC 9112 5.2), or headers with
-// lines ended by CR LF that don't end with an empty line ended by
-// CR LF. The header parser takes a bare CR as the end of a line, joins
-// folded lines and ends the headers at two LFs with only CRs between
-// them, where other parsers may see something else.
-protected int(0..1) bad_header_lines(string head)
-{
-  int eol = search(head, "\n");
-  return has_value(head[eol + 1..], "\0") ||
-    has_value(head - "\r\n", "\r") ||
-    has_value(head, "\n ") || has_value(head, "\n\t") ||
-    (eol < sizeof(head) - 1 && has_value(head, "\r\n") &&
-     !has_suffix(head, "\r\n\r\n"));
-}
-
 //! Called when the client is attempting opportunistic TLS on this
 //! HTTP port. Overload to handle, i.e. send the data to a TLS
 //! port. By default the connection is simply closed.
@@ -342,7 +327,14 @@ protected void read_cb(mixed dummy,string s)
    }
    raw_buffer->add(s);
    remove_call_out(connection_timeout);
-   array v=headerparser->feed(s);
+   array v;
+   if (catch(v=headerparser->feed(s)))
+   {
+      destruct(headerparser);
+      headerparser=0;
+      http_error(400);
+      return;
+   }
    if (v)
    {
       destruct(headerparser);
@@ -352,12 +344,6 @@ protected void read_cb(mixed dummy,string s)
 
       request_raw=v[1];
       parse_request();
-
-      if (bad_header_lines(raw[..<sizeof(v[0])]))
-      {
-        http_error(400);
-        return;
-      }
 
       if (parse_variables())
          finalize();

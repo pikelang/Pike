@@ -628,6 +628,12 @@ o HTTPAccept refuses malformed requests.
   headers differ. Requests with Transfer-Encoding get 501 Not
   Implemented.
 
+o Protocols.HTTP.Server.Request refuses malformed header lines.
+
+  Requests with header lines that have no colon, or an invalid name,
+  now get 400 Bad Request. This includes names that are empty or
+  followed by a space, as in "Host : x".
+
 o Protocols.HTTP.Server.Proxy()
 
   - The first argument is now the hosts that clients may connect to, as
@@ -699,8 +705,9 @@ o _Roxen.HeaderParser and Protocols.HTTP.Server.HeaderParser
   - Lines that begin with a space or a tab, and don't continue a
     header, are always malformed.
 
-  - With throw_errors, header names that are empty or contain spaces
-    or tabs are errors.
+  - throw_errors is stricter. Invalid header names, NUL characters, CR
+    without LF, and headers with CR LF that don't end with CR LF CR LF
+    are errors.
 
 o _Roxen.make_http_headers()
 

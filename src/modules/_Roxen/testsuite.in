@@ -215,6 +215,50 @@ test_any([[
   return errors;
 ]], 12)
 
+// Returns the number of errors with and without throw_errors.
+define(test_hp_strict,[[
+  test_any_equal([[
+    array errors = ({ 0, 0 });
+    foreach ($1, string data)
+      for (int i = 0; i < 2; i++)
+        if (catch(_Roxen.HeaderParser(i)->feed(data))) errors[i]++;
+    return errors;
+  ]], $2)
+]])
+
+// Header names must be tokens.
+test_hp_strict([[
+  map(({ "a(b): c", "a\1: c", "a\0: c", "a\xe5: c", "a\t: c", "\"a\": c" }),
+      lambda(string h) { return "GET / HTTP/1.0\r\n" + h + "\r\n\r\n"; })
+]], [[ ({ 0, 6 }) ]])
+test_any([[
+  string name = "!#$%&'*+-.^_`|~09azAZ";
+  return _Roxen.HeaderParser(1, 1)->
+    feed("GET / HTTP/1.0\r\n" + name + ": b:c\r\n\r\n")[2][name];
+]], "b:c")
+
+// NUL, CR without LF, and different newlines at the end
+test_hp_strict([[ ({ "GET / HTTP/1.0\r\na: b\0c\r\n\r\n",
+                     "GET / HTTP/1.0\r\na: b\rc: d\r\n\r\n",
+                     "GET / HTTP/1.0\ra: b\r\n\r\n",
+                     "GET / HTTP/1.0\r\na: b\r\r\n\r\n",
+                     "GET / HTTP/1.0\r\na: b\n\n",
+                     "GET / HTTP/1.0\na: b\r\n\n",
+                     "GET / HTTP/1.0\r\na: b\n\r\n",
+                     "GET / HTTP/1.0\na: b\n\r\n",
+                     "GET / HTTP/1.0\n\r\n",
+                     "GET / HTTP/1.0\r\n\n",
+                     "GET /\r\na:b",
+                     "GET /\rb\n" }) ]], [[ ({ 0, 12 }) ]])
+test_hp_strict([[ ({ "GET / HTTP/1.0\r\na: b\r\n\r\n\0\r",
+                     "GET / HTTP/1.0\na: b\n\n",
+                     "GET / HTTP/1.0\r\na: b\nc: d\r\n\r\n",
+                     "GET / HTTP/1.0\na: b\r\n c\r\n\r\n",
+                     "GET / HTTP/1.0\r\n\r\n",
+                     "GET / HTTP/1.0\n\n",
+                     "GET /\r\n",
+                     "GET /\n" }) ]], [[ ({ 0, 0 }) ]])
+
 test_any_equal([[
   object hp = _Roxen.HeaderParser(0, 0, 1);
   return hp->feed("GET / HTTP/1.0\r\na: b\r\n c: d\r\n\te\r\nf: g\r\n\r\n")[2];
