@@ -1,9 +1,9 @@
 #pike __REAL_VERSION__
 
-//! Fast HTTP header parser.
+//! Fast HTTP header parser. See @[_Roxen.HeaderParser].
 constant HeaderParser=_Roxen.HeaderParser;
 
-//!
+//! Decode percent-encoding. See @[_Roxen.http_decode_string()].
 constant http_decode_string=_Roxen.http_decode_string;
 
 

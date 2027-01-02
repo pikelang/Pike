@@ -32,35 +32,47 @@
 
 
 /*! @module _Roxen
+ *!
+ *! Fast versions of some functions that are needed by web servers.
+ *!
+ *! They were written for the Roxen web server, but don't depend on it. Most
+ *! of them are also available in @[Protocols.HTTP] and
+ *! @[Protocols.HTTP.Server].
  */
 
 /*! @class HeaderParser
  *!
- *! Class for parsing HTTP-requests.
+ *! Parser for the header of an HTTP request or response, or anything else
+ *! that has a line followed by headers and an empty line.
+ *!
+ *! Lines can end with either @expr{"\r\n"@} or @expr{"\n"@}.
+ *!
+ *! @example
+ *!   object parser = _Roxen.HeaderParser();
+ *!   parser->feed("GET / HTTP/1.1\r\nHost: pike.ly");  // 0
+ *!   parser->feed("sator.liu.se\r\n\r\nbody");
+ *!   // ({ "body", "GET / HTTP/1.1", ([ "host": "pike.lysator.liu.se" ]) })
  */
 
 #define FLAG_THROW_ERROR 1
 #define FLAG_KEEP_CASE   2
 #define FLAG_NO_FOLD     4
 
+/* Maximum size of the first line and the headers. */
+#define MAX_HEADER_SIZE (512 * 1024)
+
 #define THP ((struct header_buf *)Pike_fp->current_storage)
 struct  header_buf
 {
-  unsigned char *headers;	/* Buffer containing the data so far. */
-  unsigned char *pnt;		/* End of headers. */
-  ptrdiff_t hsize, left;	/* Size of buffer, amount remaining. */
-  int slash_n, tslash_n, spc;	/* Number of consecutive nl, nl, spaces. */
+  unsigned char *headers;       /* Buffer containing the data so far. */
+  ptrdiff_t size, len;          /* Size of the buffer, and amount used. */
+  int slash_n, tslash_n, spc;   /* Number of consecutive nl, nl, spaces. */
   int mode;
 };
 
 static void f_hp_init( struct object *UNUSED(o) )
 {
-  THP->headers = NULL;
-  THP->pnt = NULL;
-  THP->hsize = 0;
-  THP->left = 0;
-  THP->spc = THP->slash_n = THP->tslash_n = 0;
-  THP->mode = 0;
+  memset(THP, 0, sizeof(struct header_buf));
 }
 
 static void f_hp_exit( struct object *UNUSED(o) )
@@ -68,53 +80,124 @@ static void f_hp_exit( struct object *UNUSED(o) )
   if( THP->headers )
     free( THP->headers );
   THP->headers = NULL;
-  THP->pnt = NULL;
-  THP->hsize = 0;
+  THP->size = THP->len = 0;
+}
+
+#define IS_BLANK(C)     ((C) == ' ' || (C) == '\t')
+#define IS_NEWLINE(C)   ((C) == '\r' || (C) == '\n')
+
+/* Add data to the buffer, and terminate it with a NUL. */
+static void hp_append(struct header_buf *hp, const char *data, ptrdiff_t len)
+{
+  if( len >= hp->size - hp->len )
+  {
+    ptrdiff_t size = hp->len + len + 8192;
+    unsigned char *buf = realloc(hp->headers, size);
+    if( !buf )
+      Pike_error("Running out of memory in header parser\n");
+    hp->headers = buf;
+    hp->size = size;
+  }
+  memcpy(hp->headers + hp->len, data, len);
+  hp->len += len;
+  hp->headers[hp->len] = 0;
+}
+
+/* Is in[0..len-1] a name to accept when FLAG_THROW_ERROR is set? */
+static int hp_valid_name(const unsigned char *in, ptrdiff_t len)
+{
+  ptrdiff_t i;
+  for( i = 0; i < len; i++ )
+    if( IS_BLANK(in[i]) ) return 0;
+  return len > 0;
+}
+
+/* Remove blanks around the string on the top of the stack. */
+static void hp_trim(void)
+{
+  struct pike_string *s = Pike_sp[-1].u.string;
+  ptrdiff_t start = 0, end = s->len;
+  while( start < end && IS_BLANK(STR0(s)[start]) ) start++;
+  while( end > start && IS_BLANK(STR0(s)[end-1]) ) end--;
+  if( end - start != s->len )
+  {
+    push_string(make_shared_binary_string((char *)STR0(s) + start,
+                                          end - start));
+    stack_pop_keep_top();
+  }
 }
 
 static void f_hp_feed( INT32 args )
-/*! @decl array(string|mapping)|zero feed(string data, void|int(0..1) keep_case)
+/*! @decl array(string(8bit)|mapping(string(8bit):string(8bit)|@
+ *!                                 array(string(8bit))))|zero @
+ *!         feed(string(8bit) data, void|int(0..1) keep_case)
  *!
- *! Feeds data into the parser. Once enough data has been fed the
- *! result array is returned. Feeding data after that destroys the
- *! state of the parser. For typical use, once the result array is
- *! returned, extract the trailing data, check it against expected
- *! payload (e.g. as defined by the Content-Length header or chunked
- *! transfer encoding), and add incoming data to that until enough is
- *! received. If the connection is pipe-lining, send excess data to a
- *! new header parser object. Note that the trailing data from the
- *! first parse object could contain the start of the next response.
+ *! Feed data to the parser. This is done until it returns a result.
+ *!
+ *! The parser can't be used for anything more after that. Use a new object
+ *! for the next request or response. Its start may be in the trailing data.
  *!
  *! @param data
- *!   Fragment of data to parse.
+ *!   The next part of the data. It can be divided in any way.
  *!
  *! @param keep_case
- *!   By default headers are @[lower_case()]'d in the resulting @tt{Headers@}
- *!   mapping. If this parameter is @expr{1@} the header names are kept as is.
+ *!   By default the names of the headers are converted to lowercase. If this
+ *!   is @expr{1@}, they are kept as they are.
+ *!
+ *!   This overrides the @expr{keep_case@} argument to @[create()], also when
+ *!   it is @expr{0@}. Only the value in the call that returns the result is
+ *!   used, and it applies to all headers.
  *!
  *! @returns
  *!   Returns @expr{0@} (zero) if more data is needed, and otherwise an
  *!   array with the following content:
  *!   @array
- *!     @elem string 0
- *!       Trailing data.
- *!     @elem string 1
- *!       First line of request.
- *!     @elem mapping(string:string|array(string)) 2
- *!       Headers.
+ *!     @elem string(8bit) 0
+ *!       Trailing data, i.e. what comes after the empty line. This is the
+ *!       beginning of the body, if there is one. The rest of the body isn't
+ *!       handled by this class.
+ *!     @elem string(8bit) 1
+ *!       The first line, without the newline. Empty lines before it are
+ *!       skipped.
+ *!     @elem mapping(string(8bit):string(8bit)|array(string(8bit))) 2
+ *!       The headers. Spaces and tabs around the values are removed. If there
+ *!       are several headers with the same name, the value is an array with
+ *!       their values, in order.
  *!   @endarray
+ *!
+ *!   If the first line has less than two spaces and doesn't start with
+ *!   @expr{"HTTP/"@}, it is taken for an HTTP/0.9 request, which has no
+ *!   headers, unless the empty line has already been fed. The array is then
+ *!   returned immediately, with everything that has been fed, including the
+ *!   newline, as the first line. The other elements are empty.
+ *!
+ *! @throws
+ *!   Throws an error if the first line and the headers together are larger
+ *!   than 512 kB, if @[data] is a wide string, or if a header is malformed
+ *!   and the parser was created with @expr{throw_errors@}.
+ *!
+ *! @note
+ *!   Lines without a colon are malformed, and so are lines that begin with a
+ *!   space or a tab but don't continue a header. They are skipped. With
+ *!   @expr{throw_errors@}, header names that are empty or contain spaces or
+ *!   tabs are also malformed. They are otherwise accepted.
+ *!
+ *! @note
+ *!   A header value can continue on the next line, if that line begins with a
+ *!   space or a tab. The lines are joined without the newline, but with the
+ *!   spaces and tabs between them.
  */
 {
-  struct pike_string *str = Pike_sp[-args].u.string;
   struct header_buf *hp = THP;
+  struct pike_string *str;
+  const char *data;
   int keep_case = hp->mode & FLAG_KEEP_CASE;
   int fold = !(hp->mode & FLAG_NO_FOLD);
-  int str_len;
+  int throw_errors = hp->mode & FLAG_THROW_ERROR;
   int tot_slash_n=hp->tslash_n, slash_n = hp->slash_n, spc = hp->spc;
-  unsigned char *pp,*ep;
   struct svalue *tmp;
   struct mapping *headers;
-  ptrdiff_t os=0, i, j, l;
+  ptrdiff_t data_len, max, i, j, l, pos;
   unsigned char *in;
 
   if( !( args == 1 || args == 2 ) )
@@ -127,91 +210,83 @@ static void f_hp_feed( INT32 args )
        handle case sensitivity differently. Deprecate this when we
        rewrite the HTTP module. */
     if( TYPEOF(Pike_sp[-args+1]) == PIKE_T_INT )
-      keep_case = Pike_sp[-args+1].u.integer;
+      keep_case = !!Pike_sp[-args+1].u.integer;
     else
       Pike_error("Wrong type of argument to feed()\n");
   }
+  str = Pike_sp[-args].u.string;
   if( str->size_shift )
     Pike_error("Wide string headers not supported\n");
-  str_len = str->len;
-  while( str_len >= hp->left )
-  {
-    unsigned char *buf;
-    if( hp->hsize > 512 * 1024 )
-      Pike_error("Too many headers\n");
-    hp->hsize += 8192;
-    buf = hp->headers;
-    hp->headers = realloc( hp->headers, hp->hsize );
-    if( !hp->headers )
+
+  data = str->str;
+  data_len = str->len;
+
+  /* Skip empty lines before the first line. */
+  if( !hp->len )
+    while( data_len && IS_NEWLINE(*data) )
     {
-      free(buf);
-      hp->hsize = 0;
-      hp->left = 0;
-      hp->spc = hp->slash_n = 0;
-      hp->pnt = NULL;
-      Pike_error("Running out of memory in header parser\n");
+      data++;
+      data_len--;
     }
-    hp->left += 8192;
-    hp->pnt = (hp->headers + hp->hsize - hp->left);
-  }
 
-  memcpy( hp->pnt, str->str, str_len );
-  pop_n_elems( args );
-
+  /* Find the empty line after the headers. */
   /* FIXME: The below does not support lines terminated with just \r. */
-  for( ep=(hp->pnt+str_len),pp=MAXIMUM(hp->headers,hp->pnt);
-       pp<ep && slash_n<2; pp++ )
-    if( *pp == ' ' )
+  max = MINIMUM(data_len, MAX_HEADER_SIZE - hp->len);
+  for( i = 0; i < max && slash_n < 2; i++ )
+    if( data[i] == ' ' )
     {
       spc++;
       slash_n = 0;
     }
-    else if( *pp == '\n' )
+    else if( data[i] == '\n' )
     {
       slash_n++;
       tot_slash_n++;
     }
-    else if( *pp != '\r' )
+    else if( data[i] != '\r' )
     {
       slash_n=0;
     }
 
+  if( slash_n != 2 && max < data_len )
+    Pike_error("Too many headers\n");
+
+  /* The trailing data isn't added to the buffer. */
+  hp_append(hp, data, i);
   hp->slash_n = slash_n;
   hp->spc = spc;
   hp->tslash_n = tot_slash_n;
-  hp->left -= str_len;
-  hp->pnt += str_len;
-  hp->pnt[0] = 0;
 
   if( slash_n != 2 )
   {
     /* No header terminating double newline. */
-    if( (spc < 2) && tot_slash_n )
+    if( (spc < 2) && tot_slash_n &&
+        strncmp((char *)hp->headers, "HTTP/", 5) )
     {
       /* one newline, but less than 2 space,
        *    --> HTTP/0.9 or broken request
        */
       push_empty_string();
       /* This includes (all eventual) \r\n etc. */
-      push_string(make_shared_binary_string((char *)hp->headers,
-					    hp->hsize - hp->left));
+      push_string(make_shared_binary_string((char *)hp->headers, hp->len));
       f_aggregate_mapping( 0 );
       f_aggregate( 3 );
-      return;
     }
-    push_int( 0 );
+    else
+      push_int( 0 );
+    stack_pop_n_elems_keep_top( args );
     return;
   }
 
   /*leftovers*/
-  push_string(make_shared_binary_string((char *)pp, hp->pnt - pp));
+  push_string(make_shared_binary_string(data + i, data_len - i));
 
   in = hp->headers;
-  l = pp - hp->headers;
+  l = hp->len;
 
   /* find first line here */
   for( i = 0; i < l; i++ )
-    if( (in[i] == '\n') || (in[i] == '\r') )
+    if( IS_NEWLINE(in[i]) )
       break;
 
   push_string(make_shared_binary_string((char *)in, i));
@@ -225,133 +300,119 @@ static void f_hp_feed( INT32 args )
   headers = allocate_mapping( 5 );
   push_mapping(headers);
 
-  /* Parse headers. */
-  for(i = 0; i < l-2; i++)
+  /* Parse headers. pos is the start of a line. */
+  for( pos = 0; pos < l-2; )
   {
-    if(!keep_case && (in[i] > 64 && in[i] < 91))
+    int val_cnt = 0;
+
+    /* Find the colon or the end of the line. */
+    for( i = pos; i < l && in[i] != ':' && !IS_NEWLINE(in[i]); i++ )
+      ;
+
+    if( in[i] != ':' || IS_BLANK(in[pos]) ||
+        (throw_errors && !hp_valid_name(in + pos, i - pos)) )
     {
-      in[i]+=32;	/* lower_case */
-    }
-    else if( in[i] == ':' )
-    {
-      /* Does not support white space before the colon. This is in
-         line with RFC 7230 product
-         header-field = field-name ":" OWS field-value OWS */
-      /* in[os..i-1] == the header */
-      int val_cnt = 0;
-      push_string(make_shared_binary_string((char*)in+os,i-os));
-
-      /* Skip the colon and initial white space. */
-      os = i+1;
-      while((in[os]==' ') || (in[os]=='\t')) os++;
-
-      /* NOTE: We need to support MIME header continuation lines
-       *       (Opera uses this...).
-       */
-      do {
-	for(j=os;j<l;j++)	/* Find end of line */
-	  if( in[j] == '\n' || in[j]=='\r')
-	    break;
-
-        /* FIXME: Remove header value trailing spaces. */
-	push_string(make_shared_binary_string((char*)in+os,j-os));
-	val_cnt++;
-        if (val_cnt > 32) {
-          /* Join as we go, to keep the stack bounded. */
-          f_add(val_cnt);
-          val_cnt = 1;
-        }
-
-	if((in[j] == '\r') && (in[j+1] == '\n')) j++;
-	os = j+1;
-	i = j;
-	/* Check for continuation line. */
-      } while ((os < l) && fold && ((in[os] == ' ') || (in[os] == '\t')));
-
-      if (val_cnt > 1) {
-	/* Join partial header values. */
-	f_add(val_cnt);
-      }
-
-      if((tmp = low_mapping_lookup(headers, Pike_sp-2)))
-      {
-	if( TYPEOF(*tmp) == PIKE_T_ARRAY )
-	{
-          f_aggregate( 1 );
-	  ref_push_array(tmp->u.array);
-          stack_swap();
-	  map_delete(headers, Pike_sp-3);
-	  f_add(2);
-	} else {
-	  ref_push_string(tmp->u.string);
-	  stack_swap();
-	  map_delete(headers, Pike_sp-3);
-	  f_aggregate(2);
-	}
-      }
-      mapping_insert(headers, Pike_sp-2, Pike_sp-1);
-
-      pop_n_elems(2);
-    }
-    else if( in[i]=='\r' || in[i]=='\n' )
-    {
-      if( THP->mode & FLAG_THROW_ERROR )
-      {
-        /* Reset stack so that backtrace shows faulty header. */
-        pop_n_elems(3);
-        push_string(make_shared_binary_string((const char*)(hp->pnt - str_len),
-                                              str_len));
+      if( throw_errors )
         Pike_error("Malformed HTTP header.\n");
-      }
-      else
-        os = i+1;
+
+      while( i < l && !IS_NEWLINE(in[i]) ) i++;
+      if( (in[i] == '\r') && (in[i+1] == '\n') ) i++;
+      pos = i+1;
+      continue;
     }
+
+    if( !keep_case )
+      for( j = pos; j < i; j++ )
+        if( in[j] >= 'A' && in[j] <= 'Z' )
+          in[j] += 'a' - 'A';
+
+    push_string(make_shared_binary_string((char*)in+pos, i-pos));
+    pos = i+1;
+
+    /* NOTE: We need to support MIME header continuation lines
+     *       (Opera uses this...).
+     */
+    do {
+      for( j = pos; j < l && !IS_NEWLINE(in[j]); j++ )  /* Find end of line */
+        ;
+
+      push_string(make_shared_binary_string((char*)in+pos, j-pos));
+      val_cnt++;
+      if (val_cnt > 32) {
+        /* Join as we go, to keep the stack bounded. */
+        f_add(val_cnt);
+        val_cnt = 1;
+      }
+
+      if( (in[j] == '\r') && (in[j+1] == '\n') ) j++;
+      pos = j+1;
+      /* Check for continuation line. */
+    } while( (pos < l) && fold && IS_BLANK(in[pos]) );
+
+    if (val_cnt > 1) {
+      /* Join partial header values. */
+      f_add(val_cnt);
+    }
+    hp_trim();
+
+    if((tmp = low_mapping_lookup(headers, Pike_sp-2)))
+    {
+      if( TYPEOF(*tmp) == PIKE_T_ARRAY )
+      {
+        f_aggregate( 1 );
+        ref_push_array(tmp->u.array);
+        stack_swap();
+        map_delete(headers, Pike_sp-3);
+        f_add(2);
+      } else {
+        ref_push_string(tmp->u.string);
+        stack_swap();
+        map_delete(headers, Pike_sp-3);
+        f_aggregate(2);
+      }
+    }
+    mapping_insert(headers, Pike_sp-2, Pike_sp-1);
+
+    pop_n_elems(2);
   }
   f_aggregate( 3 );             /* data, firstline, headers */
+  stack_pop_n_elems_keep_top( args );
 }
 
 static void f_hp_create( INT32 args )
-/*! @decl void create(void|int throw_errors, void|int keep_case, @
- *!                   void|int no_fold)
+/*! @decl void create(void|int(0..1) throw_errors, void|int(0..1) keep_case, @
+ *!                   void|int(0..1) no_fold)
  *!
  *! @param throw_errors
- *!   If true the parser will throw an error instead of silently
- *!   trying to recover from broken HTTP headers.
+ *!   If true, @[feed()] throws an error if a header is malformed, instead of
+ *!   skipping it.
  *!
  *! @param keep_case
- *!   If true the parser will not normalize the case of HTTP headers
- *!   throughout the lifetime of the parser object (as opposed to the
- *!   similar argument to @[feed] that only applies for unparsed data
- *!   fed into the parser up to that point).
+ *!   If true, the names of the headers are kept as they are, instead of being
+ *!   converted to lowercase. This is the default for the argument with the
+ *!   same name to @[feed()].
  *!
  *! @param no_fold
- *!   If true the parser will not parse folded headers. Instead the
- *!   first line of the header will be parsed as normal and any
- *!   subsequent lines ignored (or casue an exception if throw_errors
- *!   is set).
+ *!   If true, header values can't continue on the next line. Lines that begin
+ *!   with a space or a tab are then malformed.
  */
 {
   INT_TYPE throw_errors = 0;
   INT_TYPE keep_case = 0;
   INT_TYPE no_fold = 0;
+  struct header_buf *hp = THP;
+
   get_all_args(NULL,args,".%i%i%i", &throw_errors, &keep_case, &no_fold);
   pop_n_elems(args);
 
-  if (THP->headers) {
-    free(THP->headers);
-    THP->headers = NULL;
-  }
+  hp->mode = 0;
+  if(throw_errors) hp->mode |= FLAG_THROW_ERROR;
+  if(keep_case) hp->mode |= FLAG_KEEP_CASE;
+  if(no_fold) hp->mode |= FLAG_NO_FOLD;
 
-  THP->mode = 0;
-  if(throw_errors) THP->mode |= FLAG_THROW_ERROR;
-  if(keep_case) THP->mode |= FLAG_KEEP_CASE;
-  if(no_fold) THP->mode |= FLAG_NO_FOLD;
-
-  THP->headers = xalloc( 8192 );
-  THP->pnt = THP->headers;
-  THP->hsize = 8192;
-  THP->left = 8192;
-  THP->spc = THP->slash_n = 0;
+  /* The buffer is allocated by feed(). */
+  hp->len = 0;
+  hp->spc = hp->slash_n = hp->tslash_n = 0;
 }
 
 /*! @endclass
@@ -360,7 +421,7 @@ static void f_hp_create( INT32 args )
 static int valid_header_name(struct pike_string *s)
 {
   ptrdiff_t i;
-  if (s->size_shift) return 0;
+  if (s->size_shift || !s->len) return 0;
   for (i = 0; i < s->len; i++) {
     int c = s->str[i];
     if ((c == '\n') || (c == '\r') || (c == '\t') || (c == ' ') || (c == ':')) {
@@ -393,9 +454,37 @@ static void add_length(size_t *total, size_t len)
 }
 
 static void f_make_http_headers( INT32 args )
-/*! @decl string @
- *!          make_http_headers(mapping(string:string|array(string)) headers, @
- *!                            int(0..1)|void no_terminator)
+/*! @decl string(8bit) @
+ *!         make_http_headers(mapping(string(8bit):string(8bit)|@
+ *!                                   array(string(8bit))) headers, @
+ *!                           void|int(0..1) no_terminator)
+ *!
+ *! Format HTTP headers.
+ *!
+ *! @param headers
+ *!   The names and values of the headers. An array gives one header for every
+ *!   element.
+ *!
+ *! @param no_terminator
+ *!   If this is @expr{1@}, the empty line that ends the headers is left out.
+ *!   More headers can then be added after them.
+ *!
+ *! @returns
+ *!   Returns the headers, each on a line that ends with @expr{"\r\n"@}. They
+ *!   are in no particular order, except that the values in an array are in
+ *!   the same order as there.
+ *!
+ *! @throws
+ *!   Throws an error if a name is empty or contains a space, tab, colon or
+ *!   newline, if a value contains a newline, or if any of them isn't an 8-bit
+ *!   string. Other characters aren't checked.
+ *!
+ *! @example
+ *!   _Roxen.make_http_headers(([ "Vary": ({ "Accept", "Cookie" }) ]));
+ *!   // "Vary: Accept\r\nVary: Cookie\r\n\r\n"
+ *!
+ *! @seealso
+ *!   @[HeaderParser]
  */
 {
   size_t total_len = 0;
@@ -406,7 +495,7 @@ static void f_make_http_headers( INT32 args )
   struct pike_string *res;
   int terminator = 2;
 
-  if( TYPEOF(Pike_sp[-args]) != PIKE_T_MAPPING )
+  if( !args || TYPEOF(Pike_sp[-args]) != PIKE_T_MAPPING )
     Pike_error("Wrong argument type to make_http_headers(mapping heads)\n");
   m = Pike_sp[-args].u.mapping;
 
@@ -488,13 +577,39 @@ static void f_make_http_headers( INT32 args )
 static void f_http_decode_string(INT32 args)
 /*! @decl string http_decode_string(string encoded)
  *!
- *! Decodes an http transport-encoded string. Knows about @tt{%XX@} and
- *! @tt{%uXXXX@} syntax. Treats @tt{%UXXXX@} as @tt{%uXXXX@}. It will
- *! treat '+' as '+' and not ' ', so form decoding needs to replace that
- *! in a second step.
+ *! Decode the percent-encoding that is used in URLs.
  *!
- *! It also knows about UTF-16 surrogate pairs when decoding @tt{%UXXXX@}
- *! sequences.
+ *! @param encoded
+ *!   A string where @expr{%XX@} is the character with the hexadecimal
+ *!   character code @expr{XX@}, and @expr{%uXXXX@} or @expr{%UXXXX@} the one
+ *!   with the code @expr{XXXX@}. The latter isn't standard, but is generated
+ *!   by the function @tt{escape()@} in JavaScript. Everything else is kept
+ *!   as it is, including wide characters.
+ *!
+ *! @returns
+ *!   Returns the decoded string. UTF-16 surrogate pairs are combined to one
+ *!   character if the second half is written as @expr{%uXXXX@}. Other
+ *!   surrogates are kept.
+ *!
+ *! @throws
+ *!   Throws an error if there is a @expr{%@} that isn't followed by the right
+ *!   number of hexadecimal digits.
+ *!
+ *! @note
+ *!   @expr{%XX@} isn't decoded as UTF-8, which most URLs use. Use
+ *!   @[utf8_to_string()] on the result for that, or
+ *!   @[Protocols.HTTP.uri_decode()].
+ *!
+ *! @note
+ *!   @expr{+@} isn't decoded as a space. Replace it before the call when
+ *!   decoding form data.
+ *!
+ *! @example
+ *!   _Roxen.http_decode_string("a%20b+c");                  // "a b+c"
+ *!   utf8_to_string(_Roxen.http_decode_string("%C3%A5"));  // "\u00e5"
+ *!
+ *! @seealso
+ *!   @[Protocols.HTTP.percent_encode()], @[Protocols.HTTP.uri_decode()]
  */
 {
    int proc = 0;
@@ -597,7 +712,36 @@ static void f_http_decode_string(INT32 args)
 static void f_html_encode_string( INT32 args )
 /*! @decl string html_encode_string(mixed in)
  *!
- *! Encodes the @[in] data as an HTML safe string.
+ *! Encode a string for use in HTML, either as text or in a quoted attribute.
+ *!
+ *! @param in
+ *!   The value to encode. Anything but a string is first cast to a string,
+ *!   which throws an error if it isn't possible. That is the case for
+ *!   mappings and arrays of strings, among others.
+ *!
+ *! @returns
+ *!   Returns the string with these characters replaced:
+ *!   @string
+ *!     @value "&"
+ *!       @expr{"&amp;"@}
+ *!     @value "<"
+ *!       @expr{"&lt;"@}
+ *!     @value ">"
+ *!       @expr{"&gt;"@}
+ *!     @value "\""
+ *!       @expr{"&#34;"@}
+ *!     @value "'"
+ *!       @expr{"&#39;"@}
+ *!     @value "\0"
+ *!       @expr{"&#0;"@}
+ *!   @endstring
+ *!
+ *! @note
+ *!   This isn't enough for attributes without quotes, or inside
+ *!   @tt{<script>@} and @tt{<style>@} elements.
+ *!
+ *! @example
+ *!   _Roxen.html_encode_string("a < 'b'");  // "a &lt; &#39;b&#39;"
  */
 {
   struct pike_string *str;
@@ -695,9 +839,24 @@ static void f_html_encode_string( INT32 args )
   }
 }
 
-/*! @decl string websocket_mask(string(8bit) str, string(8bit) mask)
- *! 
- *! Returns @expr{str@} XOR @expr{mask@}.
+/*! @decl string(8bit) websocket_mask(string(8bit) str, string(8bit) mask)
+ *!
+ *! Mask or unmask the payload of a WebSocket frame, as described in
+ *! @rfc{6455@}.
+ *!
+ *! @param str
+ *!   The string to mask.
+ *!
+ *! @param mask
+ *!   The mask, which must be 4 characters long.
+ *!
+ *! @returns
+ *!   Returns @[str] XOR @[mask], where the mask is repeated as many times as
+ *!   needed. Masking the result again with the same mask gives the original
+ *!   string.
+ *!
+ *! @seealso
+ *!   @[Protocols.WebSocket]
  */
 static void f_websocket_mask( INT32 args ) {
     struct pike_string *str, *mask, *ret;

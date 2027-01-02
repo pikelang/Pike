@@ -689,6 +689,23 @@ o Regexp.SimpleRegexp()->create()
 
   Calling it without an argument now removes the regexp, as documented.
 
+o _Roxen.HeaderParser and Protocols.HTTP.Server.HeaderParser
+
+  - Spaces and tabs at the end of header values are removed.
+
+  - Empty lines before the first line are skipped. Feeding only empty
+    lines used to return a result.
+
+  - Lines that begin with a space or a tab, and don't continue a
+    header, are always malformed.
+
+  - With throw_errors, header names that are empty or contain spaces
+    or tabs are errors.
+
+o _Roxen.make_http_headers()
+
+  Empty header names are now an error.
+
 o SQLite.SQLite and Sql.sqlite
 
   typed_query() and big_typed_query() return SQL NULL as Val.null, like

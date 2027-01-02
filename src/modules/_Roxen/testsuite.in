@@ -56,6 +56,7 @@ dnl test_eval_error(_Roxen.http_decode_string("%uDE02"))
 dnl test_eval_error(_Roxen.http_decode_string("X%uD83DX"))
 dnl test_eval_error(_Roxen.http_decode_string("X%uDE02X"))
 
+test_eq(_Roxen.http_decode_string("%C3%A5"), "\xc3\xa5")
 test_eq(_Roxen.http_decode_string("%u12345"), "\x1234""5")
 test_eq(_Roxen.http_decode_string("%U12345"), "\x1234""5")
 
@@ -70,11 +71,16 @@ define(test_mkhttp,[[
 test_eval_error(_Roxen.make_http_headers(0))
 
 test_mkhttp( ([]), ({}) )
-test_mkhttp( (["":""]), ({": "}) )
+test_mkhttp( (["a":""]), ({"a: "}) )
+test_mkhttp( (["a":({})]), ({}) )
 test_mkhttp( (["a":"1","b":"2"]), ({"a: 1","b: 2"}) )
 test_mkhttp( (["a":"1","b":({"2","3"})]), ({"a: 1","b: 2","b: 3"}) )
 test_mkhttp( (["a":"1","b":({"2","2"})]), ({"a: 1","b: 2","b: 2"}) )
 
+test_eq(_Roxen.make_http_headers((["a":"1"])), "a: 1\r\n\r\n")
+test_eq(_Roxen.make_http_headers((["a":"1"]), 1), "a: 1\r\n")
+test_eq(_Roxen.make_http_headers(([])), "\r\n")
+test_eval_error(_Roxen.make_http_headers((["": "1"])))
 test_eval_error(_Roxen.make_http_headers((["a:1": "1"])))
 test_eval_error(_Roxen.make_http_headers((["a\rb": "1"])))
 test_eval_error(_Roxen.make_http_headers((["a\nb": "1"])))
@@ -169,6 +175,98 @@ test_eval_error([[
   return hp->feed( "GET / HTTP/1.0\r\nA\r\nblaha: foo\r\n\r\n" );
 ]])
 
+// The result doesn't depend on how the data is divided.
+test_hp( "HTTP/1.1 200\r\nA: b\r\n\r\n",
+({ "", "HTTP/1.1 200", ([ "a":"b" ]) }))
+test_hp( "\r\n\nGET / HTTP/1.0\r\nA: b\r\n\r\n",
+({ "", "GET / HTTP/1.0", ([ "a":"b" ]) }))
+test_hp( "GET / HTTP/1.0\nA: b\n\n",
+({ "", "GET / HTTP/1.0", ([ "a":"b" ]) }))
+
+// HTTP/0.9
+test_hp( "GET /\r\n", ({ "", "GET /\r\n", ([]) }))
+
+// Blanks around values, also in continuation lines.
+test_hp( "GET / HTTP/1.0\r\na: \t b c \t\r\nd:\r\ne:  \r\n\r\n",
+({ "", "GET / HTTP/1.0", ([ "a":"b c", "d":"", "e":"" ]) }))
+test_hp( "GET / HTTP/1.0\r\na:\r\n b\r\n \r\nc: d \r\n e \r\n\r\n",
+({ "", "GET / HTTP/1.0", ([ "a":"b", "c":"d  e" ]) }))
+
+// More than two headers with the same name
+test_hp( "GET / HTTP/1.0\r\nA: 1\r\nb: 2\r\na: 3\r\nA: 4\r\n\r\n",
+({ "", "GET / HTTP/1.0", ([ "a":({ "1", "3", "4" }), "b":"2" ]) }))
+
+// Lines that begin with a blank but don't continue a header
+test_hp( "GET / HTTP/1.0\r\n a: b\r\nc: d\r\n\r\n",
+({ "", "GET / HTTP/1.0", ([ "c":"d" ]) }))
+test_hp( "GET / HTTP/1.0\r\nfoo\r\n a: b\r\nc: d\r\n\r\n",
+({ "", "GET / HTTP/1.0", ([ "c":"d" ]) }))
+
+// Strange names are only errors with throw_errors.
+test_hp( "GET / HTTP/1.0\r\nA b : c\r\n: d\r\n\r\n",
+({ "", "GET / HTTP/1.0", ([ "a b ":"c", "":"d" ]) }))
+test_any([[
+  int errors;
+  foreach (({ "a : b", ": b", "a b: c", " a: b", "\ta: b", "foo" }), string h)
+    foreach (({ "", "x: y\r\n" }), string after)
+      if (catch(_Roxen.HeaderParser(1)->feed("GET / HTTP/1.0\r\n" + h +
+                                             "\r\n" + after + "\r\n")))
+        errors++;
+  return errors;
+]], 12)
+
+test_any_equal([[
+  object hp = _Roxen.HeaderParser(0, 0, 1);
+  return hp->feed("GET / HTTP/1.0\r\na: b\r\n c: d\r\n\te\r\nf: g\r\n\r\n")[2];
+]], [[ ([ "a":"b", "f":"g" ]) ]])
+test_eval_error([[
+  object hp = _Roxen.HeaderParser(1, 0, 1);
+  return hp->feed("GET / HTTP/1.0\r\na: b\r\n c: d\r\n\r\n");
+]])
+
+// Only keep_case in the last call is used, and it overrides create().
+test_any_equal([[
+  object hp = _Roxen.HeaderParser();
+  hp->feed("GET / HTTP/1.0\r\nA: b\r\n");
+  return hp->feed("C: d\r\n\r\n", 1)[2];
+]], [[ ([ "A":"b", "C":"d" ]) ]])
+test_any_equal([[
+  return _Roxen.HeaderParser(0, 1)->feed("GET / HTTP/1.0\r\nA: b\r\n\r\n", 0)[2];
+]], [[ ([ "a":"b" ]) ]])
+
+// The size limit applies to the headers, and not to the trailing data.
+test_any([[
+  string body = "x" * 2000000;
+  array r = _Roxen.HeaderParser()->feed("GET / HTTP/1.0\r\na: b\r\n\r\n" + body);
+  return r[0] == body && r[2]->a == "b";
+]], 1)
+test_any([[
+  string val = "x" * 500000;
+  object hp = _Roxen.HeaderParser();
+  hp->feed("GET / HTTP/1.0\r\na: " + val);
+  return hp->feed("\r\n\r\n")[2]->a == val;
+]], 1)
+test_eval_error([[
+  return _Roxen.HeaderParser()->feed("GET / HTTP/1.0\r\na: " + "x" * 600000);
+]])
+test_eval_error([[
+  object hp = _Roxen.HeaderParser();
+  hp->feed("GET / HTTP/1.0\r\n");
+  for (int i = 0; i < 100; i++) hp->feed("a: " + "b" * 6000 + "\r\n");
+]])
+
+// Everything is reset by create().
+test_any_equal([[
+  class HP {
+    inherit _Roxen.HeaderParser;
+    void reset() { create(); }
+  };
+  object hp = HP();
+  hp->feed("GET / HTTP/1.0\r\nA: b\r\n");
+  hp->reset();
+  return ({ hp->feed("GET "), hp->feed("/ HTTP/1.1\r\nC: d\r\n\r\n") });
+]], [[ ({ 0, ({ "", "GET / HTTP/1.1", ([ "c":"d" ]) }) }) ]])
+
 // More continuation lines than fit on the evaluator stack
 test_any([[
   object hp = _Roxen.HeaderParser();
@@ -176,5 +274,17 @@ test_any([[
                      "\r\ny: c\r\n\r\n");
   return r[2]->x == "a" + " b" * 150000 && r[2]->y == "c";
 ]], 1)
+
+test_eq(_Roxen.websocket_mask("Hello", "\x37\xfa\x21\x3d"), "\x7f\x9f\x4d\x51\x58")
+test_eq(_Roxen.websocket_mask("", "abcd"), "")
+test_any([[
+  string s = random_string(1003);
+  foreach (({ 0, 1, 2, 3, 4, 5, 1003 }), int len)
+    if (_Roxen.websocket_mask(_Roxen.websocket_mask(s[..len-1], "abcd"),
+                              "abcd") != s[..len-1])
+      return len;
+  return -1;
+]], -1)
+test_eval_error(_Roxen.websocket_mask("Hello", "abc"))
 
 END_MARKER
