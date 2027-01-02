@@ -659,7 +659,9 @@ o Protocols.HTTP.Query refuses CR, LF and NUL in request headers.
   Protocols.HTTP functions and Protocols.HTTP.Session, now throw an
   error for a header name or value with any of these characters, and
   for a method with control characters. Spaces and control characters
-  in the path and query of the URL are percent-encoded.
+  in the path and query of the URL are percent-encoded. The low-level
+  Query methods also accept a preformatted request when headers and
+  data are omitted. Use that form only with trusted request data.
 
 o Protocols.IMAP.types.imap_set()->expand() gives each number once.
 
