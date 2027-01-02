@@ -327,6 +327,34 @@ void do_tests()
     return sizeof(r->_requests) ? r->_requests[0] : fd->response;
   };
 
+  // The names in extra_heads must be valid. Nothing is sent otherwise.
+  foreach(({ "", "X Y", "X:", "X\r\nY", "X\n", "X\0", "X(y)", "X\xe5",
+             "X\x100", 1 }), mixed name) {
+    object fd = FDWrapper();
+    Request r = Request();
+    r->_attach_fd(fd->FD("GET / HTTP/1.1\r\nConnection: close\r\n\r\n"));
+    r = r->_requests[0];
+    mapping m = ([ "data": "foo", "extra_heads": ([ "X-Ok": "1", name: "2" ]) ]);
+    string label = sprintf("extra_heads %O: ", name);
+    test_eq(label + !!catch(r->make_response_header(m + ([]))), label + 1);
+    test_eq(label + !!catch(r->response_and_finish(m)), label + 1);
+    test_eq(label + fd->response, label);
+    // Another response can be sent instead.
+    r->response_and_finish(([ "data": "bar", "error": 500 ]));
+    array v = _Roxen.HeaderParser()->feed(fd->response);
+    test_eq(label + v[1][..11] + v[0], label + "HTTP/1.1 500bar");
+  }
+  {
+    string name = "X-!#$%&'*+.^_`|~9a";
+    object fd = FDWrapper();
+    Request r = Request();
+    r->_attach_fd(fd->FD("GET / HTTP/1.1\r\nConnection: close\r\n\r\n"));
+    r->_requests[0]->response_and_finish(([ "data": "foo", "extra_heads":
+                                            ([ name: ({ "1", "2" }) ]) ]));
+    array v = _Roxen.HeaderParser(1, 1)->feed(fd->response);
+    test_eq(name + v[2][name] * ",", name + "1,2");
+  }
+
   // The Cookie header is a list of name=value pairs separated by ";".
   void test_cookies(string header, mapping expected)
   {

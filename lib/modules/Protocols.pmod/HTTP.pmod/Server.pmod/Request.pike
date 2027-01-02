@@ -798,6 +798,19 @@ protected int(0..1) client_keep_alive()
     (protocol == "HTTP/1.1" || has_value(tokens, "keep-alive"));
 }
 
+// Throws an error if a name in extra_heads isn't a token (RFC 9110 5.1).
+// It could otherwise be read as another header, or as several.
+private void check_extra_heads(mapping m)
+{
+  foreach (indices(m->extra_heads || ([])), mixed name) {
+    string rest;
+    if (!stringp(name) || name == "" ||
+        sscanf(name, "%*[!#$%&'*+.^_`|~0-9A-Za-z-]%s", rest) != 2 ||
+        rest != "")
+      error("Invalid header name %O in extra_heads.\n", name);
+  }
+}
+
 //! Make an HTTP response header block from a response mapping.
 //!
 //! @param m
@@ -818,9 +831,14 @@ protected int(0..1) client_keep_alive()
 //!       Contains optional content-type
 //!     @member mapping "extra_heads"
 //!       Contains a mapping of additional headers to be returned to client.
+//!       A value can be an array, which gives one header for every element.
 //!     @member string "server"
 //!       Contains the server identification header.
 //!   @endmapping
+//!
+//! @throws
+//!   Throws an error if a name in @expr{"extra_heads"@} isn't a valid header
+//!   name according to @rfc{9110:5.1@}.
 //!
 //! @seealso
 //!   @[response_and_finish()]
@@ -831,6 +849,8 @@ string make_response_header(mapping m)
 
 Stdio.Buffer low_make_response_header(mapping m, Stdio.Buffer res)
 {
+   check_extra_heads(m);
+
    void radd( mixed ... args )
    {
       foreach(args; int i; mixed m) {
@@ -997,15 +1017,22 @@ void set_mode(int mode) {
 //!       Contains optional content-type
 //!     @member mapping "extra_heads"
 //!       Contains a mapping of additional headers to be returned to client.
+//!       A value can be an array, which gives one header for every element.
 //!     @member string "server"
 //!       Contains the server identification header.
 //!   @endmapping
+//!
+//! @throws
+//!   Throws an error if a name in @expr{"extra_heads"@} isn't a valid header
+//!   name according to @rfc{9110:5.1@}. Nothing has been sent then, so
+//!   another response can be sent instead.
 void response_and_finish(mapping m, function|void _log_cb)
 {
    string tmp;
    int stop;                    // Last byte to send, if range is set.
    int(0..1) range;             // Respond with the range m->start..stop.
    int dochunked;
+   check_extra_heads(m);
    send_buf->clear();
    response = m += ([ ]);
    log_cb = _log_cb;
