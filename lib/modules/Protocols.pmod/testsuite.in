@@ -1683,8 +1683,10 @@ test_any_equal([[
   object an = Protocols.NNTP.asyncprotocol();
   an->assign(c);
   res += ({ !!catch { an->command("group a\r\nPOST"); } });
-  a->close("w");
-  c->close("w");
+  n->close();
+  an->close();
+  a->close();
+  c->close();
   return res + ({ b->read(), d->read() });
 ]], ({ 1, 1, 1, 0, 1, "group misc.test\r\n", "" }))
 
