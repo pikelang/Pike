@@ -665,6 +665,7 @@ cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
 dnl Sql.pgsql should refuse a NUL in the user name, database name or
 dnl options, which would add parameters to the startup message. No
 dnl server is contacted.
+cond_resolv(Sql.pgsql, [[
 test_any([[
   int refused;
   foreach (({ ({ "t\0options\0-c a=b", "u", ([]) }),
@@ -676,6 +677,7 @@ test_any([[
   }
   return refused;
 ]], 3)
+]])
 
 dnl A query timeout cancels the running statement and leaves the session usable.
 cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
@@ -695,7 +697,7 @@ dnl server sends a message whose length doesn't match its contents, or
 dnl an over-long short message, instead of reading on into the next
 dnl messages or buffering. A fake server on 127.0.0.1 keeps the
 dnl connection open for 5 s; the error must come before that.
-cond([[ all_constants()->thread_create ]], [[
+cond([[ master()->resolv("Sql.pgsql") && all_constants()->thread_create ]], [[
   test_any([[
     string msg(int type, string body) {
       return sprintf("%c%4c", type, sizeof(body) + 4) + body;
