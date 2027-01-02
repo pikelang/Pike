@@ -38,9 +38,15 @@ class Case
     send();
   }
 
-  void send()
+  void send(mixed|void id)
   {
-    client->write(data[0]);
+    int written = client->write(data[0]);
+    if (written < sizeof(data[0])) {
+      if (written > 0) data[0] = data[0][written..];
+      client->set_write_callback(send);
+      return;
+    }
+    client->set_write_callback(0);
     data = data[1..];
     if (sizeof(data))
       call_out(send, PAUSE);
