@@ -2287,8 +2287,6 @@ constant_expr: safe_assignment_expr
 /* NB: $0 is optional_type. */
 local_constant_name: TOK_IDENTIFIER '=' safe_assignment_expr
   {
-    struct pike_type *t = NULL;
-
     /* Ugly hack to make sure that $3 is optimized */
     {
       int tmp=Pike_compiler->compiler_pass;
@@ -2316,14 +2314,15 @@ local_constant_name: TOK_IDENTIFIER '=' safe_assignment_expr
 
     if ($<n>0 && $3) {
       /* New-style syntax for typed constants. */
-      t = $<n>0->u.sval.u.type;
+      struct pike_type *t = $<n>0->u.sval.u.type;
       if (!pike_types_le($3->type, t, 0, 0)) {
         yytype_report(REPORT_ERROR, NULL, 0, t, NULL, 0, $3->type,
                       0, "Bad value for constant.");
-        t = NULL;
+      } else {
+        $3 = mksoftcastnode(t, $3);
       }
     }
-    low_add_local_name(NULL, $1->u.sval.u.string, t,
+    low_add_local_name(NULL, $1->u.sval.u.string, NULL,
 		       $3?$3:mknode(F_UNDEFINED, 0, 0), NULL);
     /* Note: Intentionally not marked as used. */
     free_node($1);

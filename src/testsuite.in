@@ -20798,6 +20798,16 @@ test_any([[
   constant rows = 6, cols = rows + 1, cells = rows * cols;
   return cells;
 ]], 42)
+test_any([[
+  constant int rows = 6, cols = rows + 1, cells = rows * cols;
+  return cells;
+]], 42)
+test_compile_error([[
+  int test() {
+    constant int rows = 6, cols = "seven";
+    return rows;
+  }
+]])
 
 dnl Local constant class values must retain the runtime parent.
 test_any_equal([[
