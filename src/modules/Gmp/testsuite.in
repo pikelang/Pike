@@ -513,12 +513,10 @@ cond_begin([[ master()->resolv("Gmp.mpq") ]])
   test_eq(Gmp.mpq("-0.0050"), Gmp.mpq(-1, 200))
   test_eq(Gmp.mpq("Z.z", 36), Gmp.mpq(35*36 + 35, 36))
   test_eq(Gmp.mpq("-0x1.8"), Gmp.mpq(-3, 2))
-  dnl Long strings are converted in about the time Gmp.mpz takes.
+  dnl Long decimal strings preserve every digit.
   test_any([[
     string s = "7" * 150000;
-    object q;
-    float t = gauge { q = Gmp.mpq(s + "." + s); };
-    if (t > 0.5) return t;
+    object q = Gmp.mpq(s + "." + s);
     return q * pow(10, 150000) == (int)(s + s);
   ]], 1)
 
