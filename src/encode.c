@@ -739,10 +739,22 @@ static int overriding_getter_setter(const struct program *p, int d,
   if (ref->inherit_offset) return -1;
 
   if (is_getter_setter_variable(p, d)) {
+    struct identifier *id = ID_FROM_PTR(p, ref);
+
+    /* A local function is its own local reference, so there isn't any
+     * added reference to find it with.
+     */
+    for (i = 0; i < 2; i++) {
+      INT32 f = (&id->func.gs_info.getter)[i];
+      if ((f >= 0) && (f < d) && !PTR_FROM_INT(p, f)->inherit_offset &&
+          !id_dumped[PTR_FROM_INT(p, f)->identifier_offset]) {
+        return f;
+      }
+    }
+
     /* The first function to be defined added the variable, and then
      * the local reference to itself.
      */
-    struct identifier *id = ID_FROM_PTR(p, ref);
     if ((id->func.gs_info.getter != d + 1) &&
         (id->func.gs_info.setter != d + 1)) return -1;
     ref++;
@@ -1302,12 +1314,22 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	       */
 	      ((char*)buffer_ptr(&data->buf))[to_change] = 99;
 
-	      fun = find_identifier("encode_object",
-				    encoder_codec (data)->prog);
-	      if (fun < 0)
-		Pike_error("Cannot encode objects without an "
-			   "\"encode_object\" function in the codec.\n");
-	      apply_low(data->codec,fun,1);
+              if ((val->u.object->prog->flags & PROGRAM_CONSTANT) &&
+                  !val->u.object->prog->storage_needed &&
+                  (find_identifier("_encode", val->u.object->prog) < 0)) {
+                /* A constant object without state. Encode the arguments
+                 * to create().
+                 */
+                pop_stack();
+                push_empty_array();
+              } else {
+                fun = find_identifier("encode_object",
+                                      encoder_codec (data)->prog);
+                if (fun < 0)
+                  Pike_error("Cannot encode objects without an "
+                             "\"encode_object\" function in the codec.\n");
+                apply_low(data->codec,fun,1);
+              }
 
 	      /* Put value back in cache for future reference -Hubbe */
 	      mapping_insert(data->encoded, val, &tmp);
@@ -1617,7 +1639,9 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 	      ENCODE_WERR("# Identifier reference table.");
 	    });
 	  /* NOTE: d is incremented by hand inside the loop. */
-	  for (d=0; d < p->num_identifier_references;)
+          /* NB: The last inherits may lack references. */
+          for (d=0; (d < p->num_identifier_references) ||
+                 (inherit_num < p->num_inherits);)
 	  {
 	    int d_max = p->num_identifier_references;
 
@@ -1803,8 +1827,11 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 		    int i = really_low_find_shared_string_identifier(symbol, p,
 						  SEE_PROTECTED|SEE_PRIVATE);
 		    if (i >= 0) {
-		      /* Found the symbol. */
-		      gs_flags = PTR_FROM_INT(p, i)->id_flags;
+                      /* Found the symbol. It isn't local if only one of
+                       * the getter and the setter is.
+                       */
+                      gs_flags = PTR_FROM_INT(p, i)->id_flags |
+                        (ref->id_flags & ID_LOCAL);
 		    }
 		    free_string(symbol);
 		  }
@@ -1824,8 +1851,11 @@ static void encode_value2(struct svalue *val, struct encode_data *data, int forc
 		    int i = really_low_find_shared_string_identifier(symbol, p,
 						  SEE_PROTECTED|SEE_PRIVATE);
 		    if (i >= 0) {
-		      /* Found the symbol. */
-		      gs_flags = PTR_FROM_INT(p, i)->id_flags;
+                      /* Found the symbol. It isn't local if only one of
+                       * the getter and the setter is.
+                       */
+                      gs_flags = PTR_FROM_INT(p, i)->id_flags |
+                        (ref->id_flags & ID_LOCAL);
 		    }
 		    free_string(symbol);
 		  }
@@ -3983,6 +4013,13 @@ static void decode_value2(struct decode_data *data)
 
 	case 1: {
 	  struct program *p;
+
+          /* A function in a bignum, eg 2->pow. Small bignums are
+           * decoded as native integers.
+           */
+          if (TYPEOF(Pike_sp[-1]) == T_INT)
+            convert_svalue_to_bignum(Pike_sp-1);
+
 	  if(TYPEOF(Pike_sp[-1]) != T_OBJECT && data->pickyness)
 	    decode_error(data, NULL,
 			 "Failed to decode function object. Got: %pO\n",

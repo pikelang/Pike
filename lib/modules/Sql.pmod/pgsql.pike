@@ -589,8 +589,8 @@ protected void _destruct(int|void reason) {
       // Freed (through the list of objects to destruct) or by the gc:
       // a signal context, where closing the connection can't lock its
       // mutexes. The connection's backend thread destructs it instead.
-      .pgsql_util.local_backend->call_out(.pgsql_util.destruct_client, 0,
-                                          proxy);
+      .pgsql_util->local_backend->call_out(.pgsql_util.destruct_client, 0,
+                                           proxy);
   }
 }
 
@@ -1497,7 +1497,7 @@ private int(0..1) is_identifier_char(int c) {
 #endif
   proxy.clearmessage = 1;
   // Do not run a query in the local_backend to prevent deadlocks
-  if (Thread.this_thread() == .pgsql_util.local_backend.executing_thread())
+  if (.pgsql_util.in_local_backend())
     Thread.Thread(startquery, forcetext, portal, q, tp, preparedname);
   else
     startquery(forcetext, portal, q, tp, preparedname);

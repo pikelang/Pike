@@ -109,8 +109,9 @@ class MyMaster
     foreach (indices (old_master), string var) {
       catch {this[var] = old_master[var];};
     }
-    programs["/master"] = this_program;
-    objects[this_program] = this;
+    // programs["/master"] is left as the original master. Files that
+    // inherit "/master" would otherwise be dumped with this class
+    // instead, which isn't there when the dumps are loaded.
 
     // When we arrive at our own dump.pike during dumping, we should
     // dump it as a module class like any other, and thus we should
@@ -422,7 +423,11 @@ void dump_files() {
 
 int main(int argc, array(string) argv)
 {
+  function old_werror = all_constants()->werror;
   replace_master (MyMaster());
+  // Keep the function that Stdio.werror refers to, so that the encoder
+  // can find it.
+  add_constant ("werror", old_werror);
 
   foreach (Getopt.find_all_options (argv, ({
     ({"help", Getopt.NO_ARG, ({"-h", "--help"})}),

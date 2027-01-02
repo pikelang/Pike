@@ -7851,6 +7851,75 @@ test_program_recode([[
   }
 ]], ({ 1, 2, 4, 1, 3, 5, 6 }))
 
+// Inherits that don't add any symbols, last in a program.
+test_program_recode([[
+  class A {}
+  class B { inherit A; }
+  class C { int x = 1; inherit A; inherit B; }
+  array test() {
+    return ({ Program.inherits(B, A), Program.inherits(C, B), C()->x });
+  }
+]], ({ 1, 1, 1 }))
+
+// Local getters and setters that override inherited ones, which may be
+// prototypes.
+test_program_recode([[
+  class A {
+    int w_ = 10;
+    int `v();
+    int `w() { return w_; }
+    void `w=(int x) { w_ = x; }
+    int get() { return w; }
+  }
+  class B {
+    inherit A;
+    int p = 1;
+    local int `v() { return 3; }
+    int q = 2;
+    local int `w() { return w_ + 1; }
+    int r = 3;
+    void `w=(int x) { w_ = x * 2; }
+    int s = 4;
+  }
+  class C {
+    inherit A;
+    int p = 1;
+    void `w=(int x) { w_ = x * 2; }
+    int q = 2;
+    local int `w() { return w_ + 1; }
+    int r = 3;
+    int `v() { return 4; }
+    int s = 4;
+  }
+  array test() {
+    return map(({ B(), C() }), lambda(object o) {
+        int w = o->w;
+        o->w = 7;
+        return ({ o->v, w, o->w, o->get(), o->p, o->q, o->r, o->s });
+      });
+  }
+]], ({ ({ 3, 11, 15, 15, 1, 2, 3, 4 }), ({ 4, 11, 15, 15, 1, 2, 3, 4 }) }))
+
+// Inherited final variants.
+test_program_recode([[
+  class A {
+    final variant int f() { return 1; }
+    final variant int f(int x) { return x; }
+  }
+  class B { inherit A; int y = 3; }
+  array test() { object o = B(); return ({ o->f(), o->f(2), o->y }); }
+]], ({ 1, 2, 3 }))
+
+// A function in a small integer, and a constant object.
+test_program_recode([[
+  constant pow = 2->pow;
+  constant object_constant = class {
+      @constant;
+      constant x = 4;
+    }();
+  array test() { return ({ pow(5), object_constant->x }); }
+]], ({ 32, 4 }))
+
 // Overridden getters and setters, with other symbols around them.
 test_program_recode([[
   class A {

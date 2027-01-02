@@ -612,4 +612,26 @@ test_any_equal([[
   return ({ names, o->child->leaf->number });
 ]], ({ ({ "number" }), 23 }))
 
+dnl The results from Thread.Farm are wrapped, to detect errors that
+dnl nobody has seen.
+cond([[ all_constants()->thread_create ]], [[
+test_any_equal([[
+  Thread.Farm farm = Thread.Farm();
+  array res = ({});
+  object|zero r = farm->run(lambda(int x) { return x * 2; }, 21);
+  res += ({ r(), r->result(), r->status(), r->ready, r->value });
+  r = farm->run_multiple(({ ({ `+, ({ 1, 2 }) }), ({ `+, ({ 3, 4 }) }) }));
+  res += ({ r() });
+  foreach (({ 0, 1 }), int use_variable) {
+    Thread.Queue q = Thread.Queue();
+    r = farm->run(lambda() { sleep(0.05); return "done"; });
+    function cb = lambda(mixed val, int failed) { q->write(({ val, failed })); };
+    if (use_variable) r->done_cb = cb;
+    else r->set_done_cb(cb);
+    res += q->read();
+  }
+  return res;
+]], ({ 42, 42, 1, 1, 42, ({ 3, 7 }), "done", 0, "done", 0 }))
+]])
+
 END_MARKER

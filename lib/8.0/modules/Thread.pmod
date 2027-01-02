@@ -149,23 +149,53 @@ class Farm
   {
     //! @decl inherit Result
     //!
-    //! Inherits @expr{Pike.ProxyFactory(Result)@}
+    //! Forwards everything to the wrapped @[Result].
     //!
-    //! @seealso
-    //!   @[Pike.ProxyFactory()]
+    //! @note
+    //!   Not implemented with @[Pike.ProxyFactory()], since a class
+    //!   that is generated at compile time can't be dumped.
 
-    //! @ignore
-    local inherit Pike.ProxyFactory(Result) : Result;
-    //! @endignore
-
+    protected Result wrapped;
     protected int(0..1) value_fetched;
+
+    protected void create(Result result) {
+      wrapped = result;
+    }
+
+    int `ready() { return wrapped->ready; }
+    void `ready=(int val) { wrapped->ready = val; }
+
     mixed `value() {
       value_fetched = 1;
-      return Result::`value();
+      return wrapped->value;
     }
-    void `done_cb=(function cb) {
+    void `value=(mixed val) { wrapped->value = val; }
+
+    function(mixed, int(0..1):void) `done_cb() { return wrapped->done_cb; }
+    void `done_cb=(function(mixed, int(0..1):void) cb) {
       if (cb) value_fetched = 1;
-      Result::`done_cb = cb;
+      wrapped->done_cb = cb;
+    }
+
+    int status() { return wrapped->status(); }
+
+    mixed result() {
+      value_fetched = 1;
+      return wrapped->result();
+    }
+
+    protected mixed `()() {
+      value_fetched = 1;
+      return wrapped();
+    }
+
+    void provide_error(mixed what) { wrapped->provide_error(what); }
+
+    void provide(mixed what) { wrapped->provide(what); }
+
+    protected string _sprintf(int c) {
+      if (c == 'O') return sprintf("%O(%O)", this_program, wrapped);
+      return sprintf("%t", wrapped);
     }
 
     //! Register a callback to be called when
@@ -179,16 +209,16 @@ class Farm
     //!   success, and @expr{1@} on failure.
     void set_done_cb(function cb) {
       if (cb) value_fetched = 1;
-      Result::set_done_cb(cb);
+      wrapped->set_done_cb(cb);
     }
 
     protected void _destruct()
     {
       if (!value_fetched /* && !done_cb */) {
         // Make sure that any errors aren't lost.
-        done_cb = report_errors;
-        if (ready < 0) {
-          report_errors(value, 1);
+        wrapped->done_cb = report_errors;
+        if (wrapped->ready < 0) {
+          report_errors(wrapped->value, 1);
         }
       }
     }

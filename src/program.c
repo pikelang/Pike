@@ -3707,8 +3707,9 @@ void fixate_program(void)
   {
     for(i=0;i<(int)p->num_identifier_references;i++)
     {
-      if((p->identifier_references[i].id_flags & (ID_FINAL|ID_HIDDEN)) ==
-	 ID_FINAL)
+      /* NB: Variants aren't found by name, as that finds their dispatcher. */
+      if((p->identifier_references[i].id_flags &
+          (ID_FINAL|ID_HIDDEN|ID_VARIANT)) == ID_FINAL)
       {
         struct pike_string *name=ID_FROM_INT(p, i)->name;
 
