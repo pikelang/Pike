@@ -101,12 +101,15 @@ class imap_atom_options
     }
 }
 
+//! An IMAP string value. @[format()] renders it as a quoted string
+//! or a literal.
 class imap_string
 {
   string data;
 
   protected void create(string s) { data = s; }
 
+  //! Format the value for transmission in an IMAP response.
   string format()
     {
       // Pine doesn't know about \-quoting...

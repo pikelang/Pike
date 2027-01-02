@@ -209,6 +209,7 @@ class asyncprotocol
   // Lines read of the reply in progress.
   protected int reply_lines;
 
+  //! Throw a protocol I/O error using the given format and arguments.
   void io_error(string fmt, mixed ... args) {
     error(fmt, @args);
   }
