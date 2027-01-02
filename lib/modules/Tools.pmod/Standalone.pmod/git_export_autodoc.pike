@@ -454,7 +454,13 @@ void extract_autodoc(mapping(string:array(string)) src_commit)
       module_dir = "build/doc/" + module_dir;
       if (Stdio.is_dir(module_dir)) {
 	foreach(get_dir(module_dir) || ({}), string fn) {
-	  if (has_suffix(fn, ".stamp")) rm(module_dir + "/" + fn);
+          if (!has_suffix(fn, ".stamp")) continue;
+#if constant(System.utime)
+          // extract_autodoc only removes obsolete files that have a stamp.
+          System.utime(module_dir + "/" + fn, 0, 0);
+#else
+          rm(module_dir + "/" + fn);
+#endif
 	}
       }
     }

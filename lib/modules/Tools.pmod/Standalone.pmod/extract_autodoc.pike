@@ -9,6 +9,14 @@
 constant description = "Extracts autodoc from Pike or C code.";
 
 //! Standalone program for extracting autodoc from Pike or C code.
+//!
+//! Run @tt{pike -x extract_autodoc --help@} for the options.
+//!
+//! @note
+//!   When a source directory is extracted, files from earlier runs in the
+//!   build directory are deleted if their source file is gone. Only files
+//!   with a @tt{.stamp@} file next to them, which is created together with
+//!   the extracted file, are deleted.
 
 string imgsrc;
 string imgdir;
@@ -32,16 +40,18 @@ int bmml_invalidate_after;
 
 int main(int n, array(string) args)
 {
-  string srcdir, builddir = "./";
+  string srcdir, builddir;
   array(string) root = ({"predef::"});
 
   int return_count;
 
-  foreach(Getopt.find_all_options(args, ({
+  array(array) opts;
+  mixed opt_err = catch {
+    opts = Getopt.find_all_options(args, ({
     ({ "srcdir",     Getopt.HAS_ARG,      "--srcdir" }),
     ({ "imgsrc",     Getopt.HAS_ARG,      "--imgsrc" }),
     ({ "builddir",   Getopt.HAS_ARG,      "--builddir" }),
-    ({ "imgdir",     Getopt.NO_ARG,       "--imgdir" }),
+    ({ "imgdir",     Getopt.HAS_ARG,      "--imgdir" }),
     ({ "root",       Getopt.HAS_ARG,      "--root" }),
     ({ "compat",     Getopt.NO_ARG,       "--compat" }),
     ({ "count",      Getopt.NO_ARG,       "--count" }),
@@ -50,7 +60,16 @@ int main(int n, array(string) args)
     ({ "keep-going", Getopt.NO_ARG,       "--keep-going" }),
     ({ "verbose",    Getopt.NO_ARG,       "-v,--verbose"/"," }),
     ({ "quiet",      Getopt.NO_ARG,       "-q,--quiet"/"," }),
-    ({ "help",       Getopt.NO_ARG,       "-h,--help"/"," }) })), array opt)
+    ({ "help",       Getopt.NO_ARG,       "-h,--help"/"," }) }), 0, 1);
+    // Fails if there are any unknown options.
+    args = Getopt.get_args(args, 0, 1)[1..];
+  };
+  if (opt_err) {
+    werror(describe_error(opt_err));
+    return 1;
+  }
+
+  foreach(opts, array opt)
     switch(opt[0])
     {
     case "srcdir":
@@ -106,23 +125,56 @@ int main(int n, array(string) args)
       }
       break;
     case "help":
-      werror("Usage:\n"
-	     "\tpike -x extract_autodoc [-q|--quiet] [-v|--verbose]\n"
-	     "\t     [--compat] [--no-dynamic] [--keep-going]\n"
-	     "\t     --srcdir=<srcdir>\n"
-	     "\t     [--imgsrcdir=<imgsrcdir>] [--builddir=<builddir>]\n"
-	     "\t     [--imgdir=<imgdir>] [--root=<module>]\n"
-	     "\t     [file1 [... filen]]\n");
+      write(#"Usage:
+  pike -x extract_autodoc [options] --srcdir=<dir> --builddir=<dir>
+  pike -x extract_autodoc [options] [--builddir=<dir>] <file> ...
+
+Extracts the documentation in a source tree, or in some files, to XML.
+
+  --srcdir=<dir>     Extract everything in the directory and the directories
+                     below it. .cmod files there are precompiled to .c.
+  --builddir=<dir>   Where to put the result. With --srcdir, extracted files
+                     there whose source file is gone are deleted. With a list
+                     of files, the default is the current directory.
+  --imgsrc=<dir>     Where to find images that are used by the documentation.
+  --imgdir=<dir>     Where to put images.
+  --root=<module>    The module that the source is in.
+  --source-timestamp=<time>
+                     The time of the source, as seconds since 1970.
+  --compat           Accept documentation in old versions of Pike.
+  --no-dynamic       Leave out line numbers, versions and times.
+  --count            Exit with the number of updated files.
+  --keep-going       Continue after errors.
+  -v, --verbose      Print more. Can be repeated.
+  -q, --quiet        Only print errors.
+  -h, --help         Print this help.
+");
       return 0;
     }
 
   verbosity = flags & Tools.AutoDoc.FLAG_VERB_MASK;
 
-  args = args[1..] - ({0});
-
-  if(srcdir)
+  if(srcdir) {
+    if (!builddir) {
+      werror("--srcdir requires --builddir.\n");
+      return 1;
+    }
+    if (sizeof(args)) {
+      werror("--srcdir can't be combined with files.\n");
+      return 1;
+    }
+    // The directories vary between the versions in a compat extraction.
+    if (!Stdio.is_dir(srcdir) && !(flags & Tools.AutoDoc.FLAG_COMPAT)) {
+      werror("Could not find directory %O.\n", srcdir);
+      return 1;
+    }
+    if (!Stdio.mkdirhier(builddir)) {
+      werror("Could not create directory %O.\n", builddir);
+      return 1;
+    }
     recurse(srcdir, builddir, 0, root);
-  else if(sizeof(args)) {
+  } else if(sizeof(args)) {
+    if (!builddir) builddir = "./";
     foreach(args, string fn)
     {
       Stdio.Stat stat = file_stat(fn);
@@ -173,6 +225,45 @@ int main(int n, array(string) args)
   return 0;
 }
 
+// Was this file created by an earlier run?
+protected int(0..1) is_extracted(string xml_file)
+{
+  return Stdio.exist(xml_file + ".stamp");
+}
+
+// Remove the files that were created by earlier runs in a directory that
+// is no longer in the source. Returns 1 if there were any.
+protected int(0..1) remove_obsolete(string builddir)
+{
+  int(0..1) found = Stdio.exist(builddir + ".cache.xml.stamp");
+
+  foreach(get_dir(builddir) || ({}), string fn) {
+    Stdio.Stat st = file_stat(builddir + fn, 1);
+    if (!st) continue;
+    if (st->isdir) {
+      if (remove_obsolete(builddir + fn + "/")) found = 1;
+    } else if ((fn != ".cache.xml") && has_suffix(fn, ".xml") &&
+               is_extracted(builddir + fn)) {
+      if (verbosity > 0)
+        werror("The source of %O is no more.\n", builddir + fn);
+      num_updated_files++;
+      rm(builddir + fn);
+      rm(builddir + fn[..<4] + ".brokenxml");
+      rm(builddir + fn + ".stamp");
+      found = 1;
+    }
+  }
+
+  if (found) {
+    // These are created by join_autodoc.
+    rm(builddir + ".cache.xml.stamp");
+    rm(builddir + ".cache.xml");
+    // This fails if there is anything else in the directory.
+    rm(builddir);
+  }
+  return found;
+}
+
 void recurse(string srcdir, string builddir, int root_ts, array(string) root)
 {
   if (verbosity > 1)
@@ -215,6 +306,7 @@ void recurse(string srcdir, string builddir, int root_ts, array(string) root)
       string src_fn = fn[..<4];
       if (has_suffix(fn, ".autodoc.xml")) src_fn = fn;
       if (!Stdio.is_file(srcdir + src_fn)) {
+        if (!is_extracted(builddir + fn)) continue;
 	if (verbosity > 0)
           werror("The file %O is no more.\n", srcdir + src_fn);
 
@@ -236,21 +328,14 @@ void recurse(string srcdir, string builddir, int root_ts, array(string) root)
 	}
       }
     } else if (Stdio.is_dir(builddir + fn) && !Stdio.is_dir(srcdir + fn)) {
-      // Recurse and clean away old obsolete files.
-      recurse(srcdir + fn + "/", builddir + fn + "/", root_ts, root);
-      rm(builddir + fn + "/.cache.xml.stamp");
-      rm(builddir + fn + "/.cache.xml");
-      // Try deleting the directory.
-      rm(builddir + fn);
-      rm(builddir + ".cache.xml.stamp");
+      // Clean away old obsolete files.
+      if (remove_obsolete(builddir + fn + "/"))
+        rm(builddir + ".cache.xml.stamp");
     }
   }
 
-  if(!file_stat(srcdir)) {
-    if (!Stdio.is_dir(builddir))
-      werror("Could not find directory %O.\n", srcdir);
+  if(!file_stat(srcdir))
     return;
-  }
 
   // do not recurse into the build dir directory to avoid infinite loop
   // by building the autodoc of the autodoc and so on

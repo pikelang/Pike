@@ -872,7 +872,8 @@ be documented in different files.</p>
 <ol>
 <li><p>Write documentation in Pike, C or cmod source comments.</p></li>
 <li><p>Extract declarations and comments into per-source XML fragments
-with <tt>extract_autodoc</tt>.</p></li>
+with <tt>extract_autodoc</tt>. Use a separate build directory for the
+fragments, as those whose source file is gone are deleted from it.</p></li>
 <li><p>Merge the fragments, resolve references and organize the namespace
 with <tt>join_autodoc</tt> and the XML processing tools.</p></li>
 <li><p>Apply the manual structure and split or render the resulting
