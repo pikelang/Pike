@@ -474,7 +474,9 @@ private string glob2reg(string glob) {
                        ({"%", "_", "\\\\", "\\%", "\\_"}));
 }
 
-private void waitauthready() {
+private void waitauthready(void|.pgsql_util.proxy proxy) {
+  if (!proxy)
+    proxy = this::proxy;
   if (proxy.waitforauthready) {
     PD("%d Wait for auth ready %O\n",
      proxy.c->?socket && proxy.c->socket->query_fd(), backtrace()[-2]);
@@ -596,23 +598,83 @@ private void resync_cb() {
     ERROR(proxy.a2nls(proxy.lastmessage));
 }
 
-//! Due to restrictions of the Postgres frontend-backend protocol, you always
-//! already have to be connected to a database.
-//! To connect to a different database you have to select the right
-//! database while connecting instead.  This function is a no-op when
-//! specifying the same database, and throws an error otherwise.
+//! Change the database.
+//!
+//! PostgreSQL can't change the database of a connection, so this function
+//! makes a new connection to the same server, and closes the old one. It
+//! does nothing if the database already is the current one.
+//!
+//! Callbacks from @[set_notify_callback()] are kept, but everything that
+//! belongs to the old session is lost. That includes any open transaction,
+//! temporary tables, settings that have been changed, like the one from
+//! @[set_charset()], and which events the session listens to.
+//!
+//! Results that haven't been read to the end can't be used any more.
+//!
+//! @throws
+//!   Throws an error if the new connection fails. The old one is still
+//!   used then.
 //!
 //! @seealso
 //!   @[create()]
 /*semi*/final void select_db(string dbname) {
-  if (proxy.database != dbname)
-    ERROR("Cannot switch databases from %O to %O"
-      " in an already established connection\n",
-     proxy.database, dbname);
+  if (proxy.database == dbname)
+    return;
+  if (Thread.this_thread() == .pgsql_util.local_backend.executing_thread())
+    ERROR("The database can't be changed from a callback.\n");
+
+  array params = connparmcache + ({});
+  params[1] = dbname;
+  .pgsql_util.proxy new_proxy = .pgsql_util.proxy(@params);
+  waitauthready(new_proxy);
+  if (!new_proxy.backendstatus) {  // It never got ready for queries
+    string|zero reason = new_proxy.geterror(1);
+    new_proxy.delayederror = 0;
+    destruct(new_proxy);
+    ERROR("%s\n", reason || "Couldn't connect to the database.");
+  }
+
+  .pgsql_util.conxion c = proxy.c;
+  if (c && sizeof(c->runningportals)) {
+    // Commands that don't return any rows may not have completed yet. They
+    // have when a later query is done, as the server runs them in order.
+    catch(query("SELECT 1"));
+    if (c)
+      foreach (indices(c->runningportals), .pgsql_util.Result result)
+        if (result && !result->delayederror)
+          result->delayederror = "The database has been changed.\n";
+  }
+
+  .pgsql_util.proxy old_proxy = proxy;
+  connparmcache = params;
+  new_proxy._fetchlimit = old_proxy._fetchlimit;
+  new_proxy.notifylist = old_proxy.notifylist;
+  old_proxy.notifylist = ([]);  // It isn't a lost connection
+  proxy = new_proxy;
+  old_proxy.unnamedstatement = 0;  // Forget about pending statements
+  destruct(old_proxy);
 }
 
+// Calls a callback that only wants the name of the event.
+private void call_simple_notify(int pid, string condition, string extrainfo,
+                                mixed ... args) {
+  if (condition != "_lost")
+    args[0](condition);
+}
+
+//! @decl void set_notify_callback(string condition, @
+//!                                function(int,string,string,mixed...:void) notify_cb, @
+//!                                void|int selfnotify, mixed ... args)
+//! @decl void set_notify_callback(string condition)
+//! @decl void set_notify_callback(function(string:void) notify_cb, @
+//!                                void|int|float poll_delay)
+//! @decl void set_notify_callback()
+//!
 //! With PostgreSQL you can LISTEN to NOTIFY events.
 //! This function allows you to detect and handle such events.
+//!
+//! There is one callback for each @[condition]. A new callback replaces
+//! the old one, and it is removed if @[notify_cb] is left out.
 //!
 //! @param condition
 //!    Name of the notification event we're listening
@@ -624,40 +686,61 @@ private void resync_cb() {
 //!
 //! @param notify_cb
 //!    Function to be called on receiving a notification-event of
-//!    condition @ref{condition@}.
+//!    condition @[condition].
 //!    The callback function is invoked with
-//!	@expr{void notify_cb(pid,condition,extrainfo, .. args);@}
+//!    @expr{void notify_cb(pid, condition, extrainfo, @@args);@}
 //!    @tt{pid@} is the process id of the database session that originated
 //!    the event.  @tt{condition@} contains the current condition.
 //!    @tt{extrainfo@} contains optional extra information specified by
 //!    the database.
-//!    The rest of the arguments to @ref{notify_cb@} are passed
-//!    verbatim from @ref{args@}.
+//!    The rest of the arguments to @[notify_cb] are passed
+//!    verbatim from @[args].
 //!    The callback function must return no value.
 //!
 //! @param selfnotify
 //!    Normally notify events generated by your own session are ignored.
-//!    If you want to receive those as well, set @ref{selfnotify@} to one.
+//!    If you want to receive those as well, set @[selfnotify] to one.
 //!
 //! @param args
-//!    Extra arguments to pass to @ref{notify_cb@}.
+//!    Extra arguments to pass to @[notify_cb].
+//!
+//! @param poll_delay
+//!    Ignored.
+//!
+//! @note
+//!   The variants without @[condition] are for compatibility with
+//!   @[Sql.postgres]. They are the same as if it was the empty string, but
+//!   the callback only gets the name of the event, it also gets those from
+//!   the own session, and it isn't called for lost connections.
 //!
 //! @note
 //! This function is PostgreSQL-specific.
-/*semi*/final void set_notify_callback(string condition,
- void|function(int,string,string,mixed ...:void) notify_cb, void|int selfnotify,
-  mixed ... args) {
+//!
+//! @example
+//!   db->set_notify_callback("news", lambda(int pid, string condition,
+//!                                          string extrainfo) {
+//!       write("Got %O\n", extrainfo);
+//!     });
+//!   db->query("LISTEN news");
+/*semi*/final void set_notify_callback(
+  void|string|function(string:void) condition,
+  void|int|float|function(int,string,string,mixed ...:void) notify_cb,
+  void|int selfnotify, mixed ... args) {
+  if (callablep(condition)) {
+    args = ({ condition });
+    condition = "";
+    notify_cb = call_simple_notify;
+    selfnotify = 1;
+  } else if (!condition) {
+    condition = "";
+    notify_cb = 0;
+  }
   if (!notify_cb)
     m_delete(proxy.notifylist, condition);
   else {
-    array old = proxy.notifylist[condition];
-    if (!old)
-      old = ({notify_cb});
-    if (selfnotify || args)
-      old += ({selfnotify});
-    if (args)
-      old += args;
-    proxy.notifylist[condition] = old;
+    if (!callablep(notify_cb))
+      ERROR("The callback must be a function.\n");
+    proxy.notifylist[condition] = ({ notify_cb, selfnotify }) + args;
   }
 }
 

@@ -2043,14 +2043,14 @@ class proxy {
 
   final conxion c;
   private string cancelsecret;
-  private int backendpid;
+  final int backendpid;
   final int(-128..127) backendstatus;
   final mapping(string:mixed) options;
   private array(string) lastmessage = ({});
   final int(0..1) clearmessage;
   final int(0..1) untolderror;
   final mixed delayederror;
-  private mapping(string:array(mixed)) notifylist = ([]);
+  final mapping(string:array(mixed)) notifylist = ([]);
   final mapping(string:string) runtimeparameter;
   final mapping(string:mapping(string:mixed)) prepareds = ([]);
   final int pportalcount;
@@ -3034,7 +3034,7 @@ class proxy {
     if (condition == "_lost")
       destruct(c);
     if ((cb = notifylist[condition] || notifylist[""])
-       && (pid != backendpid || sizeof(cb) > 1 && cb[1]))
+       && (condition == "_lost" || pid != backendpid || cb[1]))
       callout(cb[0], 0, pid, condition, extrainfo, @cb[2..]);
   }
 

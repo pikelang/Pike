@@ -640,6 +640,17 @@ o Protocols.HTTP.Server.Proxy()
   - Pike 9.0 compatibility mode retains the old arguments and has no
     restrictions.
 
+o Sql.pgsql
+
+  - select_db() changes the database, by making a new connection. It used
+    to throw an error if it wasn't the current database.
+
+  - set_notify_callback() works again. It used to throw an error. It also
+    accepts the arguments of Sql.postgres, with the callback first. Setting
+    a new callback replaces the old one.
+
+  - The callback for "_lost" is called also if selfnotify isn't set.
+
 o Sql.Result()->fetch_json_result()
 
   - SQL NULL is now the JSON literal null. It used to be 0 in untyped

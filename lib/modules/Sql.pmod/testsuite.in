@@ -685,6 +685,88 @@ cond_resolv(Thread.Thread, [[
   ]], ({ 2, "a", "b", 1, "c", 1, 0 }))
 ]])
 
+dnl Notifications in Sql.pgsql. Returns what the callbacks got, without the
+dnl process id.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any_equal([[
+    object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    object other = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    string name = "pike_test_" + getpid();
+    array got = ({});
+    function(int, string, string, mixed...:void) callback(string id) {
+      return lambda(int pid, string condition, string extra, mixed ... args) {
+          got += ({ ({ id, condition == name, extra }) + args });
+        };
+    };
+    void notify(object from, string extra) {
+      int count = sizeof(got);
+      from->query(sprintf("NOTIFY %s, '%s'", name, extra));
+      from->query("SELECT 1");
+      for (int i; i < 20 && sizeof(got) == count; i++) {
+        sleep(0.01);
+        Pike.DefaultBackend(0.0);
+      }
+    };
+    db->query("LISTEN " + name);
+    db->set_notify_callback(name, callback("first"), 0, "arg");
+    notify(other, "a");
+    notify(db, "ignored");
+    db->set_notify_callback(name, callback("second"), 1);
+    notify(db, "b");
+    db->set_notify_callback("", callback("fallback"));
+    notify(other, "c");
+    db->set_notify_callback(name);
+    notify(other, "d");
+    // The arguments of the old Sql.postgres.
+    db->set_notify_callback(lambda(string condition) {
+        got += ({ condition == name });
+      }, 1.0);
+    notify(other, "e");
+    notify(db, "f");
+    db->set_notify_callback();
+    notify(other, "g");
+    return got;
+  ]], [[ ({ ({ "first", 1, "a", "arg" }), ({ "second", 1, "b" }),
+            ({ "second", 1, "c" }), ({ "fallback", 1, "d" }), 1, 1 }) ]])
+  test_any([[
+    object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    object other = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    int lost;
+    db->set_notify_callback("_lost", lambda(int pid, string condition,
+                                            string extra) { lost++; });
+    other->query("SELECT pg_terminate_backend(:pid)",
+                 ([ ":pid":(int)db->query("SELECT pg_backend_pid() AS pid")
+                                [0]->pid ]));
+    for (int i; i < 200 && !lost; i++) {
+      sleep(0.01);
+      Pike.DefaultBackend(0.0);
+    }
+    db->error(1);
+    return lost;
+  ]], 1)
+]])
+
+dnl Changing the database in Sql.pgsql. Needs the database template1, which
+dnl normally exists.
+cond([[getenv("PIKE_TEST_PGSQL_URL")]], [[
+  test_any_equal([[
+    object db = Sql.Sql(getenv("PIKE_TEST_PGSQL_URL"));
+    string name() {
+      return db->query("SELECT current_database() AS name")[0]->name;
+    };
+    string old = name();
+    object unread = db->big_query("SELECT generate_series(1, 5000)");
+    db->select_db("template1");
+    array res = ({ name(), !!catch { while (unread->fetch_row()); } });
+    db->select_db(old);
+    res += ({ name() == old });
+    mixed err = catch(db->select_db("pike_no_such_database"));
+    return res + ({ err && has_value(describe_error(err),
+                                     "pike_no_such_database"),
+                    name() == old });
+  ]], [[ ({ "template1", 1, 1, 1, 1 }) ]])
+]])
+
 dnl Sql.pgsql should only replace named parameters in the SQL code,
 dnl not in literals, quoted identifiers, dollar quotes or comments.
 dnl Needs PIKE_TEST_PGSQL_URL.
