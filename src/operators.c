@@ -3687,11 +3687,19 @@ PMOD_EXPORT void o_multiply(void)
 	struct pike_string *ret;
 	char *pos;
 	ptrdiff_t len, delta;
+        double chars;
+        size_t limit;
 
 	if(Pike_sp[-1].u.float_number < 0)
 	  SIMPLE_ARG_TYPE_ERROR("`*", 2, "float(0..)");
 	src = Pike_sp[-2].u.string;
-	len = (ptrdiff_t)floor(src->len * Pike_sp[-1].u.float_number + 0.5);
+        chars = floor(src->len * Pike_sp[-1].u.float_number + 0.5);
+        /* Exclusive upper bound so the character and byte counts fit
+         * in ptrdiff_t. Compare before converting, including for NaN. */
+        limit = (((size_t)-1) >> (1 + src->size_shift)) + 1;
+        if (!(chars < (double)limit))
+          Pike_error("String is too large.\n");
+        len = (ptrdiff_t)chars;
 	ret = begin_wide_shared_string(len, src->size_shift);
 	len <<= src->size_shift;
 	delta = src->len << src->size_shift;

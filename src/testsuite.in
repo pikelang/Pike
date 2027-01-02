@@ -12324,6 +12324,17 @@ test_equal( ({ 1 })*3, ({1,1,1}) )
 test_equal( "foo"*3, "foofoofoo" )
 test_equal( "foo"*2.5, "foofoofo" )
 test_equal( "\1234oo"*2.5, "\1234oo\1234oo\1234o" )
+test_any_equal([[
+  array(string) errors = ({});
+  foreach (({ ({ "\x10000", (float)(Int.NATIVE_MAX / 2) + 1.0 }),
+              ({ "a", 1e30 }), ({ "a", Math.inf }), ({ "a", Math.nan }) }),
+           [string s, float count]) {
+    string result;
+    mixed err = catch { result = s * count; };
+    errors += ({ err ? describe_error(err) : result });
+  }
+  return errors;
+]], ({ "String is too large.\n" }) * 4)
 test_eval_error([[
   // Without a check, the size 4 * n wraps to 4 in a native integer.
   int n = Int.NATIVE_MAX/2 + 2;
