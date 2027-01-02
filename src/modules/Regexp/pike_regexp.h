@@ -30,7 +30,7 @@ typedef struct regexp
 
 /* Prototypes begin here */
 regexp *pike_regcomp(const char *exp);
-int pike_regexec(regexp *prog, char *string);
+int pike_regexec(regexp *prog, char *string, size_t start);
 /* Prototypes end here */
 
 #endif

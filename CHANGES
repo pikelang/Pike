@@ -675,6 +675,20 @@ o Sql.Result()->fetch_json_result()
     and other values represented by objects are JSON strings, where they
     used to give invalid JSON or an error. Infinity and NaN are null.
 
+o Regexp.SimpleRegexp()->replace()
+
+  "^", "$", "\<" and "\>" now refer to the whole string. Regexp("^a")
+  used to replace every "a" at the beginning of the string, and now only
+  replaces the first one. Regexp("b$") could replace an earlier "b"
+  instead of the one at the end.
+
+  Calling it on an object without a regexp is now an error. It used to
+  replace "0".
+
+o Regexp.SimpleRegexp()->create()
+
+  Calling it without an argument now removes the regexp, as documented.
+
 o SQLite.SQLite and Sql.sqlite
 
   typed_query() and big_typed_query() return SQL NULL as Val.null, like

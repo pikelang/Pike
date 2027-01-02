@@ -80,6 +80,84 @@ test_equal( Regexp("x*")->replace("abc", "-"), "-a-b-c")
 test_equal( Regexp("x*")->replace("axxb", "-"), "-a--b")
 test_true( stringp(Regexp("^")->replace("abc", "-")) )
 
+
+// The match is replaced, and not an earlier copy of the same text.
+test_eq([[ Regexp("b$")->replace("bab", "-") ]], "ba-")
+test_eq([[ Regexp("\\<a")->replace("ba a", "-") ]], "ba -")
+test_eq([[ Regexp("a\\>")->replace("ab a", "-") ]], "ab -")
+// The regexp doesn't start over on the rest of the string.
+test_eq([[ Regexp("^a")->replace("aaab", "-") ]], "-aab")
+test_eq([[ Regexp("^a|b")->replace("aaab", "-") ]], "-aa-")
+test_eq([[ Regexp("$")->replace("abc", "-") ]], "abc-")
+test_eq([[ Regexp("a*b")->replace("aabab", "-") ]], "--")
+test_eq([[ Regexp("a")->replace("", "-") ]], "")
+test_eq([[ Regexp("b")->replace("a\0b", "-") ]], "a\0b")
+test_eq([[ Regexp("(a)" * 39)->replace("b" + "a" * 39, "-") ]], "b-")
+test_eval_error([[ Regexp("a")->replace("\x100", "-") ]])
+test_eval_error([[ Regexp()->replace("a0b", "-") ]])
+test_any([[
+  class Wrap { protected string `()(string s) { return "<" + s + ">"; } };
+  return Regexp("a+")->replace("baab", Wrap());
+]], "b<aa>b")
+
+dnl Regexp->create
+test_any_equal([[
+  class R
+  {
+    inherit Regexp.SimpleRegexp;
+    void set(string|void re) { create(re); }
+  };
+  R r = R("a");
+  array res = ({ r->replace("ab", "-") });
+  r->set("b");
+  res += ({ r->replace("ab", "-"), sprintf("%s", r) });
+  r->set();
+  return res + ({ !!catch(r->match("a")), !!catch(r->replace("a", "-")) });
+]], [[ ({ "-b", "a-", "b", 1, 1 }) ]])
+
+dnl Nothing after the end of the string is matched.
+test_any([[
+  int matches;
+  for (int c = 1; c < 256; c++) {
+    string s = sprintf("%c", c);
+    if (!has_value("^$.[()|*+\\", s))
+      matches += Regexp(s)->match("") + !!Regexp(s)->split("");
+  }
+  return matches;
+]], 0)
+test_eq([[ Regexp("ab")->match("aab") ]], 1)
+test_eq([[ Regexp("ab")->match("aaa") ]], 0)
+
+dnl Syntax
+test_eq([[ Regexp("^(a+)*$")->match("aaa") ]], 1)
+test_eq([[ Regexp("^(a+)+$")->match("aaa") ]], 1)
+test_eq([[ Regexp("^(a+)+$")->match("") ]], 0)
+test_eq([[ Regexp("^((a+)b*)+$")->match("aabab") ]], 1)
+test_eq([[ Regexp("^((a+)b*)+$")->match("baab") ]], 0)
+test_eval_error([[ Regexp("(a*)*") ]])
+test_eval_error([[ Regexp("(a*)+") ]])
+test_eval_error([[ Regexp("(a+|)+") ]])
+test_eq([[ Regexp("^a]$")->match("a]") ]], 1)
+test_eq([[ Regexp("^a]+b$")->match("a]" "]b") ]], 1)
+test_eq([[ Regexp("^]$")->match("]") ]], 1)
+test_eq([[ Regexp("^[]a]+$")->match("a]") ]], 1)
+test_eq([[ Regexp("^[\\]^\\\\]+$")->match("]^\\") ]], 1)
+test_eq([[ Regexp("^[a-]+$")->match("a-") ]], 1)
+test_eq([[ Regexp("^a?$")->match("a?") ]], 1)
+test_eq([[ Regexp("^\\t\\r\\b\\n$")->match("\t\r\bn") ]], 1)
+test_eval_error([[ Regexp("a\\{2\\}") ]])
+test_eq([[ Regexp("a.b")->match("a\nb") ]], 1)
+test_eq([[ Regexp("a$")->match("a\n") ]], 0)
+test_eq([[ Regexp("^b")->match("a\nb") ]], 0)
+
+test_equal([[ Regexp("(a)|(b)|(c)")->split("b") ]], [[ ({ 0, "b" }) ]])
+test_equal([[ Regexp("a")->split("a") ]], [[ ({ 0 }) ]])
+test_eq([[ Regexp("(a)")->split("b") ]], 0)
+
+test_eq([[ sprintf("%O", Regexp("a\"")) ]], [["Regexp.SimpleRegexp(\"a\\\"\")"]])
+test_eq([[ sprintf("%O", Regexp()) ]], "Regexp.SimpleRegexp()")
+test_eq([[ decode_value(encode_value(Regexp("^a+$")))->match("aa") ]], 1)
+
 dnl test non-crash
 test_do(Regexp("^((.*)[ ]|)(.*)[ ]")->split("abcdef"))
 

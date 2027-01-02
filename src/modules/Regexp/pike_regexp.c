@@ -506,10 +506,10 @@ static char *regpiece(int *flagp)
     return ret;
   }
 
-  /* FIXME: + can not be empty */
   if (!(flags & HASWIDTH))
     FAIL("* or + operand could be empty");
-  *flagp = (WORST | SPSTART);
+  /* The operand has width, so one or more of it has too. */
+  *flagp = (op == PLUS) ? (HASWIDTH | SPSTART) : (WORST | SPSTART);
 
   if(op == ASTERIX)
   {
@@ -661,8 +661,9 @@ static char *regatom(int *flagp)
       short  ender;
 
       regparse--;
+      /* A ']' that doesn't end a set is an ordinary character. */
       for (len=0; regparse[len] &&
-             !(regparse[len]&SPECIAL) && regparse[len] != RSQBRAC; len++) ;
+             (!(regparse[len]&SPECIAL) || regparse[len] == RSQBRAC); len++) ;
       if (len <= 0)
         FAIL("internal disaster");
 
@@ -802,19 +803,22 @@ static char  *regprop(char *op);
 
 /*
  - regexec - match a regexp against a string
+ *
+ * Only matches that begin at the offset start or later are found. The
+ * characters before it are still seen by ^, \< and \>.
  */
-int pike_regexec(regexp *prog, char *string)
+int pike_regexec(regexp *prog, char *string, size_t start)
 {
   char  *s;
 
   /* Be paranoid... */
   if (prog == NULL || string == NULL) {
-    regerror("NULL parameter");
+    regerror("No regexp to match with.");
     return 0;
   }
 
   /* If there is a "must appear" string, look for it. */
-  if (prog->regmust != NULL && strstr(string, prog->regmust) == NULL)
+  if (prog->regmust != NULL && strstr(string + start, prog->regmust) == NULL)
     return 0;
 
   /* Mark beginning of line for ^ . */
@@ -822,14 +826,14 @@ int pike_regexec(regexp *prog, char *string)
 
   /* Simplest case:  anchored match need be tried only once. */
   if (prog->reganch)
-    return regtry(prog, string);
+    return !start && regtry(prog, string);
 
   /* Messy cases:  unanchored match. */
-  s = string;
+  s = string + start;
   if (prog->regstart != '\0')
   {
     /* We know what char it must start with. */
-    for (s = string; s != NULL; s = strchr(s+1, prog->regstart))
+    for (; (s = strchr(s, prog->regstart)) != NULL; s++)
       if (regtry(prog, s))
         return 1;
     return 0;
@@ -837,7 +841,7 @@ int pike_regexec(regexp *prog, char *string)
   else
   {
     /* We don't -- general case. */
-    for (s = string; !regtry(prog, s); s++)
+    for (; !regtry(prog, s); s++)
       if (*s == '\0')
         return 0;
     return 1;

@@ -55,52 +55,74 @@ class SimpleRegexp
   inherit _SimpleRegexp; // Most autodoc in here.
   //! @endignore
 
-  protected private object repreg;
   protected private string regexp_string;
 
-  // Semi-optimal speed, yes, I agree, but it should work.
+  //! Replace everything in a string that matches the regexp.
   //!
-  string replace(string in, string|function(string:string) transform)
+  //! @param in
+  //!   The string to search. Wide strings cause an error.
+  //!
+  //! @param transform
+  //!   Either the string to insert instead of every match, or something
+  //!   callable that is called with the matching string and returns the
+  //!   replacement. The replacements can be wide strings.
+  //!
+  //! @returns
+  //!   Returns the new string.
+  //!
+  //! @note
+  //!   @expr{^@}, @expr{$@}, @expr{\<@} and @expr{\>@} refer to
+  //!   @[in] as a whole, and not to what remains of it after a match.
+  //!
+  //! @note
+  //!   There is no syntax for inserting subregexps in a replacement
+  //!   string.
+  //!
+  //! @note
+  //!   An empty match is also replaced, but not at the end of the string
+  //!   if the previous match or character ended there.
+  //!
+  //! @example
+  //!   Regexp("[0-9]+")->replace("a1b22", "#");       // "a#b#"
+  //!   Regexp("b.")->replace("abcabd", upper_case);   // "aBCaBD"
+  //!
+  //! @seealso
+  //!   @[match()], @[split()], @[predef::replace()]
+  string replace(string(8bit) in, string|function(string:string) transform)
   {
-    if(!repreg)
-      repreg = this_program("("+regexp_string+")");
+    string result = "";
+    int pos;
 
-    for(string result = ""; ; )
+    while (pos < sizeof(in))
     {
-      if(!sizeof(in))
-	return result;
+      array(int)|zero found = _find_match(in, pos);
+      if (!found)
+        break;
 
-      array a = repreg->split(in);
-
-      if(!a)
-	return result + in;
-
-      int i = search(in, a[0]);
-
-      if(i == -1)
-	error("Split resulted in unknown substring %O of %O.", a[0], in);
-
-      result += in[..i-1]+(functionp(transform)?
-                           ([function]transform)(a[0]):
-                           transform);
-      if (sizeof(a[0])) {
-        in = in[i+sizeof(a[0])..];
-      } else {
+      [int start, int end] = found;
+      result += in[pos..start-1] +
+        (stringp(transform) ? transform :
+         ([function(string:string)]transform)(in[start..end-1]));
+      if (end == start) {
         // An empty match: move on by one character.
-        result += in[i..i];
-        in = in[i+1..];
+        result += in[end..end];
+        end++;
       }
+      pos = end;
     }
+    return result + in[pos..];
   }
 
   protected void create(string|void _regexp_string)
   {
-    regexp_string = _regexp_string;
+    regexp_string = 0;
 
-    if(regexp_string)
-      ::create(regexp_string);
+    if(_regexp_string)
+      ::create(_regexp_string);
     else
       ::create();
+
+    regexp_string = _regexp_string;
   }
 
   protected string|zero _sprintf(int t)
@@ -108,7 +130,8 @@ class SimpleRegexp
     switch(t)
     {
       case 'O':
-	return sprintf("%O(%s)", this_program, regexp_string||"");
+        return sprintf("%O(%s)", this_program,
+                       regexp_string ? sprintf("%O", regexp_string) : "");
 
       case 's':
 	return regexp_string;
@@ -116,14 +139,17 @@ class SimpleRegexp
     return 0;
   }
 
-  //! Regexp objects can be encoded and decoded.
+  //! Regexp objects can be encoded and decoded. The regexp is encoded as
+  //! a string, and compiled again when it is decoded.
+  //!
   //! @seealso
-  //!   @[encode_value], @[decode_value]
+  //!   @[encode_value()], @[decode_value()]
   mixed _encode() { return regexp_string; }
   mixed _decode(string s) { create(s); }
 }
 
-//! Convenience/compatibility method to get a @[SimpleRegexp] object.
+//! Calling the module, as in @expr{Regexp("a+")@}, returns a
+//! @[SimpleRegexp] object, even when PCRE is available.
 protected __factory__ SimpleRegexp `()(void|string regexp) {
   return SimpleRegexp(regexp);
 }
@@ -133,36 +159,95 @@ protected __factory__ SimpleRegexp `()(void|string regexp) {
 
 // ****************************************************************
 
-//! Calls @tt{match()@} in a temporary regexp object (usually
-//! @[Regexp.PCRE.Plain], but @[Regexp.PCRE1.Widestring] if only
-//! @[PCRE1] with wide-string support is available).
-//! Faster to type but slower to run...
+//! Match a string against a PCRE regexp.
+//!
+//! @returns
+//!   Returns @expr{1@} if @[data] matches @[regexp], and @expr{0@} (zero)
+//!   otherwise.
+//!
+//! @note
+//!   This function uses the syntax of @[PCRE], unlike @[SimpleRegexp], and
+//!   only exists if PCRE is available.
+//!
+//! @note
+//!   The regexp is compiled in every call. It is faster to create an
+//!   object when the same regexp is used many times.
+//!
+//! @seealso
+//!   @[split()], @[split2()], @[replace()], @[PCRE]
 int(0..1) match(string regexp, string data) {
   return QUICK(regexp)->match(data);
 }
 
-//! Calls @tt{split()@} in a temporary regexp object (usually
-//! @[Regexp.PCRE.Plain], but @[Regexp.PCRE1.Widestring] if only
-//! @[PCRE1] with wide-string support is available).
-//! Faster to type but slower to run...
-array split(string regexp, string data) {
+//! Match a string against a PCRE regexp, and return what the subregexps
+//! matched.
+//!
+//! @returns
+//!   Returns @expr{0@} (zero) if @[data] doesn't match @[regexp].
+//!   Otherwise returns an array with the strings that the subregexps
+//!   matched, or @expr{({ 0 })@} if there are no subregexps.
+//!
+//! @note
+//!   This function uses the syntax of @[PCRE], unlike @[SimpleRegexp], and
+//!   only exists if PCRE is available.
+//!
+//! @note
+//!   The regexp is compiled in every call. It is faster to create an
+//!   object when the same regexp is used many times.
+//!
+//! @seealso
+//!   @[match()], @[split2()], @[replace()], @[PCRE]
+array(string|zero)|zero split(string regexp, string data) {
   return QUICK(regexp)->split(data);
 }
 
-//! Calls @tt{split2()@} in a temporary regexp object (usually
-//! @[Regexp.PCRE.Plain], but @[Regexp.PCRE1.Widestring] if only
-//! @[PCRE1] with wide-string support is available).
-//! Faster to type but slower to run...
-array split2(string regexp, string data) {
+//! Match a string against a PCRE regexp, and return the match and what
+//! the subregexps matched.
+//!
+//! @returns
+//!   Returns @expr{0@} (zero) if @[data] doesn't match @[regexp].
+//!   Otherwise returns an array where the first element is the string that
+//!   the whole regexp matched, and the rest are the strings that the
+//!   subregexps matched.
+//!
+//! @note
+//!   This function uses the syntax of @[PCRE], unlike @[SimpleRegexp], and
+//!   only exists if PCRE is available.
+//!
+//! @note
+//!   The regexp is compiled in every call. It is faster to create an
+//!   object when the same regexp is used many times.
+//!
+//! @seealso
+//!   @[match()], @[split()], @[replace()], @[PCRE]
+array(string|zero)|zero split2(string regexp, string data) {
   return QUICK(regexp)->split2(data);
 }
 
-//! Calls @tt{replace()@} in a temporary regexp object (usually
-//! @[Regexp.PCRE.Plain], but @[Regexp.PCRE1.Widestring] if only
-//! @[PCRE1] with wide-string support is available).
-//! Faster to type but slower to run...
+//! Replace everything in a string that matches a PCRE regexp.
+//!
+//! @param transform
+//!   Either the string to insert instead of every match, or a function
+//!   that is called with the matching string and returns the replacement.
+//!
+//! @returns
+//!   Returns the new string.
+//!
+//! @example
+//!   Regexp.replace("a+", "baab", "-");  // "b-b"
+//!
+//! @note
+//!   This function uses the syntax of @[PCRE], unlike @[SimpleRegexp], and
+//!   only exists if PCRE is available.
+//!
+//! @note
+//!   The regexp is compiled in every call. It is faster to create an
+//!   object when the same regexp is used many times.
+//!
+//! @seealso
+//!   @[match()], @[split()], @[split2()], @[PCRE], @[predef::replace()]
 string replace(string regexp, string data,
-	       string|function(string:string) transform) {
+               string|function(string:string) transform) {
   return QUICK(regexp)->replace(data, transform);
 }
 
