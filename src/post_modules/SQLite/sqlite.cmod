@@ -152,6 +152,15 @@ static void bind_arguments(sqlite3 *db,
 
     case T_OBJECT:
       {
+        struct object *null = get_val_null();
+        int is_null = (k->val.u.object == null);
+        free_object(null);
+        if (is_null) {
+          ERR(sqlite3_bind_null(stmt, idx), db);
+          break;
+        }
+      }
+      {
         size_t len;
         void *ptr;
         if( get_memory_object_memory(k->val.u.object, &ptr, &len, NULL)!=
@@ -188,7 +197,7 @@ static void push_field(sqlite3_stmt *stmt, int field)
       f_utf8_to_string(1);
     break;
   case SQLITE_NULL:
-    push_int(0); /* FIXME: Ought to be Val.Null. */
+    push_object(get_val_null());
     break;
   }
 }
@@ -209,7 +218,7 @@ static void push_string_field(sqlite3_stmt *stmt, int field)
       f_utf8_to_string(1);
     break;
   case SQLITE_NULL:
-    push_int(0);
+    push_undefined();
     break;
   }
 }
@@ -484,6 +493,9 @@ PIKECLASS Result
    *!
    *! Perform a typed_query against a SQLite database.
    *!
+   *! SQL @tt{NULL@} is returned as @[Val.null], which also can be used
+   *! in @[bindings].
+   *!
    *! @note
    *!   This was the behavior of @[query()] in Pike 8.0 and earlier.
    *!
@@ -649,6 +661,9 @@ PIKECLASS Result
    *!			                mapping(string|int:mixed)|void bindings)
    *!
    *! Perform a streaming typed query against a SQLite database.
+   *!
+   *! SQL @tt{NULL@} is returned as @[Val.null], which also can be used
+   *! in @[bindings].
    *!
    *! @note
    *!   This was the behavior of @[big_query()] in Pike 8.0 and earlier.

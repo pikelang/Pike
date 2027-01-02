@@ -1049,7 +1049,7 @@ protected {
 	switch(info->cardinal_type) {
 	case SYBVARIANT:
 	  int sz = inp->get_int();
-	  if (!sz) return 0;	// NULL;
+          if (!sz) return UNDEFINED; // NULL;
 	  return inp->get_raw(sz);
 	case SYBLONGBINARY:
 	  colsize = inp->get_int();
@@ -1081,7 +1081,7 @@ protected {
 	break;
       }
       TDS_WERROR("Column size is %d\n", colsize);
-      if (!colsize) return 0;	// NULL.
+      if (!colsize) return UNDEFINED; // NULL.
       if (is_numeric_type(info->cardinal_type)) {
 	// NUMERIC
 	string arr = inp->get_raw(colsize);

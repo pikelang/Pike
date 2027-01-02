@@ -491,6 +491,25 @@ o Protocols.HTTP.Server.Proxy()
   - Pike 9.0 compatibility mode retains the old arguments and has no
     restrictions.
 
+o Sql.Result()->fetch_json_result()
+
+  - SQL NULL is now the JSON literal null. It used to be 0 in untyped
+    mode, and to throw an error in typed mode.
+
+  - NUL and other control characters are now escaped correctly. Dates
+    and other values represented by objects are JSON strings, where they
+    used to give invalid JSON or an error. Infinity and NaN are null.
+
+o SQLite.SQLite and Sql.sqlite
+
+  typed_query() and big_typed_query() return SQL NULL as Val.null, like
+  the other databases. It used to be 0.
+
+o Val.Date()->encode_json()
+
+  The date is now a JSON string. It used to be without quotes, which is
+  not valid JSON.
+
 
 New modules and functions
 -------------------------

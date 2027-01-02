@@ -21,6 +21,13 @@ inherit __builtin.Sql.Connection;
 protected object(Stdio.File) sock;
 protected int seqno = 0;
 
+// Results that the server hasn't been told to free yet.
+protected mapping(string:int(1..1)) expired_queries = ([]);
+
+// Sequence numbers of the requests to free results that the replies
+// haven't been read for.
+protected array(int) unread_replies = ({});
+
 protected private string host, user, pw;
 protected private int port;
 protected private mapping options;
@@ -51,6 +58,8 @@ protected void low_reconnect()
     ERROR("Initial handshake error on "+host+(port? ":"+port:"")+"\n");
   }
   sock = losock;
+  expired_queries = ([]);
+  unread_replies = ({});
   // FIXME: Propagate options?
   if(!do_request('L', ({user,pw}), 1)) {
     sock = 0;
@@ -71,8 +80,59 @@ protected void low_connect(string the_host, int the_port, string the_user,
   low_reconnect();
 }
 
+// Send a request. The mutex must be held, except during login.
+protected void send_request(int cmd, string arg)
+{
+  sock->write("?<%c>%4c%4c%s", cmd, ++seqno, sizeof(arg), arg);
+}
+
+// Read the reply to request number seq. Returns the status character
+// followed by the data, or zero if the connection is lost or out of
+// sync.
+protected string|zero read_reply(int cmd, int seq)
+{
+  string res = sock->read(12);
+  int len;
+  if (!res || sizeof(res) != 12 || res[1..7] != sprintf("<%c>%4c", cmd, seq) ||
+      !(<'.', '!'>)[res[0]])
+    return 0;
+  sscanf(res[8..], "%4c", len);
+  string data = len ? sock->read(len) : "";
+  return data && sizeof(data) == len && res[..0] + data;
+}
+
+// Tell the server to free the results in expired_queries, without
+// waiting for the replies. The mutex must be held.
+protected void send_expired()
+{
+  foreach(indices(expired_queries), string qid) {
+    m_delete(expired_queries, qid);
+    if (sock) {
+      send_request('Z', encode_value(qid));
+      unread_replies += ({ seqno });
+    }
+  }
+}
+
+// Called when a result object is destructed. That can happen at any
+// time, also in the middle of a request, so this can't wait for the
+// mutex. If it is taken the next request frees the result.
+protected void release_query(string qid)
+{
+  expired_queries[qid] = 1;
+#if constant(thread_create)
+  // With 2, trylock() fails instead of throwing an error if the lock is
+  // held by this thread.
+  if (object key = mutex->trylock(2)) {
+    send_expired();
+    destruct(key);
+  }
+#endif
+}
+
 protected mixed do_request(int cmd, mixed|void arg, int|void noreconnect)
 {
+  string data = arg ? encode_value(arg) : "";
   LOCK;
   noreconnect = noreconnect || !options || !options->reconnect;
   if(!sock)
@@ -86,35 +146,26 @@ protected mixed do_request(int cmd, mixed|void arg, int|void noreconnect)
       LOCK;
       noreconnect = 1;
     }
-  arg = (arg? encode_value(arg) : "");
-  sock->write("?<%c>%4c%4c%s", cmd, ++seqno, sizeof(arg), arg);
-  string res;
-  int rlen;
-  if((res = sock->read(12)) && sizeof(res)==12 &&
-     res[1..7]==sprintf("<%c>%4c", cmd, seqno) &&
-     sscanf(res[8..11], "%4c", rlen)==1 && (res[0]=='.' || res[0]=='!')) {
-    mixed rdat = (rlen? sock->read(rlen) : "");
-    if((!rdat) || sizeof(rdat)!=rlen) {
-      destruct(sock);
-      UNLOCK;
-      if(noreconnect)
-	ERROR("RSQL Phase error, disconnected\n");
-      else return do_request(cmd, arg);
-    }
-    UNLOCK;
-    rdat = (sizeof(rdat)? decode_value(rdat):0);
-    switch(res[0]) {
-    case '.': return rdat;
-    case '!': ERROR(rdat);
-    }
-    ERROR("Internal error\n");
-  } else {
+  send_expired();
+  send_request(cmd, data);
+  int seq = seqno;
+  string|zero res = "";
+  while (res && sizeof(unread_replies)) {
+    res = read_reply('Z', unread_replies[0]);
+    unread_replies = unread_replies[1..];
+  }
+  res = res && read_reply(cmd, seq);
+  if (!res) {
     destruct(sock);
     UNLOCK;
     if(noreconnect)
       ERROR("RSQL connection closed\n");
-    else return do_request(cmd, arg);
+    return do_request(cmd, arg);
   }
+  UNLOCK;
+  mixed val = sizeof(res) > 1 && decode_value(res[1..]);
+  if (res[0] == '!') ERROR(val);
+  return val;
 }
 
 protected mixed do_proxy(string cmd, array(mixed) args)
@@ -195,18 +246,25 @@ string quote(string s)
 }
 
 protected class RemoteResult(protected function(int,mixed:mixed) do_request,
-			     protected mixed qid)
+                             protected mixed qid,
+                             protected int(0..1)|void untyped)
 {
   inherit __builtin.Sql.Result;
 
   protected void _destruct()
   {
-    do_request('Z', qid);
+    // Zero if the connection object has been destructed.
+    if (do_request) release_query(qid);
   }
 
   int|array(string|int) fetch_row()
   {
-    return do_request('R', qid);
+    int|array(string|int) row = do_request('R', qid);
+    // UNDEFINED is an ordinary zero after the transfer.
+    if (row && untyped)
+      foreach(row; int i; string|int val)
+        if (val == 0) row[i] = UNDEFINED;
+    return row;
   }
 
   array(mapping(string:mixed)) fetch_fields()
@@ -238,7 +296,7 @@ protected class RemoteResult(protected function(int,mixed:mixed) do_request,
 variant RemoteResult big_query(object|string q)
 {
   mixed qid = do_request('Q', q);
-  return qid && RemoteResult(do_request, qid);
+  return qid && RemoteResult(do_request, qid, 1);
 }
 
 variant RemoteResult big_typed_query(object|string q)
@@ -250,7 +308,7 @@ variant RemoteResult big_typed_query(object|string q)
 variant RemoteResult streaming_query(object|string q)
 {
   mixed qid = do_request('Q', ({ "streaming_query", q }));
-  return qid && RemoteResult(do_request, qid);
+  return qid && RemoteResult(do_request, qid, 1);
 }
 
 variant RemoteResult streaming_typed_query(object|string q)

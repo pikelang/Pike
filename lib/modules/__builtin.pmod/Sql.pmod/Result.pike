@@ -135,6 +135,11 @@ void seek(int skip) {
 //!
 //!   On EOF it returns @expr{0@}.
 //!
+//! @note
+//!   Implementations that return zero for SQL @tt{NULL@} should use
+//!   @[UNDEFINED], so that @[fetch_json_result()] can tell it from the
+//!   number 0.
+//!
 //! @seealso
 //!  @[fetch_row_array()],
 //!  @[set_result_callback()], @[set_result_array_callback()]
@@ -245,16 +250,40 @@ class _get_iterator
   }
 }
 
+// Encode an object that doesn't have an encode_json() function.
+protected string encode_json_object(object val)
+{
+  string s;
+  if (object_program(val) == Gmp.mpq) {
+    s = (string)val;
+    // Values like 1/3 don't have any exact decimal representation.
+    return has_value(s, "/") ? Standards.JSON.encode((float)val) : s;
+  }
+  if (val->format_ymd) {
+    // Calendar objects can't be cast to string.
+    s = val->is_day ? val->format_ymd() :
+      val->is_fraction ? val->format_xtime() : val->format_time();
+  } else {
+    s = (string)val;
+  }
+  return Standards.JSON.encode(s);
+}
+
+//! Add a value to @[res] as @tt{JSON@}.
+//!
+//! This is a helper function for @[fetch_json_result()].
+//!
+//! @param res
+//!   Buffer to add the value to. The characters in it are not UTF-8
+//!   encoded.
+//!
+//! @param msg
+//!   Value to add, or an array of values. @[UNDEFINED] is taken as SQL
+//!   @tt{NULL@}, while other zeros are numbers.
 protected void encode_json(String.Buffer res, mixed msg)
 {
-  if (stringp(msg)) {
-    res->add("\"", replace(msg, ([ "\"" : "\\\"",
-                                   "\\" : "\\\\",
-                                   "\n" : "\\n",
-                                   "\b" : "\\b",
-                                   "\f" : "\\f",
-                                   "\r" : "\\r",
-                                   "\t" : "\\t" ])), "\"");
+  if (undefinedp(msg)) {
+    res->add("null");
   } else if (arrayp(msg)) {
     res->putchar('[');
     foreach(msg; int i; mixed val) {
@@ -262,22 +291,40 @@ protected void encode_json(String.Buffer res, mixed msg)
       encode_json(res, val);
     }
     res->putchar(']');
-  } else if (mappingp(msg)) {
-    // NOTE: For reference only, not currently reached.
-    res->putchar('{');
-    foreach(sort(indices(msg)); int i; string ind) {
-      if (i) res->putchar(',');
-      encode_json(res, ind);
-      res->putchar(':');
-      encode_json(res, msg[ind]);
-    }
-    res->putchar('}');
   } else {
-    res->add((string)msg);
+    res->add(Standards.JSON.encode(msg, 0, encode_json_object));
   }
 }
 
-//! Fetch remaining result as @tt{JSON@}-encoded data.
+//! Fetch all remaining rows and return them as @tt{JSON@}.
+//!
+//! @returns
+//!   Returns an UTF-8 encoded string with a @tt{JSON@} array of rows,
+//!   that are arrays of values in the same order as in @[fetch_row()]:
+//!   @ul
+//!     @item
+//!       SQL @tt{NULL@} is the @tt{JSON@} literal @tt{null@}, which
+//!       @[Standards.JSON.decode_utf8()] returns as @[Val.null].
+//!     @item
+//!       Integers, floats and @[Gmp.mpq] objects are numbers, except for
+//!       infinity and NaN, which are @tt{null@}.
+//!     @item
+//!       Strings are strings, and so are dates and most other values that
+//!       are represented by objects in typed mode.
+//!   @endul
+//!
+//!   If there are no rows left, the array is empty.
+//!
+//! @note
+//!   @tt{JSON@} has no type for binary data. The bytes of binary values
+//!   are returned as the characters U+0000 to U+00FF.
+//!
+//! @note
+//!   Some databases have their own implementation that differs from this
+//!   one, see e.g. @[Mysql.mysql.Result()->fetch_json_result()].
+//!
+//! @seealso
+//!   @[fetch_row()], @[Standards.JSON.decode_utf8()]
 string fetch_json_result()
 {
   String.Buffer res = String.Buffer();

@@ -35,15 +35,7 @@ void seek(int skip) {
 string fetch_json_result()
 {
   if (arrayp(master_res) || !master_res->fetch_json_result) {
-    String.Buffer res = String.Buffer();
-    res->putchar('[');
-    array row;
-    for (int i = 0; row = fetch_row(); i++) {
-      if(i) res->putchar(',');
-      encode_json(res, row);
-    }
-    res->putchar(']');
-    return string_to_utf8(res->get());
+    return ::fetch_json_result();
   }
   index = num_rows();
   return master_res->fetch_json_result();

@@ -208,6 +208,8 @@ test_false(([Val.true: 1])[Val.false])
 test_true(([Val.false: 1])[Val.false])
 test_false(([Val.true: 1])[Val.false])
 
+test_eq(Standards.JSON.encode(Val.Date(0)), [["\"1970-01-01\""]])
+
 test_do(add_constant("dtz"))
 
 END_MARKER

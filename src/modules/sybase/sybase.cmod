@@ -987,7 +987,7 @@ PIKEFUN array(mixed)|zero fetch_row()
                                               results_lengths[j]-1));
       } else {
         /* null */
-        push_int(0);
+        push_undefined();
       }
     }
     f_aggregate(numcols);

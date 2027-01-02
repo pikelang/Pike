@@ -581,6 +581,110 @@ test_equal(SqlListDbs()->list_dbs("t%"), ({ "test" }))
 test_equal(SqlListDbs()->list_dbs("x%"), ({}))
 test_do([[ add_constant("SqlListDbs"); ]])
 
+dnl fetch_json_result()
+test_do([[
+  add_constant("SqlJsonResult", class {
+      inherit Sql.Result;
+      array rows;
+      protected void create(array rows) { this::rows = rows; }
+      int num_rows() { return sizeof(rows); }
+      int num_fields() { return sizeof(rows) && sizeof(rows[0]); }
+      array fetch_row() {
+        return index < sizeof(rows) && rows[increment_index() - 1];
+      }
+    });
+]])
+test_eq(SqlJsonResult(({}))->fetch_json_result(), "[]")
+test_eq(SqlJsonResult(({ ({ "a", "1" }), ({ "b", "2" }) }))
+        ->fetch_json_result(), [["[[\"a\",\"1\"],[\"b\",\"2\"]]"]])
+test_any([[
+  object res = SqlJsonResult(({ ({ "a" }), ({ "b" }) }));
+  res->fetch_row();
+  return res->fetch_json_result();
+]], [["[[\"b\"]]"]])
+dnl NULL in untyped and typed mode, and a real zero.
+test_eq(SqlJsonResult(({ ({ UNDEFINED, Val.null, 0 }) }))
+        ->fetch_json_result(), [["[[null,null,0]]"]])
+test_any_equal([[
+  array row = ({ (string)enumerate(256), "\u2028\u1234\U00012345", "" });
+  return equal(Standards.JSON.decode_utf8(SqlJsonResult(({ row }))
+                                          ->fetch_json_result()),
+               ({ row }));
+]], 1)
+test_eq(SqlJsonResult(({ ({ -1, 1.5, Math.nan, Math.inf, Gmp.mpq(-7, 2),
+                            Gmp.mpq(6, 2) }) }))->fetch_json_result(),
+        [["[[-1,1.5,null,null,-3.5,3]]"]])
+test_any([[
+  array res = Standards.JSON.decode(SqlJsonResult(({ ({ Gmp.mpq(1, 3) }) }))
+                                    ->fetch_json_result());
+  return abs(res[0][0] - 1/3.0) < 0.00001;
+]], 1)
+test_any_equal([[
+  return Standards.JSON.decode(SqlJsonResult(({ ({
+      Val.Date(0), Val.Inet("1.2.3.4"), Calendar.ISO.Day(2020, 1, 2),
+      Calendar.ISO.Second(2020, 1, 2, 3, 4, 5),
+      Calendar.ISO.Fraction(2020, 1, 2, 3, 4, 5, 500000000),
+      Standards.UUID.UUID("ee1d0044-43fd-4256-bf57-4de4c08be28f"),
+    }) }))->fetch_json_result());
+]], ({ ({ "1970-01-01", "1.2.3.4", "2020-01-02", "2020-01-02 03:04:05",
+          "2020-01-02 03:04:05.500000",
+          "ee1d0044-43fd-4256-bf57-4de4c08be28f" }) }))
+test_do([[ add_constant("SqlJsonResult"); ]])
+
+dnl Sql.rsql should free the results on the server.
+cond_resolv(Thread.Thread, [[
+  test_any_equal([[
+    class Daemon {
+      inherit Tools.Standalone.rsqld;
+      class Conn {
+        inherit Connection;
+        int num_queries() { return sizeof(queries); }
+      }
+    }
+    class Client {
+      inherit Sql.rsql;
+      object server;
+      protected void low_reconnect() {
+        Pike.Backend backend = Pike.Backend();
+        sock = Stdio.File();
+        Stdio.File other = sock->pipe(Stdio.PROP_BIDIRECTIONAL);
+        other->set_backend(backend);
+        server = Daemon()->Conn(other);
+        Thread.Thread(lambda() { while (server) backend(0.1); });
+        sock->write("RSQL%4c", 1);
+        sock->read(4);
+        do_request('L', ({ 0, 0 }), 1);
+      }
+      object|zero held;
+      protected void send_request(int cmd, string arg) {
+        held = 0;
+        ::send_request(cmd, arg);
+      }
+      int num_queries() { return server->num_queries(); }
+      void disconnect() { destruct(sock); destruct(server); }
+    }
+    // Unknown functions are sent to the server by db->func().
+    Client db = Client("localhost", "null://");
+    array res = ({});
+    object|zero a = db->big_query("a");
+    object|zero b = db->big_query("b");
+    res += ({ db["num_queries"](), a->fetch_row()[-1] });
+    a = 0;
+    res += ({ b->fetch_row()[-1], db["num_queries"]() });
+    // Freed in the middle of another request.
+    db->held = b;
+    b = 0;
+    object|zero c = db->big_query("c");
+    res += ({ c->fetch_row()[-1], db["num_queries"]() });
+    // Without a request afterwards.
+    c = 0;
+    for (int i = 0; i < 500 && db["num_queries"](); i++) sleep(0.01);
+    res += ({ db["num_queries"]() });
+    db["disconnect"]();
+    return res;
+  ]], ({ 2, "a", "b", 1, "c", 1, 0 }))
+]])
+
 dnl Sql.pgsql should only replace named parameters in the SQL code,
 dnl not in literals, quoted identifiers, dollar quotes or comments.
 dnl Needs PIKE_TEST_PGSQL_URL.

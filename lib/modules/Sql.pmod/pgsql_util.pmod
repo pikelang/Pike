@@ -1117,7 +1117,7 @@ class Result {
     string serror;
     bytesreceived += msglen;
     int cols = cr->read_int16();
-    array a = allocate(cols, !alltext && Val.null);
+    array a = allocate(cols, alltext ? UNDEFINED : Val.null);
 #ifdef PG_DEBUG
     msglen -= 2 + 4 * cols;
 #endif

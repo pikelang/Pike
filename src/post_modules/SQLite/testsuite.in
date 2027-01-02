@@ -72,6 +72,15 @@ cond_resolv( SQLite.SQLite, [[
   ]], 0)
   test_equal( db->big_query("SELECT dd FROM test WHERE aa=16")->fetch_row(), ({ "cd\0e" }))
 
+  test_eq( db->big_query("SELECT NULL, 0, 'a'")->fetch_json_result(), [["[[null,\"0\",\"a\"]]"]] )
+  test_eq( db->big_typed_query("SELECT NULL, 0, 'a'")->fetch_json_result(), [["[[null,0,\"a\"]]"]] )
+
+  dnl NULL is Val.null in typed mode, and zero in untyped mode.
+  test_equal( db->big_typed_query("SELECT NULL, 0")->fetch_row(), ({ Val.null, 0 }) )
+  test_equal( db->typed_query("SELECT NULL AS a, 0 AS b"), ({ ([ "a":Val.null, "b":0 ]) }) )
+  test_equal( db->big_query("SELECT NULL, 0")->fetch_row(), ({ 0, "0" }) )
+  test_equal( db->typed_query("SELECT :1 AS a, :2 IS NULL AS b", ([ 1:Val.null, 2:Val.null ])), ({ ([ "a":Val.null, "b":1 ]) }) )
+
   dnl Bug #10160
   dnl NB: Support for the syntax was added in sqlite 3.3.0 alpha.
   dnl     cf https://www.sqlite.org/draft/changes.html 2006-01-11:2
