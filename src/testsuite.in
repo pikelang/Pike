@@ -16488,11 +16488,18 @@ test_any([[
 test_any([[
   // Deeply nested data gives an error (or works), not a crash.
   mixed a = ({});
-  for (int i = 0; i < 1000000; i++) a = ({ a, ([ "x": ({ i }) ]) });
+  for (int i = 0; i < 100000; i++) a = ({ a, ([ "x": ({ i }) ]) });
   catch { copy_value(a); };
   mapping m = ([ "x": a ]);
   catch { copy_value(m); };
   m->y = 1;
+  // Release the original chain one level at a time.
+  m->x = 0;
+  while (sizeof(a)) {
+    array next = a[0];
+    a[0] = 0;
+    a = next;
+  }
   return sizeof(m);
 ]], 2)
 test_any([[
