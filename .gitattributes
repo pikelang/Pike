@@ -320,11 +320,9 @@ Makefile.rl -space_indent tab_indent
 /lib/modules/Search.pmod/RankingProfile.pike mixed_indent
 /lib/modules/Search.pmod/ResultSet.pike mixed_indent
 /lib/modules/Search.pmod/Utils.pmod mixed_indent
-/lib/modules/Sql.pmod/dsn.pike mixed_indent
 /lib/modules/Sql.pmod/module.pmod mixed_indent
 /lib/modules/Sql.pmod/mysql.pike mixed_indent
 /lib/modules/Sql.pmod/null.pike mixed_indent
-/lib/modules/Sql.pmod/odbc.pike mixed_indent
 /lib/modules/Sql.pmod/pgsql.h mixed_indent
 /lib/modules/Sql.pmod/pgsql.pike mixed_indent
 /lib/modules/Sql.pmod/pgsql_util.pmod mixed_indent
@@ -618,9 +616,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/Mysql/mysql.cmod mixed_indent
 /src/modules/Mysql/result.cmod mixed_indent
 /src/modules/Odbc/configure.in mixed_indent
-/src/modules/Odbc/odbc.cmod mixed_indent
-/src/modules/Odbc/odbc_result.cmod mixed_indent
-/src/modules/Odbc/precompiled_odbc.h mixed_indent
 /src/modules/Oracle/configure.in mixed_indent
 /src/modules/Oracle/module.pmod.in mixed_indent
 /src/modules/Oracle/oracle.cmod mixed_indent

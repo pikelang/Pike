@@ -7,7 +7,17 @@
 #pike __REAL_VERSION__
 #require constant(Odbc.odbc)
 
-//! Sql interface class to connect to an ODBC Data Source Name.
+//! Connection to an ODBC data source with an ODBC connection string.
+//!
+//! This is the class that is used for URLs on the form
+//! @expr{"dsn://[user[:password]@@]dsn[/database]"@} in @[Sql.Sql()].
+//!
+//! It works like @[Sql.odbc], except for how the connection is made:
+//! The data source can also be a @tt{.dsn@} file, and options can be
+//! given to the driver.
+//!
+//! @seealso
+//!   @[Sql.odbc], @[Odbc.odbc()->create_dsn()], @[Sql.Sql()]
 
 // Cannot dump this since the #require check above depends on the
 // presence of system libs at runtime.
@@ -34,9 +44,44 @@ protected string check_value(string what, string val)
                 "for the connection string.\n", what);
 }
 
+//! Connect to a data source.
+//!
+//! @param host
+//!   Name of the data source, which is configured in the driver manager.
+//!   It can be left out if @[db] is a @tt{.dsn@} file, or if there is a
+//!   @expr{"driver"@} in @[options].
+//!
+//! @param db
+//!   If this ends with @expr{".dsn"@}, it is the name of a file with
+//!   connection attributes. Otherwise it's sent to the driver as the
+//!   attribute @expr{"dbq"@}, which e.g. the Access driver uses for the
+//!   name of the database file. Many drivers ignore it. Use e.g.
+//!   @expr{"database"@} in @[options] for them.
+//!
+//! @param user
+//!   User name.
+//!
+//! @param _password
+//!   Password.
+//!
+//! @param options
+//!   Other attributes for the connection string. Which ones there are
+//!   depends on the driver.
+//!
+//! Values that have a semicolon or start with an opening brace must be
+//! enclosed in braces, with any closing brace in them doubled.
+//!
+//! @throws
+//!   Throws an error if the connection fails, or if some value can't be
+//!   put in a connection string.
+//!
+//! @example
+//!   // Use a driver without configuring any data source.
+//!   object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+//!                                        "database": "/tmp/test.db" ]));
 protected void create(string|void host, string|void db, string|void user,
                       string|void _password,
-		      mapping(string:int|string)|void options)
+                      mapping(string:int|string)|void options)
 {
   string password = _password;
   _password = "CENSORED";

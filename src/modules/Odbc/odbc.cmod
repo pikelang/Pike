@@ -34,8 +34,6 @@
  * Globals
  */
 
-struct program *odbc_program = NULL;
-
 SQLHENV odbc_henv = SQL_NULL_HENV;
 
 #ifdef PIKE_THREADS
@@ -50,7 +48,15 @@ static PIKE_MUTEX_T connect_mutex STATIC_MUTEX_INIT;
  * Functions
  */
 
-static unsigned int odbc_driver_flags(HDBC odbc_conn)
+static void lower_ascii(char *s)
+{
+  for (; *s; s++) {
+    if (*s >= 'A' && *s <= 'Z') *s += 'a' - 'A';
+  }
+}
+
+/* This is called without the interpreter lock. */
+static unsigned int odbc_driver_flags(SQLHDBC odbc_conn)
 {
   unsigned int res = 0;
 
@@ -62,11 +68,11 @@ static unsigned int odbc_driver_flags(HDBC odbc_conn)
   SQLLEN num_rows = 0;
   const char stmt[] = "SELECT 'bar' AS foo";
   const p_wchar1 stmt1[] = { 'S', 'E', 'L', 'E', 'C', 'T', ' ', '\'', 'b',
-			     'a', 'r', '\'', ' ', 'A', 'S', ' ', 'f', 'o',
-			     'o', 0, };
+                             'a', 'r', '\'', ' ', 'A', 'S', ' ', 'f', 'o',
+                             'o', 0, };
   const p_wchar2 stmt2[] = { 'S', 'E', 'L', 'E', 'C', 'T', ' ', '\'', 'b',
-			     'a', 'r', '\'', ' ', 'A', 'S', ' ', 'f', 'o',
-			     'o', 0, };
+                             'a', 'r', '\'', ' ', 'A', 'S', ' ', 'f', 'o',
+                             'o', 0, };
   SWORD name_len = 0;
   SWORD sql_type;
   SQLULEN precision;
@@ -90,34 +96,25 @@ static unsigned int odbc_driver_flags(HDBC odbc_conn)
     break;
   }
 
-  if(SQLGetInfo(odbc_conn, SQL_DRIVER_NAME, buf, sizeof(buf), &len) == SQL_SUCCESS) {
-    int is_tds = 0;
-    push_text(buf);
-    f_lower_case(1);
-    is_tds = strstr(Pike_sp[-1].u.string->str, "libtdsodbc") ? 1 : 0;
-    pop_stack();
-
-    if(is_tds) {
-      if(SQLGetInfo(odbc_conn, SQL_DRIVER_VER, buf, sizeof(buf), &len) == SQL_SUCCESS) {
-	double version = atof(buf);
+  if (SQL_OK(SQLGetInfo(odbc_conn, SQL_DRIVER_NAME, buf, sizeof(buf), &len))) {
+    lower_ascii(buf);
+    if (strstr(buf, "libtdsodbc") &&
+        SQL_OK(SQLGetInfo(odbc_conn, SQL_DRIVER_VER, buf, sizeof(buf), &len))) {
+      double version = atof(buf);
 #ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC: detected freetds version: %f\n", version);
+      fprintf(stderr, "ODBC: detected freetds version: %f\n", version);
 #endif
-	if(version < 0.8 )
-	  res |= PIKE_ODBC_OLD_TDS_KLUDGE;
-      }
+      if(version < 0.8 )
+        res |= PIKE_ODBC_OLD_TDS_KLUDGE;
     }
   }
 
-  if(SQLGetInfo(odbc_conn, SQL_DBMS_NAME, buf, sizeof(buf), &len) == SQL_SUCCESS) {
+  if (SQL_OK(SQLGetInfo(odbc_conn, SQL_DBMS_NAME, buf, sizeof(buf), &len))) {
     /* MySQL and MariaDB treat backslashes in string literals as
      * escape characters by default. */
-    push_text(buf);
-    f_lower_case(1);
-    if (strstr(Pike_sp[-1].u.string->str, "mysql") ||
-        strstr(Pike_sp[-1].u.string->str, "mariadb"))
+    lower_ascii(buf);
+    if (strstr(buf, "mysql") || strstr(buf, "mariadb"))
       res |= PIKE_ODBC_BACKSLASH_ESCAPES;
-    pop_stack();
   }
 
   code = SQLAllocStmt(odbc_conn, &hstmt);
@@ -135,31 +132,31 @@ static unsigned int odbc_driver_flags(HDBC odbc_conn)
        * First determine the width of wide queries.
        */
       do {
-	code = SQLExecDirectW(hstmt, (void *)stmt1, (SQLINTEGER)strlen(stmt));
-	if ((code == SQL_SUCCESS) || (code == SQL_SUCCESS_WITH_INFO)) {
-	  wquery_shift = 1;
-	  break;
-	}
-	/* fprintf(stderr, "WQuery [1]: code: %d\n", code); */
-	code = SQLExecDirectW(hstmt, (void *)stmt2, (SQLINTEGER)strlen(stmt));
-	if ((code == SQL_SUCCESS) || (code == SQL_SUCCESS_WITH_INFO)) {
-	  wquery_shift = 2;
-	  break;
-	}
-	/* fprintf(stderr, "WQuery [2]: code: %d\n", code); */
-	wquery_shift = 0;
-	code = SQLExecDirect(hstmt, (void *)stmt, (SQLINTEGER)strlen(stmt));
-	if ((code == SQL_SUCCESS) || (code == SQL_SUCCESS_WITH_INFO)) {
-	  wquery_shift = 0;
-	  break;
-	}
+        code = SQLExecDirectW(hstmt, (void *)stmt1, (SQLINTEGER)strlen(stmt));
+        if ((code == SQL_SUCCESS) || (code == SQL_SUCCESS_WITH_INFO)) {
+          wquery_shift = 1;
+          break;
+        }
+        /* fprintf(stderr, "WQuery [1]: code: %d\n", code); */
+        code = SQLExecDirectW(hstmt, (void *)stmt2, (SQLINTEGER)strlen(stmt));
+        if ((code == SQL_SUCCESS) || (code == SQL_SUCCESS_WITH_INFO)) {
+          wquery_shift = 2;
+          break;
+        }
+        /* fprintf(stderr, "WQuery [2]: code: %d\n", code); */
+        wquery_shift = 0;
+        code = SQLExecDirect(hstmt, (void *)stmt, (SQLINTEGER)strlen(stmt));
+        if ((code == SQL_SUCCESS) || (code == SQL_SUCCESS_WITH_INFO)) {
+          wquery_shift = 0;
+          break;
+        }
       } while (0);
       if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
-	/* fprintf(stderr, "Exec: code: %ld\n", (long)code); */
-	/* Syntax in test query not supported by driver.
-	 * Assume that the defaults are correct.
-	 */
-	break;
+        /* fprintf(stderr, "Exec: code: %ld\n", (long)code); */
+        /* Syntax in test query not supported by driver.
+         * Assume that the defaults are correct.
+         */
+        break;
       }
 
       /*
@@ -167,69 +164,69 @@ static unsigned int odbc_driver_flags(HDBC odbc_conn)
        */
       code = SQLNumResultCols(hstmt, &num_fields);
       if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
-	/* fprintf(stderr, "NumResult: code: %ld\n", (long)code); */
-	break;
+        /* fprintf(stderr, "NumResult: code: %ld\n", (long)code); */
+        break;
       }
       if (num_fields != 1) {
-	/* fprintf(stderr, "num_fields: %ld\n", (long)num_fields); */
-	break;
+        /* fprintf(stderr, "num_fields: %ld\n", (long)num_fields); */
+        break;
       }
       code = SQLRowCount(hstmt, &num_rows);
       if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
-	/* fprintf(stderr, "RowCount: code: %ld\n", (long)code); */
-	break;
+        /* fprintf(stderr, "RowCount: code: %ld\n", (long)code); */
+        break;
       }
       if ((num_rows != 1) && (num_rows > 0)) {
-	/* fprintf(stderr, "num_rows: %ld\n", (long)num_rows); */
-	break;
+        /* fprintf(stderr, "num_rows: %ld\n", (long)num_rows); */
+        break;
       }
       code = SQLDescribeColW(hstmt, 1, b,
-			     (SQLSMALLINT)(sizeof(buf)/sizeof(p_wchar2)),
-			     &name_len, &sql_type, &precision,
-			     &scale, &nullable);
+                             (SQLSMALLINT)(sizeof(buf)/sizeof(p_wchar2)),
+                             &name_len, &sql_type, &precision,
+                             &scale, &nullable);
       if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
-	/* fprintf(stderr, "DescribeCol: code: %ld\n", (long)code); */
-	break;
+        /* fprintf(stderr, "DescribeCol: code: %ld\n", (long)code); */
+        break;
       }
       if (name_len != 3) {
-	/* fprintf(stderr, "name_len: %ld\n", (long)name_len); */
-	break;
+        /* fprintf(stderr, "name_len: %ld\n", (long)name_len); */
+        break;
       }
       /* NB: Expected buffer content: "foo"L in some character width. */
       /* NB: The query shift is usually the same as the label shift. */
       if (((p_wchar2 *)b)[0] == 'f') {
-	wquery_shift = wlabel_shift = 2;
+        wquery_shift = wlabel_shift = 2;
       } else if (((p_wchar1 *)b)[0] == 'f') {
-	wquery_shift = wlabel_shift = 1;
+        wquery_shift = wlabel_shift = 1;
       } else if (((char *)b)[0] == 'f') {
-	wquery_shift = wlabel_shift = 0;
+        wquery_shift = wlabel_shift = 0;
       }
       code = SQLFetch(hstmt);
       if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
-	/* fprintf(stderr, "Fetch: code: %ld\n", (long)code); */
-	break;
+        /* fprintf(stderr, "Fetch: code: %ld\n", (long)code); */
+        break;
       }
       code = SQLGetData(hstmt, 1, SQL_C_WCHAR, buf, sizeof(buf), &field_len);
       if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
-	/* fprintf(stderr, "GetData: code: %ld\n", (long)code); */
-	break;
+        /* fprintf(stderr, "GetData: code: %ld\n", (long)code); */
+        break;
       }
       /* NB: Expected field content: "bar"L in some character width. */
       /* fprintf(stderr, "field_len: %ld\n", (long)field_len); */
       switch(field_len) {
       case 3*4:
-	wdata_shift = 2;
-	break;
+        wdata_shift = 2;
+        break;
       case 3*2:
-	wdata_shift = 1;
-	break;
+        wdata_shift = 1;
+        break;
       case 3:
-	wdata_shift = 0;
-	break;
+        wdata_shift = 0;
+        break;
       default:
-	/* fprintf(stderr, "SQLGetData: Unexpected field_len: %ld\n", */
-	/* 	(long)field_len); */
-	break;
+        /* fprintf(stderr, "SQLGetData: Unexpected field_len: %ld\n", */
+        /*      (long)field_len); */
+        break;
       }
     } while(0);
 
@@ -237,7 +234,7 @@ static unsigned int odbc_driver_flags(HDBC odbc_conn)
   }
 #ifdef ODBC_DEBUG
   fprintf(stderr, "ODBC: Wide shifts: data: %d, label: %d, query: %d\n",
-	  wdata_shift, wlabel_shift, wquery_shift);
+          wdata_shift, wlabel_shift, wquery_shift);
 #endif
   res |= wdata_shift<<PIKE_ODBC_WDATA_SHIFT_SHIFT;
   res |= wlabel_shift<<PIKE_ODBC_WLABEL_SHIFT_SHIFT;
@@ -247,43 +244,56 @@ static unsigned int odbc_driver_flags(HDBC odbc_conn)
 
 /*! @module Odbc
  *!
- *! Low-level interface to Open DataBase Connectivity SQL-drivers.
+ *! Interface to databases with Open DataBase Connectivity (ODBC)
+ *! drivers.
+ *!
+ *! An ODBC driver manager, e.g. unixODBC, is needed, as well as a
+ *! driver for the database. The data sources (DSNs) are configured in
+ *! the driver manager. @[list_dbs()] lists them.
  *!
  *! @note
- *!   You typically don't want to access this module directly, but
+ *!   You typically don't want to use this module directly, but
  *!   instead use @[Sql.Sql()] with an @expr{"odbc://"@} or
  *!   @expr{"dsn://"@} URL.
  *!
  *! @seealso
- *!   @[Sql.Sql()]
+ *!   @[Sql.Sql()], @[Sql.odbc], @[Sql.dsn]
  */
 
 /*! @class odbc
  *!
- *! Low-level connection to an ODBC or DSN database.
+ *! Connection to an ODBC data source.
+ *!
+ *! The object can be used by several threads. The calls on a connection
+ *! and its results are made one at a time.
+ *!
+ *! If the object is destructed, the connection is closed, and the
+ *! results from it can no longer be used. It is not closed when the
+ *! last reference from the program goes away, as long as there are
+ *! results left.
  *!
  *! @note
- *!   You typically don't want to access this module directly, but
- *!   instead use the @[Sql.odbc] or @[Sql.dsn] created by @[Sql.Sql()].
+ *!   You typically don't want to use this class directly, but instead
+ *!   @[Sql.odbc] or @[Sql.dsn], which are returned by @[Sql.Sql()].
+ *!   They have the functions that are needed by @[big_typed_query()]
+ *!   for e.g. dates, and a @[quote()] that knows about MySQL and
+ *!   MariaDB.
  *!
  *! @seealso
- *!   @[Sql.odbc], @[Sql.dsn]
+ *!   @[Sql.odbc], @[Sql.dsn], @[Sql.Connection]
  */
 
 DECLARATIONS;
 
 PIKECLASS odbc
 {
-  CVAR SQLHDBC hdbc;
-  /* Kept alive by results and native calls after explicit destruct(). */
-  CVAR struct pike_odbc_lock *lock;
-  CVAR SQLLEN affected_rows;
-  CVAR unsigned int flags;
-  CVAR struct pike_string *last_error;
+  CVAR struct pike_odbc_conn *conn;
 
   DECLARE_STORAGE;
 
   /*! @decl inherit __builtin.Sql.Connection
+   *!
+   *! The functions that are common to all databases.
    */
   INHERIT "__builtin.Sql.Connection";
 
@@ -291,157 +301,278 @@ PIKECLASS odbc
  * Helper functions
  */
 
-  SQLHDBC pike_odbc_get_hdbc(struct Odbc_odbc_struct *odbc)
+  void pike_odbc_free_conn(void *arg)
   {
-    return odbc->hdbc;
-  }
-  struct pike_odbc_lock *pike_odbc_ref_lock(struct Odbc_odbc_struct *odbc)
-  {
-    struct pike_odbc_lock *lock = odbc->lock;
-    if (lock) lock->refs++;
-    return lock;
-  }
-  void pike_odbc_free_lock(void *arg)
-  {
-    struct pike_odbc_lock *lock = arg;
-    if (lock && !--lock->refs) {
-      mt_destroy(&lock->mutex);
-      free(lock);
+    struct pike_odbc_conn *conn = arg;
+    if (conn && !--conn->refs) {
+      if (conn->last_error) free_string(conn->last_error);
+      mt_destroy(&conn->mutex);
+      free(conn);
     }
+  }
+  struct pike_odbc_conn *pike_odbc_get_conn(void *odbc_storage)
+  {
+    return ((struct Odbc_odbc_struct *)odbc_storage)->conn;
   }
   /* These two functions run without the interpreter lock. */
-  void low_odbc_lock(struct pike_odbc_lock *lock, void *self)
+  void low_odbc_lock(struct pike_odbc_conn *conn, void *self)
   {
-    if (lock->owner == self) {
-      lock->depth++;
+    if (conn->owner == self) {
+      conn->depth++;
       return;
     }
-    mt_lock(&lock->mutex);
-    lock->owner = self;
-    lock->depth = 1;
+    mt_lock(&conn->mutex);
+    conn->owner = self;
+    conn->depth = 1;
   }
-  void low_odbc_unlock(struct pike_odbc_lock *lock)
+  void low_odbc_unlock(struct pike_odbc_conn *conn)
   {
-    if (--lock->depth) return;
-    lock->owner = NULL;
-    mt_unlock(&lock->mutex);
+    if (--conn->depth) return;
+    conn->owner = NULL;
+    mt_unlock(&conn->mutex);
   }
   /* The caller owns a reference, released by pike_odbc_unlock(). */
-  void pike_odbc_lock(struct pike_odbc_lock *lock)
+  void pike_odbc_lock(struct pike_odbc_conn *conn)
   {
     void *self = ODBC_SELF();
     THREADS_ALLOW();
-    low_odbc_lock(lock, self);
+    low_odbc_lock(conn, self);
     THREADS_DISALLOW();
   }
   void pike_odbc_unlock(void *arg)
   {
     low_odbc_unlock(arg);
-    pike_odbc_free_lock(arg);
+    pike_odbc_free_conn(arg);
   }
-  void pike_odbc_set_affected_rows(struct Odbc_odbc_struct *odbc, SQLLEN rows)
+
+  /* Free a statement, and remove it from the connection. */
+  void odbc_free_stmt(struct pike_odbc_conn *conn, struct pike_odbc_stmt *stmt)
   {
-    odbc->affected_rows = rows;
+    SQLHSTMT hstmt = stmt->hstmt;
+    struct pike_odbc_stmt **pos = &conn->statements;
+
+    if (hstmt == SQL_NULL_HSTMT) return;
+    while (*pos != stmt) pos = &(*pos)->next;
+    *pos = stmt->next;
+    stmt->hstmt = SQL_NULL_HSTMT;
+
+    ODBC_ALLOW_ON(conn);
+    SQLFreeStmt(hstmt, SQL_DROP);
+    ODBC_DISALLOW_ON();
   }
-  unsigned int pike_odbc_get_flags(struct Odbc_odbc_struct *odbc)
+
+  static void clean_last_error(struct pike_odbc_conn *conn)
   {
-    return odbc->flags;
-  }
-
-struct pike_string *make_shared_binary_sqlwchar(SQLWCHAR *str,
-						size_t len)
-{
-  int shift = 1;
-  if (sizeof(SQLWCHAR) == 4) shift = 2;
-  return make_shared_binary_pcharp(MKPCHARP(str, shift), len);
-}
-
-void push_sqlwchar(SQLWCHAR *str, size_t len)
-{
-  push_string(make_shared_binary_sqlwchar(str, len));
-}
-
-void odbc_error(const char *fun, const char *msg,
-		struct Odbc_odbc_struct *odbc, SQLHSTMT hstmt,
-		RETCODE code, void (*clean)(void*), void *clean_arg);
-
-static inline void odbc_check_error(const char *fun, const char *msg,
-				    RETCODE code,
-				    void (*clean)(void *), void *clean_arg)
-{
-  if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
-    odbc_error(fun, msg, PIKE_ODBC, SQL_NULL_HSTMT, code, clean, clean_arg);
-  }
-}
-
-void odbc_error(const char *fun, const char *msg,
-		struct Odbc_odbc_struct *odbc, SQLHSTMT hstmt,
-		RETCODE code, void (*clean)(void *), void *clean_arg)
-{
-  RETCODE _code;
-  SQLWCHAR errcode[256];
-  SQLWCHAR errmsg[SQL_MAX_MESSAGE_LENGTH];
-  SWORD errmsg_len = 0;
-  SQLINTEGER native_error;
-  HDBC hdbc = odbc?odbc->hdbc:SQL_NULL_HDBC;
-
-  ODBC_ALLOW_ON(odbc);
-  _code = SQLErrorW(odbc_henv, hdbc, hstmt, errcode, &native_error,
-		    errmsg, (SQL_MAX_MESSAGE_LENGTH-1), &errmsg_len);
-  errmsg[errmsg_len] = '\0';
-  ODBC_DISALLOW_ON();
-
-  if (odbc) {
-    if (odbc->last_error) {
-      free_string(odbc->last_error);
+    if (conn->last_error) {
+      free_string(conn->last_error);
+      conn->last_error = NULL;
     }
-    odbc->last_error = make_shared_binary_sqlwchar(errmsg, errmsg_len);
   }
 
-  if (clean) {
-    clean(clean_arg);
+  void push_sqlwchar(SQLWCHAR *str, size_t len)
+  {
+    int shift = 1;
+    if (sizeof(SQLWCHAR) == 4) shift = 2;
+    push_string(make_shared_binary_pcharp(MKPCHARP(str, shift), len));
   }
-  switch(_code) {
-  case SQL_SUCCESS:
-  case SQL_SUCCESS_WITH_INFO:
-    ((void (*)(const char *,...))Pike_error)("%s(): %s:\n"
-          "%d:%"PRINTSQLWCHAR"s:%"PRINTSQLWCHAR"s\n",
-	  fun, msg, code, errcode, errmsg);
-    break;
-  case SQL_ERROR:
-    Pike_error("%s(): %s:\n"
-	  "SQLError failed (%d:SQL_ERROR)\n",
-	  fun, msg, code);
-    break;
-  case SQL_NO_DATA_FOUND:
-    Pike_error("%s(): %s:\n"
-	  "SQLError failed (%d:SQL_NO_DATA_FOUND)\n",
-	  fun, msg, code);
-    break;
-  case SQL_INVALID_HANDLE:
-    Pike_error("%s(): %s:\n"
-	  "SQLError failed (%d:SQL_INVALID_HANDLE)\n",
-	  fun, msg, code);
-    break;
-  default:
-    Pike_error("%s(): %s:\n"
-	  "SQLError failed (%d:%d)\n",
-	  fun, msg, code, _code);
-    break;
-  }
-}
 
-/*
- * Clean-up functions
- */
+  void odbc_error(const char *fun, const char *msg,
+                  struct pike_odbc_conn *conn, SQLHSTMT hstmt,
+                  RETCODE code, void (*clean)(void *), void *clean_arg)
+  {
+    RETCODE _code;
+    SQLWCHAR errcode[256];
+    SQLWCHAR errmsg[SQL_MAX_MESSAGE_LENGTH];
+    SWORD errmsg_len = 0;
+    SQLINTEGER native_error;
 
-static void clean_last_error(void)
-{
-  if (PIKE_ODBC->last_error) {
-    free_string(PIKE_ODBC->last_error);
-    PIKE_ODBC->last_error = NULL;
+    errcode[0] = errmsg[0] = 0;
+    ODBC_ALLOW_ON(conn);
+    _code = SQLErrorW(odbc_henv, conn->hdbc, hstmt, errcode, &native_error,
+                      errmsg, (SQL_MAX_MESSAGE_LENGTH-1), &errmsg_len);
+    ODBC_DISALLOW_ON();
+
+    /* This is the length of the whole message, also if it was truncated. */
+    if (errmsg_len < 0)
+      errmsg_len = 0;
+    else if (errmsg_len > SQL_MAX_MESSAGE_LENGTH-1)
+      errmsg_len = SQL_MAX_MESSAGE_LENGTH-1;
+    errmsg[errmsg_len] = 0;
+
+    clean_last_error(conn);
+    push_sqlwchar(errmsg, errmsg_len);
+    conn->last_error = (--Pike_sp)->u.string;
+
+    if (clean) {
+      clean(clean_arg);
+    }
+    switch(_code) {
+    case SQL_SUCCESS:
+    case SQL_SUCCESS_WITH_INFO:
+      ((void (*)(const char *,...))Pike_error)("%s(): %s:\n"
+            "%d:%"PRINTSQLWCHAR"s:%"PRINTSQLWCHAR"s\n",
+            fun, msg, code, errcode, errmsg);
+      break;
+    case SQL_ERROR:
+      Pike_error("%s(): %s:\n"
+                 "SQLError failed (%d:SQL_ERROR)\n",
+                 fun, msg, code);
+      break;
+    case SQL_NO_DATA_FOUND:
+      Pike_error("%s(): %s:\n"
+                 "SQLError failed (%d:SQL_NO_DATA_FOUND)\n",
+                 fun, msg, code);
+      break;
+    case SQL_INVALID_HANDLE:
+      Pike_error("%s(): %s:\n"
+                 "SQLError failed (%d:SQL_INVALID_HANDLE)\n",
+                 fun, msg, code);
+      break;
+    default:
+      Pike_error("%s(): %s:\n"
+                 "SQLError failed (%d:%d)\n",
+                 fun, msg, code, _code);
+      break;
+    }
   }
-}
+
+  static inline void odbc_check_error(const char *fun, const char *msg,
+                                      struct pike_odbc_conn *conn,
+                                      RETCODE code)
+  {
+    if (!SQL_OK(code)) {
+      odbc_error(fun, msg, conn, SQL_NULL_HSTMT, code, NULL, NULL);
+    }
+  }
+
+  /* Throws an error if the connection object was destructed while the
+   * interpreter lock was released. */
+  static inline void check_conn(struct pike_odbc_conn *conn)
+  {
+    if (conn->hdbc == SQL_NULL_HDBC)
+      Pike_error("The connection has been closed.\n");
+  }
+
+  /* Free all statements and disconnect, if connected. The mutex must be
+   * held. */
+  static RETCODE disconnect(struct pike_odbc_conn *conn)
+  {
+    RETCODE code = SQL_SUCCESS;
+
+    while (conn->statements) odbc_free_stmt(conn, conn->statements);
+
+    if (conn->flags & PIKE_ODBC_CONNECTED) {
+      conn->flags = 0;
+      ODBC_ALLOW_ON(conn);
+      code = SQLDisconnect(conn->hdbc);
+      if (!SQL_OK(code)) {
+        /* There may be an open transaction. */
+        SQLTransact(odbc_henv, conn->hdbc, SQL_ROLLBACK);
+        code = SQLDisconnect(conn->hdbc);
+      }
+      ODBC_DISALLOW_ON();
+    }
+    return code;
+  }
+
+  /* Connect to a data source, or with a connection string if user is
+   * NULL. Disconnects first, if connected. */
+  static void connect_to(const char *fun, struct pike_odbc_conn *conn,
+                         struct pike_string *target,
+                         struct pike_string *user, struct pike_string *pwd)
+  {
+    RETCODE code;
+    ONERROR err;
+
+    if (target->len > 32767 || (user && user->len > 32767) ||
+        (pwd && pwd->len > 32767)) {
+      Pike_error("%s(): Too long string.\n", fun);
+    }
+
+    conn->refs++;
+    pike_odbc_lock(conn);
+    SET_ONERROR(err, pike_odbc_unlock, conn);
+
+    check_conn(conn);
+    code = disconnect(conn);
+    odbc_check_error(fun, "Disconnecting HDBC", conn, code);
+    clean_last_error(conn);
+    conn->affected_rows = 0;
+
+    {
+      unsigned int flags = 0;
+      ODBC_ALLOW_ON(conn);
+      {
+#ifdef PIKE_THREADS
+        int lock_enabled = enable_connect_lock;
+        if (lock_enabled) mt_lock(&connect_mutex);
+#endif
+        if (user) {
+          code = SQLConnect(conn->hdbc, (SQLCHAR *)target->str,
+                            (SQLSMALLINT)target->len,
+                            (SQLCHAR *)user->str, (SQLSMALLINT)user->len,
+                            (SQLCHAR *)pwd->str, (SQLSMALLINT)pwd->len);
+        } else {
+          SQLCHAR out[1024];  /* The smallest allowed size. */
+          SQLSMALLINT out_len;
+          code = SQLDriverConnect(conn->hdbc, NULL, (SQLCHAR *)target->str,
+                                  (SQLSMALLINT)target->len,
+                                  out, (SQLSMALLINT)sizeof(out), &out_len,
+                                  SQL_DRIVER_NOPROMPT);
+        }
+#ifdef PIKE_THREADS
+        if (lock_enabled) mt_unlock(&connect_mutex);
+#endif
+        if (SQL_OK(code))
+          flags = PIKE_ODBC_CONNECTED | odbc_driver_flags(conn->hdbc);
+      }
+      ODBC_DISALLOW_ON();
+      conn->flags = flags;
+    }
+    odbc_check_error(fun, "Connect failed", conn, code);
+
+    CALL_AND_UNSET_ONERROR(err);
+  }
+
+  /* Push the name of the current database, or UNDEFINED. */
+  static void push_db_name(struct pike_odbc_conn *conn, int dsn_fallback)
+  {
+    SQLUSMALLINT infotype = SQL_DATABASE_NAME;
+
+    while (1) {
+      SQLSMALLINT len = 0;
+      struct pike_string *str;
+      RETCODE code;
+
+      check_conn(conn);
+      ODBC_ALLOW_ON(conn);
+      code = SQLGetInfo(conn->hdbc, infotype, NULL, 0, &len);
+      ODBC_DISALLOW_ON();
+      if (SQL_OK(code) && len > 0) {
+        SQLSMALLINT size = len;
+        check_conn(conn);
+        /* There is always room for a NUL after the string. */
+        str = begin_shared_string(size);
+        ODBC_ALLOW_ON(conn);
+        code = SQLGetInfo(conn->hdbc, infotype, str->str,
+                          (SQLSMALLINT)(size + 1), &len);
+        ODBC_DISALLOW_ON();
+        if (SQL_OK(code) && len > 0) {
+          if (len > size) len = size;
+          /* Some drivers count the NUL. */
+          while (len && !str->str[len-1]) len--;
+          push_string(end_and_resize_shared_string(str, len));
+          if (len) return;
+          pop_stack();
+        } else {
+          free_string(str);
+        }
+      }
+      if (!dsn_fallback || infotype == SQL_DATA_SOURCE_NAME) break;
+      infotype = SQL_DATA_SOURCE_NAME;
+    }
+    push_undefined();
+  }
 
 /*
  * Glue functions
@@ -449,60 +580,39 @@ static void clean_last_error(void)
 
 INIT
 {
-  HDBC hdbc = SQL_NULL_HDBC;
+  struct pike_odbc_conn *conn = xcalloc(1, sizeof(struct pike_odbc_conn));
+  SQLHDBC hdbc = SQL_NULL_HDBC;
   RETCODE code;
 
-  PIKE_ODBC->affected_rows = 0;
-  PIKE_ODBC->flags = 0;
-  PIKE_ODBC->last_error = NULL;
-  PIKE_ODBC->lock = xalloc(sizeof(*PIKE_ODBC->lock));
-  mt_init(&PIKE_ODBC->lock->mutex);
-  PIKE_ODBC->lock->owner = NULL;
-  PIKE_ODBC->lock->depth = 0;
-  PIKE_ODBC->lock->refs = 1;
+  mt_init(&conn->mutex);
+  conn->refs = 1;
+  conn->hdbc = SQL_NULL_HDBC;
+  PIKE_ODBC->conn = conn;
 
-  ODBC_ALLOW_ON(PIKE_ODBC);
+  ODBC_ALLOW_ON(conn);
   code = SQLAllocConnect(odbc_henv, &hdbc);
   ODBC_DISALLOW_ON();
-  PIKE_ODBC->hdbc = hdbc;
+  conn->hdbc = hdbc;
 
-  odbc_check_error("init_odbc_struct", "ODBC initialization failed",
-		   code, NULL, NULL);
+  odbc_check_error("odbc", "ODBC initialization failed", conn, code);
 }
 
 EXIT
 {
-  SQLHDBC hdbc = PIKE_ODBC->hdbc;
-  ONERROR lock_err;
+  struct pike_odbc_conn *conn = PIKE_ODBC->conn;
 
-  SET_ONERROR(lock_err, pike_odbc_free_lock, PIKE_ODBC->lock);
-  if (hdbc != SQL_NULL_HDBC) {
-    unsigned int flags = PIKE_ODBC->flags;
-    RETCODE code;
-    const char *err_msg = NULL;
-
-    PIKE_ODBC->flags &= ~PIKE_ODBC_CONNECTED;
-    ODBC_ALLOW_ON(PIKE_ODBC);
-    if (flags & PIKE_ODBC_CONNECTED) {
-      code = SQLDisconnect(hdbc);
-      if (code != SQL_SUCCESS && code != SQL_SUCCESS_WITH_INFO)
-	err_msg = "Disconnecting HDBC";
-    }
-    if (!err_msg) {
-      code = SQLFreeConnect(hdbc);
-      if (code != SQL_SUCCESS && code != SQL_SUCCESS_WITH_INFO)
-	err_msg = "Freeing HDBC";
-      hdbc = SQL_NULL_HDBC;
-    }
+  if (!conn) return;
+  /* This waits for calls in other threads. */
+  pike_odbc_lock(conn);
+  disconnect(conn);
+  if (conn->hdbc != SQL_NULL_HDBC) {
+    SQLHDBC hdbc = conn->hdbc;
+    conn->hdbc = SQL_NULL_HDBC;
+    ODBC_ALLOW_ON(conn);
+    SQLFreeConnect(hdbc);
     ODBC_DISALLOW_ON();
-    PIKE_ODBC->hdbc = hdbc;
-
-    if (err_msg)
-      odbc_check_error("odbc_error", err_msg, code, NULL, NULL);
   }
-
-  clean_last_error();
-  CALL_AND_UNSET_ONERROR(lock_err);
+  pike_odbc_unlock(conn);       /* Also releases the reference. */
 }
 
 EXTRA
@@ -514,159 +624,241 @@ EXTRA
  * Pike functions
  */
 
+/*! @decl string|zero error(void|int clear)
+ *!
+ *! Get the message for the last error on this connection.
+ *!
+ *! It is also cleared when a new query is made.
+ *!
+ *! @param clear
+ *!   Clear the error if this is nonzero.
+ *!
+ *! @returns
+ *!   Returns the message from the driver, or @expr{0@} (zero) if there
+ *!   isn't any. Messages that are longer than 511 characters are
+ *!   truncated.
+ *!
+ *! @note
+ *!   Errors are also thrown, and that error has more information, e.g.
+ *!   the SQLSTATE code.
+ */
 PIKEFUN string|zero error(void|int clear)
 {
+  struct pike_odbc_conn *conn = PIKE_ODBC->conn;
   int clearit = clear && clear->u.integer;
-  struct Odbc_odbc_struct *odbc = PIKE_ODBC;
 
-  pop_n_elems(args);
-
-  if (odbc->last_error) {
-    ref_push_string(odbc->last_error);
-    if (clearit) {
-      free_string(odbc->last_error);
-      odbc->last_error = 0;
-    }
+  if (conn->last_error) {
+    ref_push_string(conn->last_error);
+    if (clearit) clean_last_error(conn);
   } else {
     push_int(0);
   }
 }
 
+/*! @decl void create(string|void server, string|void database, @
+ *!                   string|void user, string|void password, @
+ *!                   mapping|int|void options)
+ *!
+ *! Connect to a data source that is configured in the driver manager.
+ *!
+ *! @param server
+ *!   Name of the data source (DSN), if @[database] isn't given.
+ *!
+ *! @param database
+ *!   Name of the data source (DSN).
+ *!
+ *! @param user
+ *!   User name. If it's left out, the one in the configuration of the
+ *!   data source is typically used. That depends on the driver.
+ *!
+ *! @param password
+ *!   Password. The same applies to it.
+ *!
+ *! @param options
+ *!   Ignored.
+ *!
+ *! If neither @[server] nor @[database] is given, the data source
+ *! @expr{"default"@} is used.
+ *!
+ *! An old connection is closed first, if the function is called again.
+ *! The results from it can't be used afterwards.
+ *!
+ *! @throws
+ *!   Throws an error if the connection fails.
+ *!
+ *! @note
+ *!   The strings can't contain characters above @expr{255@}, and are
+ *!   sent to the driver as they are.
+ *!
+ *! @seealso
+ *!   @[create_dsn()], @[list_dbs()], @[connect_lock()]
+ */
 PIKEFUN void create(string|void server, string|void database,
-		    string|void user, string|void pwd,
-		    mapping|int|void options)
+                    string|void user, string|void pwd,
+                    mapping|int|void options)
   flags ID_PROTECTED;
 {
-  HDBC hdbc = PIKE_ODBC->hdbc;
-  RETCODE code;
+  struct pike_string *target = NULL;
 
-#define NO_WIDE_STRING(s)	do {				\
-    if ((s)->size_shift)					\
-       Pike_error("Bad argument. Must be 8-bit string.\n");	\
-  } while(0)
-
+  if (server && server->size_shift)
+    SIMPLE_ARG_TYPE_ERROR("create", 1, "string(8bit)");
+  if (database && database->size_shift)
+    SIMPLE_ARG_TYPE_ERROR("create", 2, "string(8bit)");
+  if (user && user->size_shift)
+    SIMPLE_ARG_TYPE_ERROR("create", 3, "string(8bit)");
   if (pwd) {
-    NO_WIDE_STRING(pwd);
+    if (pwd->size_shift) {
+      /* Don't leave the password in the backtrace. */
+      free_string(Pike_sp[3-args].u.string);
+      Pike_sp[3-args].u.string = make_shared_string("CENSORED");
+      SIMPLE_ARG_TYPE_ERROR("create", 4, "string(8bit)");
+    }
     add_ref(pwd);
     pop_n_elems(args-3);
-    /* NB: Potential but very unlikely leak of pwd here
-     *     if "CENSORED" fails to allocate.
-     */
     push_static_text("CENSORED");
-    push_string(pwd);	/* Let the stack hold the reference. */
+    push_string(pwd);   /* Let the stack hold the reference. */
     args = 5;
   }
-  if(user) NO_WIDE_STRING(user);
-  if(database) NO_WIDE_STRING(database);
-  if(server) NO_WIDE_STRING(server);
 
-#undef GET_ARG
-
-  /*
-   * NOTE:
-   *
-   *   If no database has been specified, use the server argument.
-   *   If neither has been specified, connect to the database named "default".
-   */
-
-  if (!database || !database->len) {
-    if (!server || !server->len) {
-      push_static_text("default");
-      database = Pike_sp[-1].u.string;
-    } else {
-      database = server;
-    }
-  }
-  if (!user)
-    add_ref(user = empty_pike_string);
-  if (!pwd)
-    add_ref(pwd = empty_pike_string);
-  if (PIKE_ODBC->flags & PIKE_ODBC_CONNECTED) {
-    PIKE_ODBC->flags &= ~PIKE_ODBC_CONNECTED;
-    ODBC_ALLOW_ON(PIKE_ODBC);
-    code = SQLDisconnect(hdbc);
-    ODBC_DISALLOW_ON();
-    /* Disconnect old hdbc */
-    odbc_check_error("odbc->create", "Disconnecting HDBC", code, NULL, NULL);
+  if (database && database->len) {
+    target = database;
+  } else if (server && server->len) {
+    target = server;
+  } else {
+    push_static_text("default");
+    target = Pike_sp[-1].u.string;
+    args++;
   }
 
   /* FIXME: Support wide strings. */
-
-  ODBC_ALLOW_ON(PIKE_ODBC);
-#ifdef PIKE_THREADS
-  {
-    int lock_enabled = enable_connect_lock;
-    if (lock_enabled) mt_lock (&connect_mutex);
-#endif
-    code = SQLConnect(hdbc, (unsigned char *)database->str,
-		      (SQLSMALLINT)database->len,
-		      (unsigned char *)user->str,
-		      (SQLSMALLINT)user->len,
-		      (unsigned char *)pwd->str,
-		      (SQLSMALLINT)pwd->len);
-#ifdef PIKE_THREADS
-    if (lock_enabled) mt_unlock (&connect_mutex);
-  }
-#endif
-  ODBC_DISALLOW_ON();
-  odbc_check_error("odbc->create", "Connect failed", code, NULL, NULL);
-  PIKE_ODBC->flags |= PIKE_ODBC_CONNECTED | odbc_driver_flags(hdbc);
+  connect_to("odbc->create", PIKE_ODBC->conn, target,
+             user ? user : empty_pike_string,
+             pwd ? pwd : empty_pike_string);
+  pop_n_elems(args);
 }
 
+/*! @decl void create_dsn(string(8bit) connectstring)
+ *!
+ *! Connect with an ODBC connection string.
+ *!
+ *! @param connectstring
+ *!   Attributes on the form @expr{"name=value"@}, separated by
+ *!   semicolons, e.g. @expr{"DSN=mydb;UID=me;PWD=secret"@}.
+ *!   The common ones are
+ *!   @string
+ *!     @value "DSN"
+ *!       Name of a data source that is configured in the driver manager.
+ *!     @value "DRIVER"
+ *!       Name of a driver, which is used instead of a data source, e.g.
+ *!       @expr{"DRIVER=SQLite3;Database=/tmp/test.db"@}.
+ *!     @value "FILEDSN"
+ *!       File with the attributes.
+ *!     @value "UID"
+ *!       User name.
+ *!     @value "PWD"
+ *!       Password.
+ *!   @endstring
+ *!   The others depend on the driver. Values with special characters
+ *!   like @expr{";"@} have to be put in braces, with any closing brace
+ *!   in them doubled.
+ *!
+ *! An old connection is closed first. The results from it can't be used
+ *! afterwards.
+ *!
+ *! @throws
+ *!   Throws an error if the connection fails.
+ *!
+ *! @note
+ *!   The password in the connection string may end up in backtraces.
+ *!   @[Sql.dsn] avoids that.
+ *!
+ *! @seealso
+ *!   @[create()], @[Sql.dsn], @[connect_lock()]
+ */
 PIKEFUN void create_dsn(string connectstring)
 {
-  SQLCHAR outconnectionstring[1024]; /* Smallest allowed buffer = 1024 */
-  SQLSMALLINT stringlength2;
-
+  if (connectstring->size_shift)
+    SIMPLE_ARG_TYPE_ERROR("create_dsn", 1, "string(8bit)");
   if (!connectstring->len) {
     Pike_error("odbc->create_dsn connection string empty.\n");
   }
-  if (PIKE_ODBC->flags & PIKE_ODBC_CONNECTED) {
-    PIKE_ODBC->flags &= ~PIKE_ODBC_CONNECTED;
-    /* Disconnect old hdbc */
-    odbc_check_error("odbc->create_dsn", "Disconnecting HDBC",
-		     SQLDisconnect(PIKE_ODBC->hdbc), NULL, NULL);
-  }
-/* Microsoft ODBC >= 1.0
-	SQLRETURN SQLDriverConnect(
-     SQLHDBC     ConnectionHandle,
-     SQLHWND     WindowHandle,
-     SQLCHAR *     InConnectionString,
-     SQLSMALLINT     StringLength1,
-     SQLCHAR *     OutConnectionString,
-     SQLSMALLINT     BufferLength,
-     SQLSMALLINT *     StringLength2Ptr,
-     SQLUSMALLINT     DriverCompletion);
-*/
-  odbc_check_error("odbc->create_dsn", "Connect failed",
-    SQLDriverConnect(PIKE_ODBC->hdbc,
-      NULL,
-      (unsigned char *)connectstring->str,
-      (SQLSMALLINT)connectstring->len,
-      outconnectionstring,
-      (SQLSMALLINT)1024,
-      &stringlength2,
-      SQL_DRIVER_NOPROMPT),
-		   NULL, NULL);
-  PIKE_ODBC->flags |= PIKE_ODBC_CONNECTED | odbc_driver_flags(PIKE_ODBC->hdbc);
+  connect_to("odbc->create_dsn", PIKE_ODBC->conn, connectstring,
+             NULL, NULL);
+  pop_n_elems(args);
 }
 
-
+/*! @decl int affected_rows()
+ *!
+ *! Get the number of rows that were affected by the last query.
+ *!
+ *! @returns
+ *!   Returns the number of inserted, updated or deleted rows.
+ *!
+ *!   If the query has several statements, it is the number for the last
+ *!   one that has been run and that doesn't return rows, if there is
+ *!   such a statement.
+ *!
+ *!   For queries that return rows it is the same as
+ *!   @[Result()->num_rows()]. It may be @expr{-1@} if the number isn't
+ *!   known.
+ */
 PIKEFUN int affected_rows()
 {
-  push_int64(PIKE_ODBC->affected_rows);
+  push_int64(PIKE_ODBC->conn->affected_rows);
 }
 
-PIKEFUN int(0..1) _backslash_escapes()
 /* Helper function for quote(): Returns 1 if the DBMS is one that
  * treats backslashes in string literals as escape characters. */
+PIKEFUN int(0..1) _backslash_escapes()
 {
-  push_int(!!(PIKE_ODBC->flags & PIKE_ODBC_BACKSLASH_ESCAPES));
+  push_int(!!(PIKE_ODBC->conn->flags & PIKE_ODBC_BACKSLASH_ESCAPES));
 }
 
+/*! @decl void select_db(string(8bit) db)
+ *!
+ *! Change the current database.
+ *!
+ *! @throws
+ *!   Throws an error if it fails, and if the driver or the database
+ *!   doesn't support changing it. That is the case for e.g. PostgreSQL
+ *!   and SQLite.
+ *!
+ *! @seealso
+ *!   @[query_db()]
+ */
 PIKEFUN void select_db(string db)
 {
-  /**********************************************/
+  struct pike_odbc_conn *conn = PIKE_ODBC->conn;
+  ONERROR err;
+  RETCODE code;
+
+  if (db->size_shift)
+    SIMPLE_ARG_TYPE_ERROR("select_db", 1, "string(8bit)");
+
+  conn->refs++;
+  SET_ONERROR(err, pike_odbc_free_conn, conn);
+
+  clean_last_error(conn);
+  push_db_name(conn, 0);
+  ODBC_ALLOW_ON(conn);
+  code = SQLSetConnectAttr(conn->hdbc, SQL_ATTR_CURRENT_CATALOG,
+                           db->str, (SQLINTEGER)db->len);
+  ODBC_DISALLOW_ON();
+  check_conn(conn);
+  odbc_check_error("odbc->select_db", "Couldn't change database",
+                   conn, code);
+
+  /* Some drivers ignore the attribute without reporting any error. */
+  push_db_name(conn, 0);
+  if ((TYPEOF(Pike_sp[-1]) != T_STRING) ||
+      ((Pike_sp[-1].u.string != db) && is_eq(Pike_sp - 2, Pike_sp - 1) &&
+       /* The names may be case insensitive. */
+       STRCASECMP(Pike_sp[-1].u.string->str, db->str))) {
+    Pike_error("The driver doesn't support changing the database.\n");
+  }
+
+  CALL_AND_UNSET_ONERROR(err);
+  pop_n_elems(args + 2);
 }
 
 /*! @decl string|zero query_db()
@@ -677,267 +869,233 @@ PIKEFUN void select_db(string db)
  *!
  *! @note
  *!   This method was introduced in Pike 9.1 and is unavailable in Pike 9.0.
+ *!
+ *! @seealso
+ *!   @[select_db()]
  */
 PIKEFUN string|zero query_db()
 {
-  HDBC hdbc = PIKE_ODBC->hdbc;
-  SQLSMALLINT reslen = 0;
-  SQLSMALLINT infotype = SQL_DATABASE_NAME;
-  SQLRETURN code;
-  struct pike_string *str;
+  struct pike_odbc_conn *conn = PIKE_ODBC->conn;
+  ONERROR err;
 
-  do {
-    code = SQLGetInfo(hdbc, infotype, NULL, 0, &reslen);
-    if ((code == SQL_SUCCESS) || (code == SQL_SUCCESS_WITH_INFO)) break;
-    switch(infotype) {
-    case SQL_DATABASE_NAME:
-      /* Fall back to data source name. */
-      infotype = SQL_DATA_SOURCE_NAME;
-      break;
-    default:
-      /* FIXME: Fall back to SQLConnectOption(..., SQL_CURRENT_QUALIFIER,...)?
-       */
-      push_undefined();
-      return;
-    }
-  } while (1);
-
-  if (!reslen) {
-    push_undefined();
-    return;
-  }
-
-  str = begin_shared_string(reslen);
-  code = SQLGetInfo(hdbc, infotype, str->str, str->len, &reslen);
-  if ((code == SQL_SUCCESS) || (code == SQL_SUCCESS_WITH_INFO)) {
-    push_string(end_shared_string(str));
-    return;
-  }
-  free_string(str);
-  push_undefined();
+  conn->refs++;
+  SET_ONERROR(err, pike_odbc_free_conn, conn);
+  push_db_name(conn, 1);
+  CALL_AND_UNSET_ONERROR(err);
 }
 
-/* Needed since free_string() can be a macro */
-static void odbc_free_string(struct pike_string *s)
+/* Push a result object for the query, or zero. */
+static void do_query(const char *name, int result_fun, struct pike_string *q)
 {
-  if (s) {
-    free_string(s);
+  struct pike_odbc_conn *conn = PIKE_ODBC->conn;
+  ONERROR err;
+
+  conn->refs++;
+  SET_ONERROR(err, pike_odbc_free_conn, conn);
+
+  clean_last_error(conn);
+  conn->affected_rows = 0;
+
+  apply_current(result_fun, 0);
+  if (TYPEOF(Pike_sp[-1]) != T_OBJECT) {
+    Pike_error("%s(): Unexpected type of result object.\n", name);
   }
+
+  ref_push_string(q);
+  apply(Pike_sp[-2].u.object, "execute", 1);
+  if (TYPEOF(Pike_sp[-1]) != T_INT) {
+    Pike_error("%s(): Unexpected return value from execute().\n", name);
+  }
+
+  if (Pike_sp[-1].u.integer) {
+    pop_stack();        /* Keep the result object. */
+  } else {
+    pop_n_elems(2);
+#ifdef ENABLE_IMPLICIT_COMMIT
+    /* This breaks with Free TDS. */
+    {
+      RETCODE code;
+      check_conn(conn);
+      ODBC_ALLOW_ON(conn);
+      code = SQLTransact(odbc_henv, conn->hdbc, SQL_COMMIT);
+      ODBC_DISALLOW_ON();
+      odbc_check_error("odbc->big_query", "Couldn't commit query",
+                       conn, code);
+    }
+#endif /* ENABLE_IMPLICIT_COMMIT */
+    push_int(0);
+  }
+  CALL_AND_UNSET_ONERROR(err);
 }
 
+/*! @decl Result|zero big_query(string(16bit) query)
+ *! @decl Result|zero big_query(string(16bit) query, mapping(string|int:mixed) bindings)
+ *! @decl Result|zero big_query(string(16bit) query, mixed ... args)
+ *!
+ *! Make a query, and get the result in untyped mode, where all values
+ *! are strings.
+ *!
+ *! @param query
+ *!   The query. Whether it can have several statements depends on the
+ *!   driver.
+ *!
+ *!   If it has any characters above @expr{255@}, it is sent as Unicode.
+ *!   Otherwise it is sent as it is, and is interpreted by the driver.
+ *!   Some drivers, e.g. the one for PostgreSQL, expect UTF-8 then.
+ *!   Characters above @expr{0xffff@} aren't supported.
+ *!
+ *! The other arguments are described in @[Sql.Connection()->big_query()].
+ *!
+ *! @returns
+ *!   Returns a result object, or @expr{0@} (zero) if the query doesn't
+ *!   return any rows, like @tt{INSERT@}. Use @[affected_rows()] in that
+ *!   case.
+ *!
+ *!   If the query has several statements, this is the first result with
+ *!   rows. Use @[Result()->next_result()] for the others.
+ *!
+ *! @throws
+ *!   Throws an error if the query fails.
+ *!
+ *! @seealso
+ *!   @[big_typed_query()], @[Sql.Connection()->query()]
+ */
 PIKEFUN object|zero big_query(string q)
   flags ID_VARIANT;
 {
-  ONERROR ebuf;
-#ifdef PIKE_DEBUG
-  struct svalue *save_sp = Pike_sp + 1 - args;
-#endif /* PIKE_DEBUG */
-
-  add_ref(q);
-  SET_ONERROR(ebuf, odbc_free_string, q);
-
-  pop_n_elems(args);
-
-  clean_last_error();
-
-  /* Allocate the statement (Result) object */
-  apply_current(Odbc_Result_program_fun_num, 0);
-
-  if (TYPEOF(Pike_sp[-1]) != T_OBJECT) {
-    Pike_error("big_query(): Unexpected return value from Result().\n");
-  }
-
-  UNSET_ONERROR(ebuf);
-
-  /* Potential return value is now in place */
-
-  PIKE_ODBC->affected_rows = 0;
-
-  /* Do the actual query */
-  push_string(q);
-  apply(Pike_sp[-2].u.object, "execute", 1);
-
-  if (TYPEOF(Pike_sp[-1]) != T_INT) {
-    Pike_error("big_query(): Unexpected return value from execute().\n");
-  }
-
-  if (!Pike_sp[-1].u.integer) {
-    pop_n_elems(2);	/* Zap the result object too */
-
-#ifdef ENABLE_IMPLICIT_COMMIT
-    /* This breaks with Free TDS. */
-    {
-      HDBC hdbc = PIKE_ODBC->hdbc;
-      RETCODE code;
-      ODBC_ALLOW_ON(PIKE_ODBC);
-      code = SQLTransact(odbc_henv, hdbc, SQL_COMMIT);
-      ODBC_DISALLOW_ON();
-      odbc_check_error("odbc->big_query", "Couldn't commit query",
-		       code, NULL, NULL);
-    }
-#endif /* ENABLE_IMPLICIT_COMMIT */
-
-    push_int(0);
-  } else {
-    pop_stack();	/* Keep the result object */
-  }
-#ifdef PIKE_DEBUG
-  if (Pike_sp != save_sp) {
-    Pike_fatal("Stack error in odbc->big_query().\n");
-  }
-#endif /* PIKE_DEBUG */
+  do_query("big_query", Odbc_Result_program_fun_num, q);
 }
 
+/*! @decl TypedResult|zero big_typed_query(string(16bit) query)
+ *! @decl TypedResult|zero big_typed_query(string(16bit) query, mapping(string|int:mixed) bindings)
+ *! @decl TypedResult|zero big_typed_query(string(16bit) query, mixed ... args)
+ *!
+ *! Make a query, and get the result in typed mode. The types are
+ *! described in @[TypedResult()->fetch_row()].
+ *!
+ *! It is otherwise the same as @[big_query()].
+ *!
+ *! @note
+ *!   Use @[Sql.odbc] or @[Sql.dsn] for this. The functions that create
+ *!   e.g. dates and decimal numbers aren't implemented in this class.
+ *!
+ *! @seealso
+ *!   @[big_query()], @[Sql.Connection()->typed_query()]
+ */
 PIKEFUN object|zero big_typed_query(string q)
   flags ID_VARIANT;
 {
-  ONERROR ebuf;
-#ifdef PIKE_DEBUG
-  struct svalue *save_sp = Pike_sp + 1 - args;
-#endif /* PIKE_DEBUG */
-
-  add_ref(q);
-  SET_ONERROR(ebuf, odbc_free_string, q);
-
-  pop_n_elems(args);
-
-  clean_last_error();
-
-  /* Allocate the statement (result) object */
-  apply_current(Odbc_TypedResult_program_fun_num, 0);
-
-  if (TYPEOF(Pike_sp[-1]) != T_OBJECT) {
-    Pike_error("big_typed_query(): Unexpected return value from "
-	  "TypedResult().\n");
-  }
-
-  UNSET_ONERROR(ebuf);
-
-  /* Potential return value is now in place */
-
-  PIKE_ODBC->affected_rows = 0;
-
-  /* Do the actual query */
-  push_string(q);
-  apply(Pike_sp[-2].u.object, "execute", 1);
-
-  if (TYPEOF(Pike_sp[-1]) != T_INT) {
-    Pike_error("big_typed_query(): Unexpected return value from execute().\n");
-  }
-
-  if (!Pike_sp[-1].u.integer) {
-    pop_n_elems(2);	/* Zap the result object too */
-
-#ifdef ENABLE_IMPLICIT_COMMIT
-    /* This breaks with Free TDS. */
-    {
-      HDBC hdbc = PIKE_ODBC->hdbc;
-      RETCODE code;
-      ODBC_ALLOW_ON(PIKE_ODBC);
-      code = SQLTransact(odbc_henv, hdbc, SQL_COMMIT);
-      ODBC_DISALLOW_ON();
-      odbc_check_error("odbc->big_query", "Couldn't commit query",
-		       code, NULL, NULL);
-    }
-#endif /* ENABLE_IMPLICIT_COMMIT */
-
-    push_int(0);
-  } else {
-    pop_stack();	/* Keep the result object */
-  }
-#ifdef PIKE_DEBUG
-  if (Pike_sp != save_sp) {
-    Pike_fatal("Stack error in odbc->big_typed_query().\n");
-  }
-#endif /* PIKE_DEBUG */
+  do_query("big_typed_query", Odbc_TypedResult_program_fun_num, q);
 }
 
-PIKEFUN object|zero list_tables(string|void pattern)
+/*! @decl array(string) list_tables(string(8bit)|void wild)
+ *!
+ *! List the tables and views in the current database. System tables
+ *! are left out.
+ *!
+ *! @param wild
+ *!   Only list the tables that match this pattern, where @expr{"%"@}
+ *!   matches any string and @expr{"_"@} any character. Whether it's case
+ *!   sensitive depends on the driver.
+ *!
+ *! @seealso
+ *!   @[Result()->list_tables()], which has more information.
+ */
+PIKEFUN array(string) list_tables(string|void wild)
 {
-#ifdef PIKE_DEBUG
-  struct svalue *save_sp = Pike_sp + 1 - args;
-#endif /* PIKE_DEBUG */
-  ONERROR ebuf;
+  struct pike_odbc_conn *conn = PIKE_ODBC->conn;
+  ONERROR err;
+  struct object *res;
+  struct svalue *db;
 
-  if (pattern) {
-    if (pattern->size_shift) {
-      Pike_error("odbc->list_tables(): "
-		 "Bad argument 1. Expected 8-bit string.\n");
-    }
-    add_ref(pattern);
-  }
+  if (wild && wild->size_shift)
+    SIMPLE_ARG_TYPE_ERROR("list_tables", 1, "string(8bit)");
 
-  SET_ONERROR(ebuf, odbc_free_string, pattern);
+  conn->refs++;
+  SET_ONERROR(err, pike_odbc_free_conn, conn);
 
-  pop_n_elems(args);
+  clean_last_error(conn);
+  conn->affected_rows = 0;
 
-  clean_last_error();
+  push_db_name(conn, 0);
+  db = Pike_sp - 1;
 
-  /* Allocate the statement (result) object */
   apply_current(Odbc_Result_program_fun_num, 0);
-
-  UNSET_ONERROR(ebuf);
-
-  /* Potential return value is now in place */
-
-  PIKE_ODBC->affected_rows = 0;
-
-  /* Do the actual query */
-  if (pattern) {
-    push_string(pattern);
-    apply(Pike_sp[-1].u.object, "list_tables", 1);
-  } else {
-    apply(Pike_sp[-1].u.object, "list_tables", 0);
+  if (TYPEOF(Pike_sp[-1]) != T_OBJECT) {
+    Pike_error("list_tables(): Unexpected type of result object.\n");
   }
+  res = Pike_sp[-1].u.object;
 
-  if (TYPEOF(Pike_sp[-1]) != T_INT) {
-    Pike_error("list_tables(): Unexpected return value from "
-	       "Result()->list_tables().\n");
-  }
+  if (wild) ref_push_string(wild);
+  apply(res, "list_tables", !!wild);
+  pop_stack();
 
-  if (!Pike_sp[-1].u.integer) {
-    pop_n_elems(2);	/* Zap the result object too */
+  BEGIN_AGGREGATE_ARRAY(100) {
+    while (1) {
+      struct svalue *item;
 
-    push_int(0);
-  } else {
-    pop_stack();	/* Keep the result object */
-  }
-#ifdef PIKE_DEBUG
-  if (Pike_sp != save_sp) {
-    Pike_fatal("Stack error in odbc->list_tables().\n");
-  }
-#endif /* PIKE_DEBUG */
+      apply(res, "fetch_row", 0);
+      if (TYPEOF(Pike_sp[-1]) != T_ARRAY) {
+        pop_stack();
+        break;
+      }
+      /* Catalog, schema, name and type. */
+      item = ITEM(Pike_sp[-1].u.array);
+      if ((Pike_sp[-1].u.array->size < 4) || (TYPEOF(item[2]) != T_STRING) ||
+          ((TYPEOF(item[3]) == T_STRING) && !item[3].u.string->size_shift &&
+           !strncmp(item[3].u.string->str, "SYSTEM ", 7)) ||
+          /* MySQL lists the tables in all databases. */
+          ((conn->flags & PIKE_ODBC_BACKSLASH_ESCAPES) &&
+           (TYPEOF(*db) == T_STRING) && (TYPEOF(item[0]) == T_STRING) &&
+           item[0].u.string->len && (item[0].u.string != db->u.string))) {
+        pop_stack();
+        continue;
+      }
+      push_svalue(item + 2);
+      stack_pop_keep_top();
+      DO_AGGREGATE_ARRAY(100);
+    }
+  } END_AGGREGATE_ARRAY;
+
+  CALL_AND_UNSET_ONERROR(err);
 }
 
+/*! @decl void create_db(string db)
+ *! @decl void drop_db(string db)
+ *!
+ *! Not supported. Use a query instead, if the database has one for it.
+ *!
+ *! @throws
+ *!   Always throws an error.
+ */
 PIKEFUN void create_db(string db)
 {
-  /**************************************************/
+  Pike_error("create_db() isn't supported for ODBC. Use a query instead.\n");
 }
 
 PIKEFUN void drop_db(string db)
 {
-  /**************************************************/
-}
-
-PIKEFUN void shutdown()
-{
-  /**************************************************/
-}
-
-PIKEFUN void reload()
-{
-  /**************************************************/
+  Pike_error("drop_db() isn't supported for ODBC. Use a query instead.\n");
 }
 
 }
 /*! @endclass
  */
 
-/*! @decl array(string) list_dbs()
+/*! @decl array(string) list_dbs(string|void wild)
  *!
- *! List the configured ODBC database sources.
+ *! List the data sources (DSNs) that are configured in the driver
+ *! manager.
+ *!
+ *! @param wild
+ *!   Only list the data sources that match this pattern, where
+ *!   @expr{"%"@} matches any string and @expr{"_"@} any character.
+ *!
+ *! @returns
+ *!   Returns their names, which can be used in @expr{"odbc://"@} and
+ *!   @expr{"dsn://"@} URLs.
  */
-PIKEFUN array(string) list_dbs()
+PIKEFUN array(string) list_dbs(string|void wild)
 {
   /* On the stack, as threads may list them at once. */
   SQLWCHAR buf[SQL_MAX_DSN_LENGTH+1];
@@ -947,32 +1105,42 @@ PIKEFUN array(string) list_dbs()
   int cnt = 0;
   RETCODE ret;
 
+  if (wild) {
+    push_static_text("__builtin.Sql.wild_to_glob");
+    APPLY_MASTER("resolv", 1);
+    ref_push_string(wild);
+    f_call_function(2);
+  }
+
   ODBC_ALLOW();
   ret = SQLDataSourcesW(odbc_henv, SQL_FETCH_FIRST,
-			buf, SQL_MAX_DSN_LENGTH, &buf_len,
-			descr, 255, &descr_len);
+                        buf, SQL_MAX_DSN_LENGTH, &buf_len,
+                        descr, 255, &descr_len);
   ODBC_DISALLOW();
 
-  while ((ret == SQL_SUCCESS) || (ret == SQL_SUCCESS_WITH_INFO)) {
+  while (SQL_OK(ret)) {
+    if (buf_len > SQL_MAX_DSN_LENGTH) buf_len = SQL_MAX_DSN_LENGTH;
+    check_stack(1);
     push_sqlwchar(buf, buf_len);
     cnt++;
 
     ODBC_ALLOW();
     ret = SQLDataSourcesW(odbc_henv, SQL_FETCH_NEXT,
-			  buf, SQL_MAX_DSN_LENGTH, &buf_len,
-			  descr, 255, &descr_len);
+                          buf, SQL_MAX_DSN_LENGTH, &buf_len,
+                          descr, 255, &descr_len);
     ODBC_DISALLOW();
   }
 
   f_aggregate(cnt);
+  if (wild) f_glob(2);
 }
 
 #ifdef PIKE_THREADS
 /*! @decl int(0..1) connect_lock (void|int enable)
  *!
- *! Enable or disable a mutex that serializes all ODBC SQLConnect
- *! calls (i.e. when ODBC connections are created). This lock might be
- *! necessary to work around bugs in ODBC drivers.
+ *! Enable or disable a mutex that makes sure that only one ODBC
+ *! connection is created at a time. This might be necessary to work
+ *! around bugs in ODBC drivers.
  *!
  *! @param enable
  *!   Enables the mutex if nonzero, disables it otherwise. The state
@@ -982,11 +1150,13 @@ PIKEFUN array(string) list_dbs()
  *!   The old state of the flag.
  *!
  *! @note
- *! This is currently enabled by default due to bugs in the current
- *! FreeTDS library (version 0.63), but that might change if the
- *! demand for this kludge ceases in the future. Therefore, if this
- *! setting is important to you then always set it explicitly.
- *! Hopefully most users don't need to bother with it.
+ *!   It is enabled by default, due to bugs in old versions of the FreeTDS
+ *!   driver. That might change in the future, so always set it if it is
+ *!   important to you.
+ *!
+ *! @note
+ *!   If a server doesn't answer, other threads can't connect to any data
+ *!   source until the attempt times out, unless this is disabled.
  */
 PIKEFUN int(0..1) connect_lock(int|void enable)
 {

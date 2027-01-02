@@ -10,17 +10,14 @@
  * Henrik Grubbström
  */
 
-/* FIXME: ODBC allows for multiple result sets from the same query.
- * Support for SQLMoreResults should be added to support that (and it
- * needs to work also in the case when the first result set has no
- * columns). */
-
 /*
  * Includes
  */
 
 #include "config.h"
 #include "global.h"
+
+#include <ctype.h>
 
 #include "interpret.h"
 #include "object.h"
@@ -54,7 +51,7 @@
  * Allow it to be specified from the command line.
  */
 #ifndef BLOB_BUFSIZ
-#define BLOB_BUFSIZ	1024
+#define BLOB_BUFSIZ     1024
 #endif /* !BLOB_BUFSIZ */
 
 /*
@@ -76,51 +73,118 @@ DECLARATIONS;
  */
 
 /*! @class Result
+ *!
+ *! The result from a query in untyped mode, as returned by
+ *! @[big_query()].
+ *!
+ *! It can also be created directly, as @expr{db->Result()@}, to use
+ *! @[list_tables()] or to run queries with @[execute()].
+ *!
+ *! @note
+ *!   The result can't be used after the connection has been destructed,
+ *!   or connected anew with @[create_dsn()].
+ *!
+ *! @seealso
+ *!   @[big_query()], @[TypedResult], @[Sql.Result]
  */
 PIKECLASS Result
   program_flags PROGRAM_USES_PARENT|PROGRAM_NEEDS_PARENT;
 {
-  CVAR struct Odbc_odbc_struct *odbc;
-  CVAR struct pike_odbc_lock *connection_lock;
-  CVAR SQLHSTMT hstmt;
+  CVAR struct pike_odbc_conn *conn;
+  CVAR struct pike_odbc_stmt stmt;
   CVAR SWORD num_fields;
   CVAR SQLLEN num_rows;
+  CVAR INT_TYPE fetched;                /* Number of rows fetched. */
   CVAR struct array *fields;
   CVAR struct field_info *field_info;
-  CVAR struct svalue null_value;	/* NULL value for typed_queries. */
+  CVAR struct svalue null_value;        /* NULL value for typed_queries. */
 
   DECLARE_STORAGE;
 
   /*! @decl inherit __builtin.Sql.Result
+   *!
+   *! The functions that are common to all databases.
    */
   INHERIT "__builtin.Sql.Result";
+
+  static int f_Odbc_Result_inherited_increment_index_fun_num = -1;
+
+  /*! @decl protected array(mapping(string:mixed)) _fields
+   *!
+   *! The value returned by @[fetch_fields()], or @expr{0@} (zero) if
+   *! there isn't any result.
+   */
+
+  /*! @decl protected mixed _null_value
+   *!
+   *! The value used for NULL in @[TypedResult]. It's @[UNDEFINED] by
+   *! default.
+   *!
+   *! @seealso
+   *!   @[Sql.odbc.TypedResult()->_null_value]
+   */
 
 /*
  * Help functions
  */
 
-static void clean_sql_res(void)
+static void free_fields(struct Odbc_Result_struct *res)
 {
-  if (PIKE_ODBC_RES->field_info) {
-    free(PIKE_ODBC_RES->field_info);
-    PIKE_ODBC_RES->field_info = NULL;
+  res->num_fields = 0;
+  res->num_rows = 0;
+  if (res->field_info) {
+    free(res->field_info);
+    res->field_info = NULL;
   }
-  if (PIKE_ODBC_RES->fields) {
-    free_array(PIKE_ODBC_RES->fields);
-    PIKE_ODBC_RES->fields = NULL;
+  if (res->fields) {
+    free_array(res->fields);
+    res->fields = NULL;
   }
-  PIKE_ODBC_RES->odbc = NULL;
-  PIKE_ODBC_RES->hstmt = SQL_NULL_HSTMT;
 }
 
 static inline void odbc_check_error(const char *fun, const char *msg,
-				    RETCODE code,
-				    void (*clean)(void *), void *clean_arg)
+                                    struct Odbc_Result_struct *res,
+                                    RETCODE code)
 {
-  if ((code != SQL_SUCCESS) && (code != SQL_SUCCESS_WITH_INFO)) {
-    odbc_error(fun, msg, PIKE_ODBC_RES->odbc, PIKE_ODBC_RES->hstmt,
-	       code, clean, clean_arg);
+  if (!SQL_OK(code)) {
+    odbc_error(fun, msg, res->conn, res->stmt.hstmt, code, NULL, NULL);
   }
+}
+
+/* Throws an error if the result or its connection has been destructed,
+ * e.g. by another thread, or by a function that was called for a typed
+ * value. */
+static void check_result(struct Odbc_Result_struct *res)
+{
+  if (!Pike_fp->current_object->prog)
+    Pike_error("The result has been destructed.\n");
+  if (res->stmt.hstmt == SQL_NULL_HSTMT)
+    Pike_error("The connection has been closed.\n");
+}
+
+/* Hold the lock of the connection from here to ODBC_UNHOLD(), or an
+ * error, in methods that use the statement. It also keeps the object
+ * from being destructed by other threads. */
+#define ODBC_HOLD(RES) do {                                           \
+    struct pike_odbc_conn *odbc_held_ = (RES)->conn;                  \
+    ONERROR odbc_hold_err_;                                           \
+    if (!odbc_held_) Pike_error("There is no connection.\n");         \
+    odbc_held_->refs++;                                               \
+    pike_odbc_lock(odbc_held_);                                       \
+    SET_ONERROR(odbc_hold_err_, pike_odbc_unlock, odbc_held_);        \
+    check_result(RES)
+#define ODBC_UNHOLD()                                                 \
+    CALL_AND_UNSET_ONERROR(odbc_hold_err_);                           \
+  } while (0)
+
+static void free_statement(struct Odbc_Result_struct *res)
+{
+  struct pike_odbc_conn *conn = res->conn;
+  if (!conn) return;
+  pike_odbc_lock(conn);
+  odbc_free_stmt(conn, &res->stmt);
+  res->conn = NULL;
+  pike_odbc_unlock(conn);       /* Also releases the reference. */
 }
 
 /*
@@ -129,221 +193,83 @@ static inline void odbc_check_error(const char *fun, const char *msg,
 
 INIT
 {
-  memset(PIKE_ODBC_RES, 0, sizeof(struct Odbc_Result_struct));
-  PIKE_ODBC_RES->hstmt = SQL_NULL_HSTMT;
+  PIKE_ODBC_RES->stmt.hstmt = SQL_NULL_HSTMT;
   SET_SVAL(PIKE_ODBC_RES->null_value, PIKE_T_INT, NUMBER_UNDEFINED,
-	   integer, 0);
+           integer, 0);
 }
 
 EXIT
 {
-  ONERROR lock_err;
-  struct pike_odbc_lock *lock = PIKE_ODBC_RES->connection_lock;
-
-  PIKE_ODBC_RES->connection_lock = NULL;
-  SET_ONERROR(lock_err, pike_odbc_free_lock, lock);
-  if (PIKE_ODBC_RES->hstmt != SQL_NULL_HSTMT) {
-    SQLHSTMT hstmt = PIKE_ODBC_RES->hstmt;
-    RETCODE code;
-    PIKE_ODBC_RES->hstmt = SQL_NULL_HSTMT;
-    ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-    code = SQLFreeStmt(hstmt, SQL_DROP);
-    ODBC_DISALLOW_ON();
-    odbc_check_error("exit_res_struct", "Freeing of HSTMT failed",
-		     code, (void (*)(void *))clean_sql_res, NULL);
-  }
-  clean_sql_res();
-  CALL_AND_UNSET_ONERROR(lock_err);
+  free_statement(PIKE_ODBC_RES);
+  free_fields(PIKE_ODBC_RES);
 }
 
 EXTRA
 {
   PIKE_MAP_VARIABLE_SIZED("_fields", OFFSETOF(Odbc_Result_struct, fields),
                     PIKE_SIZEOF_MEMBER(Odbc_Result_struct, fields),
-                    tArr(tMap(tStr,tMix)), T_ARRAY, 0);
+                    tArr(tMap(tStr,tMix)), T_ARRAY, ID_PROTECTED);
   PIKE_MAP_VARIABLE_SIZED("_null_value",
       OFFSETOF(Odbc_Result_struct, null_value),
       PIKE_SIZEOF_MEMBER(Odbc_Result_struct, null_value),
-                    tMix, T_MIXED, 0);
+                    tMix, T_MIXED, ID_PROTECTED);
+  f_Odbc_Result_inherited_increment_index_fun_num =
+    low_reference_inherited_identifier(NULL, 1,
+                                       MK_STRING("increment_index"),
+                                       SEE_PROTECTED);
 }
 
 /*
  * More help functions
  */
 
-/* NB: The field number argument (i) in these callbacks
- *     is currently unused in all of the functions, but
- *     it will in the future be used when handling the
- *     used defined types.
- */
-
-static void push_sql_float(int UNUSED(i))
-{
-  struct pike_string *data = Pike_sp[-1].u.string;
-  SQLDOUBLE *res = (SQLDOUBLE *)data->str;
-
-  if (data->len != sizeof(SQLDOUBLE)) {
-    Pike_error("Invalid floating point field length: %td\n", data->len);
-  }
-
-  Pike_sp--;
-  push_float(*res);
-  free_string(data);
-}
-
-static void push_sql_int(int UNUSED(i))
-{
-  struct pike_string *data = Pike_sp[-1].u.string;
-  void *bytes = data->str;
-  Pike_sp--;
-  switch(data->len) {
-  case 0:
-    push_int(0);
-    break;
-  case 1:
-    push_int(data->str[0]);
-    break;
-  case 2:
-    push_int(*((INT16 *)bytes));
-    break;
-  case 4:
-    push_int(*((INT32 *)bytes));
-    break;
-  case 8:
-    push_int64(*((INT64 *)bytes));
-    break;
-  default:
-    Pike_sp++;
-    Pike_error("Invalid integer field length: %td\n", data->len);
-    break;
-  }
-  free_string(data);
-}
-
-static void push_numeric(int UNUSED(i))
-{
-  struct pike_string *data = Pike_sp[-1].u.string;
-  SQL_NUMERIC_STRUCT *numeric = (SQL_NUMERIC_STRUCT *)data->str;
-  int scale;
-
-  if (data->len != sizeof(SQL_NUMERIC_STRUCT)) {
-    Pike_error("Invalid numeric field length: %td\n", data->len);
-  }
-
-  scale = numeric->scale;
-  push_string(make_shared_binary_string((const char *)numeric->val,
-                                       SQL_MAX_NUMERIC_LEN));
-  push_int(-256);  /* Unsigned little-endian bytes. */
-  convert_stack_top_with_base_to_bignum();
-  if (!numeric->sign) {
-    o_negate();
-  }
-  stack_pop_keep_top();
-  if (scale) {
-    push_int(-scale);
-    apply_current(f_Odbc_TypedResult_scale_numeric_fun_num, 2);
-  }
-}
-
-static void push_time(int UNUSED(i))
-{
-  struct pike_string *data = Pike_sp[-1].u.string;
-  TIME_STRUCT *time = (TIME_STRUCT *)(data->str);
-  if (data->len < ((ptrdiff_t)sizeof(TIME_STRUCT))) {
-    return;
-  }
-  Pike_sp--;
-  push_int(time->hour);
-  push_int(time->minute);
-  push_int(time->second);
-#if 0
-  /* New in SS_TIME2_STRUCT. */
-  push_int(time->fraction);	/* ns */
-#endif
-  free_string(data);
-  apply_current(f_Odbc_TypedResult_time_factory_fun_num, 3);
-}
-
-static void push_date(int UNUSED(i))
-{
-  struct pike_string *data = Pike_sp[-1].u.string;
-  DATE_STRUCT *date = (DATE_STRUCT *)(data->str);
-  if (data->len < ((ptrdiff_t)sizeof(DATE_STRUCT))) {
-    return;
-  }
-  Pike_sp--;
-  push_int(date->year);
-  push_int(date->month);
-  push_int(date->day);
-  free_string(data);
-  apply_current(f_Odbc_TypedResult_timestamp_factory_fun_num, 3);
-}
-
-static void push_timestamp(int UNUSED(i))
-{
-  struct pike_string *data = Pike_sp[-1].u.string;
-  TIMESTAMP_STRUCT *date = (TIMESTAMP_STRUCT *)(data->str);
-  if (data->len < ((ptrdiff_t)sizeof(TIMESTAMP_STRUCT))) {
-    return;
-  }
-  Pike_sp--;
-  push_int(date->year);
-  push_int(date->month);
-  push_int(date->day);
-  push_int(date->hour);
-  push_int(date->minute);
-  push_int(date->second);
-  push_int(date->fraction);	/* ns */
-#if 0
-  /* New in struct SS_TIMESTAMPOFFSET_STRUCT. */
-  push_int(time->timezone_hour);
-  push_int(time->timezone_minute);
-#endif
-  free_string(data);
-  apply_current(f_Odbc_TypedResult_timestamp_factory_fun_num, 7);
-}
-
-static void push_uuid(int UNUSED(i))
-{
-  apply_current(f_Odbc_TypedResult_uuid_factory_fun_num, 1);
-}
-
-static void push_user_defined(int i)
-{
-  push_svalue(PIKE_ODBC_RES->fields->item + i);
-  push_int(i);
-  apply_current(f_Odbc_TypedResult_user_defined_factory_fun_num, 3);
-}
-
 #ifndef SQL_SS_VARIANT
-#define SQL_SS_VARIANT		(-150)
+#define SQL_SS_VARIANT          (-150)
 #endif
 #ifndef SQL_SS_UDT
-#define SQL_SS_UDT		(-151)
+#define SQL_SS_UDT              (-151)
 #endif
 #ifndef SQL_SS_XML
-#define SQL_SS_XML		(-152)
+#define SQL_SS_XML              (-152)
 #endif
 #ifndef SQL_SS_TABLE
-#define SQL_SS_TABLE		(-153)
+#define SQL_SS_TABLE            (-153)
 #endif
 #ifndef SQL_SS_TIME2
-#define SQL_SS_TIME2		(-154)
+#define SQL_SS_TIME2            (-154)
 #endif
 #ifndef SQL_SS_TIMESTAMPOFFSET
-#define SQL_SS_TIMESTAMPOFFSET	(-155)
+#define SQL_SS_TIMESTAMPOFFSET  (-155)
 #endif
 
 #ifndef SQL_CA_SS_BASE
-#define SQL_CA_SS_BASE		1200
+#define SQL_CA_SS_BASE          1200
 #endif
 #ifndef SQL_CA_SS_UDT_ASSEMBLY_TYPE_NAME
-#define SQL_CA_SS_UDT_ASSEMBLY_TYPE_NAME	(SQL_CA_SS_BASE + 21)
+#define SQL_CA_SS_UDT_ASSEMBLY_TYPE_NAME        (SQL_CA_SS_BASE + 21)
 #endif
 
-static void odbc_fix_fields(void)
+/* Room for any integer or floating point number as a string. */
+#define MIN_NUMBER_SIZE         32
+
+/* The size is a 16 bit signed integer in SQLDescribeCol(). */
+#define MAX_NAME_SIZE           32767
+
+static int is_unsigned(struct Odbc_Result_struct *res, int i)
 {
-  SQLHSTMT hstmt = PIKE_ODBC_RES->hstmt;
+  SQLHSTMT hstmt = res->stmt.hstmt;
+  SQLLEN val = SQL_FALSE;
+  RETCODE code;
+  ODBC_ALLOW_ON(res->conn);
+  code = SQLColAttribute(hstmt, (SQLUSMALLINT)(i+1), SQL_DESC_UNSIGNED,
+                         NULL, 0, NULL, (void *)&val);
+  ODBC_DISALLOW_ON();
+  return SQL_OK(code) && val == SQL_TRUE;
+}
+
+static void odbc_fix_fields(struct Odbc_Result_struct *res, SWORD num_fields)
+{
+  SQLHSTMT hstmt = res->stmt.hstmt;
   int i;
   struct field_info *field_info;
   size_t buf_size = 256;
@@ -353,59 +279,60 @@ static void odbc_fix_fields(void)
     Pike_error("odbc_fix_fields(): Out of memory\n");
   }
 
-  if (PIKE_ODBC_RES->field_info) {
-    free(PIKE_ODBC_RES->field_info);
-    PIKE_ODBC_RES->field_info = NULL;
-  }
-  PIKE_ODBC_RES->field_info = field_info = (struct field_info *)
-    xalloc(sizeof(struct field_info) * PIKE_ODBC_RES->num_fields);
+  free_fields(res);
+  res->field_info = field_info =
+    xcalloc(num_fields, sizeof(struct field_info));
 
   /*
    * First build the fields-array;
    */
-  for (i=0; i < PIKE_ODBC_RES->num_fields; i++) {
+  for (i=0; i < num_fields; i++) {
     struct svalue *save_sp = Pike_sp;
     int nbits;
     SWORD name_len = 0;
-    SWORD sql_type;
-    SQLULEN precision;
-    SWORD scale;
+    SWORD sql_type = 0;
+    SQLULEN precision = 0;
+    SWORD scale = 0;
     SWORD nullable = 0;
     SQLHDESC hdesc = NULL;
 
     while (1) {
       RETCODE code;
-      ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
+      ODBC_ALLOW_ON(res->conn);
       code = SQLDescribeColW(hstmt, i+1,
-			     buf,
-			     (SQLSMALLINT)buf_size,
-			     &name_len,
-			     &sql_type, &precision, &scale, &nullable);
+                             buf,
+                             (SQLSMALLINT)buf_size,
+                             &name_len,
+                             &sql_type, &precision, &scale, &nullable);
       ODBC_DISALLOW_ON();
       odbc_check_error("odbc_fix_fields", "Failed to fetch field info",
-		       code, NULL, NULL);
-      if ((name_len * (ptrdiff_t)sizeof(SQLWCHAR)) < (ptrdiff_t)buf_size) {
-	break;
+                       res, code);
+      if (name_len < 0) name_len = 0;
+      if ((name_len * sizeof(SQLWCHAR)) < buf_size) {
+        break;
       }
-      do {
-	buf_size *= 2;
-      } while ((name_len * (ptrdiff_t)sizeof(SQLWCHAR)) >= (ptrdiff_t)buf_size);
+      if (buf_size == MAX_NAME_SIZE) {
+        /* Truncated. */
+        if (name_len >= MAX_NAME_SIZE) name_len = MAX_NAME_SIZE - 1;
+        break;
+      }
+      buf_size = MINIMUM(name_len * sizeof(SQLWCHAR) + 1, MAX_NAME_SIZE);
       if (!(buf = alloca(buf_size * sizeof(SQLWCHAR)))) {
-	Pike_error("odbc_fix_fields(): Out of memory\n");
+        Pike_error("odbc_fix_fields(): Out of memory\n");
       }
     }
 #ifdef ODBC_DEBUG
     fprintf(stderr,
-	    "ODBC:odbc_fix_fields():\n"
-	    "name:%ls\n",
-	    buf);
+            "ODBC:odbc_fix_fields():\n"
+            "name:%ls\n",
+            buf);
     fprintf(stderr,
-	    "name_len:%d\n"
-	    "sql_type:%d\n"
-	    "precision:%ld\n"
-	    "scale:%d\n"
-	    "nullable:%d\n",
-	    name_len, sql_type, precision, scale, nullable);
+            "name_len:%d\n"
+            "sql_type:%d\n"
+            "precision:%ld\n"
+            "scale:%d\n"
+            "nullable:%d\n",
+            name_len, sql_type, precision, scale, nullable);
 #endif /* ODBC_DEBUG */
     /* Create the mapping */
     push_static_text("name");
@@ -414,12 +341,9 @@ static void odbc_fix_fields(void)
 #ifdef ODBC_DEBUG
     fprintf(stderr, "SQL_C_WCHAR\n");
 #endif /* ODBC_DEBUG */
-    field_info[i].factory = NULL;
     field_info[i].type = SQL_C_CHAR;
     field_info[i].size = precision;
-    field_info[i].bin_type = SQL_C_BINARY;
-    field_info[i].bin_size = precision;
-    field_info[i].scale = scale;
+    field_info[i].typed_type = TYPED_STRING;
     switch(sql_type) {
     case SQL_CHAR:
     case SQL_WCHAR:
@@ -430,52 +354,43 @@ static void odbc_fix_fields(void)
       field_info[i].size *= (ptrdiff_t)sizeof(SQLWCHAR);
       ref_push_string(literal_string_string);
       break;
-    case SQL_NUMERIC:	/* INT128 + scale + sign */
+    case SQL_NUMERIC:   /* INT128 + scale + sign */
       push_static_text("numeric");
-      field_info[i].size += 3;	/* Sign, leading zero and decimal characters. */
-      field_info[i].bin_type = SQL_C_NUMERIC;
-      field_info[i].bin_size = sizeof(SQL_NUMERIC_STRUCT);
-      field_info[i].factory = push_numeric;
+      /* Get these as strings. The support for SQL_NUMERIC_STRUCT varies,
+       * and it is limited to 38 digits. */
+      field_info[i].size = MAXIMUM(precision + 3, 128);
+      field_info[i].typed_type = TYPED_NUMERIC;
       break;
-    case SQL_DECIMAL:	/* INT128 + scale + sign */
+    case SQL_DECIMAL:   /* INT128 + scale + sign */
       push_static_text("decimal");
-      field_info[i].size += 3;	/* Sign, leading zero and decimal characters. */
-      field_info[i].bin_type = SQL_C_NUMERIC;
-      field_info[i].bin_size = sizeof(SQL_NUMERIC_STRUCT);
-      field_info[i].factory = push_numeric;
+      field_info[i].size = MAXIMUM(precision + 3, 128);
+      field_info[i].typed_type = TYPED_NUMERIC;
       break;
-    case SQL_INTEGER:	/* INT32 */
+    case SQL_INTEGER:   /* INT32 */
       push_static_text("integer");
-      field_info[i].size++;	/* Allow for a sign character. */
-      field_info[i].bin_size = 4;
-      field_info[i].factory = push_sql_int;
+      /* Values in SQLite, and unsigned ones, may have more bits. */
+      field_info[i].size = MIN_NUMBER_SIZE;
+      field_info[i].typed_type = SQL_C_SBIGINT;
       break;
-    case SQL_SMALLINT:	/* INT16 */
+    case SQL_SMALLINT:  /* INT16 */
       push_static_text("short");
-      field_info[i].size++;	/* Allow for a sign character. */
-      field_info[i].bin_size = 2;
-      field_info[i].factory = push_sql_int;
+      field_info[i].size = MIN_NUMBER_SIZE;
+      field_info[i].typed_type = SQL_C_SLONG;
       break;
-    case SQL_FLOAT:	/* float or double */
+    case SQL_FLOAT:     /* float or double */
       ref_push_string(literal_float_string);
-      field_info[i].size += 3;	/* Sign, leading zero and decimal characters. */
-      field_info[i].bin_type = SQL_C_DOUBLE;
-      field_info[i].bin_size = sizeof(SQLDOUBLE);
-      field_info[i].factory = push_sql_float;
+      field_info[i].size = MIN_NUMBER_SIZE;
+      field_info[i].typed_type = SQL_C_DOUBLE;
       break;
-    case SQL_REAL:	/* float */
+    case SQL_REAL:      /* float */
       push_static_text("real");
-      field_info[i].size += 3;	/* Sign, leading zero and decimal characters. */
-      field_info[i].bin_type = SQL_C_DOUBLE;
-      field_info[i].bin_size = sizeof(SQLDOUBLE);
-      field_info[i].factory = push_sql_float;
+      field_info[i].size = MIN_NUMBER_SIZE;
+      field_info[i].typed_type = SQL_C_DOUBLE;
       break;
-    case SQL_DOUBLE:	/* double */
+    case SQL_DOUBLE:    /* double */
       push_static_text("double");
-      field_info[i].size += 3;	/* Sign, leading zero and decimal characters. */
-      field_info[i].bin_type = SQL_C_DOUBLE;
-      field_info[i].bin_size = sizeof(SQLDOUBLE);
-      field_info[i].factory = push_sql_float;
+      field_info[i].size = MIN_NUMBER_SIZE;
+      field_info[i].typed_type = SQL_C_DOUBLE;
       break;
     case SQL_VARCHAR:
 #ifdef SQL_WVARCHAR
@@ -483,24 +398,24 @@ static void odbc_fix_fields(void)
 #endif
       push_static_text("var string");
       field_info[i].type = SQL_C_WCHAR;
-      field_info[i].size = 0;	/* Variable length */
+      field_info[i].size = 0;   /* Variable length */
       break;
 #ifdef SQL_GUID
     case SQL_GUID:
       push_static_text("uuid");
-      field_info[i].bin_size = sizeof(SQLGUID);
-      field_info[i].factory = push_uuid;
+      field_info[i].size = 40;  /* Some drivers report 16 here. */
+      field_info[i].typed_type = SQL_C_GUID;
       break;
 #endif
     case SQL_DATE:
+    case SQL_TYPE_DATE:
       push_static_text("date");
       field_info[i].type = SQL_C_WCHAR;
       /* NOTE: Field size is in characters, while SQLGetData()
        *       wants bytes.
        */
       field_info[i].size = 32 * (ptrdiff_t)sizeof(SQLWCHAR);
-      field_info[i].bin_size = sizeof(DATE_STRUCT);
-      field_info[i].factory = push_date;
+      field_info[i].typed_type = SQL_C_TYPE_DATE;
       break;
     case SQL_SS_TIME2:
       /* This corresponds to MSSQL time, and is time of day
@@ -510,24 +425,24 @@ static void odbc_fix_fields(void)
        */
       /* FALLTHRU */
     case SQL_TIME:
+    case SQL_TYPE_TIME:
       push_static_text("time");
       field_info[i].type = SQL_C_WCHAR;
       /* NOTE: Field size is in characters, while SQLGetData()
        *       wants bytes.
        */
       field_info[i].size = 32 * (ptrdiff_t)sizeof(SQLWCHAR);
-      field_info[i].bin_type = SQL_C_TYPE_TIME;
-      field_info[i].bin_size = sizeof(TIME_STRUCT);
-      field_info[i].factory = push_time;
+      field_info[i].typed_type = SQL_C_TYPE_TIME;
       break;
     case SQL_SS_TIMESTAMPOFFSET:
       /* This corresponds to MSSQL datetimeoffset, and is
        * a timestamp followed by timestamp UTC offset.
        *
-       * FIXME: We just convert it to SQL_C_TIMESTAMP for now.
+       * FIXME: We just convert it to SQL_C_TYPE_TIMESTAMP for now.
        */
       /* FALLTHRU */
     case SQL_TIMESTAMP:
+    case SQL_TYPE_TIMESTAMP:
       push_static_text("timestamp");
       field_info[i].type = SQL_C_WCHAR;
       /* NOTE: Field size is in characters, while SQLGetData()
@@ -541,15 +456,13 @@ static void odbc_fix_fields(void)
        *     so we force the driver convert it to the current
        *     timestamp format.
        */
-      field_info[i].bin_type = SQL_C_TYPE_TIMESTAMP;
-      field_info[i].bin_size = sizeof(TIMESTAMP_STRUCT);
-      field_info[i].factory = push_timestamp;
+      field_info[i].typed_type = SQL_C_TYPE_TIMESTAMP;
       break;
     case SQL_SS_XML:
       /* This corresponds to MSSQL xml. */
       push_static_text("xml");
       field_info[i].type = SQL_C_WCHAR;
-      field_info[i].size = 0;	/* Variable length */
+      field_info[i].size = 0;   /* Variable length */
       break;
     case SQL_LONGVARCHAR:
 #ifdef SQL_WLONGVARCHAR
@@ -557,7 +470,7 @@ static void odbc_fix_fields(void)
 #endif
       push_static_text("var string");
       field_info[i].type = SQL_C_WCHAR;
-      field_info[i].size = 0;	/* Variable length */
+      field_info[i].size = 0;   /* Variable length */
       break;
     case SQL_BINARY:
       push_static_text("binary");
@@ -572,7 +485,7 @@ static void odbc_fix_fields(void)
       fprintf(stderr, "SQL_C_BINARY\n");
 #endif /* ODBC_DEBUG */
       field_info[i].type = SQL_C_BINARY;
-      field_info[i].size = 0;	/* Variable length */
+      field_info[i].size = 0;   /* Variable length */
       break;
     case SQL_LONGVARBINARY:
       push_static_text("long blob");
@@ -580,27 +493,23 @@ static void odbc_fix_fields(void)
       fprintf(stderr, "SQL_C_BINARY\n");
 #endif /* ODBC_DEBUG */
       field_info[i].type = SQL_C_BINARY;
-      field_info[i].size = 0;	/* Variable length */
+      field_info[i].size = 0;   /* Variable length */
       break;
-    case SQL_BIGINT:	/* INT64 */
+    case SQL_BIGINT:    /* INT64 */
       push_static_text("long integer");
-      field_info[i].size++;	/* Allow for a sign character. */
-      field_info[i].bin_type = SQL_C_SBIGINT;
-      field_info[i].bin_size = sizeof(SQLBIGINT);
-      field_info[i].factory = push_sql_int;
+      field_info[i].size = MIN_NUMBER_SIZE;
+      field_info[i].typed_type =
+        is_unsigned(res, i) ? SQL_C_UBIGINT : SQL_C_SBIGINT;
       break;
-    case SQL_TINYINT:	/* INT8 */
+    case SQL_TINYINT:   /* INT8 */
       push_static_text("tiny integer");
-      field_info[i].size++;	/* Allow for a sign character. */
-      field_info[i].bin_type = SQL_C_SLONG;
-      field_info[i].bin_size = sizeof(SQLINTEGER);
-      field_info[i].factory = push_sql_int;
+      field_info[i].size = MIN_NUMBER_SIZE;
+      field_info[i].typed_type = SQL_C_SLONG;
       break;
-    case SQL_BIT:	/* INT1 */
+    case SQL_BIT:       /* INT1 */
       push_static_text("bit");
-      field_info[i].bin_type = SQL_C_SLONG;
-      field_info[i].bin_size = sizeof(SQLINTEGER);
-      field_info[i].factory = push_sql_int;
+      field_info[i].size = MIN_NUMBER_SIZE;
+      field_info[i].typed_type = SQL_C_SLONG;
       break;
     case SQL_SS_UDT:
       /* User-defined data type. */
@@ -612,42 +521,37 @@ static void odbc_fix_fields(void)
        */
       push_static_text("user-defined");
       field_info[i].type = SQL_C_BINARY;
-      field_info[i].factory = push_user_defined;
+      field_info[i].typed_type = TYPED_USER_DEFINED;
       {
-	SQLINTEGER user_type_len = 0;
-	struct pike_string *user_type = NULL;
-	RETCODE code;
+        SQLINTEGER user_type_len = 0;
+        struct pike_string *user_type = NULL;
+        RETCODE code;
 
-	if (!hdesc) {
-	  odbc_check_error("odbc->fetch_row", "SQLGetStmtAttr() failed",
-			   SQLGetStmtAttr(hstmt, SQL_ATTR_APP_ROW_DESC,
-					  &hdesc, 0, NULL),
-			   NULL, NULL);
-	  /* NB: hdesc is an implicit descriptor handle, and is
-	   *     freed when hstmt is freed.
-	   */
-	}
-	SQLGetDescFieldW(hdesc, i + 1,
-			 SQL_CA_SS_UDT_ASSEMBLY_TYPE_NAME,
-			 NULL, 0, &user_type_len);
-	if (user_type_len) {
-	  push_static_text("user_type");
-	  if (sizeof(SQLWCHAR) == 4) {
-	    user_type = begin_wide_shared_string(user_type_len, 2);
-	  } else {
-	    user_type = begin_wide_shared_string(user_type_len, 1);
-	  }
-	  code = SQLGetDescFieldW(hdesc, i + 1,
-				  SQL_CA_SS_UDT_ASSEMBLY_TYPE_NAME,
-				  user_type->str,
-				  (user_type_len + 1) * sizeof(SQLWCHAR),
-				  &user_type_len);
-	  push_string(end_shared_string(user_type));
-	  odbc_check_error("odbc->fetch_row", "SQLGetDescField() failed",
-			   code, NULL, NULL);
-	}
+        odbc_check_error("odbc_fix_fields", "SQLGetStmtAttr() failed", res,
+                         SQLGetStmtAttr(hstmt, SQL_ATTR_APP_ROW_DESC,
+                                        &hdesc, 0, NULL));
+        /* hdesc is an implicit descriptor handle, and is freed when
+         * hstmt is freed.
+         */
+        SQLGetDescFieldW(hdesc, i + 1,
+                         SQL_CA_SS_UDT_ASSEMBLY_TYPE_NAME,
+                         NULL, 0, &user_type_len);
+        if (user_type_len > 0) {
+          /* The lengths are in bytes. */
+          ptrdiff_t chars = user_type_len / (ptrdiff_t)sizeof(SQLWCHAR);
+          push_static_text("user_type");
+          user_type = begin_wide_shared_string(chars,
+                                               sizeof(SQLWCHAR) == 4 ? 2 : 1);
+          code = SQLGetDescFieldW(hdesc, i + 1,
+                                  SQL_CA_SS_UDT_ASSEMBLY_TYPE_NAME,
+                                  user_type->str,
+                                  (SQLINTEGER)((chars + 1) * sizeof(SQLWCHAR)),
+                                  &user_type_len);
+          push_string(end_shared_string(user_type));
+          odbc_check_error("odbc_fix_fields", "SQLGetDescField() failed",
+                           res, code);
+        }
       }
-
       break;
     case SQL_SS_VARIANT:
       push_static_text("variant");
@@ -675,7 +579,7 @@ static void odbc_fix_fields(void)
       push_static_text("nullable");
     }
     if ((sql_type == SQL_LONGVARCHAR) ||
-	(sql_type == SQL_LONGVARBINARY)) {
+        (sql_type == SQL_LONGVARBINARY)) {
       nbits++;
       push_static_text("blob");
     }
@@ -683,499 +587,632 @@ static void odbc_fix_fields(void)
 
     f_aggregate_mapping(Pike_sp - save_sp);
   }
-  f_aggregate(PIKE_ODBC_RES->num_fields);
+  f_aggregate(num_fields);
 
-  add_ref(PIKE_ODBC_RES->fields = Pike_sp[-1].u.array);
-  pop_stack();
+  res->fields = (--Pike_sp)->u.array;
+  res->num_fields = num_fields;
+}
+
+
+/* Go to the first result that has columns. code is the return code from
+ * the function that made the current result. Returns the number of
+ * columns, or zero if there are no more results. */
+static int find_result(struct Odbc_Result_struct *res, const char *fun,
+                       RETCODE code)
+{
+  struct pike_odbc_conn *conn = res->conn;
+  int updates = 0;
+
+  free_fields(res);
+  if (res->fetched) {
+    INT_TYPE fetched = res->fetched;
+    res->fetched = 0;
+    push_int(-fetched);
+    apply_current(f_Odbc_Result_inherited_increment_index_fun_num, 1);
+    pop_stack();
+    check_result(res);
+  }
+
+  while (1) {
+    SWORD num_fields = 0;
+    SQLLEN num_rows = 0;
+    const char *err_msg = NULL;
+
+    /* No data means that an update or delete didn't affect any rows. */
+    if (code != SQL_NO_DATA_FOUND) {
+      SQLHSTMT hstmt = res->stmt.hstmt;
+      ODBC_ALLOW_ON(conn);
+      code = SQLNumResultCols(hstmt, &num_fields);
+      if (!SQL_OK(code))
+        err_msg = "Couldn't get the number of fields";
+      else {
+        code = SQLRowCount(hstmt, &num_rows);
+        if (!SQL_OK(code))
+          err_msg = "Couldn't get the number of rows";
+      }
+      ODBC_DISALLOW_ON();
+      if (err_msg) odbc_check_error(fun, err_msg, res, code);
+    }
+
+    if (num_fields) {
+      if (!updates) conn->affected_rows = num_rows;
+      odbc_fix_fields(res, num_fields);
+      res->num_rows = num_rows;
+      return num_fields;
+    }
+
+    conn->affected_rows = num_rows;
+    updates = 1;
+
+    {
+      SQLHSTMT hstmt = res->stmt.hstmt;
+      ODBC_ALLOW_ON(conn);
+      code = SQLMoreResults(hstmt);
+      ODBC_DISALLOW_ON();
+    }
+    if (code == SQL_NO_DATA_FOUND) return 0;
+    odbc_check_error(fun, "Failed to get next result", res, code);
+  }
+}
+
+/* Push a field as a string, with the C type in the field info.
+ * Returns zero, without pushing anything, if it is NULL. */
+static int push_string_field(struct Odbc_Result_struct *res, int i)
+{
+  struct pike_odbc_conn *conn = res->conn;
+  SQLHSTMT hstmt = res->stmt.hstmt;
+  struct field_info *info = res->field_info + i;
+  unsigned int wdata_shift = (conn->flags & PIKE_ODBC_WDATA_SHIFT_MASK) >>
+    PIKE_ODBC_WDATA_SHIFT_SHIFT;
+  SQLLEN len = info->size;
+  SWORD field_type = info->type;
+  SQLLEN pad = 0;
+  int num_strings = 0;
+  RETCODE code;
+
+  /* First get the size of the data.
+   *
+   * Note that this method of getting the size apparently isn't
+   * always supported for all data types (eg for INTEGER/MSSQL),
+   * where we instead use the width returned by SQLDescribeCol()
+   * earlier.
+   *
+   * Note also that FreeTDS/UnixODBC apparently has both a broken
+   * SQLDescribeCol() (which returns the SQL_C_BINARY size for
+   * eg INTEGER even if SQL_C_CHAR has been requested, and a
+   * SQLGetData() which doesn't properly support streamed fetching.
+   *
+   * We tried solving this by performing SQLGetData with zero size,
+   * and using the result if it succeeded, using the SQLDescribeCol()
+   * size if not zero, and otherwise throw an error. Unfortunately
+   * this didn't work, since MSSQL believes that it returned all the
+   * data in the first call (which failed with code "22003")...
+   *
+   * On unbroken ODBC implementations the UnixODBC method is
+   * preferred, since less buffer space is wasted.
+   */
+  if ((conn->flags & PIKE_ODBC_OLD_TDS_KLUDGE) || !len) {
+    char dummy_buf[4];
+
+    ODBC_ALLOW_ON(conn);
+    code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
+                      field_type, dummy_buf, 0, &len);
+    if (code == SQL_NULL_DATA && (field_type == SQL_C_WCHAR)) {
+      /* Kludge for FreeTDS which doesn't support WCHAR.
+       * Refetch as a normal char.
+       */
+      field_type = SQL_C_CHAR;
+      code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
+                        field_type, dummy_buf, 0, &len);
+    }
+    ODBC_DISALLOW_ON();
+
+    /* In case the type got changed in the kludge above. */
+    info->type = field_type;
+
+    if (code == SQL_NO_DATA_FOUND) {
+      /* All data already returned. */
+      push_empty_string();
+      return 1;
+    }
+    if (!len) {
+      odbc_check_error("odbc->fetch_row", "SQLGetData() failed", res, code);
+    }
+  }
+
+  if (len == SQL_NULL_DATA) return 0;
+
+  /* Adjust for NUL. */
+  if (field_type == SQL_C_CHAR) {
+    pad = 1;
+  } else if (field_type == SQL_C_WCHAR) {
+    pad = (SQLLEN)1 << wdata_shift;
+  }
+
+  while (len) {
+    struct pike_string *s;
+    SQLLEN bytes = len;
+
+    /* The size may be unknown (SQL_NO_TOTAL). */
+    if (bytes < 0) {
+      bytes = BLOB_BUFSIZ;
+      bytes <<= (num_strings < 14) ? num_strings : 14;
+    }
+    if (field_type == SQL_C_WCHAR) {
+      s = begin_wide_shared_string(bytes >> wdata_shift, wdata_shift);
+    } else {
+      s = begin_shared_string(bytes);
+    }
+
+    ODBC_ALLOW_ON(conn);
+    code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
+                      field_type, s->str, bytes + pad, &len);
+    ODBC_DISALLOW_ON();
+
+    if (!SQL_OK(code) || !len || (len == SQL_NULL_DATA)) {
+      free_string(s);
+      if (code == SQL_NO_DATA_FOUND) break;
+      odbc_check_error("odbc->fetch_row", "SQLGetData() failed", res, code);
+      if (len && !num_strings) return 0;        /* NULL */
+      break;
+    }
+
+    check_stack(1);
+    if (len < 0) {
+      /* More data remaining. */
+      push_string(end_shared_string(s));
+    } else {
+      SQLLEN str_len = len;
+      if (len > bytes) {
+        /* Truncated result. */
+        str_len = bytes;
+        len -= bytes;
+      } else len = 0;
+      push_string(end_and_resize_shared_string(s, str_len >> s->size_shift));
+    }
+    num_strings++;
+  }
+
+  if (!num_strings) {
+    push_empty_string();
+  } else if (num_strings > 1) {
+    f_add(num_strings);
+  }
+  return 1;
+}
+
+static void push_untyped_field(struct Odbc_Result_struct *res, int i)
+{
+  if (!push_string_field(res, i)) push_undefined();
+}
+
+/* Push the next row, or UNDEFINED. Returns nonzero if there is a row. */
+static int low_fetch_row(struct Odbc_Result_struct *res,
+                         void (*push_field)(struct Odbc_Result_struct *, int))
+{
+  int found = 0;
+
+  ODBC_HOLD(res);
+  if (res->num_fields) {
+    SQLHSTMT hstmt = res->stmt.hstmt;
+    RETCODE code;
+    int i;
+
+    ODBC_ALLOW_ON(res->conn);
+    code = SQLFetch(hstmt);
+    ODBC_DISALLOW_ON();
+
+    if (code != SQL_NO_DATA_FOUND) {
+      odbc_check_error("odbc->fetch_row", "Couldn't fetch row", res, code);
+
+      check_stack(res->num_fields);
+      for (i = 0; i < res->num_fields; i++) {
+        push_field(res, i);
+        /* The function may have called functions in Pike. */
+        check_result(res);
+      }
+      f_aggregate(i);
+      res->fetched++;
+      found = 1;
+    }
+  }
+  ODBC_UNHOLD();
+
+  if (!found) push_undefined();
+  return found;
 }
 
 /*
  * Methods
  */
 
-/*! @decl void create()
+/*! @decl protected void create()
+ *!
+ *! Create a result object without any result.
+ *!
+ *! @throws
+ *!   Throws an error if the object isn't created from a connection.
  */
-/* Hold the connection's lock from here to
- * ODBC_UNHOLD(), or an error, for methods that make several library
- * calls on the statement (hstmt). */
-#define ODBC_HOLD_DECLARE()                                           \
-  struct pike_odbc_lock *odbc_held_;                                  \
-  ONERROR odbc_hold_err_
-#define ODBC_HOLD() do {                                              \
-    odbc_held_ = pike_odbc_ref_lock(PIKE_ODBC_RES->odbc);             \
-    if (odbc_held_) {                                                 \
-      pike_odbc_lock(odbc_held_);                                     \
-      SET_ONERROR(odbc_hold_err_, pike_odbc_unlock, odbc_held_);      \
-    }                                                                 \
-  } while (0)
-#define ODBC_UNHOLD() do {						\
-    if (odbc_held_) CALL_AND_UNSET_ONERROR(odbc_hold_err_);		\
-  } while (0)
-
 PIKEFUN void create()
+  flags ID_PROTECTED;
 {
+  struct Odbc_Result_struct *res = PIKE_ODBC_RES;
+  struct object *o = Pike_fp->current_object;
+  struct pike_odbc_conn *conn = NULL;
   SQLHSTMT hstmt = SQL_NULL_HSTMT;
+  RETCODE code;
+  ONERROR err;
 
-  PIKE_ODBC_RES->odbc = parent_storage(1, Odbc_odbc_program);
-  PIKE_ODBC_RES->connection_lock = pike_odbc_ref_lock(PIKE_ODBC_RES->odbc);
-
-  /* It's doubtful if this call really can block, but we play safe. /mast */
-  {
-    HDBC hdbc = pike_odbc_get_hdbc(PIKE_ODBC_RES->odbc);
-    RETCODE code;
-    ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-    code = SQLAllocStmt(hdbc, &hstmt);
-    ODBC_DISALLOW_ON();
-    odbc_check_error("Result", "Statement allocation failed",
-		     code, NULL, NULL);
+  /* The parent pointer isn't available from inside the classes that
+   * inherit this one, so start with the one for the whole object. */
+  while (!conn && o && o->prog && (o->prog->flags & PROGRAM_USES_PARENT)) {
+    o = LOW_PARENT_INFO(o, o->prog)->parent;
+    if (o && o->prog) {
+      void *storage = get_storage(o, Odbc_odbc_program);
+      if (storage) conn = pike_odbc_get_conn(storage);
+    }
   }
-  PIKE_ODBC_RES->hstmt = hstmt;
+  if (!conn) {
+    Pike_error("The result must be created from a connection object.\n");
+  }
+
+  free_statement(res);
+  free_fields(res);
+
+  conn->refs++;
+  res->conn = conn;
+
+  /* Hold the lock until the statement is in the list, or it isn't freed
+   * if the connection is destructed in the meantime. */
+  conn->refs++;
+  pike_odbc_lock(conn);
+  SET_ONERROR(err, pike_odbc_unlock, conn);
+
+  ODBC_ALLOW_ON(conn);
+  code = (conn->hdbc == SQL_NULL_HDBC) ? SQL_INVALID_HANDLE :
+    SQLAllocStmt(conn->hdbc, &hstmt);
+  ODBC_DISALLOW_ON();
+  odbc_check_error("Result", "Statement allocation failed", res, code);
+
+  res->stmt.hstmt = hstmt;
+  res->stmt.next = conn->statements;
+  conn->statements = &res->stmt;
+
+  CALL_AND_UNSET_ONERROR(err);
 }
 
 /*! @decl int execute(string(16bit) query)
+ *!
+ *! Make a query. An old result in the object is discarded.
+ *!
+ *! @param query
+ *!   The query, as in @[big_query()], but without any bindings.
+ *!
+ *! @returns
+ *!   Returns the number of columns in the first result with rows. It's
+ *!   @expr{0@} (zero) if there are no such results.
+ *!
+ *! @throws
+ *!   Throws an error if the query fails.
  */
 PIKEFUN int execute(string(16bit) q)
 {
-  ODBC_HOLD_DECLARE();
-  SQLHSTMT hstmt;
-  RETCODE code;
-  const char *err_msg = NULL;
-  SWORD num_fields;
-  SQLLEN num_rows;
-  char *to_free = NULL;
-  SQLWCHAR *wq = NULL;
+  struct Odbc_Result_struct *res = PIKE_ODBC_RES;
+  int num_fields;
 
-  ODBC_HOLD();
-  hstmt = PIKE_ODBC_RES->hstmt;
   if ((q->size_shift > 1) && (sizeof(SQLWCHAR) == 2)) {
     SIMPLE_ARG_TYPE_ERROR("execute", 1, "string(16bit)");
   }
-  if (q->size_shift) {
-    if ((sizeof(SQLWCHAR) == 4) && (q->size_shift == 1)) {
-      wq = (SQLWCHAR *)require_wstring2(q, &to_free);
-    } else {
-      wq = (SQLWCHAR *)q->str;
-    }
-  }
 
-  ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
+  ODBC_HOLD(res);
+  {
+    SQLHSTMT hstmt = res->stmt.hstmt;
+    SQLWCHAR *wq = NULL;
+    char *to_free = NULL;
+    RETCODE code;
 
-  if (wq)
-    code = SQLExecDirectW(hstmt, wq, (SQLINTEGER)(q->len));
-  else
-    code = SQLExecDirect(hstmt, STR0(q), (SQLINTEGER)(q->len));
-
-  if (code != SQL_SUCCESS && code != SQL_SUCCESS_WITH_INFO)
-    err_msg = "Query failed";
-  else {
-    code = SQLNumResultCols(hstmt, &num_fields);
-    if (code != SQL_SUCCESS && code != SQL_SUCCESS_WITH_INFO)
-      err_msg = "Couldn't get the number of fields";
-    else {
-      code = SQLRowCount(hstmt, &num_rows);
-      if (code != SQL_SUCCESS && code != SQL_SUCCESS_WITH_INFO)
-	err_msg = "Couldn't get the number of rows";
-    }
-  }
-
-  ODBC_DISALLOW_ON();
-
-  if (to_free) free (to_free);
-
-#ifdef ODBC_DEBUG
-  fprintf (stderr, "ODBC:execute: SQLExecDirect returned %d, "
-	   "cols %d, rows %ld\n", code, num_fields, (long) num_rows);
-#endif
-
-  if (err_msg)
-    odbc_error ("execute", err_msg, PIKE_ODBC_RES->odbc, hstmt,
-		code, NULL, NULL);
-  else {
-    pike_odbc_set_affected_rows(PIKE_ODBC_RES->odbc,
-				PIKE_ODBC_RES->num_rows = num_rows);
-
-    if (num_fields) {
-      PIKE_ODBC_RES->num_fields = num_fields;
-      odbc_fix_fields();
+    if (q->size_shift) {
+      if ((sizeof(SQLWCHAR) == 4) && (q->size_shift == 1)) {
+        wq = (SQLWCHAR *)require_wstring2(q, &to_free);
+      } else {
+        wq = (SQLWCHAR *)q->str;
+      }
     }
 
-    pop_n_elems(args);
+    ODBC_ALLOW_ON(res->conn);
+    SQLFreeStmt(hstmt, SQL_CLOSE);
+    if (wq)
+      code = SQLExecDirectW(hstmt, wq, (SQLINTEGER)(q->len));
+    else
+      code = SQLExecDirect(hstmt, STR0(q), (SQLINTEGER)(q->len));
+    ODBC_DISALLOW_ON();
 
-    /* Result */
-    push_int(num_fields);
+    if (to_free) free(to_free);
+
+    if (!SQL_OK(code) && (code != SQL_NO_DATA_FOUND)) {
+      free_fields(res);
+      odbc_check_error("execute", "Query failed", res, code);
+    }
+    num_fields = find_result(res, "execute", code);
   }
   ODBC_UNHOLD();
+
+  pop_n_elems(args);
+  push_int(num_fields);
 }
 
-/*! @decl int list_tables(string|void table_name_pattern)
+/*! @decl int list_tables(string(8bit)|void table_name_pattern)
+ *!
+ *! Get information about the tables in the database. An old result in
+ *! the object is discarded.
+ *!
+ *! @param table_name_pattern
+ *!   Only list the tables that match this pattern, where @expr{"%"@}
+ *!   matches any string and @expr{"_"@} any character.
+ *!
+ *! @returns
+ *!   Returns the number of columns. The rows have at least
+ *!   @array
+ *!     @elem string|zero 0
+ *!       Catalog, i.e. database, if the database system has catalogs.
+ *!     @elem string|zero 1
+ *!       Schema, if the database system has schemas.
+ *!     @elem string 2
+ *!       Name of the table.
+ *!     @elem string 3
+ *!       Type, e.g. @expr{"TABLE"@}, @expr{"VIEW"@} or
+ *!       @expr{"SYSTEM TABLE"@}.
+ *!     @elem string|zero 4
+ *!       Description.
+ *!   @endarray
+ *!
+ *! @seealso
+ *!   @[odbc()->list_tables()]
  */
 PIKEFUN int list_tables(string|void table_name_pattern)
 {
-  ODBC_HOLD_DECLARE();
-  SQLHSTMT hstmt;
-  RETCODE code;
-  const char *err_msg = NULL;
-  SWORD num_fields = 0;
-  SQLLEN num_rows = 0;
+  struct Odbc_Result_struct *res = PIKE_ODBC_RES;
+  int num_fields;
 
-  ODBC_HOLD();
-  hstmt = PIKE_ODBC_RES->hstmt;
-  ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-  code = SQLTables(hstmt, NULL, 0, NULL, 0,
-		   table_name_pattern?(SQLCHAR *)table_name_pattern->str:NULL,
-		   table_name_pattern?(SQLSMALLINT)table_name_pattern->len:0,
-		   NULL, 0);
-  if (code != SQL_SUCCESS && code != SQL_SUCCESS_WITH_INFO)
-    err_msg = "Query failed";
-  else {
-    code = SQLNumResultCols(hstmt, &num_fields);
-    if (code != SQL_SUCCESS && code != SQL_SUCCESS_WITH_INFO)
-      err_msg = "Couldn't get the number of fields";
-    else {
-      code = SQLRowCount(hstmt, &num_rows);
-      if (code != SQL_SUCCESS && code != SQL_SUCCESS_WITH_INFO)
-	err_msg = "Couldn't get the number of rows";
-    }
+  if (table_name_pattern &&
+      (table_name_pattern->size_shift || table_name_pattern->len > 32767)) {
+    SIMPLE_ARG_TYPE_ERROR("list_tables", 1, "string(8bit)");
   }
-  ODBC_DISALLOW_ON();
 
-  if (err_msg)
-    odbc_error ("list_tables", err_msg, PIKE_ODBC_RES->odbc, hstmt,
-		code, NULL, NULL);
-  else {
-    pike_odbc_set_affected_rows(PIKE_ODBC_RES->odbc,
-				PIKE_ODBC_RES->num_rows = num_rows);
+  ODBC_HOLD(res);
+  {
+    SQLHSTMT hstmt = res->stmt.hstmt;
+    RETCODE code;
 
-    if (num_fields) {
-      PIKE_ODBC_RES->num_fields = num_fields;
-      odbc_fix_fields();
+    ODBC_ALLOW_ON(res->conn);
+    SQLFreeStmt(hstmt, SQL_CLOSE);
+    code = SQLTables(hstmt, NULL, 0, NULL, 0,
+                     table_name_pattern ?
+                     (SQLCHAR *)table_name_pattern->str : NULL,
+                     table_name_pattern ?
+                     (SQLSMALLINT)table_name_pattern->len : 0,
+                     NULL, 0);
+    ODBC_DISALLOW_ON();
+
+    if (!SQL_OK(code)) {
+      free_fields(res);
+      odbc_check_error("list_tables", "Query failed", res, code);
     }
-
-    pop_n_elems(args);
-
-    /* Result */
-    push_int(PIKE_ODBC_RES->num_fields);
+    num_fields = find_result(res, "list_tables", code);
   }
   ODBC_UNHOLD();
+
+  pop_n_elems(args);
+  push_int(num_fields);
 }
 
 /*! @decl int num_rows()
+ *!
+ *! Get the number of rows in the result.
+ *!
+ *! @note
+ *!   This depends on the driver. Many drivers only return the number
+ *!   if they have got all rows from the server already. Otherwise it is
+ *!   e.g. @expr{-1@} or @expr{0@}.
  */
 PIKEFUN int num_rows()
 {
-  pop_n_elems(args);
   push_int64(PIKE_ODBC_RES->num_rows);
 }
 
 /*! @decl int num_fields()
+ *!
+ *! Get the number of columns in the result.
  */
 PIKEFUN int num_fields()
 {
-  pop_n_elems(args);
   push_int(PIKE_ODBC_RES->num_fields);
 }
 
-/*! @decl array(int|mapping(string:mixed)) fetch_fields()
+/*! @decl array(mapping(string:mixed)) fetch_fields()
+ *!
+ *! Get information about the columns.
+ *!
+ *! @returns
+ *!   Returns an array with a mapping for each column. It is empty if
+ *!   there isn't any result.
+ *!   @mapping
+ *!     @member string "name"
+ *!       Name of the column.
+ *!     @member string "type"
+ *!       Type of the column.
+ *!       @string
+ *!         @value "bit"
+ *!         @value "tiny integer"
+ *!         @value "short"
+ *!         @value "integer"
+ *!         @value "long integer"
+ *!           Integers with 1, 8, 16, 32 and 64 bits.
+ *!         @value "numeric"
+ *!         @value "decimal"
+ *!           Decimal numbers.
+ *!         @value "real"
+ *!         @value "float"
+ *!         @value "double"
+ *!           Floating point numbers.
+ *!         @value "string"
+ *!           String with a fixed length.
+ *!         @value "var string"
+ *!           String with a variable length.
+ *!         @value "xml"
+ *!           XML in SQL Server.
+ *!         @value "binary"
+ *!         @value "blob"
+ *!         @value "long blob"
+ *!           Binary data.
+ *!         @value "date"
+ *!         @value "time"
+ *!         @value "timestamp"
+ *!           Date, time of day, and date with time.
+ *!         @value "uuid"
+ *!           UUID.
+ *!         @value "user-defined"
+ *!         @value "variant"
+ *!         @value "table"
+ *!           Special types in SQL Server.
+ *!         @value "unknown"
+ *!           Some other type.
+ *!       @endstring
+ *!       The driver chooses the type. It may e.g. report a boolean as a
+ *!       string.
+ *!     @member int "length"
+ *!       Maximum number of characters, bytes or digits. It may be
+ *!       @expr{0@} or some large number if there isn't any limit.
+ *!     @member int "decimals"
+ *!       Number of decimals, for the types that have them.
+ *!     @member multiset(string) "flags"
+ *!       @multiset
+ *!         @index "nullable"
+ *!           The column can have NULL values.
+ *!         @index "blob"
+ *!           The column has a type for long texts or binary data.
+ *!       @endmultiset
+ *!     @member string "user_type"
+ *!       Name of the type, for user-defined types in SQL Server.
+ *!   @endmapping
  */
-PIKEFUN array(int|mapping(string:mixed)) fetch_fields()
+PIKEFUN array(mapping(string:mixed)) fetch_fields()
 {
-  pop_n_elems(args);
-
-  ref_push_array(PIKE_ODBC_RES->fields);
+  if (PIKE_ODBC_RES->fields) {
+    ref_push_array(PIKE_ODBC_RES->fields);
+  } else {
+    push_empty_array();
+  }
 }
 
-/*! @decl int|array(string|float|int) fetch_row()
+/*! @decl array(string|zero)|zero fetch_row()
+ *!
+ *! Get the next row from the result.
+ *!
+ *! @returns
+ *!   Returns an array with the values, or @expr{0@} (zero) if there are
+ *!   no more rows. All values are strings, except for NULL, which is
+ *!   returned as @[UNDEFINED].
+ *!
+ *!   The format of dates, numbers etc depends on the driver, as does the
+ *!   character set of values that aren't texts. Texts are wide strings
+ *!   if they have any characters above @expr{255@}. Depending on the
+ *!   driver manager, characters above @expr{0xffff@} are returned as
+ *!   UTF-16 surrogate pairs.
  */
-PIKEFUN int|array(string|float|int) fetch_row()
+PIKEFUN array(string)|zero fetch_row()
 {
-  ODBC_HOLD_DECLARE();
-  SQLHSTMT hstmt;
-  int i;
-  unsigned int pike_odbc_flags, old_tds_kludge, wdata_shift;
-  RETCODE code;
-
-  ODBC_HOLD();
-  hstmt = PIKE_ODBC_RES->hstmt;
-  pike_odbc_flags = pike_odbc_get_flags(PIKE_ODBC_RES->odbc);
-  old_tds_kludge = pike_odbc_flags & PIKE_ODBC_OLD_TDS_KLUDGE;
-  wdata_shift = (pike_odbc_flags & PIKE_ODBC_WDATA_SHIFT_MASK) >>
-    PIKE_ODBC_WDATA_SHIFT_SHIFT;
-  pop_n_elems(args);
-
-  ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-  code = SQLFetch(hstmt);
-  ODBC_DISALLOW_ON();
-
-  if (code == SQL_NO_DATA_FOUND) {
-    /* No rows left in result */
-    push_undefined();
-  } else {
-    odbc_check_error("odbc->fetch_row", "Couldn't fetch row",
-		     code, NULL, NULL);
-
-    for (i=0; i < PIKE_ODBC_RES->num_fields; i++) {
-      SQLLEN len = PIKE_ODBC_RES->field_info[i].size;
-      SWORD field_type = PIKE_ODBC_RES->field_info[i].type;
-      static char dummy_buf[4];
-
-      /* First get the size of the data.
-       *
-       * Note that this method of getting the size apparently isn't
-       * always supported for all data types (eg for INTEGER/MSSQL),
-       * where we instead use the width returned by SQLDescribeCol()
-       * earlier.
-       *
-       * Note also that FreeTDS/UnixODBC apparently has both a broken
-       * SQLDescribeCol() (which returns the SQL_C_BINARY size for
-       * eg INTEGER even if SQL_C_CHAR has been requested, and a
-       * SQLGetData() which doesn't properly support streamed fetching.
-       *
-       * We tried solving this by performing SQLGetData with zero size,
-       * and using the result if it succeeded, using the SQLDescribeCol()
-       * size if not zero, and otherwise throw an error. Unfortunately
-       * this didn't work, since MSSQL believes that it returned all the
-       * data in the first call (which failed with code "22003")...
-       *
-       * On unbroken ODBC implementations the UnixODBC method is
-       * preferred, since less buffer space is wasted.
-       */
-
-      if (old_tds_kludge || !len) {
-
-	ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-
-#ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-		"SQLGetData(X, %d, %d, X, 0, X)...\n",
-		i + 1, i+1, field_type);
-#endif /* ODBC_DEBUG */
-	code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
-			  field_type, dummy_buf, 0, &len);
-
-	if (code == SQL_NULL_DATA && (field_type == SQL_C_WCHAR)) {
-	  /* Kludge for FreeTDS which doesn't support WCHAR.
-	   * Refetch as a normal char.
-	   */
-#ifdef ODBC_DEBUG
-	  fprintf(stderr, "ODBC:fetch_row(): Field %d: WCHAR not supported.\n",
-		  i + 1);
-#endif /* ODBC_DEBUG */
-	  field_type = SQL_C_CHAR;
-#ifdef ODBC_DEBUG
-	  fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-		  "SQLGetData(X, %d, %d, X, 0, X)...\n",
-		  i + 1, i+1, field_type);
-#endif /* ODBC_DEBUG */
-	  code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
-			    field_type, dummy_buf, 0, &len);
-	}
-
-#ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-		"SQLGetData(X, %d, %d, X, 0, X) ==> code: %d, len: %ld.\n",
-		i + 1,
-		i+1, field_type, code, len);
-#endif /* ODBC_DEBUG */
-
-	ODBC_DISALLOW_ON();
-
-	/* In case the type got changed in the kludge above. */
-	PIKE_ODBC_RES->field_info[i].type = field_type;
-      }
-
-#ifdef ODBC_DEBUG
-      fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-	      "field_type: %d, len: %ld, code: %d.\n",
-	      i + 1, field_type, len, code);
-#endif /* ODBC_DEBUG */
-
-      if (code == SQL_NO_DATA_FOUND) {
-	/* All data already returned. */
-#ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC:fetch_row(): NO DATA FOUND\n");
-#endif /* ODBC_DEBUG */
-	push_empty_string();
-	continue;
-      }
-      if (!len) {
-	odbc_check_error("odbc->fetch_row", "SQLGetData() failed",
-			 code, NULL, NULL);
-      }
-      if (len == SQL_NULL_DATA) {
-#ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC:fetch_row(): NULL\n");
-#endif /* ODBC_DEBUG */
-	/* NULL */
-	push_undefined();
-      } else if (len == 0) {
-	push_empty_string();
-      } else {
-	struct pike_string *s;
-	SQLLEN bytes;
-	SQLLEN pad = 0;
-	int num_strings = 0;
-
-	switch(field_type) {
-	case SQL_C_CHAR:
-	  /* Adjust for NUL. */
-	  pad = 1;
-	  break;
-	default:
-	case SQL_C_BINARY:
-	  break;
-	case SQL_C_WCHAR:
-	  /* Adjust for NUL. */
-	  pad = 1 << wdata_shift;
-	  break;
-	}
-
-	while((bytes = len)) {
-#ifdef SQL_NO_TOTAL
-	  if (bytes == SQL_NO_TOTAL) {
-	    bytes = BLOB_BUFSIZ;
-	  }
-#endif /* SQL_NO_TOTAL */
-	  switch(field_type) {
-	  case SQL_C_CHAR:
-	  default:
-	  case SQL_C_BINARY:
-	    s = begin_shared_string(bytes);
-	    break;
-	  case SQL_C_WCHAR:
-	    s = begin_wide_shared_string(bytes >> wdata_shift, wdata_shift);
-	    break;
-	  }
-
-#ifdef ODBC_DEBUG
-	  fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-		  "SQLGetData(X, %d, %d, X, %d, X)...\n",
-		  i + 1, i+1, field_type, bytes+pad);
-#endif /* ODBC_DEBUG */
-
-	  ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-
-	  code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
-			    field_type, s->str, bytes + pad, &len);
-
-	  ODBC_DISALLOW_ON();
-
-	  num_strings++;
-#ifdef ODBC_DEBUG
-	  fprintf(stderr,
-		  "ODBC:fetch_row(): %d:%d: Got %ld/%ld bytes (pad: %ld).\n"
-		  "     Code: %d\n",
-		  i+1, num_strings, (long)bytes, (long)len, (long)pad,
-		  code);
-#endif /* ODBC_DEBUG */
-	  if (code == SQL_NO_DATA_FOUND) {
-	    /* No data or end marker. */
-	    free_string(s);
-	    push_empty_string();
-	    break;
-	  } else {
-	    odbc_check_error("odbc->fetch_row", "SQLGetData() failed",
-			     code, NULL, NULL);
-	    if (!len) {
-	      free_string(s);
-	      push_empty_string();
-	      break;
-	    } else if (len == SQL_NULL_DATA) {
-	      free_string(s);
-	      if (num_strings > 1) {
-		num_strings--;
-	      } else {
-		push_undefined();
-	      }
-	      break;
-#ifdef SQL_NO_TOTAL
-	    } else if (len == SQL_NO_TOTAL) {
-	      /* More data remaining... */
-	      push_string(end_shared_string(s));
-#ifdef ODBC_DEBUG
-	      fprintf(stderr, "ODBC:fetch_row(): More data remaining.\n");
-#endif /* ODBC_DEBUG */
-#endif /* SQL_NO_TOTAL */
-	    } else {
-	      SQLLEN str_len = len;
-	      if (len > bytes) {
-		/* Possibly truncated result. */
-		str_len = bytes;
-		len -= bytes;
-#ifdef ODBC_DEBUG
-		fprintf(stderr, "ODBC:fetch_row(): %ld bytes remaining.\n",
-			(long)len);
-#endif /* ODBC_DEBUG */
-	      } else len = 0;
-
-	      str_len = str_len>>s->size_shift;
-	      push_string(end_and_resize_shared_string(s, str_len));
-	    }
-	  }
-	}
-	if (!num_strings) {
-	  push_empty_string();
-	} else if (num_strings > 1) {
-	  f_add(num_strings);
-	}
-      }
-    }
-    f_aggregate(PIKE_ODBC_RES->num_fields);
+  if (low_fetch_row(PIKE_ODBC_RES, push_untyped_field)) {
+    push_int(1);
+    apply_current(f_Odbc_Result_inherited_increment_index_fun_num, 1);
+    pop_stack();
   }
-  ODBC_UNHOLD();
 }
 
 /*! @decl this_program|zero next_result()
+ *!
+ *! Go to the next result with rows, if the query had several
+ *! statements. The rest of the current result is discarded.
+ *!
+ *! Results without rows, e.g. from @tt{INSERT@}, are skipped.
+ *!
+ *! @returns
+ *!   Returns this object, or @expr{0@} (zero) if there are no more
+ *!   results. @[num_fields()], @[num_rows()] and @[fetch_fields()]
+ *!   are updated.
+ *!
+ *! @throws
+ *!   Throws an error if the next statement failed.
  */
 PIKEFUN object|zero next_result()
 {
-  SQLHSTMT hstmt = PIKE_ODBC_RES->hstmt;
-  RETCODE code;
+  struct Odbc_Result_struct *res = PIKE_ODBC_RES;
+  int num_fields = 0;
 
-  ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-  code = SQLMoreResults(hstmt);
-  ODBC_DISALLOW_ON();
+  ODBC_HOLD(res);
+  {
+    SQLHSTMT hstmt = res->stmt.hstmt;
+    RETCODE code;
 
-  if (code == SQL_NO_DATA_FOUND) {
-    pop_n_elems(args);
-    push_int(0);
-    return;
+    ODBC_ALLOW_ON(res->conn);
+    code = SQLMoreResults(hstmt);
+    ODBC_DISALLOW_ON();
+
+    if (code == SQL_NO_DATA_FOUND) {
+      free_fields(res);
+    } else {
+      if (!SQL_OK(code)) {
+        free_fields(res);
+        odbc_check_error("next_result", "Failed to get next result",
+                         res, code);
+      }
+      num_fields = find_result(res, "next_result", code);
+    }
   }
+  ODBC_UNHOLD();
 
-  odbc_check_error("next_result", "Failed to get next result.",
-		   code, NULL, NULL);
-
-  pop_n_elems(args);
-  ref_push_object(Pike_fp->current_object);
+  if (num_fields) {
+    ref_push_object(Pike_fp->current_object);
+  } else {
+    push_int(0);
+  }
 }
-
-#if 0	/* Use the default implementation of these. */
-/*! @decl int eof()
- */
-PIKEFUN int eof()
-{
-  Pike_error("odbc->eof(): Not implemented yet!\n");
-}
-
-/*! @decl void seek()
- */
-PIKEFUN void seek()
-{
-  Pike_error("odbc->seek(): Not implemented yet!\n");
-}
-#endif /* 0 */
 
 }
 /*! @endclass Result
  */
 
 /*! @class TypedResult
+ *!
+ *! The result from a query in typed mode, as returned by
+ *! @[big_typed_query()].
+ *!
+ *! The functions that create objects for some of the types are only
+ *! declared here. They are implemented in @[Sql.odbc.TypedResult], and
+ *! can be overridden.
+ *!
+ *! @seealso
+ *!   @[big_typed_query()], @[Sql.odbc.TypedResult]
  */
 PIKECLASS TypedResult
+  program_flags PROGRAM_USES_PARENT|PROGRAM_NEEDS_PARENT;
 {
 
   /*! @decl inherit Result
+   *!
+   *! Everything except @[fetch_row()] works in the same way as in
+   *! untyped mode.
    */
   INHERIT Odbc_Result;
+
+  static int f_Odbc_TypedResult_inherited_increment_index_fun_num = -1;
+  EXTRA
+  {
+    f_Odbc_TypedResult_inherited_increment_index_fun_num =
+      low_reference_inherited_identifier(NULL, 1,
+                                         MK_STRING("increment_index"),
+                                         SEE_PROTECTED);
+  }
 
   /* Prototypes for functions implemented in Pike. */
 
@@ -1201,14 +1238,14 @@ PIKECLASS TypedResult
 
   /*! @decl Calendar.ISO.Day|Calendar.ISO.Fraction @
    *!           timestamp_factory(int year, @
-   *!				  int month, @
-   *!				  int day, @
-   *!				  int|void hour, @
-   *!				  int|void minute, @
-   *!				  int|void second, @
-   *!				  int|void nanos, @
-   *!				  int|void tz_hour, @
-   *!				  int|void tz_minute)
+   *!                             int month, @
+   *!                             int day, @
+   *!                             int|void hour, @
+   *!                             int|void minute, @
+   *!                             int|void second, @
+   *!                             int|void nanos, @
+   *!                             int|void tz_hour, @
+   *!                             int|void tz_minute)
    *!
    *! Function called to create timestamp and date objects.
    *!
@@ -1217,22 +1254,22 @@ PIKECLASS TypedResult
    *!   not generated by the low-level code.
    */
   PIKEFUN mixed timestamp_factory(int year, int month, int day,
-				  int|void hour, int|void minute,
-				  int|void second, int|void nanos,
-				  int|void tz_hour, int|void tz_minute)
+                                  int|void hour, int|void minute,
+                                  int|void second, int|void nanos,
+                                  int|void tz_hour, int|void tz_minute)
     prototype;
   {
   }
 
   /*! @decl mixed user_defined_factory(string(8bit) raw, @
-   *!				       mapping(string:mixed) field_info, @
-   *!				       int field_number)
+   *!                                  mapping(string:mixed) field_info, @
+   *!                                  int field_number)
    *!
    *! Function called to create representations of user-defined types.
    */
   PIKEFUN mixed user_defined_factory(string(8bit) raw,
-				     mapping(string:mixed) field_info,
-				     int field_number)
+                                     mapping(string:mixed) field_info,
+                                     int field_number)
     prototype;
   {
   }
@@ -1246,295 +1283,217 @@ PIKECLASS TypedResult
   {
   }
 
-/*! @decl array(string|float|int|object)|zero fetch_row()
- */
-PIKEFUN array(string|float|int|object)|zero fetch_row()
+/* Convert the string on the top of the stack, e.g. "-12.50". */
+static void convert_numeric(void)
 {
-  ODBC_HOLD_DECLARE();
-  SQLHSTMT hstmt;
-  int i;
-  unsigned int old_tds_kludge;
-  RETCODE code;
+  struct pike_string *data = Pike_sp[-1].u.string;
+  const char *s, *end;
+  struct string_builder digits;
+  int negative = 0, decimals = 0, in_decimals = 0, exponent = 0;
+  int valid;
 
-  ODBC_HOLD();
-  hstmt = PIKE_ODBC_RES->hstmt;
-  old_tds_kludge =
-    pike_odbc_get_flags(PIKE_ODBC_RES->odbc) & PIKE_ODBC_OLD_TDS_KLUDGE;
-  pop_n_elems(args);
+  if (data->size_shift) Pike_error("Invalid numeric value.\n");
+  s = data->str;
+  end = s + data->len;
 
-  ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-  code = SQLFetch(hstmt);
-  ODBC_DISALLOW_ON();
+  while (s < end && *s == ' ') s++;
+  if (s < end && (*s == '-' || *s == '+')) negative = *s++ == '-';
 
-  if (code == SQL_NO_DATA_FOUND) {
-    /* No rows left in result */
-    push_undefined();
-  } else {
-    struct svalue *null_value = &PIKE_ODBC_RES->null_value;
-    SQLHDESC hdesc = NULL;
+  init_string_builder(&digits, 0);
+  for (; s < end; s++) {
+    if (*s >= '0' && *s <= '9') {
+      string_builder_putchar(&digits, *s);
+      decimals += in_decimals;
+    } else if (*s == '.' && !in_decimals) {
+      in_decimals = 1;
+    } else break;
+  }
+  valid = !!digits.s->len;
+  if (valid && s < end && (*s == 'e' || *s == 'E')) {
+    int neg_exp = 0;
+    s++;
+    if (s < end && (*s == '-' || *s == '+')) neg_exp = *s++ == '-';
+    if (s == end) valid = 0;
+    for (; s < end && *s >= '0' && *s <= '9' && exponent < 10000; s++) {
+      exponent = exponent*10 + *s - '0';
+    }
+    if (neg_exp) exponent = -exponent;
+  }
+  while (s < end && *s == ' ') s++;
 
-    odbc_check_error("odbc->fetch_row", "Couldn't fetch row",
-		     code, NULL, NULL);
-
-    for (i=0; i < PIKE_ODBC_RES->num_fields; i++) {
-      struct field_info *field_info = &PIKE_ODBC_RES->field_info[i];
-      SQLLEN len = field_info->size;
-      SWORD field_type = field_info->type;
-      field_factory_func factory = field_info->factory;
-      static char dummy_buf[4];
-
-      /* Read fields with factories as binary. */
-      if (factory) {
-	field_type = field_info->bin_type;
-	len = field_info->bin_size;
-      }
-
-      /* First get the size of the data.
-       *
-       * Note that this method of getting the size apparently isn't
-       * always supported for all data types (eg for INTEGER/MSSQL),
-       * where we instead use the width returned by SQLDescribeCol()
-       * earlier.
-       *
-       * Note also that FreeTDS/UnixODBC apparently has both a broken
-       * SQLDescribeCol() (which returns the SQL_C_BINARY size for
-       * eg INTEGER even if SQL_C_CHAR has been requested, and a
-       * SQLGetData() which doesn't properly support streamed fetching.
-       *
-       * We tried solving this by performing SQLGetData with zero size,
-       * and using the result if it succeeded, using the SQLDescribeCol()
-       * size if not zero, and otherwise throw an error. Unfortunately
-       * this didn't work, since MSSQL believes that it returned all the
-       * data in the first call (which failed with code "22003")...
-       *
-       * On unbroken ODBC implementations the UnixODBC method is
-       * preferred, since less buffer space is wasted.
-       */
-
-      if (old_tds_kludge || !len) {
-
-	ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-
-#ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-		"SQLGetData(X, %d, %d, X, 0, X)...\n",
-		i + 1, i+1, field_type);
-#endif /* ODBC_DEBUG */
-	code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
-			  field_type, dummy_buf, 0, &len);
-
-	if (code == SQL_NULL_DATA && (field_type == SQL_C_WCHAR)) {
-	  /* Kludge for FreeTDS which doesn't support WCHAR.
-	   * Refetch as a normal char.
-	   */
-#ifdef ODBC_DEBUG
-	  fprintf(stderr, "ODBC:fetch_row(): Field %d: WCHAR not supported.\n",
-		  i + 1);
-#endif /* ODBC_DEBUG */
-	  field_type = SQL_C_CHAR;
-#ifdef ODBC_DEBUG
-	  fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-		  "SQLGetData(X, %d, %d, X, 0, X)...\n",
-		  i + 1, i+1, field_type);
-#endif /* ODBC_DEBUG */
-	  code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
-			    field_type, dummy_buf, 0, &len);
-	}
-
-#ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-		"SQLGetData(X, %d, %d, X, 0, X, X) ==> code: %d, len: %ld.\n",
-		i + 1,
-		i+1, field_type, code, len);
-#endif /* ODBC_DEBUG */
-
-	ODBC_DISALLOW_ON();
-
-	/* In case the type got changed in the kludge above. */
-	field_info->type = field_type;
-      }
-
-#ifdef ODBC_DEBUG
-      fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-	      "field_type: %d, len: %ld, code: %d.\n",
-	      i + 1, field_type, len, code);
-#endif /* ODBC_DEBUG */
-
-      if (code == SQL_NO_DATA_FOUND) {
-	/* All data already returned. */
-#ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC:fetch_row(): NO DATA FOUND\n");
-#endif /* ODBC_DEBUG */
-	push_empty_string();
-	continue;
-      }
-      if (!len) {
-	odbc_check_error("odbc->fetch_row", "SQLGetData() failed",
-			 code, NULL, NULL);
-      }
-      if (len == SQL_NULL_DATA) {
-#ifdef ODBC_DEBUG
-	fprintf(stderr, "ODBC:fetch_row(): NULL\n");
-#endif /* ODBC_DEBUG */
-	/* NULL */
-	push_svalue(null_value);
-      } else if (len == 0) {
-	push_empty_string();
-      } else {
-	struct pike_string *s;
-	SQLLEN bytes;
-	SQLLEN pad = 0;
-	int num_strings = 0;
-
-	switch(field_type) {
-	case SQL_C_CHAR:
-	  /* Adjust for NUL. */
-	  pad = 1;
-	  break;
-	case SQL_C_NUMERIC:
-	  /* NOTE: API stupidity.
-	   *
-	   *   When using SQLGetData() with field type SQL_NUMERIC the
-	   *   values returned by MSSQL are normalized to scale == 0,
-	   *   which means that any decimals will be truncated.
-	   *
-	   *   We work around this by using setting the field scaling
-	   *   parameters by hand and using the virtual field type
-	   *   SQL_ARD_TYPE.
-	   */
-	  if (!field_info->scale) break;
-	  if (!hdesc) {
-	    odbc_check_error("odbc->fetch_row", "SQLGetStmtAttr() failed",
-			     SQLGetStmtAttr(hstmt, SQL_ATTR_APP_ROW_DESC,
-					    &hdesc, 0, NULL),
-			     NULL, NULL);
-	    /* NB: hdesc is an implicit descriptor handle, and is
-	     *     freed when hstmt is freed.
-	     */
-	  }
-	  odbc_check_error("odbc->fetch_row", "SQLSetDescField() failed",
-			   SQLSetDescField(hdesc, i + 1, SQL_DESC_TYPE,
-                              (void*)SQL_C_NUMERIC, 0),
-			   NULL, NULL);
-	  odbc_check_error("odbc->fetch_row", "SQLSetDescField() failed",
-			   SQLSetDescField(hdesc, i + 1, SQL_DESC_PRECISION,
-                              (void*)(ptrdiff_t)(field_info->size-1), 0),
-			   NULL, NULL);
-	  odbc_check_error("odbc->fetch_row", "SQLSetDescField() failed",
-			   SQLSetDescField(hdesc, i + 1, SQL_DESC_SCALE,
-                              (void*)(ptrdiff_t)field_info->scale, 0),
-			   NULL, NULL);
-	  field_info->bin_type = field_type = SQL_ARD_TYPE;
-	  break;
-	default:
-	case SQL_C_BINARY:
-	  break;
-	case SQL_C_WCHAR:
-	  /* Adjust for NUL. */
-	  pad = sizeof(SQLWCHAR);
-	  break;
-	}
-
-	while((bytes = len)) {
-#ifdef SQL_NO_TOTAL
-	  if (bytes == SQL_NO_TOTAL) {
-	    bytes = BLOB_BUFSIZ;
-	  }
-#endif /* SQL_NO_TOTAL */
-	  switch(field_type) {
-	  case SQL_C_CHAR:
-	  default:
-	  case SQL_C_BINARY:
-	    s = begin_shared_string(bytes);
-	    break;
-	  case SQL_C_WCHAR:
-	    s = begin_wide_shared_string(bytes/sizeof(SQLWCHAR),
-					 sizeof(SQLWCHAR)>2?2:1);
-	    break;
-	  }
-
-#ifdef ODBC_DEBUG
-	  fprintf(stderr, "ODBC:fetch_row(): Field %d: "
-		  "SQLGetData(X, %d, %d, X, %d, X)...\n",
-		  i + 1, i+1, field_type, bytes+pad);
-#endif /* ODBC_DEBUG */
-
-	  ODBC_ALLOW_ON(PIKE_ODBC_RES->odbc);
-
-	  code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1),
-			    field_type, s->str, bytes + pad, &len);
-
-	  ODBC_DISALLOW_ON();
-
-	  num_strings++;
-#ifdef ODBC_DEBUG
-	  fprintf(stderr,
-		  "ODBC:fetch_row(): %d:%d: Got %ld/%ld bytes (pad: %ld).\n"
-		  "     Code: %d\n",
-		  i+1, num_strings, (long)bytes, (long)len, (long)pad,
-		  code);
-#endif /* ODBC_DEBUG */
-	  if (code == SQL_NO_DATA_FOUND) {
-	    /* No data or end marker. */
-	    free_string(s);
-	    push_empty_string();
-	    break;
-	  } else {
-	    odbc_check_error("odbc->fetch_row", "SQLGetData() failed",
-			     code, NULL, NULL);
-	    if (!len) {
-	      free_string(s);
-	      push_empty_string();
-	      break;
-	    } else if (len == SQL_NULL_DATA) {
-	      free_string(s);
-	      if (num_strings > 1) {
-		num_strings--;
-	      } else {
-		push_svalue(null_value);
-		num_strings = -1;
-	      }
-	      break;
-#ifdef SQL_NO_TOTAL
-	    } else if (len == SQL_NO_TOTAL) {
-	      /* More data remaining... */
-	      push_string(end_shared_string(s));
-#ifdef ODBC_DEBUG
-	      fprintf(stderr, "ODBC:fetch_row(): More data remaining.\n");
-#endif /* ODBC_DEBUG */
-#endif /* SQL_NO_TOTAL */
-	    } else {
-	      SQLLEN str_len = len;
-	      if (len > bytes) {
-		/* Possibly truncated result. */
-		str_len = bytes;
-		len -= bytes;
-#ifdef ODBC_DEBUG
-		fprintf(stderr, "ODBC:fetch_row(): %ld bytes remaining.\n",
-			(long)len);
-#endif /* ODBC_DEBUG */
-	      } else len = 0;
-
-	      str_len = str_len>>s->size_shift;
-	      push_string(end_and_resize_shared_string(s, str_len));
-	    }
-	  }
-	}
-	if (num_strings >= 0) {
-	  if (!num_strings) {
-	    push_empty_string();
-	  } else if (num_strings > 1) {
-	    f_add(num_strings);
-	  }
-	  if (factory) {
-	    factory(i);
-	  }
-	}
+  push_string(finish_string_builder(&digits));
+  if (!valid || s != end) {
+    /* PostgreSQL has e.g. NaN. */
+    if (data->len >= 3 && !isdigit(((unsigned char *)data->str)[0])) {
+      char *float_end;
+      double val = strtod(data->str, &float_end);
+      if (float_end == data->str + data->len) {
+        pop_n_elems(2);
+        push_float((FLOAT_TYPE)val);
+        return;
       }
     }
-    f_aggregate(PIKE_ODBC_RES->num_fields);
+    Pike_error("Invalid numeric value: %pS\n", data);
   }
-  ODBC_UNHOLD();
+
+  convert_stack_top_string_to_inumber(10);
+  if (negative) o_negate();
+  stack_pop_keep_top();
+
+  exponent -= decimals;
+  if (exponent) {
+    push_int(exponent);
+    apply_current(f_Odbc_TypedResult_scale_numeric_fun_num, 2);
+  }
+}
+
+static void push_typed_field(struct Odbc_Result_struct *res, int i)
+{
+  struct pike_odbc_conn *conn = res->conn;
+  SQLHSTMT hstmt = res->stmt.hstmt;
+  SWORD typed_type = res->field_info[i].typed_type;
+  SQLLEN len = 0;
+  RETCODE code;
+  union {
+    SQLINTEGER i32;
+    SQLBIGINT i64;
+    SQLUBIGINT u64;
+    SQLDOUBLE d;
+    DATE_STRUCT date;
+    TIME_STRUCT time;
+    TIMESTAMP_STRUCT timestamp;
+#ifdef SQL_GUID
+    SQLGUID guid;
+#endif
+  } val;
+
+  switch (typed_type) {
+  case TYPED_STRING:
+  case TYPED_NUMERIC:
+  case TYPED_USER_DEFINED:
+    if (!push_string_field(res, i)) {
+      push_svalue(&res->null_value);
+    } else if (typed_type == TYPED_NUMERIC) {
+      convert_numeric();
+    } else if (typed_type == TYPED_USER_DEFINED) {
+      push_svalue(ITEM(res->fields) + i);
+      push_int(i);
+      apply_current(f_Odbc_TypedResult_user_defined_factory_fun_num, 3);
+    }
+    return;
+  }
+
+  memset(&val, 0, sizeof(val));
+  ODBC_ALLOW_ON(conn);
+  code = SQLGetData(hstmt, (SQLUSMALLINT)(i+1), typed_type,
+                    &val, sizeof(val), &len);
+  ODBC_DISALLOW_ON();
+  odbc_check_error("odbc->fetch_row", "SQLGetData() failed", res, code);
+
+  if (len == SQL_NULL_DATA) {
+    push_svalue(&res->null_value);
+    return;
+  }
+
+  switch (typed_type) {
+  case SQL_C_SLONG:
+    push_int(val.i32);
+    break;
+  case SQL_C_SBIGINT:
+    push_int64(val.i64);
+    break;
+  case SQL_C_UBIGINT:
+    push_ulongest(val.u64);
+    break;
+  case SQL_C_DOUBLE:
+    push_float((FLOAT_TYPE)val.d);
+    break;
+  case SQL_C_TYPE_DATE:
+    push_int(val.date.year);
+    push_int(val.date.month);
+    push_int(val.date.day);
+    apply_current(f_Odbc_TypedResult_timestamp_factory_fun_num, 3);
+    break;
+  case SQL_C_TYPE_TIME:
+    push_int(val.time.hour);
+    push_int(val.time.minute);
+    push_int(val.time.second);
+    apply_current(f_Odbc_TypedResult_time_factory_fun_num, 3);
+    break;
+  case SQL_C_TYPE_TIMESTAMP:
+    push_int(val.timestamp.year);
+    push_int(val.timestamp.month);
+    push_int(val.timestamp.day);
+    push_int(val.timestamp.hour);
+    push_int(val.timestamp.minute);
+    push_int(val.timestamp.second);
+    push_int(val.timestamp.fraction);   /* ns */
+    apply_current(f_Odbc_TypedResult_timestamp_factory_fun_num, 7);
+    break;
+#ifdef SQL_GUID
+  case SQL_C_GUID:
+    {
+      /* The first three parts are in the byte order of the host. */
+      unsigned char raw[16];
+      int j;
+      for (j = 0; j < 4; j++)
+        raw[j] = (unsigned char)(val.guid.Data1 >> (24 - 8*j));
+      for (j = 0; j < 2; j++) {
+        raw[4+j] = (unsigned char)(val.guid.Data2 >> (8 - 8*j));
+        raw[6+j] = (unsigned char)(val.guid.Data3 >> (8 - 8*j));
+      }
+      memcpy(raw + 8, val.guid.Data4, 8);
+      push_string(make_shared_binary_string((char *)raw, 16));
+      apply_current(f_Odbc_TypedResult_uuid_factory_fun_num, 1);
+    }
+    break;
+#endif
+  }
+}
+
+/*! @decl array|zero fetch_row()
+ *!
+ *! Get the next row from the result.
+ *!
+ *! @returns
+ *!   Returns an array with the values, or @expr{0@} (zero) if there are
+ *!   no more rows. The type in the field information decides the type of
+ *!   the values. See @[fetch_fields()].
+ *!   @dl
+ *!     @item "bit", "tiny integer", "short", "integer", "long integer"
+ *!       @expr{int@}
+ *!     @item "real", "float", "double"
+ *!       @expr{float@}
+ *!     @item "numeric", "decimal"
+ *!       @expr{int@} if the value has no decimals, and otherwise the value
+ *!       from @[scale_numeric()], i.e. a @[Gmp.mpq]. Values like NaN are
+ *!       @expr{float@}.
+ *!     @item "date"
+ *!       The value from @[timestamp_factory()], i.e. a @[Calendar.ISO.Day].
+ *!     @item "time"
+ *!       The value from @[time_factory()], i.e. a @[Sql.odbc.TypedResult.TOD].
+ *!       Fractions of seconds are lost.
+ *!     @item "timestamp"
+ *!       The value from @[timestamp_factory()], i.e. a
+ *!       @[Calendar.ISO.Fraction]. Any time zone in the value is lost.
+ *!     @item "uuid"
+ *!       The value from @[uuid_factory()], i.e. a @[Standards.UUID.UUID].
+ *!     @item "user-defined"
+ *!       The value from @[user_defined_factory()].
+ *!     @item The others
+ *!       @expr{string@}, as in untyped mode.
+ *!   @enddl
+ *!   NULL is returned as @[_null_value], i.e. @[Val.null] with
+ *!   @[Sql.odbc.TypedResult].
+ */
+PIKEFUN array(mixed)|zero fetch_row()
+{
+  if (low_fetch_row(get_storage(Pike_fp->current_object, Odbc_Result_program),
+                    push_typed_field)) {
+    push_int(1);
+    apply_current(f_Odbc_TypedResult_inherited_increment_index_fun_num, 1);
+    pop_stack();
+  }
 }
 
 }
@@ -1562,5 +1521,5 @@ void exit_odbc_res(void)
 }
 
 #else
-static int place_holder;	/* Keep the compiler happy */
+static int place_holder;        /* Keep the compiler happy */
 #endif /* HAVE_ODBC */

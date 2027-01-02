@@ -483,6 +483,28 @@ o Mysql.mysql and Sql.mysql
   - list_fields() and fetch_fields() use the type "json" for JSON columns,
     instead of "unknown".
 
+o Odbc.odbc, Sql.odbc and Sql.dsn
+
+  - list_tables() returns an array with the names of the tables, like for
+    other databases. It used to return a result object. Use
+    Result()->list_tables() to get that.
+
+  - select_db() changes the database, or throws an error if the driver
+    doesn't support that. create_db(), drop_db() and shutdown() always
+    throw an error. They all used to do nothing.
+
+  - big_query() with several statements returns the first result that has
+    rows, and next_result() skips results without rows. Errors in the
+    statements before that are thrown.
+
+  - big_typed_query() works again. It returns dates, integers and decimal
+    numbers correctly for more drivers.
+
+  - Results can't be used after their connection has been destructed.
+
+  - Sql.dsn_result has been removed. It couldn't be used, since
+    Odbc.odbc_result no longer exists.
+
 o Protocols.HTTP.Query fails some malformed responses.
 
   A response with Content-Length values that differ now fails, with

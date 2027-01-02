@@ -25,6 +25,210 @@ cond([[all_constants()->odbc_utf16_sqlite]], [[
     return db->big_query("SELECT k, v FROM t")->fetch_row();
   ]], ({ "1", "v1" }))
 ]])
+
+cond([[all_constants()->odbc_utf16_sqlite]], [[
+  dnl Typed values.
+  test_any_equal([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->big_query("CREATE TABLE t (i INTEGER, s SMALLINT, b BIGINT, f DOUBLE,"
+                  " v VARCHAR(20), e VARCHAR(20), d DATE, tm TIME,"
+                  " ts TIMESTAMP, x BLOB, n INTEGER)");
+    db->big_query("INSERT INTO t VALUES (-9000000000, -6, 7, 1.5, 'abc', '',"
+                  " '2020-01-02', '03:04:05', '2020-01-02 03:04:05.5',"
+                  " X'000102', NULL)");
+    array row = db->big_typed_query("SELECT * FROM t")->fetch_row();
+    row[6] = row[6]->format_ymd();
+    row[7] = (string)row[7];
+    row[8] = row[8]->format_xtime();
+    return row;
+  ]], ({ -9000000000, -6, 7, 1.5, "abc", "", "2020-01-02", "03:04:05",
+         "2020-01-02 03:04:05.500000", "\0\1\2", Val.null }))
+
+  dnl The functions for typed values can be overridden.
+  test_any_equal([[
+    object db = class {
+        inherit Sql.odbc : base;
+        class TypedResult {
+          inherit base::TypedResult;
+          mixed timestamp_factory(mixed ... args) { return args; }
+        }
+        protected void create(string dsn) { create_dsn(dsn); }
+      }("DRIVER=SQLite3;Database=:memory:");
+    db->big_query("CREATE TABLE t (d DATE)");
+    db->big_query("INSERT INTO t VALUES ('2020-01-02')");
+    return db->big_typed_query("SELECT d FROM t")->fetch_row();
+  ]], ({ ({ 2020, 1, 2 }) }))
+
+  dnl scale_numeric() and the numbers without decimals.
+  test_any_equal([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    object res = db->TypedResult();
+    return ({ res->scale_numeric(15, 2), res->scale_numeric(15, 0),
+              (string)res->scale_numeric(-325, -2) });
+  ]], ({ 1500, 15, "-3.25" }))
+]])
+
+cond([[all_constants()->odbc_utf16_sqlite]], [[
+  test_any_equal([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->big_query("CREATE TABLE ta (i INTEGER)");
+    db->big_query("CREATE TABLE tb (i INTEGER)");
+    db->big_query("CREATE TABLE other (i INTEGER)");
+    return ({ sort(db->list_tables()), sort(db->list_tables("t%")),
+              db->list_tables("nosuch") });
+  ]], ({ ({ "other", "ta", "tb" }), ({ "ta", "tb" }), ({}) }))
+
+  test_any([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    return arrayp(db->list_dbs()) && equal(db->list_dbs("no%such"), ({}));
+  ]], 1)
+
+  dnl A result without any query.
+  test_any_equal([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    object res = db->Result();
+    return ({ res->fetch_fields(), res->fetch_row(), res->next_result(),
+              res->num_fields() });
+  ]], ({ ({}), 0, 0, 0 }))
+
+  test_any_equal([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    object res = db->big_query("SELECT 1 AS a UNION SELECT 2 UNION SELECT 3");
+    array ret = ({ res->index, res->fetch_row(), res->index });
+    res->seek(1);
+    ret += ({ res->index, res->fetch_row(), res->fetch_row(), res->index });
+    res->execute("SELECT 4 AS b, 5 AS c");
+    return ret + ({ res->index, res->fetch_fields()->name, res->fetch_row() });
+  ]], ({ 0, ({ "1" }), 1, 2, ({ "3" }), 0, 3,
+         0, ({ "b", "c" }), ({ "4", "5" }) }))
+]])
+
+cond([[all_constants()->odbc_utf16_sqlite]], [[
+  dnl Results can't be used after the connection has been destructed.
+  test_any_equal([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    object res = db->big_query("SELECT 1 UNION SELECT 2");
+    object res2 = db->big_query("SELECT 1 UNION SELECT 2");
+    res->fetch_row();
+    destruct(db);
+    return ({ !!catch(res->fetch_row()), !!catch(res->next_result()),
+              !!catch(res2->execute("SELECT 1")) });
+  ]], ({ 1, 1, 1 }))
+
+  test_any([[
+    object db = class {
+        inherit Odbc.odbc;
+        protected void create(string dsn) { create_dsn(dsn); }
+      }("DRIVER=SQLite3;Database=:memory:");
+    object res = db->big_query("SELECT 1");
+    db->create_dsn("DRIVER=SQLite3;Database=:memory:");
+    return !!catch(res->fetch_row()) && db->big_query("SELECT 2")->fetch_row()[0];
+  ]], "2")
+
+  dnl The function for a typed value destructs the connection or result.
+  test_any_equal([[
+    class Db {
+      inherit Sql.odbc : base;
+      int mode;
+      class TypedResult {
+        inherit base::TypedResult;
+        mixed timestamp_factory(mixed ... args) {
+          destruct(mode ? this : Db::this);
+          return 0;
+        }
+      }
+      protected void create(int mode) {
+        create_dsn("DRIVER=SQLite3;Database=:memory:");
+        this::mode = mode;
+      }
+    };
+    return map(({ 0, 1 }), lambda(int mode) {
+        object db = Db(mode);
+        db->big_query("CREATE TABLE t (d DATE, e DATE)");
+        db->big_query("INSERT INTO t VALUES ('2020-01-02', '2020-01-02')");
+        object res = db->big_typed_query("SELECT * FROM t");
+        return !!catch(res->fetch_row());
+      });
+  ]], ({ 1, 1 }))
+]])
+
+cond([[all_constants()->odbc_utf16_sqlite]], [[
+  dnl Long values and column names.
+  test_any([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    string s = "\x1234\xe5" * 40000;
+    return db->big_query("SELECT '" + s + "'")->fetch_row()[0] == s &&
+      db->big_typed_query("SELECT '" + s + "'")->fetch_row()[0] == s;
+  ]], 1)
+
+  test_any_equal([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    catch(db->big_query("SELECT foo FROM nosuch"));
+    return ({ has_value(db->error(1) || "", "nosuch"), db->error() });
+  ]], ({ 1, 0 }))
+
+  test_any_equal([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->big_query("CREATE TABLE t (i INTEGER)");
+    db->big_query("INSERT INTO t VALUES (1)");
+    db->big_query("INSERT INTO t VALUES (2)");
+    db->big_query("UPDATE t SET i = 3");
+    int updated = db->affected_rows();
+    return ({ updated, db->big_query("UPDATE t SET i = 4 WHERE i = 9"),
+              db->affected_rows() });
+  ]], ({ 2, 0, 0 }))
+
+  dnl The name isn't truncated.
+  test_any([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    return has_value(db->query_db() || "", "\0");
+  ]], 0)
+]])
+
+cond([[all_constants()->odbc_utf16_sqlite]], [[
+  dnl Not supported by SQLite or ODBC.
+  test_eval_error([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->select_db("nosuch");
+  ]])
+  test_eval_error([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->create_db("foo");
+  ]])
+  test_eval_error([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->drop_db("foo");
+  ]])
+  test_eval_error([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->shutdown();
+  ]])
+  test_eval_error([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->list_tables("\x1234");
+  ]])
+  test_eval_error([[
+    object db = Sql.dsn("", "", 0, 0, ([ "driver": "SQLite3",
+                                         "database": ":memory:" ]));
+    db->create_dsn("DSN=\x1234");
+  ]])
+]])
 test_do(add_constant("odbc_utf16_sqlite"))
 
 dnl Querying one Odbc connection from several threads should give the
