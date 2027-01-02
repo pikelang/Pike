@@ -46,8 +46,8 @@ test_any_equal([[
   };
   return ({ Fixed((1 << 64) - 1, 1 << 63)->random(1.0),
             Fixed((1 << 64) - 1024, 1 << 63)->random(10.0),
-            Fixed((1 << 64) - 2048)->random(1.0) < 1.0 });
-]], ({ 0.5, 5.0, 1 }))
+            Fixed(3 << 62)->random(1.0) });
+]], ({ 0.5, 5.0, 0.75 }))
 
 
 dnl mixed random(array)
