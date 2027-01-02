@@ -1,1 +1,125 @@
+START_MARKER
 
+dnl These tests only need the Oracle client library.
+cond_resolv(Oracle.oracle, [[
+  test_equal([[ (int)Oracle.oracle.Date(1577934245) ]], 1577934245)
+  test_any([[
+    // The default format doesn't have the time of day.
+    string date = (string)Oracle.oracle.Date(1577934245);
+    return sizeof(date) && (string)Oracle.oracle.Date(date) == date;
+  ]], 1)
+  test_any([[
+    object date = Oracle.oracle.Date(1577934245);
+    return sprintf("%s", date) == (string)date;
+  ]], 1)
+  test_eval_error([[ return (float)Oracle.oracle.Date(0); ]])
+
+  test_true([[ Oracle.NULLint == Val.null ]])
+  test_true([[ Oracle.NULLint == Oracle.oracle.NULL(0) ]])
+  test_false([[ Oracle.NULLint == Oracle.NULLstring ]])
+  test_false([[ Oracle.NULLint ]])
+  test_eq([[ Standards.JSON.encode(({ Oracle.NULLstring })) ]], "[null]")
+
+  test_eval_error([[ return Oracle.oracle.LOB()->read(); ]])
+  test_eval_error([[ return Oracle.oracle.LOB()->write("x"); ]])
+]])
+
+dnl Connecting without a user name used to crash. It is an error, unless the
+dnl user is authenticated by the operating system.
+cond_resolv(Oracle.oracle, [[
+  test_do([[ catch(Oracle.oracle("//127.0.0.1:1/none")); ]])
+  test_any([[
+    mixed err = catch(Oracle.oracle("//127.0.0.1:1/none", "", "user\U01234567",
+                                    "secret"));
+    return err && !has_value(describe_backtrace(err), "secret");
+  ]], 1)
+]])
+
+dnl These tests need a server. The user must be allowed to create tables.
+cond([[getenv("PIKE_TEST_ORACLE_URL")]], [[
+  test_do([[
+    object db = Sql.Sql(getenv("PIKE_TEST_ORACLE_URL"));
+    catch(db->query("drop table pike_test"));
+    db->query("create table pike_test (id number(10), name varchar2(100), "
+              "amount number, doc clob)");
+    add_constant("oracle_test_db", db);
+  ]])
+
+  test_equal([[
+    all_constants()->oracle_test_db->typed_query("select 17 as a, 1.5 as b "
+                                                 "from dual")
+  ]], [[ ({ ([ "A":17, "B":1.5 ]) }) ]])
+  test_eq([[ all_constants()->oracle_test_db->ping() ]], 0)
+  test_true([[
+    has_value(all_constants()->oracle_test_db->list_tables(), "PIKE_TEST")
+  ]])
+  test_false([[
+    has_value(all_constants()->oracle_test_db->list_tables("PIKE_TES"),
+              "PIKE_TEST")
+  ]])
+]])
+
+cond([[all_constants()->oracle_test_db]], [[
+  dnl Bindings, and a compiled query that is run several times.
+  test_any_equal([[
+    object db = all_constants()->oracle_test_db;
+    object insert = db->compile_query("insert into pike_test (id, name, amount)"
+                                      " values (:id, :name, :amount)");
+    db->big_typed_query(insert, ([ ":id":1, ":name":"a\x3b1", ":amount":2.5 ]));
+    db->big_typed_query(insert, ([ ":id":2, ":name":Val.null,
+                                   ":amount":Oracle.NULLint ]));
+    object select = db->compile_query("select name, amount from pike_test "
+                                      "where id = :id");
+    return map(({ 1, 2, 1 }), lambda(int id) {
+        return db->big_query(select, ([ ":id":id ]))->fetch_row();
+      });
+  ]], [[ ({ ({ "a\x3b1", "2.5" }), ({ 0, 0 }), ({ "a\x3b1", "2.5" }) }) ]])
+
+  dnl Two results at the same time.
+  test_any_equal([[
+    object db = all_constants()->oracle_test_db;
+    object a = db->big_query("select id from pike_test order by id");
+    object b = db->big_query("select id from pike_test order by id desc");
+    return ({ a->fetch_row(), b->fetch_row(), a->fetch_row(), b->fetch_row(),
+              a->fetch_row(), b->fetch_row() });
+  ]], [[ ({ ({ "1" }), ({ "2" }), ({ "2" }), ({ "1" }), 0, 0 }) ]])
+
+  dnl Transactions.
+  test_any_equal([[
+    object db = all_constants()->oracle_test_db;
+    array res = ({});
+    foreach (({ ({ ([]), 0 }), ({ ([]), 1 }), ({}) }), array args) {
+      db->big_typed_query("insert into pike_test (id) values (3)", @args);
+      db->rollback();
+      res += ({ sizeof(db->query("select id from pike_test where id = 3")) });
+    }
+    return res;
+  ]], [[ ({ 0, 1, 2 }) ]])
+
+  dnl Output variables.
+  test_any_equal([[
+    object db = all_constants()->oracle_test_db;
+    return db->typed_query("begin :s := 'abc'; :i := 17; end;",
+                           ([ ":s":"", ":i":0 ]));
+  ]], [[ ({ ([ ":s":"abc", ":i":17 ]) }) ]])
+
+  dnl LOBs.
+  test_any([[
+    object db = all_constants()->oracle_test_db;
+    db->query("update pike_test set doc = 'x' where id = 1");
+    db->big_typed_query("select doc from pike_test where id = 1 for update",
+                        ([]), 0)->fetch_row()[0]->write("long \x3b1");
+    db->commit();
+    return db->query("select doc from pike_test where id = 1")[0]->DOC;
+  ]], "long \x3b1")
+]])
+
+cond([[all_constants()->oracle_test_db]], [[
+  test_do([[
+    all_constants()->oracle_test_db->query("drop table pike_test");
+    destruct(all_constants()->oracle_test_db);
+    add_constant("oracle_test_db");
+  ]])
+]])
+
+END_MARKER

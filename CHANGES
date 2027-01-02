@@ -533,6 +533,21 @@ o Odbc.odbc, Sql.odbc and Sql.dsn
   - Sql.dsn_result has been removed. It couldn't be used, since
     Odbc.odbc_result no longer exists.
 
+o Oracle.oracle and Sql.oracle
+
+  - The autocommit argument to big_query() and big_typed_query() is no longer
+    inverted. 1 commits and 0 doesn't. It still commits if the argument is
+    left out.
+
+  - list_tables() returns an array with the names of the tables, like for
+    other databases. It used to return a result object.
+
+  - Values with decimals in NUMBER columns without any declared scale are
+    floats in typed mode. The decimals used to be lost.
+
+  - Values that are too long for the buffers of the module throw an error. They
+    used to be returned as NULL.
+
 o Protocols.HTTP.Query fails some malformed responses.
 
   A response with Content-Length values that differ now fails, with

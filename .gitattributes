@@ -617,8 +617,6 @@ Makefile.rl -space_indent tab_indent
 /src/modules/Mysql/result.cmod mixed_indent
 /src/modules/Odbc/configure.in mixed_indent
 /src/modules/Oracle/configure.in mixed_indent
-/src/modules/Oracle/module.pmod.in mixed_indent
-/src/modules/Oracle/oracle.cmod mixed_indent
 /src/modules/PDF/initstuff.h mixed_indent
 /src/modules/PDF/pdf_module.c mixed_indent
 /src/modules/PDF/pdflib_glue.c mixed_indent

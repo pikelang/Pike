@@ -6,7 +6,14 @@
 
 /*! @module Oracle
  *!
- *! Pike interface to Oracle databases.
+ *! Interface to Oracle databases, using the Oracle client library (OCI).
+ *!
+ *! @note
+ *!   You typically don't want to use this module directly, but instead
+ *!   use @[Sql.Sql()] with an @expr{"oracle://"@} URL.
+ *!
+ *! @seealso
+ *!   @[Sql.Sql()], @[Sql.oracle]
  *!
  *! @thanks
  *!   Original design by Marcus Comstedt.
@@ -14,6 +21,31 @@
  *!   Re-written for Oracle 8.x and later by Fredrik Hubinette.
  *!
  *!   Re-structured into a CMOD by Henrik Grubbström.
+ */
+
+/*! @decl constant NULLstring
+ *! @decl constant NULLint
+ *! @decl constant NULLfloat
+ *! @decl constant NULLdate
+ *!
+ *! NULL for the different types. They are used for NULL in results in
+ *! typed mode, and can be used as values for bindings in queries.
+ *!
+ *! They are equal to @[Val.null], but not to each other.
+ *!
+ *! @[NULLstring] is also used for binary data and LOBs, and @[NULLint]
+ *! for all columns with the type @expr{"number"@}, except for those that
+ *! are declared with decimals, which use @[NULLfloat].
+ *!
+ *! @seealso
+ *!   @[oracle.NULL], @[Val.null]
+ */
+
+/*! @decl constant UNICODE_SUPPORTED = 1
+ *!
+ *! Exists if Pike was compiled with Oracle 9 or later. Queries and
+ *! values can have any characters then. Otherwise they are limited to
+ *! 8-bit strings, in the character set of the client library.
  */
 
 /*
@@ -125,33 +157,32 @@
 #define IS_SUCCESS(RES) ((RES == OCI_SUCCESS) || (RES == OCI_SUCCESS_WITH_INFO))
 
 #if defined(SERIALIZE_CONNECT)
-DEFINE_MUTEX(oracle_serialization_mutex);
+static DEFINE_MUTEX(oracle_serialization_mutex);
 #endif
-
-#define ORACLE_UNICODE_ENCODE(X) do {		\
-    if(X) {					\
-      /* NB: X is usually owned by the stack.	\
-       */					\
-      ref_push_string(X);			\
-      push_int(2);				\
-      f_string_to_unicode(2);			\
-      (X) = Pike_sp[-1].u.string;		\
-      /* Note: The string is left on the stack	\
-       *       to simplify error handling.	\
-       */					\
-      args++;					\
-    }						\
+#define ORACLE_UNICODE_ENCODE(X) do {           \
+    if(X) {                                     \
+      /* NB: X is usually owned by the stack.   \
+       */                                       \
+      ref_push_string(X);                       \
+      push_int(2);                              \
+      f_string_to_unicode(2);                   \
+      (X) = Pike_sp[-1].u.string;               \
+      /* Note: The string is left on the stack  \
+       *       to simplify error handling.      \
+       */                                       \
+      args++;                                   \
+    }                                           \
   } while(0)
-#define ORACLE_UNICODE_DECODE(X) do {		\
-    if(X) {					\
-      /* NB: Steals a reference to X. */	\
-      push_string(X);				\
-      X = NULL;					\
-      push_int(2);				\
-      f_unicode_to_string(2);			\
-      add_ref((X) = Pike_sp[-1].u.string);	\
-      pop_stack();				\
-    }						\
+#define ORACLE_UNICODE_DECODE(X) do {           \
+    if(X) {                                     \
+      /* NB: Steals a reference to X. */        \
+      push_string(X);                           \
+      X = NULL;                                 \
+      push_int(2);                              \
+      f_unicode_to_string(2);                   \
+      add_ref((X) = Pike_sp[-1].u.string);      \
+      pop_stack();                              \
+    }                                           \
   } while(0)
 
 #ifdef ORACLE_DEBUG
@@ -174,8 +205,6 @@ DEFINE_MUTEX(oracle_serialization_mutex);
 #define OWERR(...)
 #endif
 
-#define STRING_BUILDER_STR(X) ((X).s)
-#define STRING_BUILDER_LEN(X) ((X).s->len)
 #include "bignum.h"
 
 #ifndef Pike_thread_id
@@ -250,17 +279,15 @@ void *low_check_storage(void *storage, unsigned long magic, char *prog)
 #endif
 
 #define STORAGE(O) ((O)->storage + (O)->prog->inherits[0].storage_offset)
-#define DBNULL_MAGIC	0xdb004711UL
-#define DBCON_MAGIC	0xdbc04711UL
-#define DBQUERY_MAGIC	0xdb994711UL
-#define DBRESULT_MAGIC	0xdbe04711UL
-#define DBRESINFO_MAGIC	0xdbe14711UL
-#define DBLOB_MAGIC	0xdb104711UL
-#define DBDATE_MAGIC	0xdbda4711UL
-#define DBTS_MAGIC	0xdb754711UL
+#define DBNULL_MAGIC    0xdb004711UL
+#define DBCON_MAGIC     0xdbc04711UL
+#define DBQUERY_MAGIC   0xdb994711UL
+#define DBRESULT_MAGIC  0xdbe04711UL
+#define DBRESINFO_MAGIC 0xdbe14711UL
+#define DBLOB_MAGIC     0xdb104711UL
+#define DBDATE_MAGIC    0xdbda4711UL
+#define DBTS_MAGIC      0xdb754711UL
 #define THIS_DBCON ((struct Oracle_oracle_struct *)check_storage(CURRENT_STORAGE,DBCON_MAGIC,"dbcon"))
-#define THIS_QUERY_DBCON ((struct Oracle_oracle_struct *)check_storage(parent_storage(1, Oracle_oracle_program),DBCON_MAGIC,"dbcon"))
-#define THIS_RESULT_DBCON ((struct Oracle_oracle_struct *)check_storage(parent_storage(2, Oracle_oracle_program),DBCON_MAGIC,"dbcon"))
 #define THIS_QUERY ((struct Oracle_oracle_compile_query_struct *)check_storage(CURRENT_STORAGE,DBQUERY_MAGIC,"dbquery"))
 #define THIS_RESULT_QUERY ((struct Oracle_oracle_compile_query_struct *)check_storage(parent_storage(1, Oracle_oracle_compile_query_program),DBQUERY_MAGIC,"dbquery"))
 #define THIS_RESULT ((struct Oracle_oracle_compile_query_TypedResult_struct *)check_storage(CURRENT_STORAGE,DBRESULT_MAGIC,"dbresult"))
@@ -273,6 +300,125 @@ static struct object *nullstring_object;
 static struct object *nullfloat_object;
 static struct object *nullint_object;
 static struct object *nulldate_object;
+
+/* A statement handle, in the list of its connection. */
+struct ora_stmt
+{
+  OCIStmt *handle;              /* NULL if it has been freed. */
+  struct ora_stmt *next;
+};
+
+/* The state of a connection. It is shared with the queries, results and
+ * LOBs, which may still exist when the connection object is destructed.
+ *
+ * All calls that use the connection, or a statement that belongs to it,
+ * are made with the mutex locked, which also protects the error handle.
+ * Everything except the mutex with its owner and depth is changed with
+ * the interpreter lock held too.
+ */
+struct ora_conn
+{
+  PIKE_MUTEX_T mutex;
+  void *owner;
+  int depth;
+  unsigned int refs;
+  OCIError *error_handle;
+  OCISvcCtx *context;           /* NULL if the connection is closed. */
+  struct ora_stmt *statements;
+#ifdef LOCAL_ENV
+  OCIEnv *env;
+#endif
+};
+
+static void ora_free_conn(struct ora_conn *conn)
+{
+  if (conn && !--conn->refs) {
+    if (conn->error_handle)
+      OCIHandleFree(conn->error_handle, OCI_HTYPE_ERROR);
+#ifdef LOCAL_ENV
+    if (conn->env)
+      OCIHandleFree(conn->env, OCI_HTYPE_ENV);
+#endif
+    mt_destroy(&conn->mutex);
+    free(conn);
+  }
+}
+
+/* Lock a connection, and add a reference to it. The same thread can lock
+ * it several times. */
+static void ora_lock(struct ora_conn *conn)
+{
+#ifdef PIKE_THREADS
+  void *self = Pike_interpreter.thread_state;
+#else
+  void *self = (void *)1;
+#endif
+  conn->refs++;
+  if (conn->owner == self) {
+    conn->depth++;
+    return;
+  }
+  THREADS_ALLOW();
+  LOCK(conn->mutex);
+  THREADS_DISALLOW();
+  conn->owner = self;
+  conn->depth = 1;
+}
+
+static void ora_unlock(void *arg)
+{
+  struct ora_conn *conn = arg;
+  if (!--conn->depth) {
+    conn->owner = NULL;
+    UNLOCK(conn->mutex);
+  }
+  ora_free_conn(conn);
+}
+
+static void ora_check_conn(struct ora_conn *conn)
+{
+  if (!THISOBJ->prog)
+    Pike_error("The object has been destructed.\n");
+  if (!conn->context)
+    Pike_error("The connection has been closed.\n");
+}
+
+/* Hold the lock from here to ORA_UNHOLD(), or an error. This also keeps
+ * the object from being destructed by other threads. */
+#define ORA_HOLD(CONN) do {                                           \
+    struct ora_conn *ora_held_ = (CONN);                              \
+    ONERROR ora_hold_err_;                                            \
+    if (!ora_held_) Pike_error("There is no connection.\n");          \
+    ora_lock(ora_held_);                                              \
+    SET_ONERROR(ora_hold_err_, ora_unlock, ora_held_);                \
+    ora_check_conn(ora_held_)
+#define ORA_UNHOLD()                                                  \
+    CALL_AND_UNSET_ONERROR(ora_hold_err_);                            \
+  } while (0)
+
+/* The lock must be held. */
+static void ora_free_stmt(struct ora_conn *conn, struct ora_stmt *stmt)
+{
+  struct ora_stmt **pos = &conn->statements;
+  if (!stmt->handle) return;
+  while (*pos != stmt) pos = &(*pos)->next;
+  *pos = stmt->next;
+  OCIHandleFree(stmt->handle, OCI_HTYPE_STMT);
+  stmt->handle = NULL;
+}
+
+/* Close the connection. The lock must be held. */
+static void ora_close(struct ora_conn *conn)
+{
+  OCISvcCtx *context = conn->context;
+  while (conn->statements) ora_free_stmt(conn, conn->statements);
+  conn->context = NULL;
+  if (context) {
+    THREADS_ALLOW();
+    OCILogoff(context, conn->error_handle);
+    THREADS_DISALLOW();
+  }
+}
 
 DECLARATIONS;
 
@@ -299,111 +445,111 @@ static OCIEnv *low_get_oracle_environment(void)
 /* Mapping of Oracle datatypes to C and their SQLT_* symbols:
  * Taken from Table 3.2 of the OCI manual.
  *
- * 	SYMBOL[CODE]		EXTERNAL DATATYPE
- * 				C datatype
+ *      SYMBOL[CODE]            EXTERNAL DATATYPE
+ *                              C datatype
  * ----------------------------------------------------------------------------
- * 	SQLT_CHR[1]		VARCHAR2
- * 				char[n]
+ *      SQLT_CHR[1]             VARCHAR2
+ *                              char[n]
  *
- * 	SQLT_NUM[2]		NUMBER
- *				unsigned char[21]
+ *      SQLT_NUM[2]             NUMBER
+ *                              unsigned char[21]
  *
- * 	SQLT_INT[3]		8-bit signed INTEGER
- * 				signed char
- * 	SQLT_INT[3]		16-bit signed INTEGER
- *				signed short, signed int
- * 	SQLT_INT[3]		32-bit signed INTEGER
- *				signed int, signed long
+ *      SQLT_INT[3]             8-bit signed INTEGER
+ *                              signed char
+ *      SQLT_INT[3]             16-bit signed INTEGER
+ *                              signed short, signed int
+ *      SQLT_INT[3]             32-bit signed INTEGER
+ *                              signed int, signed long
  *
- * 	SQLT_FLT[4]		FLOAT
- *				float, double
+ *      SQLT_FLT[4]             FLOAT
+ *                              float, double
  *
- * 	SQLT_STR[5]		NULL-terminated STRING
- *				char[n+1]
+ *      SQLT_STR[5]             NULL-terminated STRING
+ *                              char[n+1]
  *
- * 	SQLT_VNU[6]		VARNUM
- *				char[22]
+ *      SQLT_VNU[6]             VARNUM
+ *                              char[22]
  *
- * 	SQLT_LNG[8]		LONG
- *				char[n]
+ *      SQLT_LNG[8]             LONG
+ *                              char[n]
  *
- * 	SQLT_VCS[9]		VARCHAR
- *				char[n+sizeof(short integer)]
+ *      SQLT_VCS[9]             VARCHAR
+ *                              char[n+sizeof(short integer)]
  *
- * 	SQLT_DAT[12]		DATE
- *				char[7]
+ *      SQLT_DAT[12]            DATE
+ *                              char[7]
  *
- * 	SQLT_VBI[15]		VARRAW
- *				unsigned char[n+sizeof(short integer)]
+ *      SQLT_VBI[15]            VARRAW
+ *                              unsigned char[n+sizeof(short integer)]
  *
- * 	SQLT_BFLOAT[21]		native float
- *				float
+ *      SQLT_BFLOAT[21]         native float
+ *                              float
  *
- * 	SQLT_BDOUBLE[22]	native double
- *				double
+ *      SQLT_BDOUBLE[22]        native double
+ *                              double
  *
- * 	SQLT_BIN[23]		RAW
- *				unsigned char[n]
+ *      SQLT_BIN[23]            RAW
+ *                              unsigned char[n]
  *
- * 	SQLT_LBI[24]		LONG RAW
- *				unsigned char[n]
+ *      SQLT_LBI[24]            LONG RAW
+ *                              unsigned char[n]
  *
- * 	SQLT_UIN[68]		UNSIGNED INT
- *				unsigned
+ *      SQLT_UIN[68]            UNSIGNED INT
+ *                              unsigned
  *
- * 	SQLT_LVC[94]		LONG VARCHAR
- *				char[n+sizeof(integer)]
+ *      SQLT_LVC[94]            LONG VARCHAR
+ *                              char[n+sizeof(integer)]
  *
- * 	SQLT_LVB[95]		LONG VARRAW
- *				unsigned char[n+sizeof(integer)]
+ *      SQLT_LVB[95]            LONG VARRAW
+ *                              unsigned char[n+sizeof(integer)]
  *
- * 	SQLT_AFC[96]		CHAR
- *				char[n]
+ *      SQLT_AFC[96]            CHAR
+ *                              char[n]
  *
- * 	SQLT_AVC[97]		CHARZ
- *				char[n+1]
+ *      SQLT_AVC[97]            CHARZ
+ *                              char[n+1]
  *
- * 	SQLT_RDD[104]		ROWID descriptor
- *				OCIRowid *
+ *      SQLT_RDD[104]           ROWID descriptor
+ *                              OCIRowid *
  *
- * 	SQLT_NTY[108]		NAMED DATATYPE
- *				struct
+ *      SQLT_NTY[108]           NAMED DATATYPE
+ *                              struct
  *
- * 	SQLT_REF[110]		REF
- *				OCIRef
+ *      SQLT_REF[110]           REF
+ *                              OCIRef
  *
- * 	SQLT_CLOB[112]		Character LOB descriptor
- *				OCILobLocator			(see note 2)
+ *      SQLT_CLOB[112]          Character LOB descriptor
+ *                              OCILobLocator                   (see note 2)
  *
- * 	SQLT_BLOB[113]		Binary LOB descriptor
- *				OCILobLocator			(see note 2)
+ *      SQLT_BLOB[113]          Binary LOB descriptor
+ *                              OCILobLocator                   (see note 2)
  *
- * 	SQLT_FILE[114]		Binary FILE descriptor
- *				OCILobLocator
+ *      SQLT_FILE[114]          Binary FILE descriptor
+ *                              OCILobLocator
  *
- * 	SQLT_VST[155]		OCI STRING type
- *				OCIString			(see note 1)
+ *      SQLT_VST[155]           OCI STRING type
+ *                              OCIString                       (see note 1)
  *
- * 	SQLT_ODT[156]		OCI DATE type
- *				OCIDate *			(see note 1)
+ *      SQLT_ODT[156]           OCI DATE type
+ *                              OCIDate *                       (see note 1)
  *
- * 	SQLT_DATE[184]		ANSI DATE descriptor
- *				OCIDateTime *
+ *      SQLT_DATE[184]          ANSI DATE descriptor
+ *                              OCIDateTime *
  *
- * 	SQLT_TIMESTAMP[187]	TIMESTAMP descriptor
- *				OCIDateTime *
+ *      SQLT_TIMESTAMP[187]     TIMESTAMP descriptor
+ *                              OCIDateTime *
  *
- * 	SQLT_TIMESTAMP_TZ[188]	TIMESTAMP WITH TIME ZONE descriptor
- *				OCIDateTime *
+ *      SQLT_TIMESTAMP_TZ[188]  TIMESTAMP WITH TIME ZONE descriptor
+ *                              OCIDateTime *
  *
- * 	SQLT_INTERVAL_YM[189]	INTERVAL YEAR TO MONTH descriptor
- *				OCIInterval *
+ *      SQLT_INTERVAL_YM[189]   INTERVAL YEAR TO MONTH descriptor
+ *                              OCIInterval *
  *
- * 	SQLT_INTERVAL_DS[190]	INTERVAL DAY TO SECOND descriptor
- *				OCIInterval *
+ *      SQLT_INTERVAL_DS[190]   INTERVAL DAY TO SECOND descriptor
+ *                              OCIInterval *
  *
- * 	SQLT_TIMESTAMP_LTZ[232]	TIMESTAMP WITH LOCAL TIME ZONE descriptor
- *				OCIDateTime *
+ *      SQLT_TIMESTAMP_LTZ[232] TIMESTAMP WITH LOCAL TIME ZONE descriptor
+ *                              OCIDateTime *
  *
  * Note:
  *
@@ -426,9 +572,11 @@ struct inout
   ub2 len; /* not really used? */
   short has_output;
   sword ftype;
-
   sb4 xlen;
-  struct string_builder output;
+  /* Data that is received in pieces. This isn't a string_builder, since
+   * the callbacks run without the interpreter lock. */
+  char *output;
+  size_t output_len;
   ub4 curlen;
 
   union dbunion
@@ -453,6 +601,15 @@ static void init_inout(struct inout *i);
  *!
  *! Connection to an Oracle database server.
  *!
+ *! The object can be used by several threads, and there can be several
+ *! results at the same time. The calls to the server are made one at a
+ *! time.
+ *!
+ *! If the object is destructed, the connection is closed, and its
+ *! queries, results and @[LOB]s can no longer be used. It is not closed
+ *! when the last reference from the program goes away, as long as there
+ *! are any of them left.
+ *!
  *! @note
  *!   You probably don't want to access this class directly, but
  *!   rather via @[Sql.Sql].
@@ -465,56 +622,44 @@ PIKECLASS oracle
 #ifdef PIKE_DEBUG
   CVAR unsigned long magic;
 #endif
-  CVAR OCIEnv *env;
-  CVAR OCIError *error_handle;
-  CVAR OCISvcCtx *context;
 
-  CVAR DEFINE_MUTEX(lock);
-
-  CVAR int resultobject_busy;
+  CVAR struct ora_conn *conn;
 
   DECLARE_STORAGE;
 
   INIT
   {
-    OWERR("%s\n",__FUNCTION__);
+    struct ora_conn *conn = xcalloc(1, sizeof(struct ora_conn));
 #ifdef PIKE_DEBUG
     ((unsigned long *)(Pike_fp->current_storage))[0]=DBCON_MAGIC;
 #endif
-    THIS_DBCON->error_handle=0;
-    THIS_DBCON->context=0;
-    THIS_DBCON->resultobject_busy = 0;
-#ifdef LOCAL_ENV
-    THIS_DBCON->env=0;
-#endif
-    mt_init( & THIS_DBCON->lock );
+    mt_init(&conn->mutex);
+    conn->refs = 1;
+    THIS_DBCON->conn = conn;
   }
 
   EXIT
   {
-    OWERR("%s\n",__FUNCTION__);
-    debug_malloc_touch(THIS_DBCON->context);
-    OCILogoff(THIS_DBCON->context, THIS_DBCON->error_handle);
-
-    debug_malloc_touch(THIS_DBCON->error_handle);
-    OCIHandleFree(THIS_DBCON->error_handle, OCI_HTYPE_ERROR);
-
-#ifdef LOCAL_ENV
-    debug_malloc_touch(THIS_DBCON->env);
-    OCIHandleFree(THIS_DBCON->env, OCI_HTYPE_ENV);
-#endif
-
-    mt_destroy( & THIS_DBCON->lock );
+    struct ora_conn *conn = THIS_DBCON->conn;
+    if (conn) {
+      ora_lock(conn);           /* This waits for calls in other threads. */
+      ora_close(conn);
+      THIS_DBCON->conn = NULL;
+      ora_unlock(conn);
+      ora_free_conn(conn);
+    }
   }
 
   /*! @decl inherit __builtin.Sql.Connection
+   *!
+   *! The functions that are common to all databases.
    */
   INHERIT "__builtin.Sql.Connection";
 
 #ifdef LOCAL_ENV
-#define ENVOF(X) (X)->env
+#define ENVOF(CONN) (CONN)->env
 #else
-#define ENVOF(X) get_oracle_environment()
+#define ENVOF(CONN) get_oracle_environment()
 #endif
 
 /************/
@@ -523,17 +668,17 @@ static void DECLSPEC(noreturn) ora_error_handler(OCIError *err, sword rc, char *
 static void ora_error_handler(OCIError *err, sword rc, char *func)
 {
   /* FIXME: we might need to do switch(rc) */
+  text msgbuf[1024];
 #ifdef OCI_UTF16ID
-  static text msgbuf[1024];
   int i;
-#else
-  static text msgbuf[512];
 #endif
-  sb4 errcode;
-
+  sb4 errcode = 0;
   OWERR("%s\n",__FUNCTION__);
 
-  OCIErrorGet(err,1,0,&errcode,msgbuf,sizeof(msgbuf),OCI_HTYPE_ERROR);
+  memset(msgbuf, 0, sizeof(msgbuf));
+  if (err)
+    OCIErrorGet(err, 1, 0, &errcode, msgbuf, sizeof(msgbuf) - 2,
+                OCI_HTYPE_ERROR);
 
   OWERR("%s:code=%d:errcode=%d:%s\n",
         func?func:"Oracle", rc, errcode, msgbuf);
@@ -553,10 +698,10 @@ static void ora_error_handler(OCIError *err, sword rc, char *func)
    */
   if(func)
     Pike_error("%s:code=%d:%pS",
-	       func, rc, Pike_sp[-1].u.string);
+               func, rc, Pike_sp[-1].u.string);
   else
     Pike_error("Oracle:code=%d:%pS",
-	       rc, Pike_sp[-1].u.string);
+               rc, Pike_sp[-1].u.string);
 }
 
 
@@ -567,10 +712,10 @@ OCIError *get_global_error_handle(void)
   if (!global_error_handle) {
     sword rc;
     rc=OCIHandleAlloc(get_oracle_environment(),
-		      (void **)& global_error_handle,
-		      OCI_HTYPE_ERROR,
-		      0,
-		      0);
+                      (void **)& global_error_handle,
+                      OCI_HTYPE_ERROR,
+                      0,
+                      0);
 
     if(rc != OCI_SUCCESS)
       Pike_error("Failed to allocate error handle.\n");
@@ -581,7 +726,11 @@ OCIError *get_global_error_handle(void)
 
   /*! @class LOB
    *!
-   *! Large OBject.
+   *! Large object, which is the value of CLOB and BLOB columns in typed
+   *! mode.
+   *!
+   *! The object is a reference to the value in the database. It can't be
+   *! used after the connection has been destructed.
    */
   PIKECLASS LOB
   {
@@ -590,7 +739,9 @@ OCIError *get_global_error_handle(void)
 #endif
     CVAR int is_clob;
     CVAR OCILobLocator *lob;
-    CVAR struct Oracle_oracle_struct *dbcon;
+    CVAR struct ora_conn *conn;
+    /* Keeps the connection open. */
+    PIKEVAR object connection flags ID_PRIVATE|ID_PROTECTED|ID_HIDDEN;
 
     DECLARE_STORAGE;
 
@@ -602,161 +753,200 @@ OCIError *get_global_error_handle(void)
     }
 
     EXIT
+      gc_trivial;
     {
-      if (THIS_DBLOB->lob) {
-	OCIDescriptorFree(THIS_DBLOB->lob, OCI_DTYPE_LOB);
-	THIS_DBLOB->lob = NULL;
+      struct ora_conn *conn = THIS_DBLOB->conn;
+      if (conn) {
+        ora_lock(conn);
+        if (THIS_DBLOB->lob) {
+          OCIDescriptorFree(THIS_DBLOB->lob, OCI_DTYPE_LOB);
+          THIS_DBLOB->lob = NULL;
+        }
+        THIS_DBLOB->conn = NULL;
+        ora_unlock(conn);
+        ora_free_conn(conn);
       }
     }
 
-    PIKEFUN string _sprintf(int c, mapping o)
+    static void check_lob(void)
+    {
+      if (!THIS_DBLOB->lob || !THIS_DBLOB->conn) {
+        Pike_error("Attempt to use an uninitialized LOB.\n");
+      }
+    }
+
+    PIKEFUN string _sprintf(int c, mapping|void o)
       flags ID_PROTECTED;
     {
       char tmp[100];
       snprintf(tmp, sizeof(tmp), "Oracle.LOB(%p)", THIS_DBLOB->lob);
-      pop_n_elems(args);
       push_text(tmp);
     }
 
+    /*! @decl string read()
+     *!
+     *! Get the whole value.
+     *!
+     *! @returns
+     *!   Returns a string with characters for a CLOB, and with bytes for
+     *!   a BLOB.
+     */
     PIKEFUN string read()
     {
-      sword ret;
-      ub4 loblen = ~0;
-      char *bufp = NULL;
-      char *errfunc = NULL;
-      ub4   amtp = 0;
-      int is_clob = THIS_DBLOB->is_clob;
-      struct Oracle_oracle_struct *dbcon = THIS_DBLOB->dbcon;
-      ub2 charset = 0;
+      struct Oracle_oracle_LOB_struct *dblob = THIS_DBLOB;
+      struct ora_conn *conn = dblob->conn;
 
-      if (!THIS_DBLOB->lob) {
-	Pike_error("Attempt to read from an uninitialized LOB.\n");
-      }
+      check_lob();
+      ORA_HOLD(conn);
+      {
+        OCILobLocator *lob = dblob->lob;
+        int is_clob = dblob->is_clob;
+        int char_size = 1;
+        ub4 loblen = 0, amount;
+        ub2 charset = 0;
+        struct pike_string *s;
+        sword ret;
 
-      if((ret = OCILobGetLength(dbcon->context, dbcon->error_handle,
-				THIS_DBLOB->lob, &loblen)) != OCI_SUCCESS) {
-	OWERR("OCILobGetLength failed.\n");
-	errfunc = "OCILobGetLength";
-      } else {
-	if(loblen) {
-	  amtp = loblen;
+        THREADS_ALLOW();
+        ret = OCILobGetLength(conn->context, conn->error_handle, lob, &loblen);
+        THREADS_DISALLOW();
+        if (!IS_SUCCESS(ret))
+          ora_error_handler(conn->error_handle, ret, "OCILobGetLength");
+
+        if (!loblen) {
+          push_empty_string();
+        } else {
 #ifdef OCI_UTF16ID
-	  if (is_clob) {
-	    loblen *= 2;
-	    charset = OCI_UTF16ID;
-	  }
+          if (is_clob) {
+            /* The length is in UTF-16 code units. */
+            char_size = 2;
+            charset = OCI_UTF16ID;
+          }
 #endif
-	  /* FIXME: Use begin_shared_string() + end_and_resize_shared_string(). */
-	  if((bufp = malloc(loblen))) {
-	    if((ret = OCILobRead(dbcon->context,
-				 dbcon->error_handle,
-				 THIS_DBLOB->lob,
-				 &amtp,
-				 1,
-				 (dvoid *) bufp,
-				 loblen,
-				 (dvoid *) NULL,
-				 (sb4 (*)(dvoid *, CONST dvoid *, ub4, ub1)) NULL,
-				 charset,
-				 (ub1) SQLCS_IMPLICIT)) != OCI_SUCCESS) {
-	      OWERR("OCILobRead failed\n");
-	      errfunc = "OCILobRead";
-	    }
-	  } else {
-	    ret = 1;
-	    errfunc = "malloc";
-	  }
-	}
-      }
-      OWERR("LOB length: %d bytes, is_clob: %d\n", loblen, is_clob);
-      if(!loblen) {
-	push_empty_string();
-      } else {
-	if(ret != OCI_SUCCESS) {
-	  if(bufp)
-	    free(bufp);
-	  ora_error_handler(dbcon->error_handle, ret, errfunc);
-	}
+          if (loblen > 0x7fffffffU / char_size)
+            Pike_error("Too large LOB.\n");
+          amount = loblen;
+          s = begin_shared_string(loblen * char_size);
 
-	push_string(make_shared_binary_string(bufp, loblen));
+          THREADS_ALLOW();
+          ret = OCILobRead(conn->context, conn->error_handle, lob,
+                           &amount, 1, (dvoid *)s->str, loblen * char_size,
+                           (dvoid *)NULL, NULL, charset, (ub1)SQLCS_IMPLICIT);
+          THREADS_DISALLOW();
+          if (!IS_SUCCESS(ret)) {
+            free_string(s);
+            ora_error_handler(conn->error_handle, ret, "OCILobRead");
+          }
+          if (amount > loblen) amount = loblen;
+          push_string(end_and_resize_shared_string(s, amount * char_size));
 #ifdef OCI_UTF16ID
-	if(is_clob) {
-	  push_int(2);
-	  f_unicode_to_string(2);
-	}
+          if (is_clob) {
+            push_int(2);
+            f_unicode_to_string(2);
+          }
 #endif
-	if(bufp)
-	  free(bufp);
+        }
       }
+      ORA_UNHOLD();
     }
 
+    /*! @decl string cast("string")
+     *!
+     *! Same as @[read()].
+     */
     PIKEFUN mixed cast(string s)
       flags ID_PROTECTED;
     {
       if(s == literal_string_string) {
-	apply_current(f_Oracle_oracle_LOB_read_fun_num, 0);
-	return;
+        apply_current(f_Oracle_oracle_LOB_read_fun_num, 0);
+        return;
       }
 
       Pike_error("Cannot cast Oracle.LOB to %pS\n", s);
     }
 
-    PIKEFUN int write(string(8bit) data)
+    /*! @decl int write(string data)
+     *!
+     *! Replace the value.
+     *!
+     *! The row must be locked, so the LOB has to come from a query with
+     *! @tt{SELECT ... FOR UPDATE@} that was made with
+     *! @expr{autocommit@} set to @expr{0@}. Call
+     *! @[oracle()->commit()] afterwards.
+     *!
+     *! @param data
+     *!   The new value. It has to be an 8-bit string for a BLOB.
+     *!
+     *! @returns
+     *!   Returns @expr{0@} (zero).
+     *!
+     *! @throws
+     *!   Throws an error if it fails, e.g. if the row isn't locked.
+     *!
+     *! @seealso
+     *!   @[oracle()->big_typed_query()]
+     */
+    PIKEFUN int write(string data)
     {
-      sword ret;
-      char *bufp;
-      char *errfunc = NULL;
-      ub4   amtp = 0;
-      int is_clob = THIS_DBLOB->is_clob;
-      struct Oracle_oracle_struct *dbcon = THIS_DBLOB->dbcon;
+      struct Oracle_oracle_LOB_struct *dblob = THIS_DBLOB;
+      struct ora_conn *conn = dblob->conn;
 
-      if (!THIS_DBLOB->lob) {
-	Pike_error("Attempt to write to an uninitialized LOB.\n");
-      }
-
+      check_lob();
 #ifdef OCI_UTF16ID
-      if (is_clob && args) {
-	push_int(2);
-	f_string_to_unicode(2);
+      if (dblob->is_clob) {
+        ref_push_string(data);
+        push_int(2);
+        f_string_to_unicode(2);
+        data = Pike_sp[-1].u.string;    /* The stack has the reference. */
+        args++;
       }
 #endif
+      if (data->size_shift)
+        SIMPLE_ARG_TYPE_ERROR("write", 1, "string(8bit)");
+      if (data->len > 0x7fffffff)
+        Pike_error("Too large value.\n");
 
-      /* Number of bytes. */
-      amtp = data->len;
+      ORA_HOLD(conn);
+      {
+        OCILobLocator *lob = dblob->lob;
+        ub4 amount = (ub4)data->len;
+        ub2 charset = 0;
+        sword ret = OCI_SUCCESS;
+        char *errfunc = "OCILobWrite";
 
 #ifdef OCI_UTF16ID
-      if (is_clob) {
-	/* Number of characters for CLOBs and fixed width character sets. */
-	amtp /= 2;
-      }
+        if (dblob->is_clob) {
+          /* Number of characters for CLOBs and fixed width character sets. */
+          amount /= 2;
+          charset = OCI_UTF16ID;
+        }
 #endif
 
-      ret = OCILobWrite(dbcon->context,
-			dbcon->error_handle,
-			THIS_DBLOB->lob,
-			&amtp,
-			1, /* offset */
-			data->str,
-			data->len, /* buflen */
-			OCI_ONE_PIECE,
-			NULL, /* *ctxp */
-			NULL, /* OCICallbackLobWrite */
-			0, /* csid */
-			0 /* csfrm */  );
+        THREADS_ALLOW();
+        /* It is an error to write nothing. */
+        if (amount)
+          ret = OCILobWrite(conn->context, conn->error_handle, lob,
+                            &amount,
+                            1, /* offset */
+                            data->str,
+                            (ub4)data->len, /* buflen */
+                            OCI_ONE_PIECE,
+                            NULL, /* *ctxp */
+                            NULL, /* OCICallbackLobWrite */
+                            charset,
+                            (ub1)SQLCS_IMPLICIT);
+        if (IS_SUCCESS(ret)) {
+          errfunc = "OCILobTrim";
+          ret = OCILobTrim(conn->context, conn->error_handle, lob, amount);
+        }
+        THREADS_DISALLOW();
 
-      if(!IS_SUCCESS(ret))
-	ora_error_handler(dbcon->error_handle, ret, "OCILobWrite");
+        if(!IS_SUCCESS(ret))
+          ora_error_handler(conn->error_handle, ret, errfunc);
+      }
+      ORA_UNHOLD();
 
-      ret = OCILobTrim( dbcon->context,
-			dbcon->error_handle,
-			THIS_DBLOB->lob,
-			amtp);
-
-      if(!IS_SUCCESS(ret))
-	ora_error_handler(dbcon->error_handle, ret, "OCILobTrim");
-
-      pop_stack();
-
+      pop_n_elems(args);
       push_int(0);
     }
   }
@@ -764,6 +954,13 @@ OCIError *get_global_error_handle(void)
    */
 
   /*! @class Date
+   *!
+   *! Date and time with a resolution of a second, which is the value of
+   *! DATE columns in typed mode. It can also be used as a value for
+   *! bindings.
+   *!
+   *! Dates don't have any time zone. They are converted to and from
+   *! integers with the local time zone.
    */
   PIKECLASS Date
   {
@@ -781,6 +978,16 @@ OCIError *get_global_error_handle(void)
 #endif
     }
 
+    /*! @decl protected void create(string|int date)
+     *!
+     *! @param date
+     *!   Seconds since the epoch, or a string with a date in the default
+     *!   format of the client library, which is e.g.
+     *!   @expr{"02-JAN-20"@}.
+     *!
+     *! @throws
+     *!   Throws an error if the string isn't a valid date.
+     */
     PIKEFUN void create(string|int date)
       flags ID_PROTECTED;
     {
@@ -788,33 +995,42 @@ OCIError *get_global_error_handle(void)
       time_t t;
       sword rc;
 
-      check_all_args(NULL,args,BIT_INT|BIT_STRING,0);
       switch(TYPEOF(*date))
       {
       case T_STRING:
-	rc=OCIDateFromText(get_global_error_handle(),
-			   (oratext *)date->u.string->str,
-			   date->u.string->len,
-			   0,
-			   0,
-			   0,
-			   0,
-			   & THIS_DBDATE->date);
-	if(rc != OCI_SUCCESS)
-	  ora_error_handler(get_global_error_handle(), rc,"OCIDateFromText");
-	break;
+#ifdef OCI_UTF16ID
+        ref_push_string(date->u.string);
+        push_int(2);
+        f_string_to_unicode(2);
+        date = Pike_sp - 1;     /* Popped when the function returns. */
+#else
+        if (date->u.string->size_shift)
+          SIMPLE_ARG_TYPE_ERROR("create", 1, "string(8bit)|int");
+#endif
+        rc=OCIDateFromText(get_global_error_handle(),
+                           (oratext *)date->u.string->str,
+                           date->u.string->len,
+                           0,
+                           0,
+                           0,
+                           0,
+                           & THIS_DBDATE->date);
+        if(rc != OCI_SUCCESS)
+          ora_error_handler(get_global_error_handle(), rc,"OCIDateFromText");
+        break;
 
       case T_INT:
-	t = date->u.integer;
-	tm=localtime(&t);
-	if (!tm) Pike_error ("localtime() failed to convert %ld\n", (long) t);
-	OCIDateSetDate(&THIS_DBDATE->date, tm->tm_year, tm->tm_mon, tm->tm_mday);
-	OCIDateSetTime(&THIS_DBDATE->date, tm->tm_hour, tm->tm_min, tm->tm_sec);
-	break;
+        t = date->u.integer;
+        tm=localtime(&t);
+        if (!tm) Pike_error ("localtime() failed to convert %ld\n", (long) t);
+        OCIDateSetDate(&THIS_DBDATE->date, tm->tm_year + 1900,
+                       tm->tm_mon + 1, tm->tm_mday);
+        OCIDateSetTime(&THIS_DBDATE->date, tm->tm_hour, tm->tm_min, tm->tm_sec);
+        break;
       }
     }
 
-    PIKEFUN string|zero _sprintf(int mode, mapping m)
+    PIKEFUN string|zero _sprintf(int mode, mapping|void m)
       flags ID_PROTECTED;
     {
       char buffer[200];
@@ -822,27 +1038,27 @@ OCIError *get_global_error_handle(void)
       ub4 bsize=200;
 
       if(mode != 'O' && mode != 's') {
-	pop_n_elems(args);
-	push_undefined();
-	return;
+        pop_n_elems(args);
+        push_undefined();
+        return;
       }
       rc=OCIDateToText(get_global_error_handle(),
-		       &THIS_DBDATE->date,
-		       0,
-		       0,
-		       0,
-		       0,
-		       &bsize,
-		       (oratext *)buffer);
+                       &THIS_DBDATE->date,
+                       0,
+                       0,
+                       0,
+                       0,
+                       &bsize,
+                       (oratext *)buffer);
 
       if(!IS_SUCCESS(rc)) {
-	if (mode == 'O') {
-	  /* Be fault tolerant in debug mode. */
-	  pop_n_elems (args);
-	  push_undefined();
-	  return;
-	}
-	ora_error_handler(get_global_error_handle(), rc,"OCIDateToText");
+        if (mode == 'O') {
+          /* Be fault tolerant in debug mode. */
+          pop_n_elems (args);
+          push_undefined();
+          return;
+        }
+        ora_error_handler(get_global_error_handle(), rc,"OCIDateToText");
       }
 
       pop_n_elems(args);
@@ -853,40 +1069,56 @@ OCIError *get_global_error_handle(void)
 #endif
     }
 
+    /*! @decl string cast("string")
+     *! @decl int cast("int")
+     *!
+     *! Get the date as a string in the default format of the client
+     *! library, or as the number of seconds since the epoch.
+     *!
+     *! @note
+     *!   The default format typically doesn't have the time of day, and
+     *!   only two digits for the year. Use @tt{TO_CHAR()@} in the query to
+     *!   get another format.
+     */
     PIKEFUN mixed cast(string type)
       flags ID_PROTECTED;
     {
       if(type == literal_int_string)
       {
-	ub1 hour, min, sec, month,day;
-	sb2 year;
+        ub1 hour, min, sec, month,day;
+        sb2 year;
 
-	extern void f_mktime(INT32 args);
+        extern void f_mktime(INT32 args);
 
-	OCIDateGetDate(&THIS_DBDATE->date, &year, &month, &day);
-	OCIDateGetTime(&THIS_DBDATE->date, &hour, &min, &sec);
+        OCIDateGetDate(&THIS_DBDATE->date, &year, &month, &day);
+        OCIDateGetTime(&THIS_DBDATE->date, &hour, &min, &sec);
 
-	push_int(sec);
-	push_int(min);
-	push_int(hour);
-	push_int(day);
-	push_int(month);
-	push_int(year);
-	f_mktime(6);
+        push_int(sec);
+        push_int(min);
+        push_int(hour);
+        push_int(day);
+        push_int(month - 1);
+        push_int(year - 1900);
+        f_mktime(6);
       }
       else if(type == literal_string_string)
       {
-	push_int('s');
-	apply_current(f_Oracle_oracle_Date_cq__sprintf_fun_num, 1);
+        push_int('s');
+        apply_current(f_Oracle_oracle_Date_cq__sprintf_fun_num, 1);
       }
       else
-	push_undefined();
+        push_undefined();
     }
   }
   /*! @endclass Date
    */
 
   /*! @class NULL
+   *!
+   *! NULL with a type.
+   *!
+   *! @seealso
+   *!   @[NULLstring], @[NULLint], @[NULLfloat], @[NULLdate]
    */
   PIKECLASS NULL
   {
@@ -905,8 +1137,12 @@ OCIError *get_global_error_handle(void)
     }
 
     /*! @decl inherit Val.Null
+     *!
+     *! It is a NULL value, like @[Val.null].
      */
-    /*! @decl constant is_oracle_null
+    /*! @decl constant is_oracle_null = 1
+     *!
+     *! Used to recognize these objects.
      */
     EXTRA
     {
@@ -916,18 +1152,23 @@ OCIError *get_global_error_handle(void)
       add_integer_constant("is_oracle_null", 1, 0);
     }
 
+    /*! @decl protected void create(string|int|float|object(Date) type)
+     *!
+     *! @param type
+     *!   Any value with the wanted type.
+     */
     PIKEFUN void create(string|int|float|object type)
       flags ID_PROTECTED;
     {
       assign_svalue(& THIS_DBNULL->type, type);
     }
 
-    PIKEFUN string|zero _sprintf(int mode, mapping o)
+    PIKEFUN string|zero _sprintf(int mode, mapping|void o)
       flags ID_PROTECTED;
     {
       if(mode != 'O') {
-	push_undefined();
-	return;
+        push_undefined();
+        return;
       }
       switch(TYPEOF(THIS_DBNULL->type))
       {
@@ -938,23 +1179,28 @@ OCIError *get_global_error_handle(void)
       }
     }
 
+    /*! @decl int(0..1) `==(mixed other)
+     *!
+     *! It is equal to @[Val.null], and to @[NULL] objects that were
+     *! created with the same value.
+     */
     PIKEFUN int(0..1) `==(mixed other)
       flags ID_PROTECTED;
     {
       if (TYPEOF(*other) != T_OBJECT) {
-	push_int(0);
-	return;
+        push_int(0);
+        return;
       }
       /* Check if it's an Oracle-NULL. */
       stack_dup();
       push_constant_text("is_oracle_null");
       o_index();
       if ((TYPEOF(Pike_sp[-1]) != T_INT) || !Pike_sp[-1].u.integer) {
-	/* No - is it the generic Val.null? */
-	pop_stack();
-	push_constant_text("is_val_null");
-	o_index();
-	return;
+        /* No - is it the generic Val.null? */
+        pop_stack();
+        push_constant_text("is_val_null");
+        o_index();
+        return;
       }
       pop_stack();
       /* Yes - are the types the same? */
@@ -968,6 +1214,18 @@ OCIError *get_global_error_handle(void)
    */
 
   /*! @class compile_query
+   *!
+   *! A query that can be run several times, with @[big_typed_query()] and
+   *! the other query functions, or directly with @[TypedResult].
+   *!
+   *! @note
+   *!   There can only be one active result for each compiled query. An
+   *!   old result can't be used when the query has been run again.
+   *!
+   *! @example
+   *!   object query = db->compile_query("SELECT name FROM users WHERE id=:id");
+   *!   foreach (({ 1, 2, 3 }), int id)
+   *!     write("%O\n", db->typed_query(query, ([ ":id": id ])));
    */
   PIKECLASS compile_query
     program_flags PROGRAM_USES_PARENT|PROGRAM_NEEDS_PARENT;
@@ -975,33 +1233,58 @@ OCIError *get_global_error_handle(void)
 #ifdef PIKE_DEBUG
     CVAR unsigned long magic;
 #endif
-    CVAR OCIStmt *statement;
+    CVAR struct ora_conn *conn;
+    CVAR struct ora_stmt stmt;
     CVAR INT_TYPE query_type;
-    CVAR DEFINE_MUTEX(lock);	/* FIXME: Probably ought to be an IMUTEX_T. */
-
     CVAR INT_TYPE cols;
+    CVAR int generation;        /* Changed when the query is run. */
+    CVAR int executed;
+    CVAR int eof;
     CVAR struct array *field_info;
-    PIKEVAR mapping(string:mixed) output_variables;
+    /* Keeps the connection open. */
+    PIKEVAR object connection flags ID_PRIVATE|ID_PROTECTED|ID_HIDDEN;
+    PIKEVAR string encoded_query flags ID_PRIVATE|ID_PROTECTED|ID_HIDDEN;
+
+    /*! @decl mapping(string|int:mixed)|zero output_variables
+     *!
+     *! The values of the output variables from the last time the query
+     *! was run, or @expr{0@} (zero) if there weren't any. The indices are
+     *! the same as in the bindings.
+     *!
+     *! Output variables are the bindings that the query changes, e.g. with
+     *! @tt{RETURNING ... INTO :var@} or in PL/SQL. They have the same type
+     *! as the value in the bindings.
+     */
+    PIKEVAR mapping(string|int:mixed) output_variables;
 
     DECLARE_STORAGE;
 
+    /*! @decl int _type
+     *!
+     *! The type of the statement, as a constant from the client library.
+     *! It is @expr{1@} for @tt{SELECT@}.
+     */
+
     INIT
     {
-      OWERR("%s\n",__FUNCTION__);
 #ifdef PIKE_DEBUG
       ((unsigned long *)(Pike_fp->current_storage))[0]=DBQUERY_MAGIC;
 #endif
       THIS_QUERY->cols=-2;
-      THIS_QUERY->statement=0;
-      mt_init(& THIS_QUERY->lock);
+      THIS_QUERY->eof=1;
     }
 
     EXIT
     {
-      OWERR("%s\n",__FUNCTION__);
-      debug_malloc_touch(THIS_QUERY->statement);
-      OCIHandleFree(THIS_QUERY->statement, OCI_HTYPE_STMT);
-      mt_destroy(& THIS_QUERY->lock);
+      struct Oracle_oracle_compile_query_struct *dbquery = THIS_QUERY;
+      struct ora_conn *conn = dbquery->conn;
+      if (conn) {
+        ora_lock(conn);
+        ora_free_stmt(conn, &dbquery->stmt);
+        dbquery->conn = NULL;
+        ora_unlock(conn);
+        ora_free_conn(conn);
+      }
     }
 
     EXTRA
@@ -1010,32 +1293,122 @@ OCIError *get_global_error_handle(void)
           offset+OFFSETOF(Oracle_oracle_compile_query_struct,query_type),
           PIKE_SIZEOF_MEMBER(Oracle_oracle_compile_query_struct, query_type),
           tInt,T_INT,0);
-      PIKE_MAP_VARIABLE_SIZED("_cols",
-          offset+OFFSETOF(Oracle_oracle_compile_query_struct, cols),
-          PIKE_SIZEOF_MEMBER(Oracle_oracle_compile_query_struct, cols),
-          tInt,T_INT,0);
+      /* This is mapped so that it is freed and garbage collected. */
       PIKE_MAP_VARIABLE_SIZED("_field_info",
           offset+OFFSETOF(Oracle_oracle_compile_query_struct, field_info),
           PIKE_SIZEOF_MEMBER(Oracle_oracle_compile_query_struct, field_info),
-                        tArr(tObj), T_ARRAY, 0);
+                        tArr(tObj), T_ARRAY,
+                        ID_PRIVATE|ID_PROTECTED|ID_HIDDEN);
+    }
 
-/*      ADD_FUNCTION("query_type",f_query_type,tFunc(tNone,tInt),0); */
+    /* Prepare the statement. The lock must be held. */
+    static void prepare_statement(struct Oracle_oracle_compile_query_struct *dbquery)
+    {
+      struct ora_conn *conn = dbquery->conn;
+      struct pike_string *q = dbquery->encoded_query;
+      OCIStmt *handle = dbquery->stmt.handle;
+      char *errfunc = "OCIStmtPrepare";
+      ub2 query_type = 0;
+      sword rc;
 
+      add_ref(q);
+      THREADS_ALLOW();
+      rc = OCIStmtPrepare(handle,
+                          conn->error_handle,
+                          (oratext *)q->str,
+                          q->len,
+                          OCI_NTV_SYNTAX,
+                          OCI_DEFAULT);
+      if (IS_SUCCESS(rc)) {
+        errfunc = "OCIAttrGet";
+        rc = OCIAttrGet(handle,
+                        OCI_HTYPE_STMT,
+                        &query_type,
+                        0,
+                        OCI_ATTR_STMT_TYPE,
+                        conn->error_handle);
+      }
+      THREADS_DISALLOW();
+      free_string(q);
+
+      if (!IS_SUCCESS(rc))
+        ora_error_handler(conn->error_handle, rc, errfunc);
+      dbquery->query_type = query_type;
+    }
+
+    /* Create the statement. The lock must be held. */
+    static void alloc_statement(struct Oracle_oracle_compile_query_struct *dbquery)
+    {
+      struct ora_conn *conn = dbquery->conn;
+      OCIStmt *handle = NULL;
+      sword rc = OCIHandleAlloc(ENVOF(conn), (void **)&handle,
+                                OCI_HTYPE_STMT, 0, 0);
+      if (!IS_SUCCESS(rc))
+        ora_error_handler(conn->error_handle, rc, "OCIHandleAlloc");
+      dbquery->stmt.handle = handle;
+      dbquery->stmt.next = conn->statements;
+      conn->statements = &dbquery->stmt;
+      prepare_statement(dbquery);
     }
 
     /*! @class dbresultinfo
+     *!
+     *! Information about a column, as returned by
+     *! @[TypedResult()->fetch_fields()]. It can be indexed like a
+     *! mapping, but not changed.
      */
     PIKECLASS dbresultinfo
     {
 #ifdef PIKE_DEBUG
       CVAR unsigned long magic;
 #endif
-      PIKEVAR int length;
-      PIKEVAR int decimals;
-      CVAR INT_TYPE real_type;
+
+      /*! @decl string name
+       *!
+       *! Name of the column.
+       */
       PIKEVAR string name;
+
+      /*! @decl string type
+       *!
+       *! Type of the column.
+       *! @string
+       *!   @value "number"
+       *!   @value "int"
+       *!   @value "float"
+       *!   @value "string"
+       *!   @value "clob"
+       *!   @value "blob"
+       *!   @value "date"
+       *!   @value "rowid"
+       *!   @value "raw"
+       *!   @value "mslabel"
+       *!   @value "unknown"
+       *! @endstring
+       *!
+       *! Timestamps and intervals are @expr{"string"@}. The values are
+       *! described in @[TypedResult()->fetch_row()].
+       */
       PIKEVAR string type;
 
+      /*! @decl int length
+       *!
+       *! Maximum size of the value in bytes.
+       */
+      PIKEVAR int length;
+
+      /*! @decl int decimals
+       *!
+       *! Number of decimals for numbers. It is @expr{-127@} if that isn't
+       *! declared.
+       */
+      PIKEVAR int decimals;
+
+      /*! @decl int _type
+       *!
+       *! The type of the column, as a constant from the client library.
+       */
+      CVAR INT_TYPE real_type;
       CVAR OCIDefine *define_handle;
 
       CVAR struct inout data;
@@ -1044,22 +1417,19 @@ OCIError *get_global_error_handle(void)
 
       INIT
       {
-	OWERR("%s\n",__FUNCTION__);
+        OWERR("%s\n",__FUNCTION__);
 #ifdef PIKE_DEBUG
-	((unsigned long *)(Pike_fp->current_storage))[0]=DBRESINFO_MAGIC;
+        ((unsigned long *)(Pike_fp->current_storage))[0]=DBRESINFO_MAGIC;
 #endif
-	THIS_RESULTINFO->define_handle=0;
-	init_inout(& THIS_RESULTINFO->data);
+        THIS_RESULTINFO->define_handle=0;
+        init_inout(& THIS_RESULTINFO->data);
       }
 
       EXIT
       {
-	OWERR("%s\n",__FUNCTION__);
-	if(THIS_RESULTINFO->define_handle) {
-	  debug_malloc_touch(THIS_RESULTINFO->define_handle);
-	  OCIHandleFree(THIS_RESULTINFO->define_handle, OCI_HTYPE_DEFINE);
-	}
-	free_inout( & THIS_RESULTINFO->data);
+        OWERR("%s\n",__FUNCTION__);
+        /* The define handle is freed together with the statement. */
+        free_inout( & THIS_RESULTINFO->data);
       }
 
       EXTRA
@@ -1071,28 +1441,40 @@ OCIError *get_global_error_handle(void)
                                real_type),
             tInt,T_INT,0);
 
-	ADD_FUNCTION("`->=",protect_dbresultinfo,
+        ADD_FUNCTION("`->=",protect_dbresultinfo,
                      tFunc(tStr tMix,tVoid), ID_PROTECTED);
-	ADD_FUNCTION("`[]=",protect_dbresultinfo,
-		     tFunc(tStr tMix,tVoid), ID_PROTECTED);
+        ADD_FUNCTION("`[]=",protect_dbresultinfo,
+                     tFunc(tStr tMix,tVoid), ID_PROTECTED);
       }
 
 #ifdef ORACLE_DEBUG
       GC_CHECK
       {
-	THIS_RESULTINFO;
+        THIS_RESULTINFO;
       }
 #endif
 
       static void protect_dbresultinfo(INT32 UNUSED(args))
       {
-	Pike_error("You may not change variables in dbresultinfo objects.\n");
+        Pike_error("You may not change variables in dbresultinfo objects.\n");
       }
     }
     /*! @endclass dbresultinfo
      */
 
     /*! @class TypedResult
+     *!
+     *! The result from running a query, in typed mode.
+     *!
+     *! You typically get this from @[big_typed_query()], but it can also
+     *! be created directly from a compiled query, which runs it.
+     *!
+     *! @note
+     *!   The result can't be used after the connection has been
+     *!   destructed, or when the same compiled query has been run again.
+     *!
+     *! @seealso
+     *!   @[big_typed_query()], @[Sql.Result]
      */
     PIKECLASS TypedResult
       program_flags PROGRAM_USES_PARENT|PROGRAM_NEEDS_PARENT|PROGRAM_DESTRUCT_IMMEDIATE;
@@ -1100,1614 +1482,1665 @@ OCIError *get_global_error_handle(void)
 #ifdef PIKE_DEBUG
       CVAR unsigned long magic;
 #endif
-      CVAR char dbcon_lock;
-      CVAR char dbquery_lock;
+      CVAR struct ora_conn *conn;
+      CVAR int generation;
 
       DECLARE_STORAGE;
 
+      static int f_Oracle_oracle_compile_query_TypedResult_inherited_increment_index_fun_num = -1;
+
       INIT
       {
-	OWERR("%s\n",__FUNCTION__);
 #ifdef PIKE_DEBUG
-	((unsigned long *)(Pike_fp->current_storage))[0]=DBRESULT_MAGIC;
+        ((unsigned long *)(Pike_fp->current_storage))[0]=DBRESULT_MAGIC;
 #endif
-	THIS_RESULT->dbcon_lock=0;
-	THIS_RESULT->dbquery_lock=0;
-	THIS_RESULT_DBCON->resultobject_busy = 1;
       }
 
       EXIT
       {
-	struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
-	OWERR("%s\n",__FUNCTION__);
-	/* Variables are freed automatically */
-	if(THIS_RESULT->dbquery_lock && dbquery)
-	{
-	  struct Oracle_oracle_struct *dbcon = THIS_RESULT_DBCON;
-	  dbcon->resultobject_busy = 0;
-	  UNLOCK( dbquery->lock );
-	  if(THIS_RESULT->dbcon_lock && dbcon)
-	  {
-	    UNLOCK( dbcon->lock );
-	  }
-	}
-	else
-	{
-	  OWERR("exit_dbresult_struct %p %p\n",
-		PARENTOF(THISOBJ),
-		PARENTOF(THISOBJ)?PARENTOF(THISOBJ)->prog:0);
-	}
+        struct ora_conn *conn = THIS_RESULT->conn;
+        if (conn) {
+          ora_lock(conn);       /* This waits for calls in other threads. */
+          THIS_RESULT->conn = NULL;
+          ora_unlock(conn);
+          ora_free_conn(conn);
+        }
       }
 
       /*! @decl inherit __builtin.Sql.Result
+       *!
+       *! The functions that are common to all databases.
        */
       INHERIT "__builtin.Sql.Result";
 
-      PIKEFUN int num_rows()
+      EXTRA
       {
-	struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
-	struct Oracle_oracle_struct *dbcon = THIS_RESULT_DBCON;
-
-	OWERR("%s\n",__FUNCTION__);
-
-	sword rc;
-	ub4 rows;
-
-	THREADS_ALLOW();
-
-	/*  LOCK(dbcon->lock);  */
-
-	rc=OCIAttrGet(dbquery->statement,
-		      OCI_HTYPE_STMT,
-		      &rows,
-		      0,
-		      OCI_ATTR_ROW_COUNT,
-		      dbcon->error_handle); /* <- FIXME */
-
-	THREADS_DISALLOW();
-	/*  UNLOCK(dbcon->lock); */
-
-	if(rc != OCI_SUCCESS)
-	  ora_error_handler(dbcon->error_handle, rc, "OCIAttrGet");
-
-        push_int(rows);
+        f_Oracle_oracle_compile_query_TypedResult_inherited_increment_index_fun_num =
+          low_reference_inherited_identifier(NULL, 1,
+                                             MK_STRING("increment_index"),
+                                             SEE_PROTECTED);
       }
 
+      /* Get the query, if it still has this result. The lock must be
+       * held. */
+      static struct Oracle_oracle_compile_query_struct *
+        get_query(struct Oracle_oracle_compile_query_TypedResult_struct *dbresult)
+      {
+        struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
+        if (!dbquery->stmt.handle || (dbquery->conn != dbresult->conn) ||
+            (dbquery->generation != dbresult->generation)) {
+          Pike_error("The compiled query has been run again.\n");
+        }
+        return dbquery;
+      }
+
+      /* The number of columns. The lock must be held. */
+      static void get_num_fields(struct Oracle_oracle_compile_query_struct *dbquery)
+      {
+        struct ora_conn *conn = dbquery->conn;
+        if (dbquery->cols == -2)
+        {
+          ub4 columns = 0;
+          sword rc = OCIAttrGet(dbquery->stmt.handle,
+                                OCI_HTYPE_STMT,
+                                &columns,
+                                0,
+                                OCI_ATTR_PARAM_COUNT,
+                                conn->error_handle);
+          if (!IS_SUCCESS(rc))
+            ora_error_handler(conn->error_handle, rc, "OCIAttrGet");
+          dbquery->cols = columns;
+        }
+      }
+
+      /*! @decl int num_rows()
+       *!
+       *! Get the number of rows that have been fetched so far, or that were
+       *! changed by e.g. an @tt{UPDATE@}.
+       */
+      PIKEFUN int num_rows()
+      {
+        struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
+        ub4 rows = 0;
+
+        ORA_HOLD(dbresult->conn);
+        {
+          struct Oracle_oracle_compile_query_struct *dbquery =
+            get_query(dbresult);
+          struct ora_conn *conn = dbresult->conn;
+          sword rc = OCIAttrGet(dbquery->stmt.handle,
+                                OCI_HTYPE_STMT,
+                                &rows,
+                                0,
+                                OCI_ATTR_ROW_COUNT,
+                                conn->error_handle);
+          if (!IS_SUCCESS(rc))
+            ora_error_handler(conn->error_handle, rc, "OCIAttrGet");
+        }
+        ORA_UNHOLD();
+
+        push_int64(rows);
+      }
+
+      /*! @decl int num_fields()
+       *!
+       *! Get the number of columns. It is @expr{0@} (zero) if the query
+       *! doesn't return any rows.
+       */
       PIKEFUN int num_fields()
       {
-	struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
-	struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
-	struct Oracle_oracle_struct *dbcon = THIS_RESULT_DBCON;
+        struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
+        INT_TYPE cols;
 
-	OWERR("%s\n",__FUNCTION__);
+        ORA_HOLD(dbresult->conn);
+        {
+          struct Oracle_oracle_compile_query_struct *dbquery =
+            get_query(dbresult);
+          get_num_fields(dbquery);
+          cols = dbquery->cols;
+        }
+        ORA_UNHOLD();
 
-	if(dbquery->cols == -2)
-	{
-	  sword rc;
-	  ub4 columns;
+        push_int(cols);
+      }
 
-	  THREADS_ALLOW();
-
-	  /*    LOCK(dbcon->lock);  */
-
-	  rc=OCIAttrGet(dbquery->statement,
-			OCI_HTYPE_STMT,
-			&columns,
-			0,
-			OCI_ATTR_PARAM_COUNT,
-			dbcon->error_handle); /* <- FIXME */
-
-
-	  THREADS_DISALLOW();
-	  /*    UNLOCK(dbcon->lock); */
-
-	  if(rc != OCI_SUCCESS)
-	    ora_error_handler(dbcon->error_handle, rc,"OCIAttrGet");
-
-	  dbquery->cols = columns; /* -1 ? */
-	}
-        push_int(dbquery->cols);
+      /* Get room for another piece of data. This is called without the
+       * interpreter lock. Returns NULL if out of memory. */
+      static char *next_piece(struct inout *inout)
+      {
+        char *buf;
+        if (inout->output) inout->output_len += inout->xlen;
+        buf = realloc(inout->output, inout->output_len + BLOCKSIZE);
+        if (!buf) {
+          inout->xlen = 0;
+          return NULL;
+        }
+        inout->output = buf;
+        inout->xlen = BLOCKSIZE;
+        return buf + inout->output_len;
       }
 
       static sb4 output_callback(struct inout *inout,
-				 ub4 UNUSED(index),
-				 void **bufpp,
-				 ub4 **alenpp,
-				 ub1 *piecep,
-				 dvoid **indpp,
-				 ub2 **rcodepp)
+                                 ub4 UNUSED(index),
+                                 void **bufpp,
+                                 ub4 **alenpp,
+                                 ub1 *piecep,
+                                 dvoid **indpp,
+                                 ub2 **rcodepp)
       {
-	OWERR("%s(inout %p[%d], index %d, bufpp %p[%p], alenpp %p[%p[%d]], piecep %p[%d], indpp %p[%p], rcodepp %p[%d])\n",
-	      __FUNCTION__, inout, inout->ftype, index, bufpp, *bufpp,
-	      alenpp, *alenpp, (*alenpp)?(**alenpp):0,
-	      piecep, *piecep, indpp, *indpp, rcodepp, *rcodepp);
+        OWERR("%s(inout %p[%d], index %d, bufpp %p[%p], alenpp %p[%p[%d]], piecep %p[%d], indpp %p[%p], rcodepp %p[%d])\n",
+              __FUNCTION__, inout, inout->ftype, index, bufpp, *bufpp,
+              alenpp, *alenpp, (*alenpp)?(**alenpp):0,
+              piecep, *piecep, indpp, *indpp, rcodepp, *rcodepp);
 
-	CHECK_INTERPRETER_LOCK();
+        inout->has_output=1;
+        *indpp = (dvoid *) &inout->indicator;
+        *rcodepp=&inout->rcode;
+        *alenpp= (ub4 *) &inout->xlen;
 
-	debug_malloc_touch(bufpp);
-	debug_malloc_touch(*bufpp);
-	debug_malloc_touch(alenpp);
-	debug_malloc_touch(*alenpp);
-	debug_malloc_touch(indpp);
-	debug_malloc_touch(*indpp);
-	debug_malloc_touch(rcodepp);
-	debug_malloc_touch(*rcodepp);
+        switch(inout->ftype)
+        {
+        default:
+          OWERR("Unhandled data type in %s: %d\n",__FUNCTION__,inout->ftype);
+          /* FALLTHRU */
+        case SQLT_CHR:
+        case SQLT_STR:
+        case SQLT_LBI:
+        case SQLT_LNG:
+          *bufpp = next_piece(inout);
+          if (!*bufpp) return OCI_ERROR;
+          *piecep = OCI_NEXT_PIECE;
+          return OCI_CONTINUE;
 
-	inout->has_output=1;
-	*indpp = (dvoid *) &inout->indicator;
-	*rcodepp=&inout->rcode;
-	*alenpp= (ub4 *) &inout->xlen;
+        case SQLT_CLOB:
+        case SQLT_BLOB:
+          /* It hasn't been used if the last value was NULL. */
+          if (inout->u.lob)
+            OCIDescriptorFree(inout->u.lob, OCI_DTYPE_LOB);
+          inout->u.lob = 0;
+          if (OCIDescriptorAlloc((dvoid *) get_oracle_environment(),
+                                 (dvoid **) &inout->u.lob,
+                                 (ub4)OCI_DTYPE_LOB,
+                                 (size_t) 0,
+                                 (dvoid **) 0)) {
+            OWERR("OCIDescriptorAlloc failed!\n");
+            inout->u.lob = 0;
+          }
+          *bufpp = inout->u.lob;
+          inout->xlen = -1;
+          *piecep = OCI_ONE_PIECE;
+          return OCI_CONTINUE;
 
-	OWERR("  indicator:%p (%p), rcode: %d (%p), xlen: %d (%p)\n",
-	      inout->indicator, *indpp, inout->rcode, *rcodepp, inout->xlen, *alenpp);
+        case SQLT_FLT:
+          *bufpp=&inout->u.f;
+          inout->xlen=sizeof(inout->u.f);
+          *piecep = OCI_ONE_PIECE;
+          return OCI_CONTINUE;
 
-	switch(inout->ftype)
-	{
-	default:
-	  OWERR("Unhandled data type in %s: %d\n",__FUNCTION__,inout->ftype);
+        case SQLT_INT:
+          *bufpp=&inout->u.i;
+          inout->xlen=sizeof(inout->u.i);
+          *piecep = OCI_ONE_PIECE;
+          return OCI_CONTINUE;
 
-	case SQLT_CHR:
-	case SQLT_STR:
-	case SQLT_LBI:
-	case SQLT_LNG:
-	  if(!STRING_BUILDER_STR(inout->output))
-	  {
-	    OWERR("New string builder.\n");
-	    init_string_builder(& inout->output,0);
-	  }else{
-	    OWERR("Grow string builder (%d + %d).\n",
-		  STRING_BUILDER_LEN(inout->output), inout->xlen);
-	    STRING_BUILDER_LEN(inout->output)+=inout->xlen;
-	  }
+        case SQLT_VNU:
+          *bufpp=&inout->u.num;
+          inout->xlen=sizeof(inout->u.num);
+          *piecep = OCI_ONE_PIECE;
+          return OCI_CONTINUE;
 
-	  inout->xlen = BLOCKSIZE;
-	  *bufpp = string_builder_allocate (&inout->output, inout->xlen, 0);
-	  STRING_BUILDER_LEN(inout->output) -= inout->xlen;
-	  OWERR("Grown string builder: %d (malloced: %d).\n",
-		STRING_BUILDER_LEN(inout->output),
-		inout->output.malloced);
-	  *piecep = OCI_NEXT_PIECE;
-#ifdef ORACLE_DEBUG
-	  memset(*bufpp, '#', inout->xlen);
-	  ((char *)*bufpp)[inout->xlen-1]=0;
-#endif
-	  return OCI_CONTINUE;
+        case SQLT_ODT:
+          *bufpp=&inout->u.date;
+          inout->xlen=sizeof(inout->u.date);
+          *piecep = OCI_ONE_PIECE;
+          return OCI_CONTINUE;
 
-	case SQLT_CLOB:
-	case SQLT_BLOB:
-	  inout->u.lob = 0;
-	  if (OCIDescriptorAlloc((dvoid *) get_oracle_environment(),
-				 (dvoid **) &inout->u.lob,
-				 (ub4)OCI_DTYPE_LOB,
-				 (size_t) 0,
-				 (dvoid **) 0)) {
-	    OWERR("OCIDescriptorAlloc failed!\n");
-	    inout->u.lob = 0;
-	  }
-	  *bufpp = inout->u.lob;
-	  inout->xlen = -1;
-	  *piecep = OCI_ONE_PIECE;
-	  return OCI_CONTINUE;
-
-	case SQLT_FLT:
-	  *bufpp=&inout->u.f;
-	  inout->xlen=sizeof(inout->u.f);
-	  *piecep = OCI_ONE_PIECE;
-	  return OCI_CONTINUE;
-
-	case SQLT_INT:
-	  *bufpp=&inout->u.i;
-	  inout->xlen=sizeof(inout->u.i);
-	  *piecep = OCI_ONE_PIECE;
-	  return OCI_CONTINUE;
-
-	case SQLT_VNU:
-	  *bufpp=&inout->u.num;
-	  inout->xlen=sizeof(inout->u.num);
-	  *piecep = OCI_ONE_PIECE;
-	  return OCI_CONTINUE;
-
-	case SQLT_ODT:
-	  *bufpp=&inout->u.date;
-	  inout->xlen=sizeof(inout->u.date);
-	  *piecep = OCI_ONE_PIECE;
-	  return OCI_CONTINUE;
-
-	}
-	return 0;
+        }
+        return 0;
       }
 
       /* NOTE: May be called by OCIStmtFetch() in a THREADS_ALLOW context. */
       static sb4 define_callback(dvoid *dbresultinfo,
-				 OCIDefine *UNUSED(def),
-				 ub4 iter,
-				 dvoid **bufpp,
-				 ub4 **alenpp,
-				 ub1 *piecep,
-				 dvoid **indpp,
-				 ub2 **rcodep)
+                                 OCIDefine *UNUSED(def),
+                                 ub4 iter,
+                                 dvoid **bufpp,
+                                 ub4 **alenpp,
+                                 ub1 *piecep,
+                                 dvoid **indpp,
+                                 ub2 **rcodep)
       {
-	sb4 res;
-	OWERR("%s ..",__FUNCTION__);
+        sb4 res;
+        OWERR("%s ..",__FUNCTION__);
 
-	res =
-	  output_callback( &((struct Oracle_oracle_compile_query_dbresultinfo_struct *)dbresultinfo)->data,
-			   iter,
-			   bufpp,
-			   alenpp,
-			   piecep,
-			   indpp,
-			   rcodep);
+        res =
+          output_callback( &((struct Oracle_oracle_compile_query_dbresultinfo_struct *)dbresultinfo)->data,
+                           iter,
+                           bufpp,
+                           alenpp,
+                           piecep,
+                           indpp,
+                           rcodep);
 
-	OWERR("  ==> %d (buf: %p[%d])\n", res, *bufpp, **alenpp);
-	return res;
+        OWERR("  ==> %d (buf: %p[%d])\n", res, *bufpp, **alenpp);
+        return res;
       }
 
-      PIKEFUN array(mapping(string:mixed)) fetch_fields()
+      /* Get information about the columns, and allocate buffers for their
+       * values. The lock must be held. */
+      static void define_fields(struct Oracle_oracle_compile_query_struct *dbquery)
       {
-	struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
-	struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
-	struct Oracle_oracle_struct *dbcon = THIS_RESULT_DBCON;
-	INT32 i;
-	sword rc;
+        struct ora_conn *conn = dbquery->conn;
+        OCIStmt *statement = dbquery->stmt.handle;
+        INT32 i;
+        sword rc;
 
-	OWERR("%s\n",__FUNCTION__);
+        if (!dbquery->field_info)
+        {
+          get_num_fields(dbquery);
+          check_stack(dbquery->cols);
 
-        if(!dbquery->field_info)
-	{
-	  /* Get the number of rows */
-	  if(dbquery->cols == -2)
-	  {
-	    f_Oracle_oracle_compile_query_TypedResult_num_fields(0);
-	    pop_stack();
-	  }
+          for(i=0; i<dbquery->cols; i++)
+          {
+            char *errfunc=0;
+            OCIParam *column_parameter;
+            ub2 type;
+            ub2 size;
+            sb1 scale;
+            char *name;
+            ub4 namelen;
+            struct object *o;
+            struct Oracle_oracle_compile_query_dbresultinfo_struct *info;
+            char *type_name;
+            int data_size;
+            char *addr;
 
-	  check_stack(dbquery->cols);
+            column_parameter = NULL;
+            THREADS_ALLOW();
+            do {
+              rc=OCIParamGet(statement,OCI_HTYPE_STMT,
+                             conn->error_handle,
+                             (void **)&column_parameter,
+                             i+1);
 
-	  for(i=0; i<dbquery->cols; i++)
-	  {
-	    char *errfunc=0;
-	    OCIParam *column_parameter;
-	    ub2 type;
-	    ub2 size;
-	    sb1 scale;
-	    char *name;
-	    ub4 namelen;
-	    struct object *o;
-	    struct Oracle_oracle_compile_query_dbresultinfo_struct *info;
-	    char *type_name;
-	    int data_size;
-	    char *addr;
+              if(!IS_SUCCESS(rc)) { errfunc="OCIParamGet"; break; }
 
-	    /*      pike_gdb_breakpoint(); */
-	    THREADS_ALLOW();
-	    /*      LOCK(dbcon->lock); */
+              rc=OCIAttrGet((void *)column_parameter,
+                            OCI_DTYPE_PARAM,
+                            &type,
+                            (ub4*)NULL,
+                            OCI_ATTR_DATA_TYPE,
+                            conn->error_handle);
 
-	    do {
-	      rc=OCIParamGet(dbquery->statement,OCI_HTYPE_STMT,
-			     dbcon->error_handle,
-			     (void **)&column_parameter,
-			     i+1);
+              if(!IS_SUCCESS(rc)) { errfunc="OCIAttrGet, OCI_ATTR_DATA_TYPE"; break;}
 
-	      if(!IS_SUCCESS(rc)) { errfunc="OciParamGet"; break; }
+              rc=OCIAttrGet((void *)column_parameter,
+                            OCI_DTYPE_PARAM,
+                            &size,
+                            (ub4*)NULL,
+                            OCI_ATTR_DATA_SIZE,
+                            conn->error_handle);
 
-	      rc=OCIAttrGet((void *)column_parameter,
-			    OCI_DTYPE_PARAM,
-			    &type,
-			    (ub4*)NULL,
-			    OCI_ATTR_DATA_TYPE,
-			    dbcon->error_handle);
+              if(!IS_SUCCESS(rc)) { errfunc="OCIAttrGet, OCI_ATTR_DATA_SIZE"; break;}
 
-	      if(!IS_SUCCESS(rc)) { errfunc="OCIAttrGet, OCI_ATTR_DATA_TYPE"; break;}
+              rc=OCIAttrGet((void *)column_parameter,
+                            OCI_DTYPE_PARAM,
+                            &scale,
+                            (ub4*)NULL,
+                            OCI_ATTR_SCALE,
+                            conn->error_handle);
 
-	      rc=OCIAttrGet((void *)column_parameter,
-			    OCI_DTYPE_PARAM,
-			    &size,
-			    (ub4*)NULL,
-			    OCI_ATTR_DATA_SIZE,
-			    dbcon->error_handle);
+              if(!IS_SUCCESS(rc)) { errfunc="OCIAttrGet, OCI_ATTR_SCALE"; break;}
 
-	      if(!IS_SUCCESS(rc)) { errfunc="OCIAttrGet, OCI_ATTR_DATA_SIZE"; break;}
+              rc=OCIAttrGet((void *)column_parameter,
+                            OCI_DTYPE_PARAM,
+                            &name,
+                            &namelen,
+                            OCI_ATTR_NAME,
+                            conn->error_handle);
 
-	      rc=OCIAttrGet((void *)column_parameter,
-			    OCI_DTYPE_PARAM,
-			    &scale,
-			    (ub4*)NULL,
-			    OCI_ATTR_SCALE,
-			    dbcon->error_handle);
+              if(!IS_SUCCESS(rc)) { errfunc="OCIAttrGet, OCI_ATTR_NAME"; break;}
 
-	      if(!IS_SUCCESS(rc)) { errfunc="OCIAttrGet, OCI_ATTR_SCALE"; break;}
+            }while(0);
 
-	      rc=OCIAttrGet((void *)column_parameter,
-			    OCI_DTYPE_PARAM,
-			    &name,
-			    &namelen,
-			    OCI_ATTR_NAME,
-			    dbcon->error_handle);
+            THREADS_DISALLOW();
 
-	      if(!IS_SUCCESS(rc)) { errfunc="OCIAttrGet, OCI_ATTR_NAME"; break;}
+            if (!IS_SUCCESS(rc)) {
+              if (column_parameter)
+                OCIDescriptorFree(column_parameter, OCI_DTYPE_PARAM);
+              ora_error_handler(conn->error_handle, rc, errfunc);
+            }
 
-	    }while(0);
+            push_object( o=clone_object(Oracle_oracle_compile_query_dbresultinfo_program,0) );
+            info= (struct Oracle_oracle_compile_query_dbresultinfo_struct *)STORAGE(o);
 
-	    THREADS_DISALLOW();
-	    /*      UNLOCK(dbcon->lock); */
-
-	    if(!IS_SUCCESS(rc))
-	      ora_error_handler(dbcon->error_handle, rc, errfunc);
-
-	    /* name[namelen]=0; */
-	    OWERR("FIELD: name=%.*s length=%d type=%d\n",
-		  namelen,name,size,type);
-
-	    push_object( o=clone_object(Oracle_oracle_compile_query_dbresultinfo_program,0) );
-	    info= (struct Oracle_oracle_compile_query_dbresultinfo_struct *)STORAGE(o);
-
-	    info->name=make_shared_binary_string(name, namelen);
+            info->name=make_shared_binary_string(name, namelen);
+            /* The name belongs to the descriptor. */
+            OCIDescriptorFree(column_parameter, OCI_DTYPE_PARAM);
 #ifdef OCI_UTF16ID
-	    ORACLE_UNICODE_DECODE(info->name);
+            ORACLE_UNICODE_DECODE(info->name);
 #endif
-	    info->length=size;
-	    info->decimals=scale;
-	    info->real_type=type;
+            info->length=size;
+            info->decimals=scale;
+            info->real_type=type;
 
-	    addr = (char *)&info->data.u;
+            addr = (char *)&info->data.u;
 
-	    data_size=0;
+            data_size=0;
 
-	    switch(type)
-	    {
-	    case SQLT_INT:
-	      type_name="int";
-	      data_size=sizeof(info->data.u.i);
-	      type=SQLT_INT;
-	      break;
+            switch(type)
+            {
+            case SQLT_INT:
+              type_name="int";
+              data_size=sizeof(info->data.u.i);
+              type=SQLT_INT;
+              break;
 
-	    case SQLT_NUM:
-	      type_name="number";
-	      if(scale>0)
-	      {
-		data_size=sizeof(info->data.u.f);
-		type=SQLT_FLT;
-	      }else{
-#if 0
-		data_size=sizeof(info->data.u.i);
-		type=SQLT_INT;
-#else
+            case SQLT_NUM:
+              type_name="number";
+              if(scale>0)
+              {
+                data_size=sizeof(info->data.u.f);
+                type=SQLT_FLT;
+              }else{
+                /* This includes numbers without any declared scale, which
+                 * may have decimals. */
+                data_size=sizeof(info->data.u.num);
+                type=SQLT_VNU;
+              }
+              break;
 
-		data_size=sizeof(info->data.u.num);
-#ifdef ORACLE_DEBUG
-		/* 	    OCINumberSetZero(dbcon->error_handle, &info->data.u.num); */
-		memset(&info->data.u.num, 0, data_size);
+            case SQLT_FLT:
+#ifdef SQLT_BFLOAT
+            case SQLT_BFLOAT:
+            case SQLT_BDOUBLE:
 #endif
-		type=SQLT_VNU;
+#ifdef SQLT_IBFLOAT
+            case SQLT_IBFLOAT:
+            case SQLT_IBDOUBLE:
 #endif
-	      }
-	      break;
+              type_name="float";
+              data_size=sizeof(info->data.u.f);
+              type=SQLT_FLT;
+              break;
 
-	    case SQLT_FLT:
-	      type_name="float";
-	      data_size=sizeof(info->data.u.f);
-	      type=SQLT_FLT;
-	      break;
+            case SQLT_INTERVAL_YM:
+            case SQLT_INTERVAL_DS:
+            case SQLT_TIMESTAMP:
+            case SQLT_TIMESTAMP_TZ:
+            case SQLT_TIMESTAMP_LTZ:
+              /* Assume a reasonable expansion. */
+              size *= 10;
+              /* FALLTHRU */
+            case SQLT_STR: /* string */
+            case SQLT_AFC: /* char */
+            case SQLT_AVC: /* charz */
 
-	    case SQLT_INTERVAL_YM:
-	    case SQLT_INTERVAL_DS:
-	    case SQLT_TIMESTAMP:
-	    case SQLT_TIMESTAMP_TZ:
-	    case SQLT_TIMESTAMP_LTZ:
-	      /* Assume a reasonable expansion. */
-	      size *= 10;
-	      /* FALLTHRU */
-	    case SQLT_STR: /* string */
-	    case SQLT_AFC: /* char */
-	    case SQLT_AVC: /* charz */
+            case SQLT_CHR: /* varchar2 */
+            case SQLT_VCS: /* varchar */
+            case SQLT_LNG: /* long */
+            case SQLT_LVC: /* long varchar */
+              type_name="string";
 
-	    case SQLT_CHR: /* varchar2 */
-	    case SQLT_VCS: /* varchar */
-	    case SQLT_LNG: /* long */
-	    case SQLT_LVC: /* long varchar */
-	      type_name="string";
-
-	      if (size > 0) {
-		type = SQLT_CHR;
-		data_size = size;
+              if (size > 0) {
+                type = SQLT_CHR;
+                data_size = size;
 #ifdef OCI_UTF16ID
-		data_size *= sizeof(utext);
-		size *= sizeof(utext);
+                data_size *= sizeof(utext);
+                size *= sizeof(utext);
 #endif
-		addr = info->data.u.buf = xalloc(size);
-		OWERR("Allocated %ld bytes at %p for field.\n", (long)size, addr);
-	      } else {
-		/* Unknown size. */
-		type = SQLT_LNG;
-		data_size = -1;
-		addr = NULL;
-	      }
-	      break;
+                addr = info->data.u.buf = xalloc(size);
+                OWERR("Allocated %ld bytes at %p for field.\n", (long)size, addr);
+              } else {
+                /* Unknown size. */
+                type = SQLT_LNG;
+                data_size = -1;
+                addr = NULL;
+              }
+              break;
 
-	    case SQLT_CLOB:
-	    case SQLT_BLOB:
-	      if(type == SQLT_BLOB)
-		type_name = "blob";
-	      else
-		type_name="clob";
-	      data_size=-1;
-	      break;
+            case SQLT_CLOB:
+            case SQLT_BLOB:
+              if(type == SQLT_BLOB)
+                type_name = "blob";
+              else
+                type_name="clob";
+              data_size=-1;
+              break;
 
-	    case SQLT_RID:
-	    case SQLT_RDD:
-	      type_name="rowid";
-	      data_size=-1;
-	      type=SQLT_LNG;
-	      break;
+            case SQLT_RID:
+            case SQLT_RDD:
+              type_name="rowid";
+              data_size=-1;
+              type=SQLT_LNG;
+              break;
 
-	    case SQLT_DATE:
-	    case SQLT_DAT:
-	    case SQLT_ODT:
-	      type_name="date";
-	      data_size=sizeof(info->data.u.date);
-	      type=SQLT_ODT;
-	      break;
+            case SQLT_DATE:
+            case SQLT_DAT:
+            case SQLT_ODT:
+              type_name="date";
+              data_size=sizeof(info->data.u.date);
+              type=SQLT_ODT;
+              break;
 
-	    case SQLT_BIN: /* raw */
-	    case SQLT_VBI: /* varraw */
-	    case SQLT_LBI: /* long raw */
-	      type_name="raw";
-	      data_size=-1;
-	      type=SQLT_LBI;
-	      /*** dynamic ****/
-	      break;
+            case SQLT_BIN: /* raw */
+            case SQLT_VBI: /* varraw */
+            case SQLT_LBI: /* long raw */
+              type_name="raw";
+              data_size=-1;
+              type=SQLT_LBI;
+              /*** dynamic ****/
+              break;
 
-	    case SQLT_LAB:
-	      type_name="mslabel";
-	      type=SQLT_LBI;
-	      data_size=-1;
-	      break;
+            case SQLT_LAB:
+              type_name="mslabel";
+              type=SQLT_LBI;
+              data_size=-1;
+              break;
 
 
-	    default:
-	      type_name="unknown";
-	      type=SQLT_LBI;
-	      data_size=-1;
-	      break;
-	    }
+            default:
+              type_name="unknown";
+              type=SQLT_LBI;
+              data_size=-1;
+              break;
+            }
 
-	    info->data.ftype=type;
+            info->data.ftype=type;
 
-	    if(type_name)
-	      info->type=make_shared_string(type_name);
+            if(type_name)
+              info->type=make_shared_string(type_name);
 
-	    rc=OCIDefineByPos(dbquery->statement,
-			      &info->define_handle,
-			      dbcon->error_handle,
-			      i+1,
-			      /* NOTE: valuep is ignored in
-			       * OCI_DYNAMIC_FETCH mode. */
-			      addr,
+            rc=OCIDefineByPos(statement,
+                              &info->define_handle,
+                              conn->error_handle,
+                              i+1,
+                              /* NOTE: valuep is ignored in
+                               * OCI_DYNAMIC_FETCH mode. */
+                              addr,
 #ifdef STATIC_BUFFERS
-			      data_size<0? STATIC_BUFFERS :data_size,
+                              data_size<0? STATIC_BUFFERS :data_size,
 #else
-			      /* But value_sz is used as the maximum piece
-			       * size if OCIDefineDynamic() is used. */
-			      data_size<0? BLOCKSIZE :data_size,
+                              /* But value_sz is used as the maximum piece
+                               * size if OCIDefineDynamic() is used. */
+                              data_size<0? BLOCKSIZE :data_size,
 #endif
-			      type,
-			      & info->data.indicator,
-			      & info->data.len,
-			      & info->data.rcode,
+                              type,
+                              & info->data.indicator,
+                              & info->data.len,
+                              & info->data.rcode,
 #ifdef STATIC_BUFFERS
-			      (type == SQLT_CLOB || type == SQLT_BLOB )? OCI_DYNAMIC_FETCH : 0
+                              (type == SQLT_CLOB || type == SQLT_BLOB )? OCI_DYNAMIC_FETCH : 0
 #else
-			      /* No need to use callbacks for fixed-length fields. */
-			      data_size<0? OCI_DYNAMIC_FETCH :0
+                              /* No need to use callbacks for fixed-length fields. */
+                              data_size<0? OCI_DYNAMIC_FETCH :0
 #endif
-			      );
+                              );
 
-	    OWERR("data_size=%d type=%d SQLT_INT=%d\n",
-		  data_size, type, SQLT_INT);
+            OWERR("data_size=%d type=%d SQLT_INT=%d\n",
+                  data_size, type, SQLT_INT);
 
-	    if(!IS_SUCCESS(rc))
-	      ora_error_handler(dbcon->error_handle, rc, "OCIDefineByPos");
+            if(!IS_SUCCESS(rc))
+              ora_error_handler(conn->error_handle, rc, "OCIDefineByPos");
 
 #if !defined(STATIC_BUFFERS) && !defined(POLLING_FETCH)
-	    if (data_size < 0) {
-	      rc=OCIDefineDynamic(info->define_handle,
-				  dbcon->error_handle,
-				  info,
-				  define_callback);
-	      if(!IS_SUCCESS(rc))
-		ora_error_handler(dbcon->error_handle, rc, "OCIDefineDynamic");
-	    }
+            if (data_size < 0) {
+              rc=OCIDefineDynamic(info->define_handle,
+                                  conn->error_handle,
+                                  info,
+                                  define_callback);
+              if(!IS_SUCCESS(rc))
+                ora_error_handler(conn->error_handle, rc, "OCIDefineDynamic");
+            }
 #endif
 #if defined(STATIC_BUFFERS)
-	    if (type == SQLT_CLOB || type == SQLT_BLOB) {
-	      rc=OCIDefineDynamic(info->define_handle,
-				  dbcon->error_handle,
-				  info,
-				  define_callback);
-	      if(!IS_SUCCESS(rc))
-		ora_error_handler(dbcon->error_handle, rc, "OCIDefineDynamic");
-	    }
+            if (type == SQLT_CLOB || type == SQLT_BLOB) {
+              rc=OCIDefineDynamic(info->define_handle,
+                                  conn->error_handle,
+                                  info,
+                                  define_callback);
+              if(!IS_SUCCESS(rc))
+                ora_error_handler(conn->error_handle, rc, "OCIDefineDynamic");
+            }
 #endif
-	    debug_malloc_touch(dbcon->error_handle);
-	    debug_malloc_touch(dbquery->statement);
-	    debug_malloc_touch(info->define_handle);
-	  }
-	  f_aggregate(dbquery->cols);
-	  add_ref( dbquery->field_info=Pike_sp[-1].u.array );
-	}else{
-	  ref_push_array( dbquery->field_info);
-	}
+            debug_malloc_touch(conn->error_handle);
+            debug_malloc_touch(statement);
+            debug_malloc_touch(info->define_handle);
+          }
+          f_aggregate(dbquery->cols);
+          dbquery->field_info = (--Pike_sp)->u.array;
+        }
+      }
+
+      /*! @decl array(dbresultinfo) fetch_fields()
+       *!
+       *! Get information about the columns.
+       *!
+       *! @returns
+       *!   Returns an array with an object for each column, which can be
+       *!   indexed like a mapping. The array is empty if the query doesn't
+       *!   return any rows.
+       */
+      PIKEFUN array(mapping(string:mixed)) fetch_fields()
+      {
+        struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
+
+        ORA_HOLD(dbresult->conn);
+        {
+          struct Oracle_oracle_compile_query_struct *dbquery =
+            get_query(dbresult);
+          define_fields(dbquery);
+          /* Return a copy, as the array is used in fetch_row(). */
+          push_array(copy_array(dbquery->field_info));
+        }
+        ORA_UNHOLD();
       }
 
       static void push_inout_value(struct inout *inout,
-				   struct Oracle_oracle_struct *dbcon)
+                                   struct Oracle_oracle_compile_query_struct *dbquery)
       {
-	ub4   loblen = 0;
-	ub1   *bufp = 0;
-	ub4   amtp = 0;
-	char buffer[100];
-	sword rc;
-	sb4 bsize=100;
-	int rslt;
-	char *errfunc=0;
-	sword ret;
+        struct ora_conn *conn = dbquery->conn;
+        sword ret;
 
-	OWERR("%s .. (type = %d, indicator = %d, len= %d)\n",
-	      __FUNCTION__,inout->ftype,inout->indicator, inout->xlen);
+        OWERR("%s .. (type = %d, indicator = %d, len= %d)\n",
+              __FUNCTION__,inout->ftype,inout->indicator, inout->xlen);
 
-	if(inout->indicator)
-	{
-	  switch(inout->ftype)
-	  {
-	  case SQLT_INTERVAL_YM:
-	  case SQLT_INTERVAL_DS:
-	  case SQLT_TIMESTAMP:
-	  case SQLT_TIMESTAMP_TZ:
-	  case SQLT_TIMESTAMP_LTZ:
-	  case SQLT_CLOB:
-	  case SQLT_BLOB:
-	  case SQLT_BIN:
-	  case SQLT_LBI:
-	  case SQLT_AFC:
-	  case SQLT_LAB:
-	  case SQLT_LNG:
-	  case SQLT_CHR:
-	  case SQLT_STR:
-	    ref_push_object(nullstring_object);
-	    break;
+        if (inout->indicator && (inout->indicator != -1)) {
+          Pike_error("Too long value. It was truncated by the client library.\n");
+        }
 
-	  case SQLT_DATE:
-	  case SQLT_ODT:
-	  case SQLT_DAT:
-	    ref_push_object(nulldate_object);
-	    break;
+        if(inout->indicator)
+        {
+          switch(inout->ftype)
+          {
+          case SQLT_INTERVAL_YM:
+          case SQLT_INTERVAL_DS:
+          case SQLT_TIMESTAMP:
+          case SQLT_TIMESTAMP_TZ:
+          case SQLT_TIMESTAMP_LTZ:
+          case SQLT_CLOB:
+          case SQLT_BLOB:
+          case SQLT_BIN:
+          case SQLT_LBI:
+          case SQLT_AFC:
+          case SQLT_LAB:
+          case SQLT_LNG:
+          case SQLT_CHR:
+          case SQLT_STR:
+            ref_push_object(nullstring_object);
+            break;
 
-	  case SQLT_NUM:
-	  case SQLT_VNU:
-	  case SQLT_INT:
-	    ref_push_object(nullint_object);
-	    break;
+          case SQLT_DATE:
+          case SQLT_ODT:
+          case SQLT_DAT:
+            ref_push_object(nulldate_object);
+            break;
 
-	  case SQLT_FLT:
-	    ref_push_object(nullfloat_object);
-	    break;
+          case SQLT_NUM:
+          case SQLT_VNU:
+          case SQLT_INT:
+            ref_push_object(nullint_object);
+            break;
 
-	  default:
-	    Pike_error("Unknown data type.\n");
-	    break;
-	  }
-	  return;
-	}
+          case SQLT_FLT:
+            ref_push_object(nullfloat_object);
+            break;
 
-	switch(inout->ftype)
-	{
-	case SQLT_CHR:
-	  OWERR("Buffer is %p (%ld bytes)\n", inout->u.buf, inout->len);
-	  push_string(make_shared_binary_string(inout->u.buf,inout->len));
-#ifdef OCI_UTF16ID
-	  push_int(2);
-	  f_unicode_to_string(2);
-#endif
-	  break;
-	case SQLT_BIN:
-	case SQLT_LBI:
-	case SQLT_AFC:
-	case SQLT_LAB:
-	case SQLT_LNG:
-	case SQLT_STR:
+          default:
+            Pike_error("Unknown data type.\n");
+            break;
+          }
+          return;
+        }
 
+        switch(inout->ftype)
+        {
+        case SQLT_CHR:
+        case SQLT_BIN:
+        case SQLT_LBI:
+        case SQLT_AFC:
+        case SQLT_LAB:
+        case SQLT_LNG:
+        case SQLT_STR:
+          if (inout->output) {
+            /* Received in pieces. xlen is the length of the last one. */
+            size_t len = inout->output_len + inout->xlen;
+            if ((inout->ftype == SQLT_STR) && len) len--;
+            push_string(make_shared_binary_string(inout->output, len));
+            free(inout->output);
+            inout->output = NULL;
+            inout->output_len = 0;
+            inout->xlen = 0;
+          } else if (inout->ftype == SQLT_CHR) {
+            push_string(make_shared_binary_string(inout->u.buf,inout->len));
+          } else {
 #ifdef STATIC_BUFFERS
-	  if(!STRING_BUILDER_STR(inout->output))
-	  {
-	    push_string(make_shared_binary_string(inout->u.str,inout->len));
+            push_string(make_shared_binary_string(inout->u.str,inout->len));
+#else
+            push_empty_string();
+#endif
+          }
 #ifdef OCI_UTF16ID
-	    if(inout->ftype != SQLT_LBI && inout->ftype != SQLT_BIN) {
-	      push_int(2);
-	      f_unicode_to_string(2);
-	    }
+          if(inout->ftype != SQLT_LBI && inout->ftype != SQLT_BIN) {
+            push_int(2);
+            f_unicode_to_string(2);
+          }
 #endif
-	    break;
-	  }
-#endif
-	  STRING_BUILDER_LEN(inout->output) += inout->xlen;
-	  if(inout->ftype == SQLT_STR)
-	    STRING_BUILDER_LEN(inout->output)--;
+          break;
 
-#if 0
-	  for(ret=0;ret<STRING_BUILDER_LEN(inout->output);ret++)
-	    fprintf(stderr,"%02x ",((unsigned char *)inout->output.s->str)[ret]);
-	  fprintf(stderr,"\n");
-#endif
+        case SQLT_CLOB:
+        case SQLT_BLOB:
+          {
+            struct Oracle_oracle_LOB_struct *dblob;
+            push_object(fast_clone_object(Oracle_oracle_LOB_program));
+            dblob = (struct Oracle_oracle_LOB_struct *)
+              STORAGE(Pike_sp[-1].u.object);
+            dblob->is_clob = (inout->ftype == SQLT_CLOB);
+            dblob->lob = inout->u.lob;
+            inout->u.lob = 0;
+            conn->refs++;
+            dblob->conn = conn;
+            if (dbquery->connection)
+              add_ref(dblob->connection = dbquery->connection);
+          }
+          break;
 
-	  inout->xlen=0;
-	  OWERR("  STRING_BUILDER_LEN(inout->output): %d\n",
-		STRING_BUILDER_LEN(inout->output));
-	  push_string(finish_string_builder(& inout->output));
-#ifdef OCI_UTF16ID
-	  if(inout->ftype != SQLT_LBI && inout->ftype != SQLT_BIN) {
-	    push_int(2);
-	    f_unicode_to_string(2);
-	  }
-#endif
-	  STRING_BUILDER_STR(inout->output)=0;;
-	  break;
-
-	case SQLT_CLOB:
-	case SQLT_BLOB:
-	  /* FIXME: Consider using parent pointers? */
-          push_object(fast_clone_object(Oracle_oracle_LOB_program));
-          ((struct Oracle_oracle_LOB_struct *)STORAGE(Pike_sp[-1].u.object))->is_clob =
-	    (inout->ftype == SQLT_CLOB);
-	  ((struct Oracle_oracle_LOB_struct *)STORAGE(Pike_sp[-1].u.object))->lob =
-	    inout->u.lob;
-	  ((struct Oracle_oracle_LOB_struct *)STORAGE(Pike_sp[-1].u.object))->dbcon =
-	    dbcon;
-	  break;
-
-	case SQLT_DATE:
-	case SQLT_ODT:
-	case SQLT_DAT:
-#if 0
-	  for(ret=0;ret<sizeof(inout->u.date);ret++)
-	    fprintf(stderr,"%02x ",((unsigned char *)&inout->u.date)[ret]);
-	  fprintf(stderr,"\n");
-#endif
+        case SQLT_DATE:
+        case SQLT_ODT:
+        case SQLT_DAT:
 
           push_object(fast_clone_object(Oracle_oracle_Date_program));
           ((struct Oracle_oracle_Date_struct *)STORAGE(Pike_sp[-1].u.object))->date =
-	    inout->u.date;
-	  break;
+            inout->u.date;
+          break;
 
-	case SQLT_NUM:
-	  /* Kluge -- Convert it to a VNU. */
-	  memmove(inout->u.shortstr+1,inout->u.shortstr,inout->xlen);
-	  inout->u.shortstr[0]=inout->xlen;
+        case SQLT_NUM:
+          /* Kluge -- Convert it to a VNU. */
+          memmove(inout->u.shortstr+1,inout->u.shortstr,inout->xlen);
+          inout->u.shortstr[0]=inout->xlen;
 
-	  /* FALLTHRU */
-	case SQLT_VNU:
-	  {
-	    INT64 integer;
+          /* FALLTHRU */
+        case SQLT_VNU:
+          {
+            INT64 integer;
+            boolean is_int = 1;
 
-#if 0
-	    for(ret=0;ret<22;ret++)
-	      fprintf(stderr,"%02x ",((unsigned char *)&inout->u.num)[ret]);
-	    fprintf(stderr,"\n");
-#endif
+            ret = OCINumberIsInt(conn->error_handle, &inout->u.num, &is_int);
+            if (IS_SUCCESS(ret) && !is_int) {
+              double number = 0.0;
+              ret = OCINumberToReal(conn->error_handle, &inout->u.num,
+                                    sizeof(number), &number);
+              if (!IS_SUCCESS(ret))
+                ora_error_handler(conn->error_handle, ret, "OCINumberToReal");
+              push_float((FLOAT_TYPE)number);
+              break;
+            }
 
-	    ret=OCINumberToInt(dbcon->error_handle,
-			       &inout->u.num,
-			       sizeof(integer),
-			       OCI_NUMBER_SIGNED,
-			       &integer);
+            ret=OCINumberToInt(conn->error_handle,
+                               &inout->u.num,
+                               sizeof(integer),
+                               OCI_NUMBER_SIGNED,
+                               &integer);
 
-	    if(IS_SUCCESS(ret))
-	    {
-	      push_int64(integer);
-	    }else{
-	      unsigned char buffer[80];
-	      ub4 buf_size=sizeof(buffer)-1;
+            if(IS_SUCCESS(ret))
+            {
+              push_int64(integer);
+            }else{
+              unsigned char buffer[80];
+              ub4 buf_size=sizeof(buffer)-1;
 #ifdef OCI_UTF16ID
-	      /* NB: UTF16 in native byte-order. */
-	      static const utext FMT[] = {
-		'F', 'M',
-		'9', '9', '9', '9', '9', '9', '9', '9', '9', '9',
-		'9', '9', '9', '9', '9', '9', '9', '9', '9', '9',
-		'9', '9', '9', '9', '9', '9', '9', '9', '9', '9',
-		'9', '9', '9', '9', '9', '9', '9', '9',
-	      };
-#define FMT_LEN	sizeof(FMT)
+              /* NB: UTF16 in native byte-order. */
+              static const utext FMT[] = {
+                'F', 'M',
+                '9', '9', '9', '9', '9', '9', '9', '9', '9', '9',
+                '9', '9', '9', '9', '9', '9', '9', '9', '9', '9',
+                '9', '9', '9', '9', '9', '9', '9', '9', '9', '9',
+                '9', '9', '9', '9', '9', '9', '9', '9',
+              };
+#define FMT_LEN sizeof(FMT)
 #else
 #define FMT "FM99999999999999999999999999999999999999"
-#define FMT_LEN	(sizeof(FMT) - sizeof(""))
+#define FMT_LEN (sizeof(FMT) - sizeof(""))
 #endif
-	      /* There should be no more than 38 '9':s in the FMT string. Oracle only
-	       * allows 38 digits of precision, and can cause an "ORA-22061: invalid
-	       * format text" if the format string requests more digits than this.
-	       */
+              /* There should be no more than 38 '9':s in the FMT string. Oracle only
+               * allows 38 digits of precision, and can cause an "ORA-22061: invalid
+               * format text" if the format string requests more digits than this.
+               */
 
-	      ret=OCINumberToText(dbcon->error_handle,
-				  &inout->u.num,
-				  (oratext *)FMT,
-				  FMT_LEN,
-				  0,
-				  0,
-				  &buf_size,
-				  buffer);
-	      if(IS_SUCCESS(ret))
-	      {
-		push_string(make_shared_binary_string((char *)buffer, buf_size));
+              ret=OCINumberToText(conn->error_handle,
+                                  &inout->u.num,
+                                  (oratext *)FMT,
+                                  FMT_LEN,
+                                  0,
+                                  0,
+                                  &buf_size,
+                                  buffer);
+              if(IS_SUCCESS(ret))
+              {
+                push_string(make_shared_binary_string((char *)buffer, buf_size));
 #ifdef OCI_UTF16ID
-		push_int(2);
-		f_unicode_to_string(2);
+                push_int(2);
+                f_unicode_to_string(2);
 #endif
-		convert_stack_top_to_bignum();
-	      }
-	      else
-		ora_error_handler(dbcon->error_handle, ret, "OCINumberToInt");
-	    }
-	  }
-	  break;
+                convert_stack_top_to_bignum();
+              }
+              else
+                ora_error_handler(conn->error_handle, ret, "OCINumberToText");
+            }
+          }
+          break;
 
-	case SQLT_INT:
-	  push_int64(inout->u.i);
-	  break;
+        case SQLT_INT:
+          push_int64(inout->u.i);
+          break;
 
-	case SQLT_FLT:
-	  /* We might need to push a Matrix here */
-	  push_float((FLOAT_TYPE)inout->u.f);
-	  break;
+        case SQLT_FLT:
+          /* We might need to push a Matrix here */
+          push_float((FLOAT_TYPE)inout->u.f);
+          break;
 
-	default:
-	  Pike_error("Unknown data type.\n");
-	  break;
-	}
-	/* free_inout(inout); */
+        default:
+          Pike_error("Unknown data type.\n");
+          break;
+        }
+        /* free_inout(inout); */
       }
 
       static void init_inout(struct inout *i)
       {
-	STRING_BUILDER_STR(i->output)=0;
-	i->has_output=0;
-	i->xlen=0;
-	i->len=0;
-	i->indicator=0;
-	OWERR("Zapping inout buf: %p\n", i->u.buf);
-	i->u.buf = NULL;
+        memset(i, 0, sizeof(struct inout));
       }
 
       static void free_inout(struct inout *i)
       {
-	if (i->ftype == SQLT_CHR) {
-	  if (i->u.buf) {
-	    OWERR("Freeing inout buf: %p\n", i->u.buf);
-	    free(i->u.buf);
-	    i->u.buf = NULL;
-	  }
-	}
-	if(STRING_BUILDER_STR(i->output))
-	{
-	  free_string_builder(& i->output);
-	  init_inout(i);
-	}
+        if (i->output) {
+          free(i->output);
+          i->output = NULL;
+        }
+        switch(i->ftype) {
+        case SQLT_CHR:
+          if (i->u.buf) free(i->u.buf);
+          break;
+        case SQLT_CLOB:
+        case SQLT_BLOB:
+          if (i->u.lob) OCIDescriptorFree(i->u.lob, OCI_DTYPE_LOB);
+          break;
+        }
+        memset(i, 0, sizeof(struct inout));
       }
 
-
-      PIKEFUN int eof()
+      /*! @decl int(0..1) eof()
+       *!
+       *! Returns @expr{1@} if there are no more rows.
+       *!
+       *! @note
+       *!   It isn't known that the last row was the last one until
+       *!   @[fetch_row()] has returned @expr{0@} (zero).
+       */
+      PIKEFUN int(0..1) eof()
       {
-	struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
-        /* Note: Valid OCI statement types start at 1.
-	 *       We use 0 to indicate EOF.
-	 */
-	push_int(!dbquery->query_type);
+        struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
+        int eof;
+        ORA_HOLD(dbresult->conn);
+        eof = get_query(dbresult)->eof;
+        ORA_UNHOLD();
+        push_int(!!eof);
       }
 
-      PIKEFUN int|array(string|int) fetch_row()
-      {
-	int i = 0;
-	sword rc;
-	struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
-	struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
-	struct Oracle_oracle_struct *dbcon = THIS_RESULT_DBCON;
-
-	OWERR("%s ..",__FUNCTION__);
-
-        if (!dbquery->query_type) {
-	  /* EOF already reached. */
-	  OWERR(" EOF already reached.\n", rc);
-	  push_undefined();
-	  return;
-	}
-
-	if(!dbquery->field_info)
-	{
-	  f_Oracle_oracle_compile_query_TypedResult_fetch_fields(0);
-	  pop_stack();
-	}
-
-	do {
-#if defined(STATIC_BUFFERS) || defined(POLLING_FETCH)
-	  /* NOTE: output_callback() is currently not safe to run
-	   *       in a THREADS_ALLOW() context.
-	   */
-	  THREADS_ALLOW();
-#endif
-#ifdef ORACLE_DEBUG
-	  WERR("OCIStmtFetch\n");
-	  {
-	    static text msgbuf[512];
-	    ub4 errcode;
-	    OCIErrorGet(dbcon->error_handle,1,0,&errcode,
-			msgbuf,sizeof(msgbuf),OCI_HTYPE_ERROR);
-	    WERR("  Before: errcode=%d:%s\n", errcode, msgbuf);
-	  }
-#endif
-	  rc=OCIStmtFetch(dbquery->statement,
-			  dbcon->error_handle,
-			  1,
-			  OCI_FETCH_NEXT,
-			  OCI_DEFAULT);
-	  OWERR("OCIStmtFetch done rc=%d\n", rc);
-#if defined(STATIC_BUFFERS) || defined(POLLING_FETCH)
-	  THREADS_DISALLOW();
-#endif
-
-	  if(rc==OCI_NO_DATA)
-	  {
-	    /* No more rows int the result.
-	     * NB: Oracle will complain with:
-	     *       ORA-01002: fetch out of sequence
-	     *     if any further attempts to fetch rows are performed.
-	     */
-	    dbquery->query_type = 0;
-	    push_undefined();
-	    return;
-	  }
 #ifdef POLLING_FETCH
-	  if (rc == OCI_NEED_DATA) {
-	    OCIDefine *define;
-	    ub4 htype;
-	    ub1 direction;
-	    ub4 iter;
-	    ub4 index;
-	    ub1 piece;
-	    ub4 ret = OCIStmtGetPieceInfo(dbquery->statement,
-					  dbcon->error_handle,
-					  (void **)&define,
-					  &htype,
-					  &direction,
-					  &iter,
-					  &index,
-					  &piece);
-	    struct Oracle_oracle_compile_query_dbresultinfo_struct *info = NULL;
-	    struct inout *inout;
-	    char *buf;
+      /* Provide a buffer for the next piece. Returns zero if the piece
+       * isn't supported. This is called without the interpreter lock. */
+      static int set_piece(struct Oracle_oracle_compile_query_struct *dbquery,
+                           struct ora_conn *conn, sword *rc)
+      {
+        OCIDefine *define;
+        ub4 htype;
+        ub1 direction;
+        ub4 iter;
+        ub4 index;
+        ub1 piece;
+        int i;
 
-	    if (!IS_SUCCESS(ret))
-	      ora_error_handler(dbcon->error_handle, ret, "OCIStmtGetPieceInfo");
-	    OWERR("OCIStmtGetPieceInfo ==>\n"
-		  "  define: %p\n"
-		  "  htype: %d\n"
-		  "  direction: %d\n"
-		  "  iter: %d\n"
-		  "  index: %d\n"
-		  "  piece: %d\n",
-		  define, htype, direction, iter, index, piece);
-	    if (htype != OCI_HTYPE_DEFINE)
-	      break;	/* Not supported. */
-	    /* NOTE: Columns come in order, so there's no need to
-	     *       rescan the first columns in every pass.
-	     */
-	    for (; i < dbquery->field_info->size; i++) {
-	      if (TYPEOF(dbquery->field_info->item[i]) == T_OBJECT) {
-		struct object *o = dbquery->field_info->item[i].u.object;
-		if (o->prog == Oracle_oracle_compile_query_dbresultinfo_program) {
-		  struct Oracle_oracle_compile_query_dbresultinfo_struct *in =
-		    (struct Oracle_oracle_compile_query_dbresultinfo_struct *)STORAGE(o);
-		  if (in->define_handle == define) {
-		    info = in;
-		    OWERR("Found info %p for define %p (i:%d)\n", in, define, i);
-		    break;
-		  }
-		}
-	      }
-	    }
-	    if (!info) {
-	      /* Not found! */
-	      OWERR("Failed to find info for define %p\n", define);
-	      break;
-	    }
-	    inout = &info->data;
-	    if ((inout->ftype != SQLT_LNG) && (inout->ftype != SQLT_LBI)) {
-	      /* Unsupported */
-	      OWERR("Piecewise access for ftype %d not supported.\n",	inout->ftype);
-	      break;
-	    }
-	    if(!STRING_BUILDER_STR(inout->output))
-	    {
-	      OWERR("New string builder.\n");
-	      init_string_builder(& inout->output,0);
-	    }else{
-	      OWERR("Grow string builder (%d + %d).\n",
-		    STRING_BUILDER_LEN(inout->output), inout->xlen);
-	      STRING_BUILDER_LEN(inout->output)+=inout->xlen;
-	    }
+        *rc = OCIStmtGetPieceInfo(dbquery->stmt.handle,
+                                  conn->error_handle,
+                                  (void **)&define,
+                                  &htype,
+                                  &direction,
+                                  &iter,
+                                  &index,
+                                  &piece);
+        if (!IS_SUCCESS(*rc) || (htype != OCI_HTYPE_DEFINE)) return 0;
 
-	    inout->xlen = BLOCKSIZE;
-	    buf = string_builder_allocate (&inout->output, inout->xlen, 0);
-	    STRING_BUILDER_LEN(inout->output) -= inout->xlen;
-	    OWERR("Grown string builder: %d (malloced: %d).\n",
-		  STRING_BUILDER_LEN(inout->output),
-		  inout->output.malloced);
-	    /* piece = OCI_NEXT_PIECE; */
-#ifdef ORACLE_DEBUG
-	    memset(buf, '#', inout->xlen);
-	    buf[inout->xlen-1]=0;
-#endif
-	    ret = OCIStmtSetPieceInfo(define, htype, dbcon->error_handle,
-				      buf, &inout->xlen, piece,
-				      &inout->indicator,
-				      &inout->rcode);
-	    if(!IS_SUCCESS(ret))
-	      ora_error_handler(dbcon->error_handle, rc, "OCIStmtSetPieceInfo");
-	  }
-#else /* !POLLING_FETCH */
-	  break;
+        for (i = 0; i < dbquery->field_info->size; i++) {
+          struct object *o = dbquery->field_info->item[i].u.object;
+          struct Oracle_oracle_compile_query_dbresultinfo_struct *info =
+            (struct Oracle_oracle_compile_query_dbresultinfo_struct *)STORAGE(o);
+          struct inout *inout = &info->data;
+          char *buf;
+
+          if (info->define_handle != define) continue;
+          if ((inout->ftype != SQLT_LNG) && (inout->ftype != SQLT_LBI))
+            return 0;
+          if (!(buf = next_piece(inout))) return 0;
+          *rc = OCIStmtSetPieceInfo(define, htype, conn->error_handle,
+                                    buf, &inout->xlen, piece,
+                                    &inout->indicator,
+                                    &inout->rcode);
+          return IS_SUCCESS(*rc);
+        }
+        return 0;
+      }
 #endif /* POLLING_FETCH */
-	} while (rc == OCI_NEED_DATA);
 
-	if(!IS_SUCCESS(rc))
-	  ora_error_handler(dbcon->error_handle, rc, "OCIStmtFetch");
+      /*! @decl array|zero fetch_row()
+       *!
+       *! Get the next row.
+       *!
+       *! @returns
+       *!   Returns an array with the values, or @expr{0@} (zero) if there
+       *!   are no more rows. The values depend on the type of the column.
+       *!   See @[dbresultinfo()->type].
+       *!   @dl
+       *!     @item "number"
+       *!       @expr{float@} if the column is declared with decimals.
+       *!       Otherwise @expr{int@} for integers and @expr{float@} for
+       *!       other values.
+       *!     @item "int"
+       *!       @expr{int@}
+       *!     @item "float"
+       *!       @expr{float@}
+       *!     @item "string", "rowid"
+       *!       @expr{string@}
+       *!     @item "raw", "mslabel", "unknown"
+       *!       8-bit @expr{string@}
+       *!     @item "clob", "blob"
+       *!       @[LOB]
+       *!     @item "date"
+       *!       @[Date]
+       *!   @enddl
+       *!   NULL is returned as @[NULLstring], @[NULLint], @[NULLfloat] or
+       *!   @[NULLdate].
+       *!
+       *! @throws
+       *!   Throws an error if a value is too long. The limit for types
+       *!   without any maximum size, like @tt{LONG@}, is 8000 bytes, which
+       *!   typically is 4000 characters. Use @tt{CLOB@} or @tt{BLOB@} for
+       *!   long values.
+       */
+      PIKEFUN array(mixed)|zero fetch_row()
+      {
+        struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
+        int found = 0;
 
-	check_stack(dbquery->cols);
+        ORA_HOLD(dbresult->conn);
+        {
+          struct Oracle_oracle_compile_query_struct *dbquery =
+            get_query(dbresult);
+          struct ora_conn *conn = dbresult->conn;
+          OCIStmt *statement = dbquery->stmt.handle;
+          sword rc;
 
-	for(i=0;i<dbquery->cols;i++)
-	{
-	  if(TYPEOF(dbquery->field_info->item[i]) == T_OBJECT &&
-	     dbquery->field_info->item[i].u.object->prog == Oracle_oracle_compile_query_dbresultinfo_program)
-	  {
-	    struct Oracle_oracle_compile_query_dbresultinfo_struct *info;
-	    info=(struct Oracle_oracle_compile_query_dbresultinfo_struct *)STORAGE(dbquery->field_info->item[i].u.object);
+          if (!dbquery->eof) {
+            define_fields(dbquery);
 
-	    /* Extract data from 'info' */
-	    push_inout_value(& info->data, dbcon);
-	  }
-	}
-	f_aggregate(dbquery->cols);
+#if defined(STATIC_BUFFERS) || defined(POLLING_FETCH)
+            /* No strings or objects are allocated in the callbacks. */
+            THREADS_ALLOW();
+#endif
+            do {
+              rc = OCIStmtFetch(statement,
+                                conn->error_handle,
+                                1,
+                                OCI_FETCH_NEXT,
+                                OCI_DEFAULT);
+            } while (
+#ifdef POLLING_FETCH
+                     (rc == OCI_NEED_DATA) && set_piece(dbquery, conn, &rc)
+#else
+                     0
+#endif
+                    );
+#if defined(STATIC_BUFFERS) || defined(POLLING_FETCH)
+            THREADS_DISALLOW();
+#endif
+
+            if (rc == OCI_NO_DATA) {
+              /* Oracle complains if any further attempts to fetch rows
+               * are performed:
+               *   ORA-01002: fetch out of sequence
+               */
+              dbquery->eof = 1;
+            } else {
+              int i;
+
+              if (!IS_SUCCESS(rc))
+                ora_error_handler(conn->error_handle, rc, "OCIStmtFetch");
+
+              check_stack(dbquery->cols);
+
+              for (i = 0; i < dbquery->cols; i++) {
+                struct object *o = dbquery->field_info->item[i].u.object;
+                struct Oracle_oracle_compile_query_dbresultinfo_struct *info =
+                  (struct Oracle_oracle_compile_query_dbresultinfo_struct *)
+                  STORAGE(o);
+                push_inout_value(&info->data, dbquery);
+              }
+              f_aggregate(dbquery->cols);
+              found = 1;
+            }
+          }
+        }
+        ORA_UNHOLD();
+
+        if (found) {
+          push_int(1);
+          apply_current(f_Oracle_oracle_compile_query_TypedResult_inherited_increment_index_fun_num, 1);
+          pop_stack();
+        } else {
+          push_undefined();
+        }
       }
 
       struct bind
       {
-	OCIBind *bind;
-	struct svalue ind; /* The name of the input/output variable */
+        OCIBind *bind;
+        struct svalue ind; /* The name of the input/output variable */
 
-	struct svalue val; /* The input value */
-	void *addr;
-	int len;
-	sb2 indicator;
+        struct svalue val; /* The input value */
+        void *addr;
+        int len;
+        sb2 indicator;
 
-	struct inout data;
+        struct inout data;
       };
 
       struct bind_block
       {
-	struct bind *bind;
-	int bindnum;
+        struct bind *bind;
+        int bindnum;
       };
 
       static sb4 input_callback(void *vbind_struct,
-				OCIBind *UNUSED(bindp),
-				ub4 UNUSED(iter),
-				ub4 UNUSED(index),
-				void **bufpp,
-				ub4 *alenp,
-				ub1 *piecep,
-				dvoid **indpp)
+                                OCIBind *UNUSED(bindp),
+                                ub4 UNUSED(iter),
+                                ub4 UNUSED(index),
+                                void **bufpp,
+                                ub4 *alenp,
+                                ub1 *piecep,
+                                dvoid **indpp)
       {
-	struct bind * bind = (struct bind *)vbind_struct;
-	OWERR("%s: bind{addr:%p, len:%d}",
-	      __FUNCTION__, bind->addr, bind->len);
+        struct bind * bind = (struct bind *)vbind_struct;
+        OWERR("%s: bind{addr:%p, len:%d}",
+              __FUNCTION__, bind->addr, bind->len);
 
-	*bufpp = bind->addr;
-	*alenp = bind->len;
-	*indpp = (dvoid *) &bind->ind;
-	*piecep = OCI_ONE_PIECE;
+        *bufpp = bind->addr;
+        *alenp = bind->len;
+        *indpp = (dvoid *) &bind->indicator;
+        *piecep = OCI_ONE_PIECE;
 
-	return OCI_CONTINUE;
+        return OCI_CONTINUE;
       }
 
       static sb4 bind_output_callback(void *vbind_struct,
-				      OCIBind *UNUSED(bindp),
-				      ub4 iter,
-				      ub4 UNUSED(index),
-				      void **bufpp,
-				      ub4 **alenpp,
-				      ub1 *piecep,
-				      dvoid **indpp,
-				      ub2 **rcodepp)
+                                      OCIBind *UNUSED(bindp),
+                                      ub4 iter,
+                                      ub4 UNUSED(index),
+                                      void **bufpp,
+                                      ub4 **alenpp,
+                                      ub1 *piecep,
+                                      dvoid **indpp,
+                                      ub2 **rcodepp)
       {
-	struct bind * bind = (struct bind *)vbind_struct;
-	OWERR("Output... %ld\n",(long)bind->data.xlen);
+        struct bind * bind = (struct bind *)vbind_struct;
+        OWERR("Output... %ld\n",(long)bind->data.xlen);
 
-	output_callback( &bind->data,
-			 iter,
-			 bufpp,
-			 alenpp,
-			 piecep,
-			 indpp,
-			 rcodepp);
+        return output_callback( &bind->data,
+                                iter,
+                                bufpp,
+                                alenpp,
+                                piecep,
+                                indpp,
+                                rcodepp);
+      }
 
-	return OCI_CONTINUE;
+      /* Is it Val.null, and not one of the NULL objects with a type? */
+      static int is_null_object(struct svalue *value)
+      {
+        struct program *prog;
+        struct pike_string *name;
+        int ret;
+        if ((TYPEOF(*value) != T_OBJECT) ||
+            !(prog = value->u.object->prog) ||
+            get_storage(value->u.object, Oracle_oracle_NULL_program))
+          return 0;
+        /* The object isn't indexed, as it may have its own `[](). */
+        name = make_shared_string("is_val_null");
+        ret = find_shared_string_identifier(name, prog) >= 0;
+        free_string(name);
+        return ret;
       }
 
       static void free_bind_block(struct bind_block *bind)
       {
 
-	OWERR("%s\n",__FUNCTION__);
+        OWERR("%s\n",__FUNCTION__);
 
-	while(bind->bindnum>=0)
-	{
-	  free_svalue( & bind->bind[bind->bindnum].ind);
-	  if (TYPEOF(bind->bind[bind->bindnum].val) == T_MULTISET) {
-	    sub_msnode_ref(bind->bind[bind->bindnum].val.u.multiset);
-	  }
-	  free_svalue( & bind->bind[bind->bindnum].val);
-	  free_inout(& bind->bind[bind->bindnum].data);
-	  bind->bindnum--;
-	}
-	if (bind->bind) {
-	  free(bind->bind);
-	  bind->bind = NULL;
-	}
+        while(bind->bindnum>=0)
+        {
+          free_svalue( & bind->bind[bind->bindnum].ind);
+          free_svalue( & bind->bind[bind->bindnum].val);
+          free_inout(& bind->bind[bind->bindnum].data);
+          bind->bindnum--;
+        }
+        if (bind->bind) {
+          free(bind->bind);
+          bind->bind = NULL;
+        }
       }
 
-      /*
-       * FIXME: This function should probably lock the statement
-       * handle until it is freed...
-       */
-      PIKEFUN void create(mapping(string:mixed)|void bnds,
-			  int(0..1)|void autocommit_sval,
-			  object|void new_parent)
-	flags ID_PROTECTED;
+      /* Move a query to another connection. Returns zero if another thread
+       * moved it at the same time. */
+      static int move_query(struct Oracle_oracle_compile_query_struct *dbquery,
+                            struct ora_conn *conn, struct object *connection)
       {
-	sword rc;
-	struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
-	struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
-	struct Oracle_oracle_struct *dbcon = THIS_RESULT_DBCON;
-	ONERROR err;
-	INT32 autocommit=0;
-	int i,num;
-	struct bind_block bind;
+        struct ora_conn *old_conn = dbquery->conn;
+        int ok;
 
-	OWERR("%s\n",__FUNCTION__);
+        if (!old_conn) return 0;
+        ORA_HOLD(old_conn);
+        ok = (dbquery->conn == old_conn);
+        if (ok) {
+          /* The statement is created anew with the new connection. */
+          ora_free_stmt(old_conn, &dbquery->stmt);
+          conn->refs++;
+          dbquery->conn = conn;
+        }
+        ORA_UNHOLD();
+        if (ok) {
+          struct object *old = dbquery->connection;
+          ora_free_conn(old_conn);
+          add_ref(dbquery->connection = connection);
+          if (old) free_object(old);
+        }
+        return ok;
+      }
 
-#ifdef _REENTRANT
-	if(d_flag)
-	{
-	  CHECK_INTERPRETER_LOCK();
-	  DEBUG_CHECK_THREAD();
-	}
-#endif
+      /*! @decl protected void create(mapping(string|int:mixed)|void bindings, @
+       *!                             int(0..1)|void autocommit, @
+       *!                             object(oracle)|void connection)
+       *!
+       *! Run the query.
+       *!
+       *! @param bindings
+       *!   Values for the variables in the query. See
+       *!   @[big_typed_query()].
+       *!
+       *! @param autocommit
+       *!   Commit the transaction if the query succeeds. This is the
+       *!   default. Give @expr{0@} (zero) to not commit it.
+       *!
+       *! @param connection
+       *!   Connection to run the query on, if not the one it was compiled
+       *!   with. The query belongs to that connection afterwards.
+       *!
+       *! @throws
+       *!   Throws an error if the query fails.
+       */
+      PIKEFUN void create(mapping(string|int:mixed)|void bnds,
+                          int(0..1)|void autocommit_sval,
+                          object|void new_parent)
+        flags ID_PROTECTED;
+      {
+        struct Oracle_oracle_compile_query_TypedResult_struct *dbresult = THIS_RESULT;
+        struct Oracle_oracle_compile_query_struct *dbquery = THIS_RESULT_QUERY;
+        struct ora_conn *conn;
+        int autocommit = 1;
 
-	if (autocommit_sval) {
-	  autocommit = autocommit_sval->u.integer;
-	}
+        if (dbresult->conn)
+          Pike_error("The query has already been run.\n");
 
-	bind.bindnum=-1;
-	bind.bind = NULL;
+        if (autocommit_sval) {
+          autocommit = !!autocommit_sval->u.integer;
+        }
 
-	SET_ONERROR(err, free_bind_block, &bind);
+        if (new_parent) {
+          struct Oracle_oracle_struct *dbcon = NULL;
+          if (new_parent->prog)
+            dbcon = get_storage(new_parent, Oracle_oracle_program);
+          if (!dbcon || !dbcon->conn)
+            SIMPLE_ARG_TYPE_ERROR("TypedResult", 3, "object(Oracle.oracle)");
+          if ((dbcon->conn != dbquery->conn) &&
+              !move_query(dbquery, dbcon->conn, new_parent))
+            Pike_error("The compiled query is used by another thread.\n");
+        }
 
-	if (bnds && m_sizeof(bnds)) {
-	  bind.bind = xalloc(sizeof(struct bind) * m_sizeof(bnds));
-	  memset(bind.bind, 0, sizeof(struct bind) * m_sizeof(bnds));
-	}
+        conn = dbquery->conn;
+        ORA_HOLD(conn);
+        {
+        sword rc;
+        ONERROR err;
+        int i,num;
+        struct bind_block bind;
+        OCIStmt *statement;
 
-	destruct_objects_to_destruct();
+        if (dbquery->conn != conn)
+          Pike_error("The compiled query is used by another thread.\n");
 
-	/* Optimize me with trylock! */
-	THREADS_ALLOW();
-	LOCK(dbquery->lock);
-	dbresult->dbquery_lock=1;
-	THREADS_DISALLOW();
+        conn->refs++;
+        dbresult->conn = conn;
+        /* Any old result can't be used any more. */
+        dbresult->generation = ++dbquery->generation;
+        dbquery->eof = 1;
+        dbquery->cols = -2;
 
-	/* Time to re-parent if required */
-	if(new_parent &&
-	   PARENTOF(PARENTOF(THISOBJ)) != new_parent)
-	{
-	  if(new_parent->prog != PARENTOF(PARENTOF(PARENTOF(THISOBJ)))->prog)
-	    Pike_error("Bad argument 3 to TypedResult.\n");
+        if (!dbquery->stmt.handle) {
+          alloc_statement(dbquery);
+        } else if (dbquery->executed) {
+          /* Preparing the statement again also removes the old bindings
+           * and defines, which refer to buffers that are freed. */
+          prepare_statement(dbquery);
+        }
+        dbquery->executed = 1;
+        statement = dbquery->stmt.handle;
 
-	  /* We might need to check that there are no locks held here
-	   * but I don't beleive that could happen, so just go with it...
-	   */
-	  free_object(PARENTOF(PARENTOF(THISOBJ)));
-	  add_ref( PARENTOF(PARENTOF(THISOBJ)) = new_parent );
-	}
+        if (dbquery->field_info) {
+          free_array(dbquery->field_info);
+          dbquery->field_info = NULL;
+        }
+        if (dbquery->output_variables) {
+          free_mapping(dbquery->output_variables);
+          dbquery->output_variables = NULL;
+        }
 
-#ifdef _REENTRANT
-	if(d_flag)
-	{
-	  CHECK_INTERPRETER_LOCK();
-	  DEBUG_CHECK_THREAD();
-	}
-#endif
+        bind.bindnum=-1;
+        bind.bind = NULL;
+        SET_ONERROR(err, free_bind_block, &bind);
 
-	if(bnds && m_sizeof(bnds))
-	{
-	  INT32 e;
-	  struct keypair *k;
-	  struct mapping_data *md = bnds->data;
-	  OWERR("Binding %d variables...\n", m_sizeof(bnds));
+        if(bnds && m_sizeof(bnds))
+        {
+          INT32 e;
+          struct keypair *k;
+          struct mapping_data *md = bnds->data;
 
-	  NEW_MAPPING_LOOP(md)
-	  {
-	    struct svalue *value=&k->val;
-	    sword rc = 0;
-	    void *addr;
-	    sword len, fty;
-	    int mode=OCI_DATA_AT_EXEC;
-	    long rlen=4000;
+          bind.bind = xcalloc(m_sizeof(bnds), sizeof(struct bind));
 
+          OWERR("Binding %d variables...\n", m_sizeof(bnds));
+
+          NEW_MAPPING_LOOP(md)
+          {
+            struct svalue *value=&k->val;
+            sword rc = 0;
+            void *addr;
+            sword len, fty;
+            int mode=OCI_DATA_AT_EXEC;
+            long rlen=4000;
+            int num_pushed = 0;
 #ifdef OCI_UTF16ID
-	    int pushed_string = 0;
-
-	    bind.bindnum++;
-	    if(TYPEOF(k->ind) == T_STRING) {
-	      push_svalue(&k->ind);
-	      push_int(2);
-	      f_string_to_unicode(2);
-	      assign_svalue_no_free(& bind.bind[bind.bindnum].ind, &Pike_sp[-1]);
-	      pop_stack();
-	    }
-	    else
-	      assign_svalue_no_free(& bind.bind[bind.bindnum].ind, & k->ind );
+            bind.bindnum++;
+            if(TYPEOF(k->ind) == T_STRING) {
+              push_svalue(&k->ind);
+              push_int(2);
+              f_string_to_unicode(2);
+              assign_svalue_no_free(& bind.bind[bind.bindnum].ind, &Pike_sp[-1]);
+              pop_stack();
+            }
+            else
+              assign_svalue_no_free(& bind.bind[bind.bindnum].ind, & k->ind );
 #else
-	    bind.bindnum++;
-	    assign_svalue_no_free(& bind.bind[bind.bindnum].ind, & k->ind);
+            bind.bindnum++;
+            assign_svalue_no_free(& bind.bind[bind.bindnum].ind, & k->ind);
 #endif
-	    bind.bind[bind.bindnum].indicator=0;
+            bind.bind[bind.bindnum].indicator=0;
+            init_inout(& bind.bind[bind.bindnum].data);
 
-	    init_inout(& bind.bind[bind.bindnum].data);
+            if ((TYPEOF(*value) == T_OBJECT) &&
+                is_bignum_object_in_svalue(value)) {
+              /* The database converts it to a number. */
+              push_svalue(value);
+              o_cast_to_string();
+              value = Pike_sp - 1;
+              num_pushed++;
+            } else if (is_null_object(value)) {
+              /* Use UNDEFINED for Val.null. */
+              push_undefined();
+              value = Pike_sp - 1;
+              num_pushed++;
+            }
 
-	  retry:
-	    switch(TYPEOF(*value))
-	    {
-	    case T_OBJECT:
-	      if(value->u.object->prog == Oracle_oracle_Date_program)
-	      {
-		bind.bind[bind.bindnum].data.u.date =
-		  ((struct Oracle_oracle_Date_struct *)STORAGE(value->u.object))->date;
-		addr = &bind.bind[bind.bindnum].data.u.date;
-		rlen = len = sizeof(bind.bind[bind.bindnum].data.u.date);
-		fty=SQLT_ODT;
-		break;
-	      }
-	      if(value->u.object->prog == Oracle_oracle_NULL_program)
-	      {
-		bind.bind[bind.bindnum].indicator=-1;
-		value =
-		  &((struct Oracle_oracle_NULL_struct *)STORAGE(value->u.object))->type;
-		goto retry;
-	      }
-	      {
-		size_t buf_len;
-		if( get_memory_object_memory(value->u.object, &addr,
-					     &buf_len, NULL) != MEMOBJ_NONE )
-		{
-		  len = buf_len;
-		  fty = SQLT_LBI;
-		  break;
-		}
-	      }
-	      Pike_error("Bad value type in argument 2 to "
-			 "Oracle.oracle->TypedResult()\n");
-	      break;
+          retry:
+            switch(TYPEOF(*value))
+            {
+            case T_OBJECT:
+              if(value->u.object->prog == Oracle_oracle_Date_program)
+              {
+                bind.bind[bind.bindnum].data.u.date =
+                  ((struct Oracle_oracle_Date_struct *)STORAGE(value->u.object))->date;
+                addr = &bind.bind[bind.bindnum].data.u.date;
+                rlen = len = sizeof(bind.bind[bind.bindnum].data.u.date);
+                fty=SQLT_ODT;
+                break;
+              }
+              if(value->u.object->prog == Oracle_oracle_NULL_program)
+              {
+                bind.bind[bind.bindnum].indicator=-1;
+                value =
+                  &((struct Oracle_oracle_NULL_struct *)STORAGE(value->u.object))->type;
+                goto retry;
+              }
+              {
+                size_t buf_len;
+                if( get_memory_object_memory(value->u.object, &addr,
+                                             &buf_len, NULL) != MEMOBJ_NONE )
+                {
+                  len = buf_len;
+                  fty = SQLT_LBI;
+                  break;
+                }
+              }
+              Pike_error("Unsupported type of value for binding %pO.\n",
+                         &k->ind);
+              break;
 
-	    case T_STRING:
+            case T_STRING:
 #ifdef OCI_UTF16ID
-	      ref_push_string(value->u.string);
-	      push_int(2);
-	      f_string_to_unicode(2);
-	      value = Pike_sp - 1;
-	      pushed_string = 1;
+              ref_push_string(value->u.string);
+              push_int(2);
+              f_string_to_unicode(2);
+              value = Pike_sp - 1;
+              num_pushed++;
 #endif
-	      addr = (ub1 *)value->u.string->str;
-	      len = value->u.string->len;
-	      if (len < 4000)
-	      {
-		rlen = 4000;
-		fty = SQLT_CHR;
-	      }
-	      else
-		fty = SQLT_LNG;
-	      break;
+              addr = (ub1 *)value->u.string->str;
+              len = value->u.string->len;
+              if (len < 4000)
+              {
+                rlen = 4000;
+                fty = SQLT_CHR;
+              }
+              else
+                fty = SQLT_LNG;
+              break;
 
-	    case T_FLOAT:
-	      addr = &value->u.float_number;
-	      rlen = len = sizeof(value->u.float_number);
-	      fty = SQLT_FLT;
-	      break;
+            case T_FLOAT:
+              bind.bind[bind.bindnum].data.u.f = (double)value->u.float_number;
+              addr = &bind.bind[bind.bindnum].data.u.f;
+              rlen = len = sizeof(bind.bind[bind.bindnum].data.u.f);
+              fty = SQLT_FLT;
+              break;
 
-	    case T_INT:
-	      if(SUBTYPEOF(*value))
-	      {
-		OWERR("NULL IN\n");
-		bind.bind[bind.bindnum].indicator=-1;
-		addr = 0;
-		len = 0;
-		fty = SQLT_LNG;
-	      }else{
-		bind.bind[bind.bindnum].data.u.i=value->u.integer;
-		addr = &bind.bind[bind.bindnum].data.u.i;
-		rlen = len = sizeof(bind.bind[bind.bindnum].data.u.i);
-		fty = SQLT_INT;
-	      }
-	      break;
+            case T_INT:
+              if(SUBTYPEOF(*value))
+              {
+                OWERR("NULL IN\n");
+                bind.bind[bind.bindnum].indicator=-1;
+                addr = 0;
+                len = 0;
+                fty = SQLT_LNG;
+              }else{
+                bind.bind[bind.bindnum].data.u.i=value->u.integer;
+                addr = &bind.bind[bind.bindnum].data.u.i;
+                rlen = len = sizeof(bind.bind[bind.bindnum].data.u.i);
+                fty = SQLT_INT;
+              }
+              break;
 
-	    case T_MULTISET:
-	      if(multiset_sizeof(value->u.multiset) == 1) {
-		struct pike_string *s;
-		{
-		  struct svalue tmp;
-		  if (TYPEOF(*use_multiset_index (value->u.multiset,
-						  multiset_first (value->u.multiset),
-						  tmp)) == T_STRING)
-		    s = tmp.u.string;
-		  else
-		    s = NULL;
-		}
-		if (s) {
-		  addr = (ub1 *)s->str;
-		  len = s->len;
-		  fty = SQLT_LBI;
-		  break;
-		}
+            case T_MULTISET:
+              if(multiset_sizeof(value->u.multiset) == 1) {
+                /* Binary data. */
+                push_multiset_index(value->u.multiset,
+                                    multiset_first(value->u.multiset));
+                sub_msnode_ref(value->u.multiset);
+                value = Pike_sp - 1;
+                num_pushed++;
+                if ((TYPEOF(*value) == T_STRING) &&
+                    !value->u.string->size_shift) {
+                  addr = (ub1 *)value->u.string->str;
+                  len = value->u.string->len;
+                  fty = SQLT_LBI;
+                  break;
+                }
               }
               /* Fallthrough */
 
-	    default:
-	      Pike_error("Bad value type in argument 2 to "
-			 "Oracle.oracle->TypedResult()\n");
-	    }
+            default:
+              Pike_error("Unsupported type of value for binding %pO.\n",
+                         &k->ind);
+            }
 
-	    assign_svalue_no_free(& bind.bind[bind.bindnum].val, value);
+            assign_svalue_no_free(& bind.bind[bind.bindnum].val, value);
+            pop_n_elems(num_pushed);
+
+            bind.bind[bind.bindnum].addr=addr;
+            bind.bind[bind.bindnum].len=len;
+            bind.bind[bind.bindnum].data.ftype=fty;
+            bind.bind[bind.bindnum].bind=0;
+            bind.bind[bind.bindnum].data.curlen=1;
+
+            OWERR("BINDING... rlen=%ld\n"
+                  "addr: %p, len:%ld, ftype: %d\n",
+                  (long)rlen,
+                  addr, (long)len, fty);
+            if(TYPEOF(k->ind) == T_INT)
+            {
+              rc = OCIBindByPos(statement,
+                                & bind.bind[bind.bindnum].bind,
+                                conn->error_handle,
+                                bind.bind[bind.bindnum].ind.u.integer,
+                                addr,
+                                rlen,
+                                fty,
+                                & bind.bind[bind.bindnum].data.indicator,
+                                & bind.bind[bind.bindnum].data.len,
+                                & bind.bind[bind.bindnum].data.rcode,
+                                0,
+                                0,
+                                mode);
+            }
+            else if(TYPEOF(k->ind) == T_STRING)
+            {
+              rc = OCIBindByName(statement,
+                                 & bind.bind[bind.bindnum].bind,
+                                 conn->error_handle,
+                                 (oratext *)bind.bind[bind.bindnum].ind.u.string->str,
+                                 bind.bind[bind.bindnum].ind.u.string->len,
+                                 addr,
+                                 rlen,
+                                 fty,
+                                 & bind.bind[bind.bindnum].data.indicator,
+                                 & bind.bind[bind.bindnum].data.len,
+                                 & bind.bind[bind.bindnum].data.rcode,
+                                 0,
+                                 0,
+                                 mode);
+            }
+            else
+            {
+              Pike_error("Unsupported type of binding: %pO.\n", &k->ind);
+            }
+            if(rc)
+            {
+              ora_error_handler(conn->error_handle, rc, "OCIBindByName/Pos");
+            }
+
+            if(mode == OCI_DATA_AT_EXEC)
+            {
+              rc=OCIBindDynamic(bind.bind[bind.bindnum].bind,
+                                conn->error_handle,
+                                (void *)(bind.bind + bind.bindnum),
+                                input_callback,
+                                (void *)(bind.bind + bind.bindnum),
+                                bind_output_callback);
+              if(rc)
+              {
+                ora_error_handler(conn->error_handle, rc, "OCIBindDynamic");
+              }
+            }
+          }
+        }
+        OWERR("OCIExec query_type=%d\n", dbquery->query_type);
+
+        {
+          ub4 iters = (dbquery->query_type == OCI_STMT_SELECT) ? 0 : 1;
+          ub4 mode = autocommit ? OCI_COMMIT_ON_SUCCESS : OCI_DEFAULT;
+          THREADS_ALLOW();
+          rc = OCIStmtExecute(conn->context,
+                              statement,
+                              conn->error_handle,
+                              iters,
+                              0,
+                              0,0,
+                              mode);
+          THREADS_DISALLOW();
+        }
+
+        if(!IS_SUCCESS(rc))
+          ora_error_handler(conn->error_handle, rc, 0);
+
+        dbquery->eof = (dbquery->query_type != OCI_STMT_SELECT);
+
+        for(num=i=0;i<=bind.bindnum;i++)
+          if(bind.bind[i].data.has_output)
+            num++;
+
+        if (num) {
+          dbquery->output_variables=allocate_mapping(num);
+
+          for(num=i=0;i<=bind.bindnum;i++)
+          {
+            if(bind.bind[i].data.has_output)
+            {
+              push_svalue(&bind.bind[i].ind);
 #ifdef OCI_UTF16ID
-	    if(pushed_string)
-	      pop_stack();
+              if (TYPEOF(Pike_sp[-1]) == PIKE_T_STRING) {
+                push_int(2);
+                f_unicode_to_string(2);
+              }
 #endif
+              push_inout_value(&bind.bind[i].data, dbquery);
+              mapping_insert(dbquery->output_variables, Pike_sp-2, Pike_sp-1);
+              pop_n_elems(2);
+            }
+          }
+        }
 
-	    bind.bind[bind.bindnum].addr=addr;
-	    bind.bind[bind.bindnum].len=len;
-	    bind.bind[bind.bindnum].data.ftype=fty;
-	    bind.bind[bind.bindnum].bind=0;
-	    bind.bind[bind.bindnum].data.curlen=1;
-
-	    OWERR("BINDING... rlen=%ld\n"
-		  "addr: %p, len:%ld, ftype: %d\n",
-		  (long)rlen,
-		  addr, (long)len, fty);
-	    if(TYPEOF(k->ind) == T_INT)
-	    {
-	      rc = OCIBindByPos(dbquery->statement,
-				& bind.bind[bind.bindnum].bind,
-				dbcon->error_handle,
-				bind.bind[bind.bindnum].ind.u.integer,
-				addr,
-				rlen,
-				fty,
-				& bind.bind[bind.bindnum].data.indicator,
-				& bind.bind[bind.bindnum].data.len,
-				& bind.bind[bind.bindnum].data.rcode,
-				0,
-				0,
-				mode);
-	    }
-	    else if(TYPEOF(k->ind) == T_STRING)
-	    {
-	      rc = OCIBindByName(dbquery->statement,
-				 & bind.bind[bind.bindnum].bind,
-				 dbcon->error_handle,
-				 (oratext *)bind.bind[bind.bindnum].ind.u.string->str,
-				 bind.bind[bind.bindnum].ind.u.string->len,
-				 addr,
-				 rlen,
-				 fty,
-				 & bind.bind[bind.bindnum].data.indicator,
-				 & bind.bind[bind.bindnum].data.len,
-				 & bind.bind[bind.bindnum].data.rcode,
-				 0,
-				 0,
-				 mode);
-	    }
-	    else
-	    {
-	      Pike_error("Bad index type in argument 2 to "
-			 "Oracle.oracle->TypedResult()\n");
-	    }
-	    if(rc)
-	    {
-	      UNLOCK(dbcon->lock);
-	      ora_error_handler(dbcon->error_handle, rc, "OCiBindByName/Pos");
-	    }
-
-	    if(mode == OCI_DATA_AT_EXEC)
-	    {
-	      rc=OCIBindDynamic(bind.bind[bind.bindnum].bind,
-				dbcon->error_handle,
-				(void *)(bind.bind + bind.bindnum),
-				input_callback,
-				(void *)(bind.bind + bind.bindnum),
-				bind_output_callback);
-	      if(rc)
-	      {
-		UNLOCK(dbcon->lock);
-		ora_error_handler(dbcon->error_handle, rc, "OCiBindDynamic");
-	      }
-	    }
-	  }
-	}
-	debug_malloc_touch(dbcon->context);
-#ifndef REUSE_DEFINES
-	if(dbquery->field_info)
-	{
-	  free_array(dbquery->field_info);
-	  dbquery->field_info=0;
-	}
-#endif
-	THREADS_ALLOW();
-	LOCK(dbcon->lock);
-	dbresult->dbcon_lock=1;
-
-	OWERR("OCIExec query_type=%d\n", dbquery->query_type);
-	rc = OCIStmtExecute(dbcon->context,
-			    dbquery->statement,
-			    dbcon->error_handle,
-			    dbquery->query_type == OCI_STMT_SELECT ? 0 : 1,
-			    0,
-			    0,0,
-			    autocommit?OCI_DEFAULT:OCI_COMMIT_ON_SUCCESS);
-
-	OWERR("OCIExec done\n");
-	THREADS_DISALLOW();
-
-#ifdef _REENTRANT
-	if(d_flag)
-	{
-	  CHECK_INTERPRETER_LOCK();
-	  DEBUG_CHECK_THREAD();
-	}
-#endif
-
-	if(!IS_SUCCESS(rc))
-	  ora_error_handler(dbcon->error_handle, rc, 0);
-
-	pop_n_elems(args);
-
-
-	for(num=i=0;i<=bind.bindnum;i++)
-	  if(bind.bind[i].data.has_output)
-	    num++;
-
-	if(!num)
-	{
-	  /* This will probably never happen, but better safe than sorry */
-	  if(dbquery->output_variables)
-	  {
-	    free_mapping(dbquery->output_variables);
-	    dbquery->output_variables=0;
-	  }
-	}else{
-	  if(!dbquery->output_variables)
-	    dbquery->output_variables=allocate_mapping(num);
-
-	  for(num=i=0;i<=bind.bindnum;i++)
-	  {
-	    if(bind.bind[i].data.has_output)
-	    {
-	      push_svalue(&bind.bind[i].ind);
-#ifdef OCI_UTF16ID
-	      if (TYPEOF(Pike_sp[-1]) == PIKE_T_STRING) {
-		push_int(2);
-		f_unicode_to_string(2);
-	      }
-#endif
-	      push_inout_value(&bind.bind[i].data, dbcon);
-	      mapping_insert(dbquery->output_variables, Pike_sp-2, Pike_sp-1);
-	      pop_n_elems(2);
-	    }
-	  }
-	}
-
-	/* Free the bindings. */
-	CALL_AND_UNSET_ONERROR(err);
-
-#ifdef _REENTRANT
-	if(d_flag)
-	{
-	  CHECK_INTERPRETER_LOCK();
-	  DEBUG_CHECK_THREAD();
-	}
-#endif
+        /* Free the bindings. */
+        CALL_AND_UNSET_ONERROR(err);
+        }
+        ORA_UNHOLD();
+        pop_n_elems(args);
       }
     }
     /*! @endclass TypedResult
      */
 
+    /*! @decl protected void create(string query)
+     *!
+     *! @param query
+     *!   An SQL or PL/SQL statement. It should not end with a semicolon,
+     *!   except for PL/SQL blocks. Variables for bindings are written as
+     *!   @expr{":name"@}.
+     *!
+     *! @note
+     *!   Syntax errors aren't found until the query is run.
+     */
     PIKEFUN void create(string query)
       flags ID_PROTECTED;
     {
-      int rc;
       struct Oracle_oracle_compile_query_struct *dbquery = THIS_QUERY;
-      struct Oracle_oracle_struct *dbcon = THIS_QUERY_DBCON;
-      char *errfunc=0;
+      struct Oracle_oracle_struct *dbcon =
+        parent_storage(1, Oracle_oracle_program);
+      struct ora_conn *conn = dbcon->conn;
 
-      OWERR("%s\n",__FUNCTION__);
+      if (dbquery->conn)
+        Pike_error("The query has already been compiled.\n");
 
 #ifndef OCI_UTF16ID
       if (query->size_shift) {
-	SIMPLE_ARG_ERROR("compile_query", 1, "Expected string(8bit).");
+        SIMPLE_ARG_ERROR("compile_query", 1, "Expected string(8bit).");
       }
 #endif
 
-      OWERR("f_compile_query_create: dbquery: %p\n",dbquery);
-      OWERR("         dbcon:   %p\n",dbcon);
-      OWERR("  error_handle: %p\n",dbcon->error_handle);
-      OWERR("resultobject_busy: %d\n", dbcon->resultobject_busy);
-
-      if (dbcon->resultobject_busy)
-      {
-	Pike_error("Oracle connection busy; previous result object "
-		   "still active.\n");
-      }
-
+      ref_push_string(query);
 #ifdef OCI_UTF16ID
-      ORACLE_UNICODE_ENCODE(query);
+      push_int(2);
+      f_string_to_unicode(2);
 #endif
 
-      THREADS_ALLOW();
-      LOCK(dbcon->lock);
-
-      rc=OCIHandleAlloc(ENVOF(dbcon),
-			(void **)&dbquery->statement,
-			OCI_HTYPE_STMT,
-			0,0);
-
-      if(rc == OCI_SUCCESS)
-      {
-	rc=OCIStmtPrepare(dbquery->statement,
-			  dbcon->error_handle,
-			  (oratext *)query->str,
-			  query->len,
-			  OCI_NTV_SYNTAX,
-			  OCI_DEFAULT);
-
-	if(rc == OCI_SUCCESS)
-	{
-	  ub2 query_type;
-	  rc=OCIAttrGet(dbquery->statement,
-			OCI_HTYPE_STMT,
-			&query_type,
-			0,
-			OCI_ATTR_STMT_TYPE,
-			dbcon->error_handle);
-	  if(rc == OCI_SUCCESS)
-	  {
-	    OWERR("     query_type: %d\n",query_type);
-	    dbquery->query_type = query_type;
-	  }else{
-	    errfunc="OCIAttrGet";
-	  }
-	}else{
-	  errfunc="OCIStmtPrepare";
-	}
-      }else{
-	errfunc="OCIHandleAlloc";
-      }
-
-      THREADS_DISALLOW();
-      UNLOCK(dbcon->lock);
-
-      if(rc != OCI_SUCCESS)
-	ora_error_handler(dbcon->error_handle, rc, 0);
+      ORA_HOLD(conn);
+      dbquery->encoded_query = (--Pike_sp)->u.string;
+      add_ref(dbquery->connection = PARENTOF(THISOBJ));
+      conn->refs++;
+      dbquery->conn = conn;
+      alloc_statement(dbquery);
+      ORA_UNHOLD();
+      pop_n_elems(args);
     }
   }
   /*! @endclass compile_query
    */
 
+  /*! @decl protected void create(string|void host, string|void database, @
+   *!                             string|void user, string|void password, @
+   *!                             mapping|void options)
+   *!
+   *! Connect to a database.
+   *!
+   *! @param host
+   *!   The database to connect to, in some form that the client library
+   *!   supports, e.g. a name from @tt{tnsnames.ora@}, or
+   *!   @expr{"//host:port/service"@}. If it's left out, the environment
+   *!   variables @tt{TWO_TASK@} and @tt{ORACLE_SID@} are typically used.
+   *!
+   *! @param database
+   *!   Ignored.
+   *!
+   *! @param user
+   *!   User name.
+   *!
+   *! @param password
+   *!   Password.
+   *!
+   *! @param options
+   *!   Ignored.
+   *!
+   *! @throws
+   *!   Throws an error if the connection fails.
+   *!
+   *! @example
+   *!   // Use a name from tnsnames.ora.
+   *!   object db = Sql.Sql("oracle://scott:tiger@@sales");
+   */
   PIKEFUN void create(string|void host, string|void database,
-		      string|void uid, string|void passwd)
+                      string|void uid, string|void passwd,
+                      mapping|void options)
     flags ID_PROTECTED;
   {
-    char *err=0;
-    struct Oracle_oracle_struct *dbcon = THIS_DBCON;
+    struct ora_conn *conn = THIS_DBCON->conn;
     sword rc;
+
+    if (!uid) uid = empty_pike_string;
+    if (passwd) {
+      /* Don't leave the password in backtraces. */
+      add_ref(passwd);
+      free_string(Pike_sp[3-args].u.string);
+      Pike_sp[3-args].u.string = make_shared_string("CENSORED");
+      push_string(passwd);      /* The stack has the reference. */
+      args++;
+    }
 
 #ifdef OCI_UTF16ID
     ORACLE_UNICODE_ENCODE(host);
-    ORACLE_UNICODE_ENCODE(database);
     ORACLE_UNICODE_ENCODE(uid);
     ORACLE_UNICODE_ENCODE(passwd);
-#endif
-
-#ifdef LOCAL_ENV
-    if(!dbcon->env)
-    {
-      OWERR("%s: creating new environment\n",__FUNCTION__);
-      LOCK(dbcon->lock);
-      rc=OCIEnvInit(&dbcon->env, OCI_DEFAULT,0,0);
-      UNLOCK(dbcon->lock);
-      if(rc != OCI_SUCCESS)
-	Pike_error("Failed to initialize oracle environment, err=%d.\n",rc);
-    } else {
-      OWERR("%s: environment exists\n",__FUNCTION__);
+#else
+    if ((host && host->size_shift) || uid->size_shift ||
+        (passwd && passwd->size_shift)) {
+      Pike_error("Wide strings aren't supported by the client library.\n");
     }
 #endif
 
-    debug_malloc_touch(ENVOF(dbcon));
+    ora_lock(conn);
+    {
+      ONERROR err;
+      OCISvcCtx *context = NULL;
+      OCIError *error_handle = conn->error_handle;
+#ifdef LOCAL_ENV
+      OCIEnv *env = conn->env;
+#endif
+      SET_ONERROR(err, ora_unlock, conn);
 
-    THREADS_ALLOW();
+      if (!THISOBJ->prog) Pike_error("The object has been destructed.\n");
 
-    LOCK(dbcon->lock);
+      ora_close(conn);
+
+#ifdef LOCAL_ENV
+      if (!env) {
+        rc = OCIEnvInit(&env, OCI_DEFAULT, 0, 0);
+        if (rc != OCI_SUCCESS)
+          Pike_error("Failed to initialize oracle environment, err=%d.\n", rc);
+        conn->env = env;
+      }
+#else
+      get_oracle_environment();
+#endif
+
+      if (!error_handle) {
+        rc = OCIHandleAlloc(ENVOF(conn), (void **)&error_handle,
+                            OCI_HTYPE_ERROR, 0, 0);
+        if (!IS_SUCCESS(rc))
+          Pike_error("Failed to allocate error handle.\n");
+        conn->error_handle = error_handle;
+      }
+
+      THREADS_ALLOW();
 #ifdef SERIALIZE_CONNECT
-    LOCK(oracle_serialization_mutex);
+      LOCK(oracle_serialization_mutex);
 #endif
-
-    do  {
-      rc=OCIHandleAlloc(ENVOF(dbcon),
-			(void **)& dbcon->error_handle,
-			OCI_HTYPE_ERROR,
-			0,
-			0);
-      if(rc != OCI_SUCCESS) break;
-
-      OWERR("OCIHandleAlloc -> %p\n",dbcon->error_handle);
-
-#if 0
-      if(OCIHandleAlloc(ENVOF(dbcon),
-			&THIS_DBCON->srvhp,
-			OCI_HTYPE_SERVER, 0,0)!=OCI_SUCCESS)
-	Pike_error("Failed to allocate server handle.\n");
-
-      if(OCIHandleAlloc(ENVOF(dbcon),
-			&THIS_DBCON->srchp,
-			OCI_HTYPE_SVCCTX, 0,0)!=OCI_SUCCESS)
-	Pike_error("Failed to allocate service context.\n");
-#endif
-
-      rc=OCILogon(ENVOF(dbcon),
-		  dbcon->error_handle,
-		  &dbcon->context,
-		  (oratext *)uid->str, uid->len,
-		  (passwd? (oratext *)passwd->str:NULL), (passwd? passwd->len:-1),
-		  (host? (oratext *)host->str:NULL), (host? host->len:-1));
-
-    }while(0);
-
+      rc = OCILogon(ENVOF(conn),
+                    error_handle,
+                    &context,
+                    (oratext *)uid->str, uid->len,
+                    passwd ? (oratext *)passwd->str : NULL,
+                    passwd ? passwd->len : 0,
+                    host ? (oratext *)host->str : NULL,
+                    host ? host->len : 0);
 #ifdef SERIALIZE_CONNECT
-    UNLOCK(oracle_serialization_mutex);
+      UNLOCK(oracle_serialization_mutex);
 #endif
-    UNLOCK(dbcon->lock);
+      THREADS_DISALLOW();
 
-    THREADS_DISALLOW();
+      if (!IS_SUCCESS(rc))
+        ora_error_handler(error_handle, rc, 0);
+      conn->context = context;
 
-
-    if(rc != OCI_SUCCESS)
-      ora_error_handler(dbcon->error_handle, rc, 0);
-
-    debug_malloc_touch(dbcon->error_handle);
-    debug_malloc_touch(dbcon->context);
-
-    OWERR("oracle.create error_handle -> %p\n", dbcon->error_handle);
+      CALL_AND_UNSET_ONERROR(err);
+    }
+    pop_n_elems(args);
   }
 
+  /*! @decl void commit()
+   *!
+   *! Commit the current transaction.
+   *!
+   *! This is only needed for queries that are made with
+   *! @expr{autocommit@} set to @expr{0@}.
+   *!
+   *! @seealso
+   *!   @[rollback()], @[big_typed_query()]
+   */
   PIKEFUN void commit()
   {
-    sword ret = 0;
-    struct Oracle_oracle_struct *dbcon = THIS_DBCON;
-    ret = OCITransCommit(dbcon->context, dbcon->error_handle, 0);
-    if(ret != OCI_SUCCESS)
-      ora_error_handler(dbcon->error_handle, ret, "OCITransCommit");
+    struct ora_conn *conn = THIS_DBCON->conn;
+    ORA_HOLD(conn);
+    {
+      sword ret;
+      THREADS_ALLOW();
+      ret = OCITransCommit(conn->context, conn->error_handle, 0);
+      THREADS_DISALLOW();
+      if (!IS_SUCCESS(ret))
+        ora_error_handler(conn->error_handle, ret, "OCITransCommit");
+    }
+    ORA_UNHOLD();
+  }
+
+  /*! @decl void rollback()
+   *!
+   *! Undo all changes in the current transaction.
+   *!
+   *! @seealso
+   *!   @[commit()], @[big_typed_query()]
+   */
+  PIKEFUN void rollback()
+  {
+    struct ora_conn *conn = THIS_DBCON->conn;
+    ORA_HOLD(conn);
+    {
+      sword ret;
+      THREADS_ALLOW();
+      ret = OCITransRollback(conn->context, conn->error_handle, 0);
+      THREADS_DISALLOW();
+      if (!IS_SUCCESS(ret))
+        ora_error_handler(conn->error_handle, ret, "OCITransRollback");
+    }
+    ORA_UNHOLD();
   }
 }
 /*! @endclass oracle
@@ -2717,6 +3150,10 @@ PIKE_MODULE_INIT
 {
   long offset=0;
   sword ret;
+
+#ifdef SERIALIZE_CONNECT
+  mt_init(&oracle_serialization_mutex);
+#endif
 
 #ifdef ORACLE_HOME
   if(getenv("ORACLE_HOME")==NULL)
@@ -2733,15 +3170,15 @@ PIKE_MODULE_INIT
 #ifdef OCI_UTF16ID
        /* Oracle 9 */
        OCIEnvNlsCreate( &oracle_environment,
-			OCI_OBJECT | ORACLE_INIT_FLAGS,
-			NULL,
-			ocimalloc, ocirealloc, ocifree,
-			0, NULL,
-			OCI_UTF16ID, OCI_UTF16ID)
+                        OCI_OBJECT | ORACLE_INIT_FLAGS,
+                        NULL,
+                        ocimalloc, ocirealloc, ocifree,
+                        0, NULL,
+                        OCI_UTF16ID, OCI_UTF16ID)
 #else
        /* Oracle 8 */
        OCIInitialize( OCI_OBJECT | ORACLE_INIT_FLAGS,
-		      0, ocimalloc, ocirealloc, ocifree)
+                      0, ocimalloc, ocirealloc, ocifree)
 #endif
        ) != OCI_SUCCESS)
   {
@@ -2758,19 +3195,19 @@ PIKE_MODULE_INIT
 
   push_empty_string();
   add_object_constant("NULLstring", nullstring_object =
-		      clone_object(Oracle_oracle_NULL_program, 1), 0);
+                      clone_object(Oracle_oracle_NULL_program, 1), 0);
 
   push_int(0);
   add_object_constant("NULLint", nullint_object =
-		      clone_object(Oracle_oracle_NULL_program, 1), 0);
+                      clone_object(Oracle_oracle_NULL_program, 1), 0);
 
   push_float(0.0);
   add_object_constant("NULLfloat", nullfloat_object =
-		      clone_object(Oracle_oracle_NULL_program, 1), 0);
+                      clone_object(Oracle_oracle_NULL_program, 1), 0);
 
   push_object(fast_clone_object(Oracle_oracle_Date_program));
   add_object_constant("NULLdate", nulldate_object =
-		      clone_object(Oracle_oracle_NULL_program, 1), 0);
+                      clone_object(Oracle_oracle_NULL_program, 1), 0);
 #ifdef OCI_UTF16ID
   add_integer_constant("UNICODE_SUPPORTED", 1, 0);
 #endif
